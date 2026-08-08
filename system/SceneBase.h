@@ -1,0 +1,60 @@
+﻿#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+#include "IScene.h"
+#include "../gameobject/GameObject.h"
+
+
+class SceneBase : public IScene {
+public:
+    SceneBase() = default;
+    ~SceneBase() override = default;
+
+    // ISceneの入口を固定し、初期化済み状態やdispose漏れをSceneBase側で管理する。
+    // 派生Sceneでinit/update/draw/disposeを直接overrideさせず、On系関数だけを実装させる。
+    // これにより、Sceneごとの初期化状態チェックを共通化できる。
+    void init() final;
+    void update(uint64_t deltatime) final;
+    void draw(uint64_t deltatime) final;
+    void dispose() final;
+
+    // SceneManagerやデバッグ表示から、Sceneが有効状態か確認するための参照用関数。
+    bool IsInitialized() const { return m_initialized; }
+
+protected:
+    // 派生Sceneは必要な処理だけOn系関数へ実装する。
+    // 例: TitleSceneならOnUpdateにタイトル操作、OnDrawにタイトル描画を書く。
+    virtual void OnInit() {}
+    virtual void OnUpdate(uint64_t deltatime) {}
+    virtual void OnDraw(uint64_t deltatime) {}
+    virtual void OnDispose() {}
+
+    GameObject* CreateGameObject(const std::string& name);
+    GameObject* FindGameObject(const std::string& name);
+    const GameObject* FindGameObject(const std::string& name) const;
+
+    void UpdateGameObjects(uint64_t deltatime);
+    void DrawGameObjects(uint64_t deltatime);
+
+    std::size_t GetGameObjectCount() const { return m_gameObjects.size(); }
+
+private:
+    void DestroyRequestedGameObjects();
+    void ShutdownAllGameObjects();
+
+    // init済みかどうかをSceneBase側で管理する。
+    // 二重init、未init状態でのupdate/draw、二重disposeを避けるために使う。
+    bool m_initialized = false;
+
+    // Sceneが所有するGameObject群。所有権はSceneBaseに集約する。
+    std::vector<std::unique_ptr<GameObject>> m_gameObjects;
+
+    // GameObject名が重複しても内部識別できるよう、生成順に一意IDを発行する。
+    uint64_t m_nextGameObjectId = 1;
+};
+
+
+
+

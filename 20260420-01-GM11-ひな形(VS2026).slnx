@@ -1,0 +1,12 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Develop" />
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="20260420-01-GM11-ひな形(VS2026).vcxproj" Id="9aba6713-eeb9-456f-94cc-5025676bac67">
+    <Platform Solution="Develop|x86" Project="x64" />
+  </Project>
+</Solution>

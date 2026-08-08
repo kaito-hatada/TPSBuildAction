@@ -1,0 +1,100 @@
+﻿#include "scenemanager.h"
+#include "SceneClassFactory.h"
+
+bool SceneManager::ChangeSceneNow(const std::string& sceneName)
+{
+    if (sceneName.empty()) {
+        // 空文字で切り替えると「Sceneなし」状態になりやすいので拒否する。
+        return false;
+    }
+
+    auto nextScene = SceneClassFactory::getInstance().create(sceneName);
+    if (!nextScene) {
+        // 未登録Scene名や生成失敗時は、現在Sceneを維持する。
+        return false;
+    }
+
+    if (m_currentScene) {
+        // unique_ptrのresetだけに頼らず、Scene固有の終了処理を先に呼ぶ。
+        // DebugUI登録解除やリソース解放は各Sceneのdisposeに集約する。
+        m_currentScene->dispose();
+        m_currentScene.reset();
+    }
+
+    // 新Sceneのinitが終わってから現在Sceneとして採用する。
+    // これにより、初期化前SceneをUpdate/Drawしてしまう事故を避ける。
+    nextScene->init();
+    m_currentScene = std::move(nextScene);
+    m_currentSceneName = sceneName;
+    return true;
+}
+
+void SceneManager::ApplyPendingSceneChange()
+{
+    if (m_pendingSceneName.empty()) {
+        return;
+    }
+
+    const std::string nextSceneName = m_pendingSceneName;
+
+    // 切り替え処理中に同じ予約が再利用されないよう、先に空にする。
+    // ChangeSceneNowに失敗した場合でも、失敗した予約を毎フレーム繰り返さない。
+    m_pendingSceneName.clear();
+    ChangeSceneNow(nextSceneName);
+}
+
+void SceneManager::Init()
+{
+    // ゲーム開始時に前回実行の状態が残らないよう、Scene管理状態を初期化する。
+    m_currentScene.reset();
+    m_currentSceneName.clear();
+    m_pendingSceneName.clear();
+}
+
+void SceneManager::Dispose()
+{
+    // 終了処理中は新しいSceneへ切り替えないため、予約を破棄する。
+    m_pendingSceneName.clear();
+
+    if (m_currentScene) {
+        // disposeは必ず1回だけ呼び、その後unique_ptrを破棄する。
+        m_currentScene->dispose();
+        m_currentScene.reset();
+    }
+
+    m_currentSceneName.clear();
+}
+
+bool SceneManager::SetCurrentScene(const std::string& sceneName)
+{
+    // 即時切り替えを優先するため、保留中のScene切り替え要求は破棄する。
+    m_pendingSceneName.clear();
+    return ChangeSceneNow(sceneName);
+}
+
+void SceneManager::RequestSceneChange(const std::string& sceneName)
+{
+    // Update中にSceneを直接破棄しないため、名前だけ保存する。
+    m_pendingSceneName = sceneName;
+}
+
+void SceneManager::Update(uint64_t deltatime)
+{
+    // 前フレームまでに予約された切り替えを、現在SceneのUpdate前に適用する。
+    ApplyPendingSceneChange();
+
+    if (m_currentScene) {
+        m_currentScene->update(deltatime);
+    }
+
+    // Sceneのupdate中にRequestSceneChangeされた場合は、update後に切り替える。
+    ApplyPendingSceneChange();
+}
+
+void SceneManager::Draw(uint64_t deltatime)
+{
+    // Scene未設定でもクラッシュしないよう、存在確認してから描画する。
+    if (m_currentScene) {
+        m_currentScene->draw(deltatime);
+    }
+}
