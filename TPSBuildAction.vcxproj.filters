@@ -264,6 +264,9 @@
     <ClInclude Include="fpscontrol.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="system\DebugFreeCamera.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="system\AssimpPerse.cpp">
@@ -459,11 +462,3 @@
     </FxCompile>
   </ItemGroup>
 </Project>
-
-
-
-
-
-
-
-
