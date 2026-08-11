@@ -31,6 +31,24 @@
     <Filter Include="ソース ファイル\shader">
       <UniqueIdentifier>{7a0c2358-218f-4645-a4de-6cd0c1c6278c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\Component">
+      <UniqueIdentifier>{1bc66fd4-a740-4906-9157-012f03cf4f54}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Renderer">
+      <UniqueIdentifier>{7fbe647e-2229-4858-beb5-e3d69e15b719}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Debug">
+      <UniqueIdentifier>{dfd489e8-cc35-4fd8-bcbd-4ca5878c69e2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\gameobject\Core">
+      <UniqueIdentifier>{912c7d73-3eb3-4d46-8633-e6c4afd7e960}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Transform">
+      <UniqueIdentifier>{a94126b5-9b63-44b6-8082-dd7a32828b7d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Core">
+      <UniqueIdentifier>{354b099c-61ea-4b8c-bb83-d42238552adc}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="system\AimOrientation.h">
@@ -240,24 +258,6 @@
     <ClInclude Include="scene\CarScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\Component.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
-    <ClInclude Include="gameobject\GameObject.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
-    <ClInclude Include="gameobject\TransformComponent.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
-    <ClInclude Include="gameobject\StaticMeshRenderComponent.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
-    <ClInclude Include="gameobject\GroundRenderComponent.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
-    <ClInclude Include="gameobject\TransformDebugControlComponent.h">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClInclude>
     <ClInclude Include="scene\DevelopmentScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
@@ -266,6 +266,24 @@
     </ClInclude>
     <ClInclude Include="system\DebugFreeCamera.h">
       <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\TransformComponent.h">
+      <Filter>ソース ファイル\Component\Transform</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\StaticMeshRenderComponent.h">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\GroundRenderComponent.h">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\TransformDebugControlComponent.h">
+      <Filter>ソース ファイル\Component\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\GameObject.h">
+      <Filter>ソース ファイル\gameobject\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="gameobject\Component.h">
+      <Filter>ソース ファイル\Component\Core</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -416,26 +434,26 @@
     <ClCompile Include="scene\CarScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\Component.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
-    <ClCompile Include="gameobject\GameObject.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
-    <ClCompile Include="gameobject\TransformComponent.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
-    <ClCompile Include="gameobject\StaticMeshRenderComponent.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
-    <ClCompile Include="gameobject\GroundRenderComponent.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
-    <ClCompile Include="gameobject\TransformDebugControlComponent.cpp">
-      <Filter>ソース ファイル\gameobject</Filter>
-    </ClCompile>
     <ClCompile Include="scene\DevelopmentScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\TransformComponent.cpp">
+      <Filter>ソース ファイル\Component\Transform</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\GroundRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\StaticMeshRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\TransformDebugControlComponent.cpp">
+      <Filter>ソース ファイル\Component\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\GameObject.cpp">
+      <Filter>ソース ファイル\gameobject\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="gameobject\Component.cpp">
+      <Filter>ソース ファイル\Component\Core</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
