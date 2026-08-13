@@ -1,5 +1,5 @@
-﻿#include "SceneBase.h"
-#include "../gameobject/GameObject.h"
+﻿#include "system/Scene/SceneBase.h"
+#include "GameObject/Core/GameObject.h"
 
 #include <algorithm>
 

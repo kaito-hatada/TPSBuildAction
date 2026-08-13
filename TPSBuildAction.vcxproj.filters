@@ -22,7 +22,7 @@
     <Filter Include="ソース ファイル\scene">
       <UniqueIdentifier>{66c695e3-93b0-40e3-9b00-c1d80a7968a0}</UniqueIdentifier>
     </Filter>
-    <Filter Include="ソース ファイル\gameobject">
+    <Filter Include="ソース ファイル\GameObject">
       <UniqueIdentifier>{bea20bd2-e239-40eb-b14e-1888e3ab47d5}</UniqueIdentifier>
     </Filter>
     <Filter Include="ソース ファイル\utility">
@@ -40,7 +40,7 @@
     <Filter Include="ソース ファイル\Component\Debug">
       <UniqueIdentifier>{dfd489e8-cc35-4fd8-bcbd-4ca5878c69e2}</UniqueIdentifier>
     </Filter>
-    <Filter Include="ソース ファイル\gameobject\Core">
+    <Filter Include="ソース ファイル\GameObject\Core">
       <UniqueIdentifier>{912c7d73-3eb3-4d46-8633-e6c4afd7e960}</UniqueIdentifier>
     </Filter>
     <Filter Include="ソース ファイル\Component\Transform">
@@ -186,13 +186,13 @@
     <ClInclude Include="system\renderer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
-    <ClInclude Include="system\SceneClassFactory.h">
+    <ClInclude Include="system\Scene\SceneClassFactory.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
-    <ClInclude Include="system\SceneBase.h">
+    <ClInclude Include="system\Scene\SceneBase.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
-    <ClInclude Include="system\scenemanager.h">
+    <ClInclude Include="system\Scene\scenemanager.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
     <ClInclude Include="system\SphereDrawer.h">
@@ -267,22 +267,22 @@
     <ClInclude Include="system\DebugFreeCamera.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\TransformComponent.h">
+    <ClInclude Include="Component\Transform\TransformComponent.h">
       <Filter>ソース ファイル\Component\Transform</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\StaticMeshRenderComponent.h">
+    <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\GroundRenderComponent.h">
+    <ClInclude Include="Component\Renderer\GroundRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\TransformDebugControlComponent.h">
+    <ClInclude Include="Component\Debug\TransformDebugControlComponent.h">
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\GameObject.h">
-      <Filter>ソース ファイル\gameobject\Core</Filter>
+    <ClInclude Include="GameObject\Core\GameObject.h">
+      <Filter>ソース ファイル\GameObject\Core</Filter>
     </ClInclude>
-    <ClInclude Include="gameobject\Component.h">
+    <ClInclude Include="Component\Core\Component.h">
       <Filter>ソース ファイル\Component\Core</Filter>
     </ClInclude>
   </ItemGroup>
@@ -374,10 +374,10 @@
     <ClCompile Include="system\renderer.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
-    <ClCompile Include="system\SceneBase.cpp">
+    <ClCompile Include="system\Scene\SceneBase.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
-    <ClCompile Include="system\scenemanager.cpp">
+    <ClCompile Include="system\Scene\scenemanager.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\SphereDrawer.cpp">
@@ -437,22 +437,22 @@
     <ClCompile Include="scene\DevelopmentScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\TransformComponent.cpp">
+    <ClCompile Include="Component\Transform\TransformComponent.cpp">
       <Filter>ソース ファイル\Component\Transform</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\GroundRenderComponent.cpp">
+    <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\StaticMeshRenderComponent.cpp">
+    <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\TransformDebugControlComponent.cpp">
+    <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp">
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\GameObject.cpp">
-      <Filter>ソース ファイル\gameobject\Core</Filter>
+    <ClCompile Include="GameObject\Core\GameObject.cpp">
+      <Filter>ソース ファイル\GameObject\Core</Filter>
     </ClCompile>
-    <ClCompile Include="gameobject\Component.cpp">
+    <ClCompile Include="Component\Core\Component.cpp">
       <Filter>ソース ファイル\Component\Core</Filter>
     </ClCompile>
   </ItemGroup>

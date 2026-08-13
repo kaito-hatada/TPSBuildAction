@@ -2,8 +2,8 @@
 
 #include <cstdint>
 #include <memory>
-#include "Component.h"
-#include "../system/commontypes.h"
+#include "Component/Core/Component.h"
+#include "system/commontypes.h"
 
 class Box;
 

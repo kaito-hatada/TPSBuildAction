@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <string>
 #include "../system/commontypes.h"
-#include "../system/SceneClassFactory.h"
-#include "../system/SceneBase.h"
+#include "../system/Scene/SceneClassFactory.h"
+#include "../system/Scene/SceneBase.h"
 #include "../system/C3DShape.h"
 #include "../system/Camera.h"
 #include "../system/CStaticMesh.h"

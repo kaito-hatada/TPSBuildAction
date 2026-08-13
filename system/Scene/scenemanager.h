@@ -2,8 +2,8 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include "IScene.h"
-#include "noncopyable.h"
+#include "system/IScene.h"
+#include "system/noncopyable.h"
 
 class SceneManager : NonCopyable {
     // SceneManagerが所有するSceneは常に1つだけにする。

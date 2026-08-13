@@ -1,5 +1,5 @@
-﻿#include "GameObject.h"
-#include "TransformComponent.h"
+﻿#include "GameObject/Core/GameObject.h"
+#include "Component/Transform/TransformComponent.h"
 
 #include <algorithm>
 #include <cassert>

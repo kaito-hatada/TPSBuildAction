@@ -11,7 +11,7 @@
 #endif
 
 #include    "system/CDirectInput.h"
-#include	"system/scenemanager.h"
+#include	"system/Scene/scenemanager.h"
 #include	"system/CameraManager.h"
 #include	"fpscontrol.h"
 

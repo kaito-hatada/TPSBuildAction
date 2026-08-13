@@ -1,4 +1,4 @@
-﻿#include "TransformComponent.h"
+﻿#include "Component/Transform/TransformComponent.h"
 
 TransformComponent::TransformComponent()
 {

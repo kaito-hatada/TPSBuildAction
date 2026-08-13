@@ -4,18 +4,19 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include "../gameobject/Component.h"
-#include "../gameobject/GameObject.h"
-#include "../gameobject/GroundRenderComponent.h"
-#include "../gameobject/StaticMeshRenderComponent.h"
-#include "../gameobject/TransformDebugControlComponent.h"
-#include "../gameobject/TransformComponent.h"
-#include "../system/CameraManager.h"
-#include "../system/CDirectInput.h"
-#include "../system/CShader.h"
-#include "../system/CStaticMesh.h"
-#include "../system/CStaticMeshRenderer.h"
-#include "../system/MeshManager.h"
+
+#include "Component/Core/Component.h"
+#include "GameObject/Core/GameObject.h"
+#include "Component/Renderer/GroundRenderComponent.h"
+#include "Component/Renderer/StaticMeshRenderComponent.h"
+#include "Component/Debug/TransformDebugControlComponent.h"
+#include "Component/Transform/TransformComponent.h"
+#include "system/CameraManager.h"
+#include "system/CDirectInput.h"
+#include "system/CShader.h"
+#include "system/CStaticMesh.h"
+#include "system/CStaticMeshRenderer.h"
+#include "system/MeshManager.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
 #include "../system/DebugFreeCamera.h"

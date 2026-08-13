@@ -4,7 +4,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-#include "IScene.h"
+#include "system/IScene.h"
 
 class SceneClassFactory {
 public:

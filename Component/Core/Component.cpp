@@ -1,4 +1,4 @@
-﻿#include "Component.h"
+﻿#include "Component/Core/Component.h"
 
 Component::Component(GameObject* owner)
     : m_gameObject(owner)

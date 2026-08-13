@@ -1,5 +1,5 @@
-﻿#include "scenemanager.h"
-#include "SceneClassFactory.h"
+﻿#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneClassFactory.h"
 
 bool SceneManager::ChangeSceneNow(const std::string& sceneName)
 {

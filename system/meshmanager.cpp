@@ -1,4 +1,4 @@
 #include	"meshmanager.h"
-#include	"SceneClassFactory.h"
+#include	"system/Scene/SceneClassFactory.h"
 
 

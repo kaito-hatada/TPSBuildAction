@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#include "Component.h"
-#include "../system/transform.h"
+#include "Component/Core/Component.h"
+#include "system/transform.h"
 
 class TransformComponent final : public Component {
 public:

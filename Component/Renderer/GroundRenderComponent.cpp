@@ -1,7 +1,7 @@
 ﻿#include "GroundRenderComponent.h"
-#include "GameObject.h"
-#include "TransformComponent.h"
-#include "../system/C3DShape.h"
+#include "GameObject/Core/GameObject.h"
+#include "Component/Transform/TransformComponent.h"
+#include "system/C3DShape.h"
 
 GroundRenderComponent::GroundRenderComponent()
 {

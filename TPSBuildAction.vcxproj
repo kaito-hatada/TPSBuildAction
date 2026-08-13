@@ -26,9 +26,9 @@
     <VCProjectVersion>18.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{0F20DA85-BBC9-40F4-9B1F-7F9FC8937EA0}</ProjectGuid>
-    <RootNamespace>My2026042001GM11ひな形VS2026</RootNamespace>
+    <RootNamespace>TPSBuildAction</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
-    <ProjectName>20260523-GM31-車</ProjectName>
+    <ProjectName>TPSBuildAction</ProjectName>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -86,15 +86,15 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir);C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
     <LibraryPath>C:\directxtk\lib\x64\Debug;C:\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">
-    <IncludePath>C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir);C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
     <LibraryPath>C:\directxtk\lib\x64\Debug;C:\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir);C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
     <LibraryPath>C:\directxtk\lib\x64\Debug;C:\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -181,12 +181,12 @@
     <ClInclude Include="main.h" />
     <ClInclude Include="scene\CarScene.h" />
     <ClInclude Include="scene\DevelopmentScene.h" />
-    <ClInclude Include="gameobject\TransformComponent.h" />
-    <ClInclude Include="gameobject\StaticMeshRenderComponent.h" />
-    <ClInclude Include="gameobject\GroundRenderComponent.h" />
-    <ClInclude Include="gameobject\TransformDebugControlComponent.h" />
-    <ClInclude Include="gameobject\GameObject.h" />
-    <ClInclude Include="gameobject\Component.h" />
+    <ClInclude Include="Component\Transform\TransformComponent.h" />
+    <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
+    <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
+    <ClInclude Include="Component\Debug\TransformDebugControlComponent.h" />
+    <ClInclude Include="GameObject\Core\GameObject.h" />
+    <ClInclude Include="Component\Core\Component.h" />
     <ClInclude Include="system\AimOrientation.h" />
     <ClInclude Include="system\AssimpPerse.h" />
     <ClInclude Include="system\BoneCombMatrix.h" />
@@ -243,9 +243,9 @@
     <ClInclude Include="system\noncopyable.h" />
     <ClInclude Include="system\RandomEngine.h" />
     <ClInclude Include="system\renderer.h" />
-    <ClInclude Include="system\SceneClassFactory.h" />
-    <ClInclude Include="system\SceneBase.h" />
-    <ClInclude Include="system\scenemanager.h" />
+    <ClInclude Include="system\Scene\SceneBase.h" />
+    <ClInclude Include="system\Scene\SceneClassFactory.h" />
+    <ClInclude Include="system\Scene\scenemanager.h" />
     <ClInclude Include="system\SphereDrawer.h" />
     <ClInclude Include="system\stb_image.h" />
     <ClInclude Include="system\stb_perlin.h" />
@@ -259,12 +259,12 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="scene\CarScene.cpp" />
     <ClCompile Include="scene\DevelopmentScene.cpp" />
-    <ClCompile Include="gameobject\TransformComponent.cpp" />
-    <ClCompile Include="gameobject\StaticMeshRenderComponent.cpp" />
-    <ClCompile Include="gameobject\GroundRenderComponent.cpp" />
-    <ClCompile Include="gameobject\TransformDebugControlComponent.cpp" />
-    <ClCompile Include="gameobject\GameObject.cpp" />
-    <ClCompile Include="gameobject\Component.cpp" />
+    <ClCompile Include="Component\Transform\TransformComponent.cpp" />
+    <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp" />
+    <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
+    <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp" />
+    <ClCompile Include="GameObject\Core\GameObject.cpp" />
+    <ClCompile Include="Component\Core\Component.cpp" />
     <ClCompile Include="system\AssimpPerse.cpp" />
     <ClCompile Include="system\BoneCombMatrix.cpp" />
     <ClCompile Include="system\BoxDrawer.cpp" />
@@ -321,8 +321,8 @@
     <ClCompile Include="system\LineDrawer.cpp" />
     <ClCompile Include="system\meshmanager.cpp" />
     <ClCompile Include="system\renderer.cpp" />
-    <ClCompile Include="system\SceneBase.cpp" />
-    <ClCompile Include="system\scenemanager.cpp" />
+    <ClCompile Include="system\Scene\SceneBase.cpp" />
+    <ClCompile Include="system\Scene\scenemanager.cpp" />
     <ClCompile Include="system\SphereDrawer.cpp" />
     <ClCompile Include="system\stb.cpp" />
     <ClCompile Include="system\stbperlin.cpp" />

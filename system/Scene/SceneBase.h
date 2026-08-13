@@ -3,8 +3,8 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "IScene.h"
-#include "../gameobject/GameObject.h"
+#include "system/IScene.h"
+#include "GameObject/Core/GameObject.h"
 
 
 class SceneBase : public IScene {

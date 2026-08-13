@@ -4,13 +4,13 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include "../system/BuildConfig.h"
-#include "../system/C3DShape.h"
-#include "../system/SceneBase.h"
-#include "../system/SceneClassFactory.h"
+#include "system/BuildConfig.h"
+#include "system/C3DShape.h"
+#include "system/Scene/SceneBase.h"
+#include "system/Scene/SceneClassFactory.h"
 
 #if GAME_ENABLE_DEBUG_UI
-#include "../system/DebugUI.h"
+#include "system/DebugUI.h"
 #endif
 
 class DevelopmentCounterComponent;

@@ -1,10 +1,10 @@
 ﻿#include "StaticMeshRenderComponent.h"
-#include "GameObject.h"
-#include "TransformComponent.h"
-#include "../system/CShader.h"
-#include "../system/CStaticMeshRenderer.h"
-#include "../system/MeshManager.h"
-#include "../system/renderer.h"
+#include "GameObject/Core/GameObject.h"
+#include "Component/Transform/TransformComponent.h"
+#include "system/CShader.h"
+#include "system/CStaticMeshRenderer.h"
+#include "system/MeshManager.h"
+#include "system/renderer.h"
 
 #include <utility>
 
