@@ -1,4 +1,9 @@
-﻿#include "DevelopmentScene.h"
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "DevelopmentScene.h"
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -6,11 +11,11 @@
 #include <string_view>
 
 #include "Component/Core/Component.h"
-#include "GameObject/Core/GameObject.h"
+#include "GameObject/Player/PlayerFactory.h"
 #include "Component/Renderer/GroundRenderComponent.h"
-#include "Component/Renderer/StaticMeshRenderComponent.h"
-#include "Component/Debug/TransformDebugControlComponent.h"
 #include "Component/Transform/TransformComponent.h"
+#include "GameObject/Core/GameObject.h"
+#include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
 #include "system/CShader.h"
@@ -26,96 +31,160 @@
 #include "../system/DebugUI.h"
 #endif
 
-namespace {
-constexpr float kPi = 3.14159265358979323846f;
+#pragma endregion
 
-float DegreesToRadians(float degrees)
+// -----------------------------
+//  このファイル内だけで使用する定数と補助関数をまとめる。
+// -----------------------------
+#pragma region 内部処理
+
+namespace
 {
-    // ImGuiでは度数法で操作し、TransformComponentへ渡す時だけラジアンへ変換する。
-    return degrees * kPi / 180.0f;
-}
+    constexpr float kPi = 3.14159265358979323846f;
 
-struct DevelopmentModelInfo {
-    std::string filename;
-    std::string textureDirectory;
-};
-
-const DevelopmentModelInfo kDevelopmentModelInfo{
-    "assets/model/testModel/Meshy_AI_Silver_Sentinel_0609045726_texture.fbx",
-    "assets/model/testModel/"
-};
-
-const Vector3 kGroundInitialPosition(0.0f, -2.0f, 0.0f);
-const Vector3 kGroundInitialSize(700.0f, 4.0f, 700.0f);
-const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
-
-const Vector3 kModelInitialPosition(0.0f, 50.0f, -10.0f);
-const Vector3 kModelInitialRotationDegrees(90.0f, 0.0f, 0.0f);
-const Vector3 kModelInitialScale(30.0f, 30.0f, 30.0f);
-
-Vector3 RotationDegreesToRadians(const Vector3& degrees)
-{
-    // TransformComponentはラジアン保持なので、初期値やReset用の度数指定をまとめて変換する。
-    return Vector3(
-        DegreesToRadians(degrees.x),
-        DegreesToRadians(degrees.y),
-        DegreesToRadians(degrees.z));
-}
-
-std::string GetFileName(std::string_view filePath)
-{
-    // MeshManagerのキーはCarSceneと同じくファイル名だけにする。
-    const auto u8name = std::filesystem::path(filePath).filename().u8string();
-    return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
-}
-
-void EnsureShader3D()
-{
-    // 既存の静的モデル描画と同じShader3Dを使う。登録済みなら共有する。
-    if (ShaderManager::Contains("Shader3D")) {
-        return;
+    // -----------------------------
+    //  度数をラジアンへ変換する。
+    // -----------------------------
+    float DegreesToRadians(float degrees)
+    {
+        // ImGuiでは度数法で操作し、TransformComponentへ渡す時だけラジアンへ変換する。
+        return degrees * kPi / 180.0f;
     }
 
-    auto shader = std::make_unique<CShader>();
-    shader->Create(
-        "shader/vertexLightingVS.hlsl",
-        "shader/vertexLightingPS.hlsl"
-    );
-    ShaderManager::Register<CShader>("Shader3D", std::move(shader));
-}
-
-void LoadDevelopmentModelIfNeeded(const DevelopmentModelInfo& modelInfo, std::string& outMeshId)
-{
-    // 指定モデルをMeshManagerへ登録する。登録済みならIDだけ返して共有する。
-    outMeshId = GetFileName(modelInfo.filename);
-
-    if (MeshManager::ContainsRenderer(outMeshId)) {
-        return;
+    // -----------------------------
+    //  ラジアンを度数へ変換する。
+    // -----------------------------
+    float RadiansToDegrees(float radians)
+    {
+        // TransformComponentの内部値はラジアンなので、ImGui表示用に度数へ変換する。
+        return radians * 180.0f / kPi;
     }
 
-    auto mesh = std::make_unique<CStaticMesh>();
-    mesh->Load(modelInfo.filename, modelInfo.textureDirectory);
+    struct DevelopmentModelInfo
+    {
+        std::string filename;
+        std::string textureDirectory;
+    };
 
-    auto meshRenderer = std::make_unique<CStaticMeshRenderer>();
-    meshRenderer->Init(*mesh);
+    const DevelopmentModelInfo kDevelopmentModelInfo{
+        "assets/model/testModel/Meshy_AI_Silver_Sentinel_0609045726_texture.fbx",
+        "assets/model/testModel/"
+    };
 
-    MeshManager::RegisterMesh<CStaticMesh>(outMeshId, std::move(mesh));
-    MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(outMeshId, std::move(meshRenderer));
+    const Vector3 kGroundInitialPosition(0.0f, -2.0f, 0.0f);
+    const Vector3 kGroundInitialSize(700.0f, 4.0f, 700.0f);
+    const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
+
+    constexpr float kPlayerFootOffset = 34.0f;
+    const Vector3 kPlayerInitialPosition(0.0f, kPlayerFootOffset, 80.0f);
+    const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
+    const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
+    constexpr float kPlayerMoveSpeed = 180.0f;
+
+    // -----------------------------
+    //  ファイルパスからファイル名だけを取得する。
+    // -----------------------------
+    std::string GetFileName(std::string_view filePath)
+    {
+        // MeshManagerのキーはCarSceneと同じくファイル名だけにする。
+        const auto u8name = std::filesystem::path(filePath).filename().u8string();
+        return { reinterpret_cast<const char*>(u8name.data()), u8name.size() };
+    }
+
+    // -----------------------------
+    //  3D描画用Shaderを準備する。
+    // -----------------------------
+    void EnsureShader3D()
+    {
+        // 既存の静的モデル描画と同じShader3Dを使う。登録済みなら共有する。
+        if (ShaderManager::Contains("Shader3D")) {
+            return;
+        }
+
+        auto shader = std::make_unique<CShader>();
+        shader->Create(
+            "shader/vertexLightingVS.hlsl",
+            "shader/vertexLightingPS.hlsl"
+        );
+        ShaderManager::Register<CShader>("Shader3D", std::move(shader));
+    }
+
+    // -----------------------------
+    //  開発確認用モデルを必要な時だけ読み込む。
+    // -----------------------------
+    void LoadDevelopmentModelIfNeeded(const DevelopmentModelInfo& modelInfo, std::string& outMeshId)
+    {
+        // 指定モデルをMeshManagerへ登録する。登録済みならIDだけ返して共有する。
+        outMeshId = GetFileName(modelInfo.filename);
+
+        if (MeshManager::ContainsRenderer(outMeshId)) {
+            return;
+        }
+
+        auto mesh = std::make_unique<CStaticMesh>();
+        mesh->Load(modelInfo.filename, modelInfo.textureDirectory);
+
+        auto meshRenderer = std::make_unique<CStaticMeshRenderer>();
+        meshRenderer->Init(*mesh);
+
+        MeshManager::RegisterMesh<CStaticMesh>(outMeshId, std::move(mesh));
+        MeshManager::RegisterMeshRenderer<CStaticMeshRenderer>(outMeshId, std::move(meshRenderer));
+    }
 }
-}
 
-class DevelopmentCounterComponent final : public Component {
+#pragma endregion
+
+// -----------------------------
+//  DevelopmentScene内で使う検証用Componentをまとめる。
+// -----------------------------
+#pragma region 検証用Component
+
+class DevelopmentCounterComponent final : public Component
+{
 public:
+
+// -----------------------------
+//  コンストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region コンストラクタ
+
     DevelopmentCounterComponent() = default;
+
+#pragma endregion
+
+// -----------------------------
+//  デストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region デストラクタ
+
     ~DevelopmentCounterComponent() override = default;
 
-    // Updateが何回呼ばれたかをDebugUIで確認する。
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+    // -----------------------------
+    //  Updateが何回呼ばれたかを取得する。
+    // -----------------------------
     std::size_t GetUpdateCount() const { return m_updateCount; }
 
-    // Drawが何回呼ばれたかをDebugUIで確認する。
+    // -----------------------------
+    //  Drawが何回呼ばれたかを取得する。
+    // -----------------------------
     std::size_t GetDrawCount() const { return m_drawCount; }
 
+#pragma endregion
+
 protected:
+
+// -----------------------------
+//  Component基底クラスからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
     void OnInitialize() override
     {
         // ComponentのInitializeがGameObject生成時に呼ばれるか確認するための印を付ける。
@@ -143,13 +212,28 @@ protected:
         m_wasShutdown = true;
     }
 
+#pragma endregion
+
 private:
+
+// -----------------------------
+//  クラスが保持するメンバー変数をまとめる。
+// -----------------------------
+#pragma region メンバー変数
+
     std::size_t m_updateCount = 0;
     std::size_t m_drawCount = 0;
     bool m_wasInitialized = false;
     bool m_wasShutdown = false;
+
+#pragma endregion
 };
 
+#pragma endregion
+
+// -----------------------------
+//  DevelopmentSceneの初期化入口。
+// -----------------------------
 void DevelopmentScene::OnInit()
 {
     // SceneBaseのCreateGameObject経由で、最小のGameObjectを生成する。
@@ -178,7 +262,7 @@ void DevelopmentScene::OnInit()
         m_destroyObject->Destroy();
     }
 
-    // 指定モデルと地面をGameObject/Component経由で生成する。
+    // Playerと地面をGameObject/Component経由で生成する。
     InitializeVisualObjects();
 
     // 指定FBXモデルを見やすい位置から見るため、少し高めの通常カメラを登録する。
@@ -186,18 +270,27 @@ void DevelopmentScene::OnInit()
         developmentCamera->SetPosition(Vector3(0.0f, 120.0f, -350.0f));
         developmentCamera->SetLookat(Vector3(0.0f, 70.0f, 0.0f));
         developmentCamera->SetUP(Vector3(0.0f, 1.0f, 0.0f));
-        CameraManager::SetActiveCamera("DevelopmentCamera");
+    }
+
+    auto tpsCamera = std::make_unique<TPSCamera>();
+    m_tpsCamera = tpsCamera.get();
+    if (CameraManager::RegisterCamera("TPSCamera", std::move(tpsCamera)) && m_playerObject) {
+        m_tpsCamera->SetTarget(&m_playerObject->GetTransform());
+        m_tpsCamera->SetDistance(150.0f);
+        m_tpsCamera->SetTargetOffset(Vector3(0.0f, 45.0f, 0.0f));
+        CameraManager::SetActiveCamera("TPSCamera");
     }
 
 #if GAME_ENABLE_DEBUG_CAMERA
-    // Debug/Developでは自由移動カメラも登録し、F1で通常カメラと切り替えられるようにする。
+    // Debug/Developでは自由移動カメラも登録し、F1でTPSカメラと切り替えられるようにする。
     CameraManager::RegisterCamera("DebugFreeCamera", std::make_unique<DebugFreeCamera>());
-    CameraManager::SetActiveCamera("DevelopmentCamera");
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("DebugFreeCamera");
 #endif
 
     m_hasActiveCamera = (CameraManager::GetActiveCamera() != nullptr);
     m_canFindDevelopmentCamera = CameraManager::ContainsCamera("DevelopmentCamera");
+    m_canFindTPSCamera = CameraManager::ContainsCamera("TPSCamera");
+    m_isTPSCameraActive = CameraManager::IsActiveCamera("TPSCamera");
 
 #if GAME_ENABLE_DEBUG_UI
     // Debug/DevelopではGameObject基盤の状態をImGuiで確認できるようにする。
@@ -208,16 +301,90 @@ void DevelopmentScene::OnInit()
 #endif
 }
 
+// -----------------------------
+//  Init処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Init
+
+// -----------------------------
+//  表示確認用のObjectを初期化する。
+// -----------------------------
+void DevelopmentScene::InitializeVisualObjects()
+{
+    // 画面に必要なShaderと指定FBXモデルを準備してから、表示用GameObjectを生成する。
+    EnsureShader3D();
+    LoadDevelopmentModelIfNeeded(kDevelopmentModelInfo, m_modelMeshId);
+    CreateDevelopmentGroundObject();
+    CreatePlayerObject();
+
+    // RGB軸を作る。原点に置いておくとカメラ移動と向きが分かりやすい。
+    m_axisSegments[0] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(150.0f, 0.0f, 0.0f));
+    m_axisSegments[1] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(0.0f, 150.0f, 0.0f));
+    m_axisSegments[2] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(0.0f, 0.0f, 150.0f));
+
+    m_visualObjectsReady = m_canCreatePlayer && m_canRenderGroundComponent;
+}
+
+// -----------------------------
+//  開発用の地面Objectを作成する。
+// -----------------------------
+void DevelopmentScene::CreateDevelopmentGroundObject()
+{
+    // 地面をGameObjectとして生成し、GroundRenderComponentへ描画に必要な初期値を渡す。
+    m_groundObject = CreateGameObject("Ground");
+    if (!m_groundObject) {
+        return;
+    }
+
+    m_groundObject->GetTransform().SetPosition(kGroundInitialPosition);
+    m_groundRenderComponent = m_groundObject->AddComponent<GroundRenderComponent>();
+    if (!m_groundRenderComponent) {
+        return;
+    }
+
+    m_groundRenderComponent->SetSize(kGroundInitialSize);
+    m_groundRenderComponent->SetColor(kGroundInitialColor);
+    m_canRenderGroundComponent = true;
+}
+
+// -----------------------------
+//  Player用GameObjectを作成する。
+// -----------------------------
+void DevelopmentScene::CreatePlayerObject()
+{
+    // Sceneは配置情報だけを決め、Playerに必要なComponent構成はPlayerFactoryへ任せる。
+    PlayerCreateDesc desc;
+    desc.meshId = m_modelMeshId;
+    desc.position = kPlayerInitialPosition;
+    desc.rotationDegrees = kPlayerInitialRotationDegrees;
+    desc.scale = kPlayerInitialScale;
+    desc.moveSpeed = kPlayerMoveSpeed;
+    desc.controlCameraName = "TPSCamera";
+
+    const PlayerCreateResult result = PlayerFactory::Create(*this, desc);
+    m_playerObject = result.gameObject;
+    m_playerRenderComponent = result.renderComponent;
+    m_playerControllerComponent = result.controllerComponent;
+    m_playerTransformDebugComponent = result.transformDebugComponent;
+    m_canCreatePlayer = result.IsValid();
+}
+
+#pragma endregion
+
+// -----------------------------
+//  DevelopmentSceneの更新入口。
+// -----------------------------
 void DevelopmentScene::OnUpdate(uint64_t deltatime)
 {
 #if GAME_ENABLE_DEBUG_CAMERA
-    // F1で通常カメラとDebugFreeCameraを切り替える。
+    // F1でTPSカメラとDebugFreeCameraを切り替える。
     if (CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_F1)) {
         const bool debugCameraActive = CameraManager::IsActiveCamera("DebugFreeCamera");
-        CameraManager::SetActiveCamera(debugCameraActive ? "DevelopmentCamera" : "DebugFreeCamera");
+        CameraManager::SetActiveCamera(debugCameraActive ? "TPSCamera" : "DebugFreeCamera");
     }
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("DebugFreeCamera");
 #endif
+    m_isTPSCameraActive = CameraManager::IsActiveCamera("TPSCamera");
 
     // Active CameraだけをCameraManager経由で更新する。
     CameraManager::Update(deltatime);
@@ -238,6 +405,9 @@ void DevelopmentScene::OnUpdate(uint64_t deltatime)
     }
 }
 
+// -----------------------------
+//  DevelopmentSceneの描画入口。
+// -----------------------------
 void DevelopmentScene::OnDraw(uint64_t deltatime)
 {
     // Active CameraのView/ProjectionをRendererへ反映する。
@@ -249,114 +419,14 @@ void DevelopmentScene::OnDraw(uint64_t deltatime)
     (void)deltatime;
 }
 
-void DevelopmentScene::OnDispose()
-{
-#if GAME_ENABLE_DEBUG_UI
-    // Scene破棄後にDebugUIが古いthisを呼ばないよう、登録したコールバックを解除する。
-    if (m_debugCallbackId != 0) {
-        DebugUI::RemoveDebugFunction(m_debugCallbackId);
-        m_debugCallbackId = 0;
-    }
+// -----------------------------
+//  Draw処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Draw
 
-#endif
-
-#if GAME_ENABLE_DEBUG_CAMERA
-    // Debug/Develop専用CameraもScene終了時に解除する。
-    CameraManager::RemoveCamera("DebugFreeCamera");
-#endif
-
-    // Sceneで登録したCameraを解除し、次のSceneへ検証用Cameraを残さない。
-    CameraManager::RemoveCamera("DevelopmentCamera");
-
-    // MeshManagerのリソースはプロジェクト共通管理なので、Scene終了時は参照IDだけを消す。
-    m_modelMeshId.clear();
-    m_axisSegments = {};
-    m_visualObjectsReady = false;
-
-    // GameObjectの所有権はSceneBaseにあるため、ここでは非所有ポインタを無効化するだけにする。
-    m_sampleObject = nullptr;
-    m_inactiveObject = nullptr;
-    m_destroyObject = nullptr;
-    m_sampleCounter = nullptr;
-    m_inactiveCounter = nullptr;
-    m_groundObject = nullptr;
-    m_modelObject = nullptr;
-    m_groundRenderComponent = nullptr;
-    m_modelRenderComponent = nullptr;
-    m_modelTransformDebugComponent = nullptr;
-    m_canRenderStaticMeshComponent = false;
-    m_canRenderGroundComponent = false;
-}
-
-void DevelopmentScene::InitializeVisualObjects()
-{
-    // 画面に必要なShaderと指定FBXモデルを準備してから、表示用GameObjectを生成する。
-    EnsureShader3D();
-    LoadDevelopmentModelIfNeeded(kDevelopmentModelInfo, m_modelMeshId);
-    CreateDevelopmentGroundObject();
-    CreateDevelopmentModelObject();
-
-    // RGB軸を作る。原点に置いておくとカメラ移動と向きが分かりやすい。
-    m_axisSegments[0] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(150.0f, 0.0f, 0.0f));
-    m_axisSegments[1] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(0.0f, 150.0f, 0.0f));
-    m_axisSegments[2] = std::make_unique<Segment>(Vector3(0.0f, 0.0f, 0.0f), Vector3(0.0f, 0.0f, 150.0f));
-
-    m_visualObjectsReady = m_canRenderStaticMeshComponent && m_canRenderGroundComponent;
-}
-
-void DevelopmentScene::CreateDevelopmentGroundObject()
-{
-    // 地面をGameObjectとして生成し、GroundRenderComponentへ描画に必要な初期値を渡す。
-    m_groundObject = CreateGameObject("Ground");
-    if (!m_groundObject) {
-        return;
-    }
-
-    m_groundObject->GetTransform().SetPosition(kGroundInitialPosition);
-    m_groundRenderComponent = m_groundObject->AddComponent<GroundRenderComponent>();
-    if (!m_groundRenderComponent) {
-        return;
-    }
-
-    m_groundRenderComponent->SetSize(kGroundInitialSize);
-    m_groundRenderComponent->SetColor(kGroundInitialColor);
-    m_canRenderGroundComponent = true;
-}
-
-void DevelopmentScene::CreateDevelopmentModelObject()
-{
-    // 指定FBXモデルをGameObjectとして生成し、StaticMeshRenderComponentで描画できる状態にする。
-    m_modelObject = CreateGameObject("SilverSentinelModel");
-    if (!m_modelObject || m_modelMeshId.empty()) {
-        return;
-    }
-
-    ResetModelTransformToInitialValue();
-
-    m_modelRenderComponent = m_modelObject->AddComponent<StaticMeshRenderComponent>(m_modelMeshId);
-    m_canRenderStaticMeshComponent = (m_modelRenderComponent != nullptr)
-        && m_modelRenderComponent->HasRenderer();
-
-    m_modelTransformDebugComponent = m_modelObject->AddComponent<TransformDebugControlComponent>(
-        "Model Transform",
-        kModelInitialPosition,
-        RotationDegreesToRadians(kModelInitialRotationDegrees),
-        kModelInitialScale);
-}
-
-void DevelopmentScene::ResetModelTransformToInitialValue()
-{
-    // モデルの初期Transformを一箇所から反映し、生成時とImGuiのReset結果を一致させる。
-    if (!m_modelObject) {
-        return;
-    }
-
-    TransformComponent& transform = m_modelObject->GetTransform();
-    transform.SetPosition(kModelInitialPosition);
-    transform.SetRotation(RotationDegreesToRadians(kModelInitialRotationDegrees));
-    transform.SetScale(kModelInitialScale);
-}
-
+// -----------------------------
+//  ワールド軸を描画する。
+// -----------------------------
 void DevelopmentScene::DrawWorldAxis()
 {
     // 原点から伸びるRGB軸を描画し、カメラの向きと移動量を見やすくする。
@@ -379,52 +449,155 @@ void DevelopmentScene::DrawWorldAxis()
 }
 
 #if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  DevelopmentScene用DebugUIを描画する。
+// -----------------------------
 void DevelopmentScene::DrawDebugWindow()
 {
     // 最小構成のGameObject/Component状態を画面上で確認できるようにする。
-    ImGui::Begin("Development Scene");
-    ImGui::Text("Minimal GameObject / Component scene");
+    ImGui::Begin("\xE9\x96\x8B\xE7\x99\xBA\xE3\x82\xB7\xE3\x83\xBC\xE3\x83\xB3");
+    ImGui::Text("GameObject / Component \xE6\xA4\x9C\xE8\xA8\xBC");
     ImGui::Separator();
-    ImGui::Text("GameObject Count: %d", static_cast<int>(GetGameObjectCount()));
-    ImGui::Text("Elapsed Time: %llu", static_cast<unsigned long long>(m_elapsedTime));
-    ImGui::Text("Transform exists: %s", m_hasTransform ? "OK" : "NG");
-    ImGui::Text("Add/Get Component: %s", m_canAddAndGetComponent ? "OK" : "NG");
-    ImGui::Text("Destroy deferred remove: %s", m_destroyRemoved ? "OK" : "WAIT");
-    ImGui::Text("Inactive blocks Update/Draw: %s", m_inactiveStayedStopped ? "OK" : "NG");
+    ImGui::Text("GameObject\xE6\x95\xB0: %d", static_cast<int>(GetGameObjectCount()));
+    ImGui::Text("\xE7\xB5\x8C\xE9\x81\x8E\xE6\x99\x82\xE9\x96\x93: %llu", static_cast<unsigned long long>(m_elapsedTime));
+    ImGui::Text("Transform\xE7\xA2\xBA\xE8\xAA\x8D: %s", m_hasTransform ? "OK" : "NG");
+    ImGui::Text("Component\xE8\xBF\xBD\xE5\x8A\xA0/\xE5\x8F\x96\xE5\xBE\x97: %s", m_canAddAndGetComponent ? "OK" : "NG");
+    ImGui::Text("Destroy\xE9\x81\x85\xE5\xBB\xB6\xE5\x89\x8A\xE9\x99\xA4: %s", m_destroyRemoved ? "OK" : "\xE5\xBE\x85\xE6\xA9\x9F\xE4\xB8\xAD");
+    ImGui::Text("Inactive\xE6\x9B\xB4\xE6\x96\xB0\xE5\x81\x9C\xE6\xAD\xA2: %s", m_inactiveStayedStopped ? "OK" : "NG");
 
     ImGui::Separator();
-    ImGui::Text("Visual Objects: %s", m_visualObjectsReady ? "OK" : "NG");
-    ImGui::Text("Model Component: %s", m_canRenderStaticMeshComponent ? "OK" : "NG");
-    ImGui::Text("Ground Component: %s", m_canRenderGroundComponent ? "OK" : "NG");
-    ImGui::Text("Model Mesh: %s", m_modelMeshId.c_str());
+    ImGui::Text("\xE8\xA1\xA8\xE7\xA4\xBA\xE3\x82\xAA\xE3\x83\x96\xE3\x82\xB8\xE3\x82\xA7\xE3\x82\xAF\xE3\x83\x88: %s", m_visualObjectsReady ? "OK" : "NG");
+    ImGui::Text("\xE5\x9C\xB0\xE9\x9D\xA2" "Component: %s", m_canRenderGroundComponent ? "OK" : "NG");
+    ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x82\xA4\xE3\x83\xA4\xE3\x83\xBC: %s", m_canCreatePlayer ? "OK" : "NG");
+    ImGui::Text("\xE3\x83\xA2\xE3\x83\x87\xE3\x83\xAB: %s", m_modelMeshId.c_str());
 
     ImGui::Separator();
-    ImGui::Text("Camera Count: %d", static_cast<int>(CameraManager::GetCameraCount()));
-    ImGui::Text("Active Camera: %s", CameraManager::GetActiveCameraName().c_str());
-    ImGui::Text("Has Active Camera: %s", m_hasActiveCamera ? "OK" : "NG");
-    ImGui::Text("Find DevelopmentCamera: %s", m_canFindDevelopmentCamera ? "OK" : "NG");
+    ImGui::Text("Camera\xE6\x95\xB0: %d", static_cast<int>(CameraManager::GetCameraCount()));
+    ImGui::Text("\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD" "Camera: %s", CameraManager::GetActiveCameraName().c_str());
+    ImGui::Text("Active Camera\xE7\xA2\xBA\xE8\xAA\x8D: %s", m_hasActiveCamera ? "OK" : "NG");
+    ImGui::Text("DevelopmentCamera\xE7\xA2\xBA\xE8\xAA\x8D: %s", m_canFindDevelopmentCamera ? "OK" : "NG");
+    ImGui::Text("TPSCamera\xE7\xA2\xBA\xE8\xAA\x8D: %s", m_canFindTPSCamera ? "OK" : "NG");
+    ImGui::Text("TPSCamera\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD: %s", m_isTPSCameraActive ? "ON" : "OFF");
 #if GAME_ENABLE_DEBUG_CAMERA
-    ImGui::Text("Debug Free Camera Active: %s", m_isDebugFreeCameraActive ? "ON" : "OFF");
+    ImGui::Text("DebugFreeCamera\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD: %s", m_isDebugFreeCameraActive ? "ON" : "OFF");
 #endif
 
     const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
     const Vector3 cameraLookat = CameraManager::GetActiveCameraLookat();
-    ImGui::Text("Camera Position: %.1f, %.1f, %.1f", cameraPosition.x, cameraPosition.y, cameraPosition.z);
-    ImGui::Text("Camera Lookat: %.1f, %.1f, %.1f", cameraLookat.x, cameraLookat.y, cameraLookat.z);
+    ImGui::Text("Camera\xE4\xBD\x8D\xE7\xBD\xAE: %.1f, %.1f, %.1f", cameraPosition.x, cameraPosition.y, cameraPosition.z);
+    ImGui::Text("Camera\xE6\xB3\xA8\xE8\xA6\x96\xE7\x82\xB9: %.1f, %.1f, %.1f", cameraLookat.x, cameraLookat.y, cameraLookat.z);
+
+    DrawPlayerTransformControls();
 
     if (m_sampleCounter) {
         ImGui::Separator();
-        ImGui::Text("Sample Update Count: %d", static_cast<int>(m_sampleCounter->GetUpdateCount()));
-        ImGui::Text("Sample Draw Count: %d", static_cast<int>(m_sampleCounter->GetDrawCount()));
+        ImGui::Text("Sample Update\xE5\x9B\x9E\xE6\x95\xB0: %d", static_cast<int>(m_sampleCounter->GetUpdateCount()));
+        ImGui::Text("Sample Draw\xE5\x9B\x9E\xE6\x95\xB0: %d", static_cast<int>(m_sampleCounter->GetDrawCount()));
     }
 
     ImGui::End();
 }
 
+// -----------------------------
+//  PlayerのTransform操作UIを描画する。
+// -----------------------------
+void DevelopmentScene::DrawPlayerTransformControls()
+{
+    // DevelopmentSceneのメインDebugUIから、PlayerのPRSを直接編集できるようにする。
+    if (!m_playerObject) {
+        return;
+    }
+
+    TransformComponent& transform = m_playerObject->GetTransform();
+    Vector3 position = transform.GetPosition();
+    Vector3 rotation = transform.GetRotation();
+    Vector3 scale = transform.GetScale();
+
+    float positionValues[3] = { position.x, position.y, position.z };
+    float rotationValues[3] = {
+        RadiansToDegrees(rotation.x),
+        RadiansToDegrees(rotation.y),
+        RadiansToDegrees(rotation.z)
+    };
+    float scaleValues[3] = { scale.x, scale.y, scale.z };
+
+    ImGui::Separator();
+    ImGui::Text("Player PRS");
+
+    if (ImGui::DragFloat3("Pos##PlayerPRS", positionValues, 1.0f, -1000.0f, 1000.0f)) {
+        // 画面上で変更された位置を、そのままPlayerのTransformへ反映する。
+        transform.SetPosition(Vector3(positionValues[0], positionValues[1], positionValues[2]));
+    }
+
+    if (ImGui::DragFloat3("Rot##PlayerPRS", rotationValues, 1.0f, -360.0f, 360.0f)) {
+        // 表示は度数、内部保存はラジアンに統一する。
+        transform.SetRotation(Vector3(
+            DegreesToRadians(rotationValues[0]),
+            DegreesToRadians(rotationValues[1]),
+            DegreesToRadians(rotationValues[2])));
+    }
+
+    if (ImGui::DragFloat3("Sca##PlayerPRS", scaleValues, 0.1f, 0.01f, 100.0f)) {
+        // 0にするとモデルが見えなくなるため、ImGui側で下限を付ける。
+        transform.SetScale(Vector3(scaleValues[0], scaleValues[1], scaleValues[2]));
+    }
+
+    if (ImGui::Button("Reset##PlayerPRS")) {
+        // Playerを見失った時に、フェーズ1の初期PRSへ戻せるようにする。
+        transform.SetPosition(kPlayerInitialPosition);
+        transform.SetRotation(Vector3(
+            DegreesToRadians(kPlayerInitialRotationDegrees.x),
+            DegreesToRadians(kPlayerInitialRotationDegrees.y),
+            DegreesToRadians(kPlayerInitialRotationDegrees.z)));
+        transform.SetScale(kPlayerInitialScale);
+    }
+}
 #endif
 
+#pragma endregion
 
+// -----------------------------
+//  DevelopmentSceneの終了入口。
+// -----------------------------
+void DevelopmentScene::OnDispose()
+{
+#if GAME_ENABLE_DEBUG_UI
+    // Scene破棄後にDebugUIが古いthisを呼ばないよう、登録したコールバックを解除する。
+    if (m_debugCallbackId != 0) {
+        DebugUI::RemoveDebugFunction(m_debugCallbackId);
+        m_debugCallbackId = 0;
+    }
 
+#endif
 
+#if GAME_ENABLE_DEBUG_CAMERA
+    // Debug/Develop専用CameraもScene終了時に解除する。
+    CameraManager::RemoveCamera("DebugFreeCamera");
+#endif
 
+    // Sceneで登録したCameraを解除し、次のSceneへ検証用Cameraを残さない。
+    CameraManager::RemoveCamera("TPSCamera");
+    CameraManager::RemoveCamera("DevelopmentCamera");
+    m_tpsCamera = nullptr;
+
+    // MeshManagerのリソースはプロジェクト共通管理なので、Scene終了時は参照IDだけを消す。
+    m_modelMeshId.clear();
+    m_axisSegments = {};
+    m_visualObjectsReady = false;
+
+    // GameObjectの所有権はSceneBaseにあるため、ここでは非所有ポインタを無効化するだけにする。
+    m_sampleObject = nullptr;
+    m_inactiveObject = nullptr;
+    m_destroyObject = nullptr;
+    m_sampleCounter = nullptr;
+    m_inactiveCounter = nullptr;
+    m_groundObject = nullptr;
+    m_playerObject = nullptr;
+    m_groundRenderComponent = nullptr;
+    m_playerRenderComponent = nullptr;
+    m_playerControllerComponent = nullptr;
+    m_playerTransformDebugComponent = nullptr;
+    m_canRenderGroundComponent = false;
+    m_canCreatePlayer = false;
+}
 

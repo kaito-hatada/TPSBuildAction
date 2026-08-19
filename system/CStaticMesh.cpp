@@ -76,6 +76,7 @@ void CStaticMesh::Load(std::string filename, std::string texturedirectory)
 	}
 
 	// マテリアルデータ作成(表示のための)
+	int materialidx = 0;
 	for (const auto& m : materials)
 	{
 		MATERIAL material{};
@@ -84,7 +85,13 @@ void CStaticMesh::Load(std::string filename, std::string texturedirectory)
 		material.Specular = Color(m.Specular.r, m.Specular.g, m.Specular.b, m.Specular.a);
 		material.Emission = Color(m.Emission.r, m.Emission.g, m.Emission.b, m.Emission.a);
 		material.Shiness = m.Shiness;
-		if (m.diffusetexturename.empty())
+
+		// テクスチャ名があっても、実ファイルの読み込みに失敗していたらテクスチャなしで描画する。
+		const bool hasLoadedDiffuseTexture =
+			materialidx < static_cast<int>(m_diffusetextures.size())
+			&& m_diffusetextures[materialidx] != nullptr;
+
+		if (m.diffusetexturename.empty() || !hasLoadedDiffuseTexture)
 		{
 			material.TextureEnable = FALSE;
 			m_diffusetexturenames.emplace_back("");
@@ -96,5 +103,6 @@ void CStaticMesh::Load(std::string filename, std::string texturedirectory)
 		}
 
 		m_materials.emplace_back(material);
+		materialidx++;
 	}
 }

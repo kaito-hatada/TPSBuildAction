@@ -2,6 +2,7 @@
 #include	<iostream>
 #include	<unordered_map>
 #include	<cassert>
+#include	<filesystem>
 #include	"CTexture.h"
 #include	"AssimpPerse.h"
 #include	"CTreeNode.h"
@@ -26,6 +27,45 @@ namespace myAssimp{
 	std::vector<std::vector<BONE>>	g_BonesPerMeshes;			// メッシュ単位でボーン情報を集めたもの
 
 	CTreeNode<std::string>	g_AssimpNodeNameTree;				// assimpノード名ツリー
+	std::string ResolveDiffuseTexturePath(const std::string& texturedirectory, const std::string& texpath)
+	{
+		namespace fs = std::filesystem;
+
+		const fs::path textureBasePath = fs::path(texturedirectory);
+		const fs::path requestedTexturePath = fs::path(texpath);
+		const fs::path exactPath = textureBasePath / requestedTexturePath;
+
+		// FBXに書かれているパスで見つかる場合は、そのテクスチャをそのまま使う。
+		if (fs::exists(exactPath)) {
+			return exactPath.string();
+		}
+
+		// BlenderのFBX出力では参照名と実ファイル名がずれることがあるため、参照先フォルダ内の画像を探す。
+		const fs::path searchDirectory = textureBasePath / requestedTexturePath.parent_path();
+		if (!fs::exists(searchDirectory) || !fs::is_directory(searchDirectory)) {
+			return exactPath.string();
+		}
+
+		std::vector<fs::path> imagePaths{};
+		for (const auto& entry : fs::directory_iterator(searchDirectory)) {
+			if (!entry.is_regular_file()) {
+				continue;
+			}
+
+			const std::string extension = entry.path().extension().string();
+			if (extension == ".png" || extension == ".jpg" || extension == ".jpeg") {
+				imagePaths.emplace_back(entry.path());
+			}
+		}
+
+		// 候補が1枚だけなら、FBXの参照名が違っていてもその画像をテクスチャとして扱う。
+		if (imagePaths.size() == 1) {
+			return imagePaths[0].string();
+		}
+
+		return exactPath.string();
+	}
+
 
 	// ノード名ツリーを生成する
 	void CreateNodeTree(aiNode* node, CTreeNode<std::string>* ptree) {
@@ -293,7 +333,7 @@ namespace myAssimp{
 						std::unique_ptr<CTexture>	texture;
 						texture = std::make_unique<CTexture>();
 
-						std::string texname = texturedirectory + "/" + texpath;
+						std::string texname = ResolveDiffuseTexturePath(texturedirectory, texpath);
 
 						bool sts=texture->Load(texname);
 						if (sts) {

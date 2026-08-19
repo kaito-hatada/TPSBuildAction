@@ -1,26 +1,77 @@
 ﻿#pragma once
 
+// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
 #include "Component/Core/Component.h"
+
+#pragma endregion
+
+// -----------------------------
+//  クラスの前方宣言をまとめる。
+// -----------------------------
+#pragma region 前方宣言
 
 class TransformComponent;
 
-class GameObject final {
+#pragma endregion
+
+class GameObject final
+{
 public:
+
+// -----------------------------
+//  型定義をまとめる。
+// -----------------------------
+#pragma region 型定義
+
     using GameObjectId = uint64_t;
 
+#pragma endregion
+
+// -----------------------------
+//  コンストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region コンストラクタ
+
     GameObject(std::string name, GameObjectId id);
+
+#pragma endregion
+
+// -----------------------------
+//  デストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region デストラクタ
+
     ~GameObject();
+
+#pragma endregion
+
+// -----------------------------
+//  コピーとムーブの制御をまとめる。
+// -----------------------------
+#pragma region コピー制御
 
     GameObject(const GameObject&) = delete;
     GameObject& operator=(const GameObject&) = delete;
     GameObject(GameObject&&) noexcept = default;
     GameObject& operator=(GameObject&&) noexcept = default;
+
+#pragma endregion
+
+// -----------------------------
+//  GameObjectの基本処理をまとめる。
+// -----------------------------
+#pragma region 基本処理
 
     void Initialize();
     void Update(uint64_t deltatime);
@@ -28,10 +79,17 @@ public:
     void Shutdown();
 
     void Destroy();
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
     bool IsDestroyRequested() const { return m_destroyRequested; }
 
     bool IsActive() const { return m_active; }
-    void SetActive(bool active) { m_active = active; }
 
     GameObjectId GetId() const { return m_id; }
     const std::string& GetName() const { return m_name; }
@@ -40,6 +98,22 @@ public:
     const TransformComponent& GetTransform() const { return *m_transform; }
 
     std::size_t GetComponentCount() const { return m_components.size(); }
+
+#pragma endregion
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+    void SetActive(bool active) { m_active = active; }
+
+#pragma endregion
+
+// -----------------------------
+//  Componentを追加・取得する関数をまとめる。
+// -----------------------------
+#pragma region Component処理
 
     template<class T, class... Args>
     T* AddComponent(Args&&... args)
@@ -100,8 +174,23 @@ public:
         return GetComponent<T>() != nullptr;
     }
 
+#pragma endregion
+
 private:
+
+// -----------------------------
+//  Component管理の内部処理をまとめる。
+// -----------------------------
+#pragma region 内部処理
+
     void AddComponentInternal(std::unique_ptr<Component> component);
+
+#pragma endregion
+
+// -----------------------------
+//  クラスが保持するメンバー変数をまとめる。
+// -----------------------------
+#pragma region メンバー変数
 
     // SceneBaseが発行する一意ID。名前が重複しても内部識別できるようにする。
     GameObjectId m_id = 0;
@@ -123,4 +212,6 @@ private:
 
     // Componentの所有権はGameObjectだけが持つ。
     std::vector<std::unique_ptr<Component>> m_components;
+
+#pragma endregion
 };

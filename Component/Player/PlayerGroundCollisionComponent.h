@@ -1,0 +1,133 @@
+﻿#pragma once
+
+// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include <cstdint>
+
+#include "Component/Core/Component.h"
+
+#pragma endregion
+
+// -----------------------------
+//  クラスの前方宣言をまとめる。
+// -----------------------------
+#pragma region 前方宣言
+
+class GameObject;
+
+#pragma endregion
+
+class PlayerGroundCollisionComponent final : public Component
+{
+public:
+
+// -----------------------------
+//  コンストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region コンストラクタ
+
+    PlayerGroundCollisionComponent() = default;
+
+#pragma endregion
+
+// -----------------------------
+//  デストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region デストラクタ
+
+    ~PlayerGroundCollisionComponent() override = default;
+
+#pragma endregion
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+    // -----------------------------
+    //  当たり判定に使う地面Objectを設定する。
+    // -----------------------------
+    void SetGroundObject(GameObject* groundObject);
+
+    // -----------------------------
+    //  Playerの基準位置から足元までの高さを設定する。
+    // -----------------------------
+    void SetFootOffset(float footOffset);
+
+    // -----------------------------
+    //  Playerへ毎秒加える下向き速度を設定する。
+    // -----------------------------
+    void SetGravity(float gravity);
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+    // -----------------------------
+    //  現在Playerが地面に接しているか確認する。
+    // -----------------------------
+    bool IsGrounded() const { return m_isGrounded; }
+
+#pragma endregion
+
+protected:
+
+// -----------------------------
+//  Component基底クラスからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+    // -----------------------------
+    //  PlayerControllerComponentの移動後に、地面へめり込んだY座標を補正する。
+    // -----------------------------
+    void OnUpdate(uint64_t deltatime) override;
+
+#pragma endregion
+
+private:
+
+// -----------------------------
+//  Update処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Update
+
+    // -----------------------------
+    //  Playerが地面のXZ範囲内にいるか確認する。
+    // -----------------------------
+    bool IsInsideGroundXZ(const GameObject& groundObject) const;
+
+    // -----------------------------
+    //  地面の上面Y座標を計算する。
+    // -----------------------------
+    float CalculateGroundTopY(const GameObject& groundObject) const;
+
+#pragma endregion
+
+// -----------------------------
+//  クラスが保持するメンバー変数をまとめる。
+// -----------------------------
+#pragma region メンバー変数
+
+    // 判定対象の地面。Sceneが破棄される時はPlayerも一緒に破棄されるため非所有で保持する。
+    GameObject* m_groundObject = nullptr;
+
+    // PlayerのTransform位置を足元として扱う場合は0。モデル中心を使う時はここを調整する。
+    float m_footOffset = 0.0f;
+
+    // 重力による縦方向速度。接地したら0へ戻す。
+    float m_verticalVelocity = 0.0f;
+
+    // 1秒あたりに加算する下向き速度。
+    float m_gravity = 980.0f;
+
+    // DebugUIや後続のアニメーション分岐で使える接地状態。
+    bool m_isGrounded = false;
+
+#pragma endregion
+};

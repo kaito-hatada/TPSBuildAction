@@ -1,0 +1,136 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "Component/Player/PlayerGroundCollisionComponent.h"
+
+#include <algorithm>
+
+#include "Component/Renderer/GroundRenderComponent.h"
+#include "Component/Transform/TransformComponent.h"
+#include "GameObject/Core/GameObject.h"
+
+#pragma endregion
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+// -----------------------------
+//  当たり判定に使う地面Objectを設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetGroundObject(GameObject* groundObject)
+{
+    // SceneやFactoryから、Playerが乗る地面Objectを差し替えられるようにする。
+    m_groundObject = groundObject;
+    m_isGrounded = false;
+}
+
+// -----------------------------
+//  Playerの基準位置から足元までの高さを設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetFootOffset(float footOffset)
+{
+    // 足元補正は0以上に丸め、Playerの基準位置が地面より下へ潜らないようにする。
+    m_footOffset = std::max(0.0f, footOffset);
+}
+
+// -----------------------------
+//  Playerへ毎秒加える下向き速度を設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetGravity(float gravity)
+{
+    // 重力は正の値で受け取り、内部ではYを下げる方向へ使う。
+    m_gravity = std::max(0.0f, gravity);
+}
+
+#pragma endregion
+
+// -----------------------------
+//  Component基底クラスから呼ばれる更新処理。
+// -----------------------------
+void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
+{
+    m_isGrounded = false;
+
+    GameObject* owner = GetGameObject();
+    if (!owner || !m_groundObject) {
+        return;
+    }
+
+    const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+    TransformComponent& playerTransform = owner->GetTransform();
+    Vector3 playerPosition = playerTransform.GetPosition();
+
+    // 重力でPlayerを下へ動かし、地面判定で止める。
+    m_verticalVelocity -= m_gravity * deltaSeconds;
+    playerPosition.y += m_verticalVelocity * deltaSeconds;
+    playerTransform.SetPosition(playerPosition);
+
+    if (!IsInsideGroundXZ(*m_groundObject)) {
+        return;
+    }
+
+    const float playerFootY = playerPosition.y - m_footOffset;
+    const float groundTopY = CalculateGroundTopY(*m_groundObject);
+
+    if (playerFootY <= groundTopY) {
+        // 足元が地面上面以下に入った時だけ、Playerを上へ押し戻す。
+        playerPosition.y = groundTopY + m_footOffset;
+        playerTransform.SetPosition(playerPosition);
+        m_verticalVelocity = 0.0f;
+        m_isGrounded = true;
+    }
+}
+
+// -----------------------------
+//  更新処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Update
+
+// -----------------------------
+//  Playerが地面のXZ範囲内にいるか確認する。
+// -----------------------------
+bool PlayerGroundCollisionComponent::IsInsideGroundXZ(const GameObject& groundObject) const
+{
+    const GameObject* owner = GetGameObject();
+    if (!owner) {
+        return false;
+    }
+
+    const auto* groundRender = groundObject.GetComponent<GroundRenderComponent>();
+    if (!groundRender) {
+        return false;
+    }
+
+    const Vector3 playerPosition = owner->GetTransform().GetPosition();
+    const Vector3 groundPosition = groundObject.GetTransform().GetPosition();
+    const Vector3 groundSize = groundRender->GetSize();
+
+    const float halfWidth = groundSize.x * 0.5f;
+    const float halfDepth = groundSize.z * 0.5f;
+
+    // 地面の矩形範囲内だけ、床として扱う。
+    return playerPosition.x >= groundPosition.x - halfWidth
+        && playerPosition.x <= groundPosition.x + halfWidth
+        && playerPosition.z >= groundPosition.z - halfDepth
+        && playerPosition.z <= groundPosition.z + halfDepth;
+}
+
+// -----------------------------
+//  地面の上面Y座標を計算する。
+// -----------------------------
+float PlayerGroundCollisionComponent::CalculateGroundTopY(const GameObject& groundObject) const
+{
+    const auto* groundRender = groundObject.GetComponent<GroundRenderComponent>();
+    if (!groundRender) {
+        return groundObject.GetTransform().GetPosition().y;
+    }
+
+    // GroundRenderComponentは中心位置と高さで描画しているため、上面Yを計算する。
+    return groundObject.GetTransform().GetPosition().y + groundRender->GetSize().y * 0.5f;
+}
+
+#pragma endregion

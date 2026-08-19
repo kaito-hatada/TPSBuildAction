@@ -43,11 +43,20 @@
     <Filter Include="ソース ファイル\GameObject\Core">
       <UniqueIdentifier>{912c7d73-3eb3-4d46-8633-e6c4afd7e960}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\GameObject\Player">
+      <UniqueIdentifier>{cb973083-4633-4a71-b507-3569a8557b45}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ソース ファイル\Component\Transform">
       <UniqueIdentifier>{a94126b5-9b63-44b6-8082-dd7a32828b7d}</UniqueIdentifier>
     </Filter>
     <Filter Include="ソース ファイル\Component\Core">
       <UniqueIdentifier>{354b099c-61ea-4b8c-bb83-d42238552adc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Player">
+      <UniqueIdentifier>{54eba98a-5962-4f8f-a7c8-e0cfd861655b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\system\Camera">
+      <UniqueIdentifier>{d34e8742-00cd-43e2-92e8-5fb4ec0a1896}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -261,6 +270,9 @@
     <ClInclude Include="scene\DevelopmentScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\GameScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="fpscontrol.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
@@ -282,8 +294,20 @@
     <ClInclude Include="GameObject\Core\GameObject.h">
       <Filter>ソース ファイル\GameObject\Core</Filter>
     </ClInclude>
+    <ClInclude Include="GameObject\Player\PlayerFactory.h">
+      <Filter>ソース ファイル\GameObject\Player</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Core\Component.h">
       <Filter>ソース ファイル\Component\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Component\Player\PlayerControllerComponent.h">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="system\Camera\TPSCamera.h">
+      <Filter>ソース ファイル\system\Camera</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -437,6 +461,9 @@
     <ClCompile Include="scene\DevelopmentScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
     <ClCompile Include="Component\Transform\TransformComponent.cpp">
       <Filter>ソース ファイル\Component\Transform</Filter>
     </ClCompile>
@@ -452,8 +479,20 @@
     <ClCompile Include="GameObject\Core\GameObject.cpp">
       <Filter>ソース ファイル\GameObject\Core</Filter>
     </ClCompile>
+    <ClCompile Include="GameObject\Player\PlayerFactory.cpp">
+      <Filter>ソース ファイル\GameObject\Player</Filter>
+    </ClCompile>
     <ClCompile Include="Component\Core\Component.cpp">
       <Filter>ソース ファイル\Component\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Player\PlayerControllerComponent.cpp">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="system\Camera\TPSCamera.cpp">
+      <Filter>ソース ファイル\system\Camera</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

@@ -8,6 +8,9 @@
 
 
 class SceneBase : public IScene {
+    // PlayerFactoryはSceneにPlayerを生成するため、CreateGameObjectだけ使えるよう許可する。
+    friend class PlayerFactory;
+
 public:
     SceneBase() = default;
     ~SceneBase() override = default;

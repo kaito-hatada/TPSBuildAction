@@ -39,8 +39,8 @@ void gameinit()
 	// シーンマネージャの初期化
 	SceneManager::Init();
 
-	//　シーン選択
-	SceneManager::SetCurrentScene("DevelopmentScene");
+	// 本編用Sceneから開始する。
+	SceneManager::SetCurrentScene("GameScene");
 
 }
 

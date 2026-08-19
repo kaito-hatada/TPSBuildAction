@@ -40,7 +40,9 @@ void CStaticMeshRenderer::Draw()
 		// マテリアルをセット(サブセット情報の中にあるマテリアルインデックを使用する)
 		m_Materiales[m_Subsets[i].MaterialIdx]->SetGPU();
 
-		if (m_Materiales[m_Subsets[i].MaterialIdx]->isDiffuseTextureEnable())
+		if (m_Materiales[m_Subsets[i].MaterialIdx]->isDiffuseTextureEnable()
+			&& m_Subsets[i].MaterialIdx < m_DiffuseTextures.size()
+			&& m_DiffuseTextures[m_Subsets[i].MaterialIdx] != nullptr)
 		{
 			m_DiffuseTextures[m_Subsets[i].MaterialIdx]->SetGPU();
 		}
