@@ -1,0 +1,348 @@
+﻿#pragma once
+
+// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "Component/Core/Component.h"
+
+#pragma endregion
+
+// -----------------------------
+//  クラスの前方宣言をまとめる。
+// -----------------------------
+#pragma region 前方宣言
+
+class CAnimationData;
+class CAnimationMeshBlender;
+class CAnimationObject;
+class PlayerControllerComponent;
+class PlayerGroundCollisionComponent;
+struct aiAnimation;
+
+#pragma endregion
+
+// -----------------------------
+//  Playerのアニメーション状態をまとめる。
+// -----------------------------
+#pragma region 状態定義
+
+enum class PlayerAnimationState
+{
+    Idle,
+    WalkStart,
+    Walk,
+    WalkStop,
+    Dash,
+    Jump,
+    Climb,
+    Count,
+};
+
+// -----------------------------
+//  Debug表示用に状態名を文字列へ変換する。
+// -----------------------------
+const char* PlayerAnimationStateToString(PlayerAnimationState state);
+
+#pragma endregion
+
+// -----------------------------
+//  PlayerAnimationComponentの初期設定をまとめる。
+// -----------------------------
+#pragma region 設定
+
+struct PlayerAnimationSetupDesc
+{
+    // Animation素材がまだ無い時はfalseにすれば、状態管理だけを残して描画切り替えを止められる。
+    bool enabled = true;
+
+    // スキニング表示に使うPlayerモデル。未配置なら静的表示のまま動く。
+    std::string modelFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
+    std::string textureDirectory = "assets/model/player/animation/mixamo/";
+
+    // Mixamoなどから取得したAnimation FBXの配置予定。
+    std::string idleAnimationFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
+    std::string walkStartAnimationFileName;
+    std::string walkAnimationFileName = "assets/model/player/animation/mixamo/Anim_Walk.fbx";
+    std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
+    std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
+    std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
+    std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
+
+    // 既存Animation処理はフレーム番号で進めるため、秒からフレームへ変換する基準値。
+    float animationFrameRate = 30.0f;
+
+    // 見た目上、Dashだけ少し速く再生したい時の倍率。
+    float dashPlaybackSpeed = 1.15f;
+
+    // Mixamo FBXを直接Animated Meshとして使う時の大きさ補正。
+    float modelScaleMultiplier = 0.01f;
+
+    // WalkStart uses the first part of Walk when a dedicated file is not set.
+    float walkStartDurationSeconds = 0.20f;
+
+    // Keep WalkStop short enough to avoid replaying spare end frames.
+    float walkStopDurationSeconds = 0.55f;
+
+    // Delay WalkStop until the walk cycle is close to a planted-foot pose.
+    float walkStopTransitionPhase = 0.92f;
+    float walkStopTransitionPhaseTolerance = 0.10f;
+    float walkStopMaxWaitSeconds = 0.65f;
+
+    // Cross-fade time between animation states.
+    float transitionBlendSeconds = 0.10f;
+
+    // Animation長が取得できない時に使う1回再生系の仮時間。
+    float jumpFallbackDurationSeconds = 0.8f;
+    float climbFallbackDurationSeconds = 1.0f;
+
+    // 着地直後に即Locomotionへ戻りすぎないための最小滞在時間。
+    float jumpReturnDelaySeconds = 0.12f;
+};
+
+#pragma endregion
+
+class PlayerAnimationComponent final : public Component
+{
+public:
+
+// -----------------------------
+//  コンストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region コンストラクタ
+
+    PlayerAnimationComponent();
+    explicit PlayerAnimationComponent(PlayerAnimationSetupDesc setup);
+
+#pragma endregion
+
+// -----------------------------
+//  デストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region デストラクタ
+
+    ~PlayerAnimationComponent() override;
+
+#pragma endregion
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+    // -----------------------------
+    //  Animation素材の配置情報を設定する。
+    // -----------------------------
+    void SetAnimationSetup(const PlayerAnimationSetupDesc& setup);
+
+    // -----------------------------
+    //  操作状態を取得するControllerを設定する。
+    // -----------------------------
+    void SetController(PlayerControllerComponent* controllerComponent);
+
+    // -----------------------------
+    //  接地状態を取得するGroundCollisionを設定する。
+    // -----------------------------
+    void SetGroundCollision(PlayerGroundCollisionComponent* groundCollisionComponent);
+
+    // -----------------------------
+    //  PlayerのAnimation状態を切り替える。
+    // -----------------------------
+    void ChangeState(PlayerAnimationState nextState);
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+    // -----------------------------
+    //  現在のAnimation状態を取得する。
+    // -----------------------------
+    PlayerAnimationState GetCurrentState() const { return m_currentState; }
+
+    // -----------------------------
+    //  現在のAnimation状態名を取得する。
+    // -----------------------------
+    const char* GetCurrentStateName() const;
+
+    // -----------------------------
+    //  Animation素材を読み込んで描画できる状態か確認する。
+    // -----------------------------
+    bool IsAnimationReady() const { return m_animationReady; }
+
+    // -----------------------------
+    //  読み込み済みClip数を取得する。
+    // -----------------------------
+    int GetLoadedClipCount() const { return m_loadedClipCount; }
+
+    // -----------------------------
+    //  Skinningに使える頂点数を取得する。
+    // -----------------------------
+    int GetSkinnedVertexCount() const { return m_skinnedVertexCount; }
+
+    // -----------------------------
+    //  指定状態のClipが読み込まれているか確認する。
+    // -----------------------------
+    bool HasClip(PlayerAnimationState state) const;
+
+#pragma endregion
+
+protected:
+
+// -----------------------------
+//  Component基底クラスからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+    void OnInitialize() override;
+    void OnUpdate(uint64_t deltatime) override;
+    void OnDraw(uint64_t deltatime) override;
+    void OnShutdown() override;
+
+#pragma endregion
+
+private:
+
+// -----------------------------
+//  内部で使用する型をまとめる。
+// -----------------------------
+#pragma region 内部型
+
+    struct AnimationClip
+    {
+        std::string name;
+        std::string fileName;
+        bool loop = true;
+        float playbackSpeed = 1.0f;
+        float fallbackDurationSeconds = 0.0f;
+        float durationSeconds = 0.0f;
+        float maxDurationSeconds = 0.0f;
+        aiAnimation* animation = nullptr;
+    };
+
+#pragma endregion
+
+// -----------------------------
+//  初期化処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Init
+
+    // -----------------------------
+    //  Player用のスキニングShaderを準備する。
+    // -----------------------------
+    void EnsureSkinningShader();
+
+    // -----------------------------
+    //  Animation用モデルとClipを読み込む。
+    // -----------------------------
+    bool LoadAnimationResources();
+
+    // -----------------------------
+    //  設定値からClip配列を作る。
+    // -----------------------------
+    void BuildClipSettings();
+
+    // -----------------------------
+    //  1つのAnimation Clipを読み込む。
+    // -----------------------------
+    bool LoadClip(PlayerAnimationState state);
+
+    // -----------------------------
+    //  モデルにSkinning用のWeightが入っているか確認する。
+    // -----------------------------
+    bool ValidateSkinWeights();
+
+    // -----------------------------
+    //  初期化後に設定が入った時、Animationリソースを読み直す。
+    // -----------------------------
+    void ReloadAnimationResources();
+
+#pragma endregion
+
+// -----------------------------
+//  Update処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Update
+
+    // -----------------------------
+    //  現在の入力と接地状態から次の状態を決める。
+    // -----------------------------
+    PlayerAnimationState ResolveNextState(float deltaSeconds);
+
+    // -----------------------------
+    //  Idle / Walk / Dashのどれへ戻すか決める。
+    // -----------------------------
+    PlayerAnimationState ResolveLocomotionState() const;
+
+    // -----------------------------
+    //  1回再生系Animationが終了したか確認する。
+    // -----------------------------
+    bool IsOneShotFinished(PlayerAnimationState state) const;
+
+    bool ShouldEnterWalkStop(float deltaSeconds);
+
+    float CalculateClipPhase(PlayerAnimationState state) const;
+
+    void ResetWalkStopRequest();
+
+    // -----------------------------
+    //  指定状態が再生できない時の代替状態を決める。
+    // -----------------------------
+    PlayerAnimationState SelectPlayableState(PlayerAnimationState preferredState) const;
+
+    // -----------------------------
+    //  秒から既存Animation更新用のフレーム進行量へ変換する。
+    // -----------------------------
+    float CalculateFrameStep(uint64_t deltatime) const;
+
+    float CalculateDeltaSeconds(uint64_t deltatime) const;
+
+    void UpdateAnimationObject(uint64_t deltatime, float deltaSeconds);
+
+    PlayerAnimationState SelectWalkStartState() const;
+
+#pragma endregion
+
+// -----------------------------
+//  クラスが保持するメンバー変数をまとめる。
+// -----------------------------
+#pragma region メンバー変数
+
+    PlayerAnimationSetupDesc m_setup;
+
+    std::array<AnimationClip, static_cast<std::size_t>(PlayerAnimationState::Count)> m_clips;
+
+    std::array<std::unique_ptr<CAnimationData>, static_cast<std::size_t>(PlayerAnimationState::Count)> m_animationData;
+    std::unique_ptr<CAnimationMeshBlender> m_animationMesh;
+    std::unique_ptr<CAnimationObject> m_animationObject;
+
+    PlayerControllerComponent* m_controllerComponent = nullptr;
+    PlayerGroundCollisionComponent* m_groundCollisionComponent = nullptr;
+
+    PlayerAnimationState m_currentState = PlayerAnimationState::Idle;
+    float m_stateElapsedSeconds = 0.0f;
+    bool m_walkStopRequested = false;
+    float m_walkStopRequestElapsedSeconds = 0.0f;
+    aiAnimation* m_blendFromAnimation = nullptr;
+    float m_blendFromFrame = 0.0f;
+    float m_blendFromPlaybackSpeed = 1.0f;
+    float m_blendElapsedSeconds = 0.0f;
+    float m_blendDurationSeconds = 0.0f;
+    bool m_blendFromLoop = true;
+    bool m_isBlending = false;
+    int m_loadedClipCount = 0;
+    int m_skinnedVertexCount = 0;
+    bool m_animationReady = false;
+    bool m_skinShaderReady = false;
+
+#pragma endregion
+};
+

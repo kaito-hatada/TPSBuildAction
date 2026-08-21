@@ -29,6 +29,11 @@ public:
         BoneCombMatrix& outBoneComb, 
         int& CurrentFrame);
 
+    void UpdateBlended(
+        BoneCombMatrix& outBoneComb,
+        int& fromFrame,
+        int& toFrame);
+
     void SetBlendrate(float rate) {
         m_blendrate = rate;
     }

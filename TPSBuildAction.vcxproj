@@ -186,6 +186,7 @@
     <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Debug\TransformDebugControlComponent.h" />
+    <ClInclude Include="Component\Player\PlayerAnimationComponent.h" />
     <ClInclude Include="Component\Player\PlayerControllerComponent.h" />
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h" />
     <ClInclude Include="GameObject\Core\GameObject.h" />
@@ -269,6 +270,7 @@
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
     <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp" />
+    <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp" />
     <ClCompile Include="GameObject\Core\GameObject.cpp" />

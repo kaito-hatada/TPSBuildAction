@@ -25,9 +25,9 @@
 
 class GameObject;
 class GroundRenderComponent;
+class PlayerAnimationComponent;
 class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
-class StaticMeshRenderComponent;
 class TPSCamera;
 class TransformDebugControlComponent;
 
@@ -133,7 +133,7 @@ private:
 
     // 生成結果確認や後続機能の接続に使うComponent参照。所有権はGameObject側が持つ。
     GroundRenderComponent* m_groundRenderComponent = nullptr;
-    StaticMeshRenderComponent* m_playerRenderComponent = nullptr;
+    PlayerAnimationComponent* m_playerAnimationComponent = nullptr;
     PlayerControllerComponent* m_playerControllerComponent = nullptr;
     PlayerGroundCollisionComponent* m_playerGroundCollisionComponent = nullptr;
     TransformDebugControlComponent* m_playerTransformDebugComponent = nullptr;

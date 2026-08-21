@@ -8,7 +8,6 @@ const aiScene* CAnimationData::LoadAnimation(const std::string filename, const s
 	m_Animation[name] = m_importer.ReadFile(
 		filename.c_str(),
 		aiProcess_ConvertToLeftHanded);
-	assert(m_Animation[name]);
 
 	if (m_Animation[name] == nullptr) {
 		std::cout << " animation load error " << filename  << " " << m_importer.GetErrorString();
@@ -20,7 +19,16 @@ const aiScene* CAnimationData::LoadAnimation(const std::string filename, const s
 // 指定した名前のアニメーションデータを取得する
 aiAnimation* CAnimationData::GetAnimation(const char* name, int idx) {
 
-	aiAnimation* animation = m_Animation[name]->mAnimations[idx];
+	auto it = m_Animation.find(name);
+	if (it == m_Animation.end() || it->second == nullptr) {
+		return nullptr;
+	}
+
+	if (idx < 0 || static_cast<unsigned int>(idx) >= it->second->mNumAnimations) {
+		return nullptr;
+	}
+
+	aiAnimation* animation = it->second->mAnimations[idx];
 
 	return animation;
 }

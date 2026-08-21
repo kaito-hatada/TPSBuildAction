@@ -29,8 +29,9 @@
 class DevelopmentCounterComponent;
 class GameObject;
 class GroundRenderComponent;
+class PlayerAnimationComponent;
 class PlayerControllerComponent;
-class StaticMeshRenderComponent;
+class PlayerGroundCollisionComponent;
 class TPSCamera;
 class TransformDebugControlComponent;
 
@@ -153,8 +154,9 @@ private:
     GameObject* m_groundObject = nullptr;
     GameObject* m_playerObject = nullptr;
     GroundRenderComponent* m_groundRenderComponent = nullptr;
-    StaticMeshRenderComponent* m_playerRenderComponent = nullptr;
+    PlayerAnimationComponent* m_playerAnimationComponent = nullptr;
     PlayerControllerComponent* m_playerControllerComponent = nullptr;
+    PlayerGroundCollisionComponent* m_playerGroundCollisionComponent = nullptr;
     TransformDebugControlComponent* m_playerTransformDebugComponent = nullptr;
 
     bool m_hasTransform = false;

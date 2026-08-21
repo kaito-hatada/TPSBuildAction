@@ -1,3 +1,4 @@
+#include	<algorithm>
 #include	<iostream>
 #include	"CAnimationMesh.h"
 #include	"utility.h"
@@ -15,6 +16,115 @@ static void DispNodeTree(CTreeNode<std::string>* ptree)
 	{
 		DispNodeTree(ptree->m_children[n].get());
 	}
+}
+static int WrapFrameIndex(int frame, unsigned int keyCount)
+{
+	if (keyCount == 0) {
+		return 0;
+	}
+
+	const int count = static_cast<int>(keyCount);
+	const int wrapped = frame % count;
+	return wrapped < 0 ? wrapped + count : wrapped;
+}
+
+static int SampleFrameIndex(int frame, unsigned int keyCount, bool loop)
+{
+	if (keyCount == 0) {
+		return 0;
+	}
+
+	if (loop) {
+		return WrapFrameIndex(frame, keyCount);
+	}
+
+	const int lastFrame = static_cast<int>(keyCount) - 1;
+	return std::clamp(frame, 0, lastFrame);
+}
+
+static bool IsSamePosition(const aiVector3D& a, const aiVector3D& b)
+{
+	const aiVector3D diff = a - b;
+	return diff.SquareLength() <= 0.0001f;
+}
+
+static bool IsSameRotation(const aiQuaternion& a, const aiQuaternion& b)
+{
+	const float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+	return std::fabs(std::fabs(dot) - 1.0f) <= 0.0001f;
+}
+
+static unsigned int GetLoopAwarePositionKeyCount(const aiNodeAnim* nodeAnim)
+{
+	const unsigned int keyCount = nodeAnim ? nodeAnim->mNumPositionKeys : 0;
+	if (keyCount <= 2) {
+		return keyCount;
+	}
+
+	const aiVector3D& first = nodeAnim->mPositionKeys[0].mValue;
+	const aiVector3D& last = nodeAnim->mPositionKeys[keyCount - 1].mValue;
+	return IsSamePosition(first, last) ? keyCount - 1 : keyCount;
+}
+
+static unsigned int GetLoopAwareRotationKeyCount(const aiNodeAnim* nodeAnim)
+{
+	const unsigned int keyCount = nodeAnim ? nodeAnim->mNumRotationKeys : 0;
+	if (keyCount <= 2) {
+		return keyCount;
+	}
+
+	const aiQuaternion& first = nodeAnim->mRotationKeys[0].mValue;
+	const aiQuaternion& last = nodeAnim->mRotationKeys[keyCount - 1].mValue;
+	return IsSameRotation(first, last) ? keyCount - 1 : keyCount;
+}
+bool CAnimationMesh::CalculateSkinnedBounds(Vector3& outMin, Vector3& outMax) const
+{
+	if (m_vertices.empty()) {
+		return false;
+	}
+
+	const float limit = std::numeric_limits<float>::max();
+	outMin = Vector3(limit, limit, limit);
+	outMax = Vector3(-limit, -limit, -limit);
+
+	for (const auto& vertex : m_vertices) {
+		Matrix4x4 combined(
+			0.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 0.0f);
+		bool hasWeight = false;
+
+		for (int i = 0; i < 4; ++i) {
+			if (vertex.BoneIndex[i] < 0 || vertex.BoneWeight[i] <= 0.0f) {
+				continue;
+			}
+
+			for (const auto& bonePair : m_BoneDictionary) {
+				if (bonePair.second.idx != vertex.BoneIndex[i]) {
+					continue;
+				}
+
+				combined += bonePair.second.Matrix * vertex.BoneWeight[i];
+				hasWeight = true;
+				break;
+			}
+		}
+
+		if (!hasWeight) {
+			combined = Matrix4x4::Identity;
+		}
+
+		const Vector3 transformed = Vector3::Transform(vertex.Position, combined);
+		outMin.x = transformed.x < outMin.x ? transformed.x : outMin.x;
+		outMin.y = transformed.y < outMin.y ? transformed.y : outMin.y;
+		outMin.z = transformed.z < outMin.z ? transformed.z : outMin.z;
+		outMax.x = transformed.x > outMax.x ? transformed.x : outMax.x;
+		outMax.y = transformed.y > outMax.y ? transformed.y : outMax.y;
+		outMax.z = transformed.z > outMax.z ? transformed.z : outMax.z;
+	}
+
+	return true;
 }
 
 void CAnimationMesh::Draw()
@@ -97,33 +207,44 @@ void CAnimationMesh::UpdateBoneMatrix(
 void CAnimationMesh::BuildLocalPoseMap(
 	const aiAnimation* animationdata,
 	int& CurrentFrame,
-	std::unordered_map<std::string, SRTQ>& localposemap)
+	std::unordered_map<std::string, SRTQ>& localposemap,
+	bool loop)
 {
-	// アニメーションデータ取得
 	const aiAnimation* animation = animationdata;
+	if (!animation) {
+		return;
+	}
 
-	// ボーン数分ループしてボーン行列を作成
 	for (unsigned int c = 0; c < animation->mNumChannels; c++)
 	{
 		aiNodeAnim* nodeAnim = animation->mChannels[c];
+		if (!nodeAnim || nodeAnim->mNumRotationKeys == 0 || nodeAnim->mNumPositionKeys == 0) {
+			continue;
+		}
 
 		int f;
 
-		f = CurrentFrame % nodeAnim->mNumRotationKeys;				//簡易実装
+		const unsigned int rotationKeyCount = loop
+			? GetLoopAwareRotationKeyCount(nodeAnim)
+			: nodeAnim->mNumRotationKeys;
+		const unsigned int positionKeyCount = loop
+			? GetLoopAwarePositionKeyCount(nodeAnim)
+			: nodeAnim->mNumPositionKeys;
+
+		f = SampleFrameIndex(CurrentFrame, rotationKeyCount, loop);
 		aiQuaternion rot = nodeAnim->mRotationKeys[f].mValue;
 
-		f = CurrentFrame % nodeAnim->mNumPositionKeys;				//簡易実装
+		f = SampleFrameIndex(CurrentFrame, positionKeyCount, loop);
 		aiVector3D pos = nodeAnim->mPositionKeys[f].mValue;
 
-		// assimp SRT=>DX版　SRT
-		Vector3 s = { 1.0f,1.0f,1.0f };		// 20240714 DX化
-		Vector3 t = { pos.x,pos.y,pos.z };	// 20240714 DX化
-		Quaternion r{};						// 20240714 DX化
+		Vector3 s = { 1.0f,1.0f,1.0f };
+		Vector3 t = { pos.x,pos.y,pos.z };
+		Quaternion r{};
 
-		r.x = rot.x;						// 20240714 DX化
-		r.y = rot.y;						// 20240714 DX化
-		r.z = rot.z;						// 20240714 DX化
-		r.w = rot.w;						// 20240714 DX化
+		r.x = rot.x;
+		r.y = rot.y;
+		r.z = rot.z;
+		r.w = rot.w;
 
 		SRTQ srtq;
 		srtq.scale = s;
@@ -135,18 +256,26 @@ void CAnimationMesh::BuildLocalPoseMap(
 	}
 }
 
-// アニメーションの更新
 void CAnimationMesh::Update(BoneCombMatrix& bonecombarray,int& CurrentFrame)
+{
+	Update(bonecombarray, CurrentFrame, true);
+}
+
+void CAnimationMesh::Update(BoneCombMatrix& bonecombarray, int& CurrentFrame, bool loop)
 {
 	// アニメーションデータ取得
 	aiAnimation* animation = m_CurrentAnimation;
+	if (!animation) {
+		return;
+	}
 
 	// ローカルポーズを生成
 	std::unordered_map<std::string, SRTQ> localpose;
 	BuildLocalPoseMap(
 		m_CurrentAnimation,
 		CurrentFrame,
-		localpose);
+		localpose,
+		loop);
 
 	// localpose の中身を 1 件ずつ取り出す
 	for (auto& pair : localpose) {

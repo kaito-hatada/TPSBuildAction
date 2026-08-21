@@ -9,6 +9,7 @@
 #include <cmath>
 #include <utility>
 
+#include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
 #include "system/CameraManager.h"
@@ -58,12 +59,54 @@ void PlayerControllerComponent::SetMoveSpeed(float speed)
 }
 
 // -----------------------------
+//  ダッシュ時の移動速度倍率を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetDashSpeedMultiplier(float multiplier)
+{
+    // 1未満だとDashの見た目と移動速度が逆転するため、最低でも通常速度と同じにする。
+    m_dashSpeedMultiplier = std::max(1.0f, multiplier);
+}
+
+// -----------------------------
+//  ジャンプ開始時の上方向速度を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetJumpVelocity(float velocity)
+{
+    // 上方向へ跳ばすため、0以下の値はジャンプなしとして丸める。
+    m_jumpVelocity = std::max(0.0f, velocity);
+}
+
+// -----------------------------
 //  操作を受け付けるCamera名を設定する。
 // -----------------------------
 void PlayerControllerComponent::SetControlCameraName(std::string cameraName)
 {
     // Cameraの所有権はCameraManagerに残し、ここでは検索用の名前だけを保持する。
     m_controlCameraName = std::move(cameraName);
+}
+
+// -----------------------------
+//  ジャンプ処理に使う地面判定Componentを設定する。
+// -----------------------------
+void PlayerControllerComponent::SetGroundCollision(PlayerGroundCollisionComponent* groundCollisionComponent)
+{
+    // 所有権はGameObject側に残し、Controllerは接地状態の参照とジャンプ開始指示だけを行う。
+    m_groundCollisionComponent = groundCollisionComponent;
+}
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+// -----------------------------
+//  現在の入力状態を反映した移動速度を取得する。
+// -----------------------------
+float PlayerControllerComponent::GetCurrentMoveSpeed() const
+{
+    return m_isDashing ? m_moveSpeed * m_dashSpeedMultiplier : m_moveSpeed;
 }
 
 #pragma endregion
@@ -73,10 +116,14 @@ void PlayerControllerComponent::SetControlCameraName(std::string cameraName)
 // -----------------------------
 void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 {
+    ResetFrameInputState();
+
     // DebugFreeCamera使用中は同じWASD入力でPlayerが動かないようにする。
     if (!m_controlCameraName.empty() && !CameraManager::IsActiveCamera(m_controlCameraName)) {
         return;
     }
+
+    UpdateJumpInput();
 
     GameObject* owner = GetGameObject();
     if (!owner) {
@@ -90,10 +137,14 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
         return;
     }
 
+    auto& input = CDirectInput::GetInstance();
+    m_isMoving = true;
+    m_isDashing = input.CheckKeyBuffer(DIK_LSHIFT) || input.CheckKeyBuffer(DIK_RSHIFT);
+
     // fpscontrolのdelta timeはマイクロ秒なので、秒へ変換して大きすぎるフレーム差を丸める。
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     TransformComponent& transform = owner->GetTransform();
-    transform.SetPosition(transform.GetPosition() + moveDirection * (m_moveSpeed * deltaSeconds));
+    transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
 
     // 地面上の実際の移動方向へPlayerを向ける。
     // 仮Playerモデルの見た目の正面が操作上の正面と逆なので、Yawへ180度補正を足す。
@@ -106,6 +157,18 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 //  Update処理で使用する補助関数をまとめる。
 // -----------------------------
 #pragma region Update
+
+// -----------------------------
+//  1フレーム分の入力状態を初期化する。
+// -----------------------------
+void PlayerControllerComponent::ResetFrameInputState()
+{
+    // AnimationComponentが直近フレームの状態だけを見るため、毎Update先頭で作り直す。
+    m_isMoving = false;
+    m_isDashing = false;
+    m_jumpRequested = false;
+    m_climbRequested = false;
+}
 
 // -----------------------------
 //  WASD入力をCamera基準の移動ベクトルへ変換する。
@@ -145,6 +208,29 @@ Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 
     // 斜め移動が直進より速くならないよう正規化して返す。
     return NormalizeOrZero(move);
+}
+
+// -----------------------------
+//  ジャンプ入力を見て、接地中なら上方向速度を渡す。
+// -----------------------------
+void PlayerControllerComponent::UpdateJumpInput()
+{
+    auto& input = CDirectInput::GetInstance();
+
+    m_climbRequested = input.CheckKeyBufferTrigger(DIK_E);
+
+    if (!input.CheckKeyBufferTrigger(DIK_SPACE)) {
+        return;
+    }
+
+    if (!m_groundCollisionComponent || !m_groundCollisionComponent->IsGrounded()) {
+        return;
+    }
+
+    if (m_groundCollisionComponent->RequestJump(m_jumpVelocity)) {
+        // AnimationComponentがJumpへ入るための1フレームだけの印。
+        m_jumpRequested = true;
+    }
 }
 
 #pragma endregion

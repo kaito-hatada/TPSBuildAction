@@ -8,6 +8,7 @@
 #include <string>
 
 #include "system/C3DShape.h"
+#include "Component/Player/PlayerAnimationComponent.h"
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
@@ -119,7 +120,7 @@ void GameScene::CreatePlayerObject()
 
     const PlayerCreateResult result = PlayerFactory::Create(*this, desc);
     m_playerObject = result.gameObject;
-    m_playerRenderComponent = result.renderComponent;
+    m_playerAnimationComponent = result.animationComponent;
     m_playerControllerComponent = result.controllerComponent;
     m_playerGroundCollisionComponent = result.groundCollisionComponent;
     m_playerTransformDebugComponent = result.transformDebugComponent;
@@ -190,6 +191,14 @@ void GameScene::DrawDebugWindow()
     ImGui::Text("\xE5\x9C\xB0\xE9\x9D\xA2: %s", m_groundObject ? "OK" : "NG");
     ImGui::Text("\xE5\x9C\xB0\xE9\x9D\xA2\xE6\x8E\xA5\xE5\x9C\xB0: %s",
         (m_playerGroundCollisionComponent && m_playerGroundCollisionComponent->IsGrounded()) ? "ON" : "OFF");
+    ImGui::Text("Animation State: %s",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetCurrentStateName() : "None");
+    ImGui::Text("Animation Ready: %s",
+        (m_playerAnimationComponent && m_playerAnimationComponent->IsAnimationReady()) ? "ON" : "OFF");
+    ImGui::Text("Animation Clips: %d",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetLoadedClipCount() : 0);
+    ImGui::Text("Skin Vertices: %d",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetSkinnedVertexCount() : 0);
     ImGui::Text("\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD" "Camera: %s", CameraManager::GetActiveCameraName().c_str());
 #if GAME_ENABLE_DEBUG_CAMERA
     ImGui::Text("DebugFreeCamera\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD: %s", m_isDebugFreeCameraActive ? "ON" : "OFF");
@@ -225,7 +234,7 @@ void GameScene::OnDispose()
     m_groundObject = nullptr;
     m_playerObject = nullptr;
     m_groundRenderComponent = nullptr;
-    m_playerRenderComponent = nullptr;
+    m_playerAnimationComponent = nullptr;
     m_playerControllerComponent = nullptr;
     m_playerGroundCollisionComponent = nullptr;
     m_playerTransformDebugComponent = nullptr;

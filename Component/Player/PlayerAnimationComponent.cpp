@@ -1,0 +1,850 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "Component/Player/PlayerAnimationComponent.h"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <utility>
+
+#include <assimp/scene.h>
+
+#include "Component/Player/PlayerControllerComponent.h"
+#include "Component/Player/PlayerGroundCollisionComponent.h"
+#include "Component/Transform/TransformComponent.h"
+#include "GameObject/Core/GameObject.h"
+#include "system/CAnimationData.h"
+#include "system/CAnimationMeshBlender.h"
+#include "system/CAnimationObject.h"
+#include "system/CShader.h"
+#include "system/meshmanager.h"
+#include "system/renderer.h"
+
+#pragma endregion
+
+// -----------------------------
+//  このファイル内だけで使用する定数と補助関数をまとめる。
+// -----------------------------
+#pragma region 内部処理
+
+namespace
+{
+constexpr const char* kSkinShaderName = "PlayerSkinShader";
+constexpr float kAnimationModelRotationCorrectionX = -1.57079632679f;
+
+// -----------------------------
+//  enumを配列Indexへ変換する。
+// -----------------------------
+std::size_t ToClipIndex(PlayerAnimationState state)
+{
+    return static_cast<std::size_t>(state);
+}
+
+// -----------------------------
+//  ファイルが存在するか確認する。
+// -----------------------------
+bool ExistsFile(const std::string& fileName)
+{
+    return !fileName.empty() && std::filesystem::exists(std::filesystem::path(fileName));
+}
+
+// -----------------------------
+//  Animationの秒数を計算する。
+// -----------------------------
+float CalculateDurationSeconds(const aiAnimation* animation, float fallbackSeconds)
+{
+    if (!animation) {
+        return fallbackSeconds;
+    }
+
+    const double ticksPerSecond = animation->mTicksPerSecond > 0.0
+        ? animation->mTicksPerSecond
+        : 30.0;
+
+    if (ticksPerSecond <= 0.0 || animation->mDuration <= 0.0) {
+        return fallbackSeconds;
+    }
+
+    return static_cast<float>(animation->mDuration / ticksPerSecond);
+}
+
+// -----------------------------
+//  TPS側で移動量を持つため、Walk/DashのAnimation内水平移動を止める。
+// -----------------------------
+void RemoveHorizontalRootMotion(aiAnimation* animation)
+{
+    if (!animation) {
+        return;
+    }
+
+    for (unsigned int i = 0; i < animation->mNumChannels; ++i) {
+        aiNodeAnim* channel = animation->mChannels[i];
+        if (!channel || channel->mNumPositionKeys == 0) {
+            continue;
+        }
+
+        const std::string nodeName = channel->mNodeName.C_Str();
+        if (nodeName.find("Hips") == std::string::npos
+            && nodeName.find("Root") == std::string::npos) {
+            continue;
+        }
+
+        const aiVector3D basePosition = channel->mPositionKeys[0].mValue;
+        for (unsigned int keyIndex = 0; keyIndex < channel->mNumPositionKeys; ++keyIndex) {
+            channel->mPositionKeys[keyIndex].mValue.x = basePosition.x;
+            channel->mPositionKeys[keyIndex].mValue.z = basePosition.z;
+        }
+    }
+}
+}
+
+#pragma endregion
+
+// -----------------------------
+//  Debug表示用に状態名を文字列へ変換する。
+// -----------------------------
+const char* PlayerAnimationStateToString(PlayerAnimationState state)
+{
+    switch (state) {
+    case PlayerAnimationState::Idle:
+        return "Idle";
+    case PlayerAnimationState::WalkStart:
+        return "WalkStart";
+    case PlayerAnimationState::Walk:
+        return "Walk";
+    case PlayerAnimationState::WalkStop:
+        return "WalkStop";
+    case PlayerAnimationState::Dash:
+        return "Dash";
+    case PlayerAnimationState::Jump:
+        return "Jump";
+    case PlayerAnimationState::Climb:
+        return "Climb";
+    default:
+        return "Unknown";
+    }
+}
+
+// -----------------------------
+//  PlayerAnimationComponentを作成する。
+// -----------------------------
+PlayerAnimationComponent::PlayerAnimationComponent()
+{
+    BuildClipSettings();
+}
+
+PlayerAnimationComponent::PlayerAnimationComponent(PlayerAnimationSetupDesc setup)
+    : m_setup(std::move(setup))
+{
+    BuildClipSettings();
+}
+
+// -----------------------------
+//  PlayerAnimationComponentを破棄する。
+// -----------------------------
+PlayerAnimationComponent::~PlayerAnimationComponent() = default;
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+// -----------------------------
+//  Animation素材の配置情報を設定する。
+// -----------------------------
+void PlayerAnimationComponent::SetAnimationSetup(const PlayerAnimationSetupDesc& setup)
+{
+    m_setup = setup;
+    BuildClipSettings();
+
+    if (IsInitialized()) {
+        ReloadAnimationResources();
+    }
+}
+
+// -----------------------------
+//  操作状態を取得するControllerを設定する。
+// -----------------------------
+void PlayerAnimationComponent::SetController(PlayerControllerComponent* controllerComponent)
+{
+    // 所有権はGameObject側に残し、AnimationComponentは状態参照だけを行う。
+    m_controllerComponent = controllerComponent;
+}
+
+// -----------------------------
+//  接地状態を取得するGroundCollisionを設定する。
+// -----------------------------
+void PlayerAnimationComponent::SetGroundCollision(PlayerGroundCollisionComponent* groundCollisionComponent)
+{
+    // 接地中かどうかを見て、JumpからLocomotionへ戻すために使う。
+    m_groundCollisionComponent = groundCollisionComponent;
+}
+
+// -----------------------------
+//  Change Player animation state.
+// -----------------------------
+void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
+{
+    if (m_animationReady) {
+        nextState = SelectPlayableState(nextState);
+    }
+
+    if (nextState == m_currentState) {
+        return;
+    }
+
+    const PlayerAnimationState previousState = m_currentState;
+    const AnimationClip* previousClip = HasClip(previousState)
+        ? &m_clips[ToClipIndex(previousState)]
+        : nullptr;
+    const AnimationClip& nextClip = m_clips[ToClipIndex(nextState)];
+    aiAnimation* previousAnimation = previousClip ? previousClip->animation : nullptr;
+    aiAnimation* nextAnimation = nextClip.animation;
+    const float previousFrame = m_animationObject ? m_animationObject->GetCurrentFrame() : 0.0f;
+    const bool canContinueSameSource = previousClip
+        && previousClip->fileName == nextClip.fileName
+        && m_animationObject != nullptr;
+
+    m_currentState = nextState;
+    m_stateElapsedSeconds = 0.0f;
+    m_isBlending = false;
+
+    if (nextState != PlayerAnimationState::Walk) {
+        ResetWalkStopRequest();
+    }
+
+    if (!m_animationReady || !m_animationMesh || !nextAnimation) {
+        return;
+    }
+
+    if ((previousAnimation == nextAnimation || canContinueSameSource) && m_animationObject) {
+        m_animationMesh->SetCurentAnimation(nextAnimation);
+        return;
+    }
+
+    m_animationObject = std::make_unique<CAnimationObject>();
+    m_animationObject->SetAnimationMesh(m_animationMesh.get());
+    m_animationObject->Init();
+    m_animationObject->ResetFrame(0.0f);
+
+    m_animationMesh->SetCurentAnimation(nextAnimation);
+
+    if (previousAnimation && m_setup.transitionBlendSeconds > 0.0f) {
+        m_blendFromAnimation = previousAnimation;
+        m_blendFromFrame = previousFrame;
+        m_blendFromPlaybackSpeed = previousClip ? previousClip->playbackSpeed : 1.0f;
+        m_blendFromLoop = previousClip ? previousClip->loop : true;
+        m_blendElapsedSeconds = 0.0f;
+        m_blendDurationSeconds = m_setup.transitionBlendSeconds;
+        m_isBlending = true;
+    }
+}
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+// -----------------------------
+//  現在のAnimation状態名を取得する。
+// -----------------------------
+const char* PlayerAnimationComponent::GetCurrentStateName() const
+{
+    return PlayerAnimationStateToString(m_currentState);
+}
+
+// -----------------------------
+//  指定状態のClipが読み込まれているか確認する。
+// -----------------------------
+bool PlayerAnimationComponent::HasClip(PlayerAnimationState state) const
+{
+    if (state == PlayerAnimationState::Count) {
+        return false;
+    }
+
+    return m_clips[ToClipIndex(state)].animation != nullptr;
+}
+
+#pragma endregion
+
+// -----------------------------
+//  Component基底クラスから呼ばれる初期化処理。
+// -----------------------------
+void PlayerAnimationComponent::OnInitialize()
+{
+    if (!m_setup.enabled) {
+        return;
+    }
+
+    EnsureSkinningShader();
+    m_animationReady = LoadAnimationResources();
+
+
+    if (m_animationReady && m_animationMesh) {
+        m_currentState = SelectPlayableState(m_currentState);
+        if (HasClip(m_currentState)) {
+            m_animationMesh->SetCurentAnimation(m_clips[ToClipIndex(m_currentState)].animation);
+        }
+    }
+}
+
+// -----------------------------
+//  Component基底クラスから呼ばれる更新処理。
+// -----------------------------
+void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
+{
+    const float deltaSeconds = CalculateDeltaSeconds(deltatime);
+    m_stateElapsedSeconds += deltaSeconds;
+
+    ChangeState(ResolveNextState(deltaSeconds));
+
+    if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
+        return;
+    }
+
+    UpdateAnimationObject(deltatime, deltaSeconds);
+}
+
+// -----------------------------
+//  Component基底クラスから呼ばれる描画処理。
+// -----------------------------
+void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
+{
+    (void)deltatime;
+
+    if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
+        return;
+    }
+
+    GameObject* owner = GetGameObject();
+    if (!owner) {
+        return;
+    }
+
+    CShader* shader = ShaderManager::Get<CShader>(kSkinShaderName);
+    if (shader) {
+        shader->SetGPU();
+    }
+
+    Matrix4x4 worldMatrix = Matrix4x4::CreateScale(m_setup.modelScaleMultiplier)
+        * Matrix4x4::CreateRotationX(kAnimationModelRotationCorrectionX)
+        * owner->GetTransform().GetWorldMatrix();
+    Renderer::SetWorldMatrix(&worldMatrix);
+    m_animationObject->Draw();
+}
+
+// -----------------------------
+//  Component基底クラスから呼ばれる終了処理。
+// -----------------------------
+void PlayerAnimationComponent::OnShutdown()
+{
+    m_animationReady = false;
+    m_loadedClipCount = 0;
+    m_isBlending = false;
+    m_blendFromAnimation = nullptr;
+    ResetWalkStopRequest();
+    m_animationObject.reset();
+    m_animationMesh.reset();
+    for (auto& animationData : m_animationData) {
+        animationData.reset();
+    }
+}
+
+// -----------------------------
+//  初期化処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Init
+
+// -----------------------------
+//  Player用のスキニングShaderを準備する。
+// -----------------------------
+void PlayerAnimationComponent::EnsureSkinningShader()
+{
+    if (ShaderManager::Contains(kSkinShaderName)) {
+        m_skinShaderReady = true;
+        return;
+    }
+
+    auto shader = std::make_unique<CShader>();
+    shader->Create(
+        "shader/vertexLightingOneSkinVS.hlsl",
+        "shader/vertexLightingPS.hlsl");
+
+    m_skinShaderReady = ShaderManager::Register<CShader>(kSkinShaderName, std::move(shader))
+        || ShaderManager::Contains(kSkinShaderName);
+}
+
+// -----------------------------
+//  Animation用モデルとClipを読み込む。
+// -----------------------------
+bool PlayerAnimationComponent::LoadAnimationResources()
+{
+    m_loadedClipCount = 0;
+    for (auto& animationData : m_animationData) {
+        animationData.reset();
+    }
+
+    if (!m_skinShaderReady || !ExistsFile(m_setup.modelFileName)) {
+        return false;
+    }
+
+    m_animationMesh = std::make_unique<CAnimationMeshBlender>();
+    m_animationObject = std::make_unique<CAnimationObject>();
+
+    m_animationMesh->Load(m_setup.modelFileName, m_setup.textureDirectory);
+    if (!ValidateSkinWeights()) {
+        m_animationObject.reset();
+        m_animationMesh.reset();
+        return false;
+    }
+
+    m_animationObject->SetAnimationMesh(m_animationMesh.get());
+    m_animationObject->Init();
+
+    for (std::size_t i = 0; i < ToClipIndex(PlayerAnimationState::Count); ++i) {
+        if (LoadClip(static_cast<PlayerAnimationState>(i))) {
+            ++m_loadedClipCount;
+        }
+    }
+
+    return m_loadedClipCount > 0;
+}
+
+// -----------------------------
+//  設定値からClip配列を作る。
+// -----------------------------
+void PlayerAnimationComponent::BuildClipSettings()
+{
+    const std::string walkStartFileName = m_setup.walkStartAnimationFileName.empty()
+        ? m_setup.walkAnimationFileName
+        : m_setup.walkStartAnimationFileName;
+
+    m_clips[ToClipIndex(PlayerAnimationState::Idle)] = {
+        "Idle",
+        m_setup.idleAnimationFileName,
+        true,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::WalkStart)] = {
+        "WalkStart",
+        walkStartFileName,
+        false,
+        1.0f,
+        m_setup.walkStartDurationSeconds,
+        0.0f,
+        m_setup.walkStartDurationSeconds,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::Walk)] = {
+        "Walk",
+        m_setup.walkAnimationFileName,
+        true,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::WalkStop)] = {
+        "WalkStop",
+        m_setup.walkStopAnimationFileName,
+        false,
+        1.0f,
+        m_setup.walkStopDurationSeconds,
+        0.0f,
+        m_setup.walkStopDurationSeconds,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::Dash)] = {
+        "Dash",
+        m_setup.dashAnimationFileName,
+        true,
+        m_setup.dashPlaybackSpeed,
+        0.0f,
+        0.0f,
+        0.0f,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::Jump)] = {
+        "Jump",
+        m_setup.jumpAnimationFileName,
+        false,
+        1.0f,
+        m_setup.jumpFallbackDurationSeconds,
+        0.0f,
+        0.0f,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::Climb)] = {
+        "Climb",
+        m_setup.climbAnimationFileName,
+        false,
+        1.0f,
+        m_setup.climbFallbackDurationSeconds,
+        0.0f,
+        0.0f,
+        nullptr
+    };
+}
+
+bool PlayerAnimationComponent::LoadClip(PlayerAnimationState state)
+{
+    AnimationClip& clip = m_clips[ToClipIndex(state)];
+    clip.animation = nullptr;
+    clip.durationSeconds = 0.0f;
+
+    if (!ExistsFile(clip.fileName)) {
+        return false;
+    }
+
+    auto clipAnimationData = std::make_unique<CAnimationData>();
+    const aiScene* scene = clipAnimationData->LoadAnimation(clip.fileName, clip.name);
+    if (!scene || scene->mNumAnimations == 0) {
+        return false;
+    }
+
+    clip.animation = clipAnimationData->GetAnimation(clip.name.c_str(), 0);
+    if (state == PlayerAnimationState::WalkStart
+        || state == PlayerAnimationState::Walk
+        || state == PlayerAnimationState::WalkStop
+        || state == PlayerAnimationState::Dash) {
+        RemoveHorizontalRootMotion(clip.animation);
+    }
+
+    clip.durationSeconds = CalculateDurationSeconds(clip.animation, clip.fallbackDurationSeconds);
+    if (clip.maxDurationSeconds > 0.0f) {
+        clip.durationSeconds = std::min(clip.durationSeconds, clip.maxDurationSeconds);
+    }
+    m_animationData[ToClipIndex(state)] = std::move(clipAnimationData);
+    return clip.animation != nullptr;
+}
+
+// -----------------------------
+//  モデルにSkinning用のWeightが入っているか確認する。
+// -----------------------------
+bool PlayerAnimationComponent::ValidateSkinWeights()
+{
+    m_skinnedVertexCount = 0;
+
+    if (!m_animationMesh) {
+        return false;
+    }
+
+    for (const auto& vertex : m_animationMesh->GetVertices()) {
+        for (int i = 0; i < 4; ++i) {
+            if (vertex.BoneIndex[i] >= 0 && vertex.BoneWeight[i] > 0.0f) {
+                ++m_skinnedVertexCount;
+                break;
+            }
+        }
+    }
+
+    return m_skinnedVertexCount > 0;
+}
+
+// -----------------------------
+//  初期化後に設定が入った時、Animationリソースを読み直す。
+// -----------------------------
+void PlayerAnimationComponent::ReloadAnimationResources()
+{
+    m_animationReady = false;
+    m_loadedClipCount = 0;
+    m_skinnedVertexCount = 0;
+    m_stateElapsedSeconds = 0.0f;
+    ResetWalkStopRequest();
+    m_animationObject.reset();
+    m_animationMesh.reset();
+
+    for (auto& animationData : m_animationData) {
+        animationData.reset();
+    }
+
+    if (!m_setup.enabled) {
+        return;
+    }
+
+    EnsureSkinningShader();
+    m_animationReady = LoadAnimationResources();
+
+
+    if (m_animationReady && m_animationMesh) {
+        m_currentState = SelectPlayableState(m_currentState);
+        if (HasClip(m_currentState)) {
+            m_animationMesh->SetCurentAnimation(m_clips[ToClipIndex(m_currentState)].animation);
+        }
+    }
+}
+
+#pragma endregion
+
+// -----------------------------
+//  Update処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Update
+
+// -----------------------------
+//  現在の入力と接地状態から次の状態を決める。
+// -----------------------------
+PlayerAnimationState PlayerAnimationComponent::ResolveNextState(float deltaSeconds)
+{
+    if (!m_controllerComponent) {
+        ResetWalkStopRequest();
+        return PlayerAnimationState::Idle;
+    }
+
+    if (m_currentState == PlayerAnimationState::WalkStart) {
+        const PlayerAnimationState locomotionState = ResolveLocomotionState();
+        if (locomotionState == PlayerAnimationState::Dash) {
+            ResetWalkStopRequest();
+            return PlayerAnimationState::Dash;
+        }
+        if (locomotionState == PlayerAnimationState::Idle) {
+            if (!HasClip(PlayerAnimationState::WalkStop)) {
+                ResetWalkStopRequest();
+                return PlayerAnimationState::Idle;
+            }
+
+            return IsOneShotFinished(PlayerAnimationState::WalkStart)
+                ? PlayerAnimationState::WalkStop
+                : PlayerAnimationState::WalkStart;
+        }
+        ResetWalkStopRequest();
+        return IsOneShotFinished(PlayerAnimationState::WalkStart)
+            ? PlayerAnimationState::Walk
+            : PlayerAnimationState::WalkStart;
+    }
+
+    if (m_currentState == PlayerAnimationState::WalkStop) {
+        const PlayerAnimationState locomotionState = ResolveLocomotionState();
+        if (locomotionState == PlayerAnimationState::Dash) {
+            ResetWalkStopRequest();
+            return PlayerAnimationState::Dash;
+        }
+        if (locomotionState == PlayerAnimationState::Walk) {
+            ResetWalkStopRequest();
+            return SelectWalkStartState();
+        }
+        return IsOneShotFinished(PlayerAnimationState::WalkStop)
+            ? PlayerAnimationState::Idle
+            : PlayerAnimationState::WalkStop;
+    }
+
+    if (m_currentState == PlayerAnimationState::Climb) {
+        ResetWalkStopRequest();
+        return IsOneShotFinished(PlayerAnimationState::Climb)
+            ? ResolveLocomotionState()
+            : PlayerAnimationState::Climb;
+    }
+
+    if (m_controllerComponent->IsClimbRequested()) {
+        ResetWalkStopRequest();
+        return PlayerAnimationState::Climb;
+    }
+
+    if (m_currentState == PlayerAnimationState::Jump) {
+        ResetWalkStopRequest();
+        const bool grounded = !m_groundCollisionComponent || m_groundCollisionComponent->IsGrounded();
+        return grounded && m_stateElapsedSeconds >= m_setup.jumpReturnDelaySeconds
+            ? ResolveLocomotionState()
+            : PlayerAnimationState::Jump;
+    }
+
+    if (m_controllerComponent->IsJumpRequested()) {
+        ResetWalkStopRequest();
+        return PlayerAnimationState::Jump;
+    }
+
+    const PlayerAnimationState locomotionState = ResolveLocomotionState();
+    if (locomotionState == PlayerAnimationState::Walk) {
+        ResetWalkStopRequest();
+        if (m_currentState == PlayerAnimationState::Idle) {
+            return SelectWalkStartState();
+        }
+        return PlayerAnimationState::Walk;
+    }
+
+    if (locomotionState == PlayerAnimationState::Idle && m_currentState == PlayerAnimationState::Walk) {
+        if (!HasClip(PlayerAnimationState::WalkStop)) {
+            ResetWalkStopRequest();
+            return PlayerAnimationState::Idle;
+        }
+
+        return ShouldEnterWalkStop(deltaSeconds)
+            ? PlayerAnimationState::WalkStop
+            : PlayerAnimationState::Walk;
+    }
+
+    ResetWalkStopRequest();
+    return locomotionState;
+}
+
+PlayerAnimationState PlayerAnimationComponent::ResolveLocomotionState() const
+{
+    if (!m_controllerComponent || !m_controllerComponent->IsMoving()) {
+        return PlayerAnimationState::Idle;
+    }
+
+    return m_controllerComponent->IsDashing()
+        ? PlayerAnimationState::Dash
+        : PlayerAnimationState::Walk;
+}
+
+// -----------------------------
+//  1回再生系Animationが終了したか確認する。
+// -----------------------------
+bool PlayerAnimationComponent::IsOneShotFinished(PlayerAnimationState state) const
+{
+    const AnimationClip& clip = m_clips[ToClipIndex(state)];
+    const float durationSeconds = clip.durationSeconds > 0.0f
+        ? clip.durationSeconds
+        : clip.fallbackDurationSeconds;
+
+    return durationSeconds <= 0.0f || m_stateElapsedSeconds >= durationSeconds;
+}
+
+bool PlayerAnimationComponent::ShouldEnterWalkStop(float deltaSeconds)
+{
+    if (!m_walkStopRequested) {
+        m_walkStopRequested = true;
+        m_walkStopRequestElapsedSeconds = 0.0f;
+    }
+    else {
+        m_walkStopRequestElapsedSeconds += deltaSeconds;
+    }
+
+    const float phase = CalculateClipPhase(PlayerAnimationState::Walk);
+    const float targetPhase = std::clamp(m_setup.walkStopTransitionPhase, 0.0f, 1.0f);
+    const float tolerance = std::clamp(m_setup.walkStopTransitionPhaseTolerance, 0.0f, 0.5f);
+    const float phaseDistance = std::fabs(phase - targetPhase);
+    const float circularDistance = std::min(phaseDistance, 1.0f - phaseDistance);
+
+    return circularDistance <= tolerance
+        || m_walkStopRequestElapsedSeconds >= std::max(0.0f, m_setup.walkStopMaxWaitSeconds);
+}
+
+float PlayerAnimationComponent::CalculateClipPhase(PlayerAnimationState state) const
+{
+    if (!m_animationObject || !HasClip(state)) {
+        return 0.0f;
+    }
+
+    const AnimationClip& clip = m_clips[ToClipIndex(state)];
+    const float durationSeconds = clip.durationSeconds > 0.0f
+        ? clip.durationSeconds
+        : clip.fallbackDurationSeconds;
+    const float frameCount = durationSeconds * std::max(1.0f, m_setup.animationFrameRate);
+    if (frameCount <= 0.0f) {
+        return 0.0f;
+    }
+
+    float frame = std::fmod(m_animationObject->GetCurrentFrame(), frameCount);
+    if (frame < 0.0f) {
+        frame += frameCount;
+    }
+
+    return frame / frameCount;
+}
+
+void PlayerAnimationComponent::ResetWalkStopRequest()
+{
+    m_walkStopRequested = false;
+    m_walkStopRequestElapsedSeconds = 0.0f;
+}
+
+// -----------------------------
+//  指定状態が再生できない時の代替状態を決める。
+// -----------------------------
+PlayerAnimationState PlayerAnimationComponent::SelectPlayableState(PlayerAnimationState preferredState) const
+{
+    if (HasClip(preferredState)) {
+        return preferredState;
+    }
+
+    if (HasClip(PlayerAnimationState::Idle)) {
+        return PlayerAnimationState::Idle;
+    }
+
+    if (HasClip(PlayerAnimationState::Walk)) {
+        return PlayerAnimationState::Walk;
+    }
+
+    if (HasClip(PlayerAnimationState::Dash)) {
+        return PlayerAnimationState::Dash;
+    }
+
+    for (std::size_t i = 0; i < ToClipIndex(PlayerAnimationState::Count); ++i) {
+        const PlayerAnimationState state = static_cast<PlayerAnimationState>(i);
+        if (HasClip(state)) {
+            return state;
+        }
+    }
+
+    return PlayerAnimationState::Idle;
+}
+
+// -----------------------------
+//  秒から既存Animation更新用のフレーム進行量へ変換する。
+// -----------------------------
+float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
+{
+    const float deltaSeconds = CalculateDeltaSeconds(deltatime);
+    const AnimationClip& clip = m_clips[ToClipIndex(m_currentState)];
+    return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, clip.playbackSpeed);
+}
+
+float PlayerAnimationComponent::CalculateDeltaSeconds(uint64_t deltatime) const
+{
+    return std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+}
+
+void PlayerAnimationComponent::UpdateAnimationObject(uint64_t deltatime, float deltaSeconds)
+{
+    const AnimationClip& currentClip = m_clips[ToClipIndex(m_currentState)];
+    const float currentFrameStep = CalculateFrameStep(deltatime);
+
+    if (m_isBlending && m_animationMesh && m_blendFromAnimation) {
+        const float blendRate = m_blendDurationSeconds > 0.0f
+            ? std::clamp(m_blendElapsedSeconds / m_blendDurationSeconds, 0.0f, 1.0f)
+            : 1.0f;
+
+        m_animationMesh->SetFromAnimation(m_blendFromAnimation, m_blendFromLoop, m_blendFromPlaybackSpeed);
+        m_animationMesh->SetToAnimation(currentClip.animation, currentClip.loop, currentClip.playbackSpeed);
+        m_animationMesh->SetBlendrate(blendRate);
+        m_animationObject->BlendUpdate(currentFrameStep, m_blendFromFrame, m_animationObject->GetCurrentFrame());
+
+        m_blendFromFrame += deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, m_blendFromPlaybackSpeed);
+        m_blendElapsedSeconds += deltaSeconds;
+        if (m_blendElapsedSeconds >= m_blendDurationSeconds) {
+            m_isBlending = false;
+            m_blendFromAnimation = nullptr;
+        }
+        return;
+    }
+
+    m_animationObject->Update(currentFrameStep, currentClip.loop);
+}
+
+PlayerAnimationState PlayerAnimationComponent::SelectWalkStartState() const
+{
+    return HasClip(PlayerAnimationState::WalkStart)
+        ? PlayerAnimationState::WalkStart
+        : PlayerAnimationState::Walk;
+}
+
+#pragma endregion
+

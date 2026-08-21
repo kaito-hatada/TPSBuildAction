@@ -18,6 +18,43 @@
 constexpr auto ClassName = TEXT("2026 GM31 ひな形");        //!< ウィンドウクラス名.
 constexpr auto WindowName = TEXT("2026 GM31 ひな形");        //!< ウィンドウ名.
 
+
+namespace
+{
+void DrawStartupLoadingScreen(HWND hWnd)
+{
+    HDC hdc = GetDC(hWnd);
+    if (hdc == nullptr) {
+        return;
+    }
+
+    RECT clientRect{};
+    GetClientRect(hWnd, &clientRect);
+
+    HBRUSH backgroundBrush = CreateSolidBrush(RGB(28, 42, 76));
+    FillRect(hdc, &clientRect, backgroundBrush);
+    DeleteObject(backgroundBrush);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(240, 244, 252));
+
+    HFONT font = CreateFont(
+        32, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        DEFAULT_QUALITY, DEFAULT_PITCH | FF_SWISS, TEXT("Segoe UI"));
+    HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, font));
+
+    RECT textRect = clientRect;
+    textRect.left += 48;
+    textRect.top += 44;
+    DrawText(hdc, TEXT("Loading..."), -1, &textRect, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+    SelectObject(hdc, oldFont);
+    DeleteObject(font);
+    ReleaseDC(hWnd, hdc);
+}
+}
+
 //-----------------------------------------------------------------------------
 // Class Static
 //-----------------------------------------------------------------------------
@@ -168,6 +205,9 @@ bool Application::InitWnd()
 
     // ウィンドウを更新.
     UpdateWindow(m_hWnd);
+
+    // Show a first frame before heavy asset loading starts.
+    DrawStartupLoadingScreen(m_hWnd);
 
     // ウィンドウにフォーカスを設定.
     SetFocus(m_hWnd);

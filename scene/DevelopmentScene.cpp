@@ -12,6 +12,8 @@
 
 #include "Component/Core/Component.h"
 #include "GameObject/Player/PlayerFactory.h"
+#include "Component/Player/PlayerAnimationComponent.h"
+#include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
@@ -75,11 +77,12 @@ namespace
     const Vector3 kGroundInitialSize(700.0f, 4.0f, 700.0f);
     const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
 
-    constexpr float kPlayerFootOffset = 34.0f;
+    constexpr float kPlayerFootOffset = 0.0f;
     const Vector3 kPlayerInitialPosition(0.0f, kPlayerFootOffset, 80.0f);
     const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
     const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
     constexpr float kPlayerMoveSpeed = 180.0f;
+    constexpr float kPlayerGravity = 980.0f;
 
     // -----------------------------
     //  ファイルパスからファイル名だけを取得する。
@@ -354,17 +357,20 @@ void DevelopmentScene::CreatePlayerObject()
 {
     // Sceneは配置情報だけを決め、Playerに必要なComponent構成はPlayerFactoryへ任せる。
     PlayerCreateDesc desc;
-    desc.meshId = m_modelMeshId;
     desc.position = kPlayerInitialPosition;
     desc.rotationDegrees = kPlayerInitialRotationDegrees;
     desc.scale = kPlayerInitialScale;
     desc.moveSpeed = kPlayerMoveSpeed;
     desc.controlCameraName = "TPSCamera";
+    desc.groundObject = m_groundObject;
+    desc.footOffset = kPlayerFootOffset;
+    desc.gravity = kPlayerGravity;
 
     const PlayerCreateResult result = PlayerFactory::Create(*this, desc);
     m_playerObject = result.gameObject;
-    m_playerRenderComponent = result.renderComponent;
+    m_playerAnimationComponent = result.animationComponent;
     m_playerControllerComponent = result.controllerComponent;
+    m_playerGroundCollisionComponent = result.groundCollisionComponent;
     m_playerTransformDebugComponent = result.transformDebugComponent;
     m_canCreatePlayer = result.IsValid();
 }
@@ -470,6 +476,16 @@ void DevelopmentScene::DrawDebugWindow()
     ImGui::Text("\xE5\x9C\xB0\xE9\x9D\xA2" "Component: %s", m_canRenderGroundComponent ? "OK" : "NG");
     ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x82\xA4\xE3\x83\xA4\xE3\x83\xBC: %s", m_canCreatePlayer ? "OK" : "NG");
     ImGui::Text("\xE3\x83\xA2\xE3\x83\x87\xE3\x83\xAB: %s", m_modelMeshId.c_str());
+    ImGui::Text("\xE5\x9C\xB0\xE9\x9D\xA2\xE6\x8E\xA5\xE5\x9C\xB0: %s",
+        (m_playerGroundCollisionComponent && m_playerGroundCollisionComponent->IsGrounded()) ? "ON" : "OFF");
+    ImGui::Text("Animation State: %s",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetCurrentStateName() : "None");
+    ImGui::Text("Animation Ready: %s",
+        (m_playerAnimationComponent && m_playerAnimationComponent->IsAnimationReady()) ? "ON" : "OFF");
+    ImGui::Text("Animation Clips: %d",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetLoadedClipCount() : 0);
+    ImGui::Text("Skin Vertices: %d",
+        m_playerAnimationComponent ? m_playerAnimationComponent->GetSkinnedVertexCount() : 0);
 
     ImGui::Separator();
     ImGui::Text("Camera\xE6\x95\xB0: %d", static_cast<int>(CameraManager::GetCameraCount()));
@@ -594,8 +610,9 @@ void DevelopmentScene::OnDispose()
     m_groundObject = nullptr;
     m_playerObject = nullptr;
     m_groundRenderComponent = nullptr;
-    m_playerRenderComponent = nullptr;
+    m_playerAnimationComponent = nullptr;
     m_playerControllerComponent = nullptr;
+    m_playerGroundCollisionComponent = nullptr;
     m_playerTransformDebugComponent = nullptr;
     m_canRenderGroundComponent = false;
     m_canCreatePlayer = false;

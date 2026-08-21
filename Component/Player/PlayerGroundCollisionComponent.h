@@ -62,6 +62,11 @@ public:
     // -----------------------------
     void SetGravity(float gravity);
 
+    // -----------------------------
+    //  接地中ならジャンプ用の上方向速度を設定する。
+    // -----------------------------
+    bool RequestJump(float jumpVelocity);
+
 #pragma endregion
 
 // -----------------------------

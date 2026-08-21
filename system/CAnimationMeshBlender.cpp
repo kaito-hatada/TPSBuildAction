@@ -61,19 +61,24 @@ void CAnimationMeshBlender::BlendLocalPose(
 
 void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, int& CurrentFrame)
 {
-    // 1) Aローカル姿勢マップを構築
+    int fromFrame = CurrentFrame;
+    int toFrame = CurrentFrame;
+    UpdateBlended(bonecombarray, fromFrame, toFrame);
+}
+
+void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, int& fromFrame, int& toFrame)
+{
     std::unordered_map<std::string, SRTQ> localposefrom;
     std::unordered_map<std::string, SRTQ> localposeto;
 
-    if (m_toblendstate.animatiodata != nullptr) {
-        BuildLocalPoseMap(m_fromblendstate.animatiodata, CurrentFrame, localposefrom);
+    if (m_fromblendstate.animatiodata != nullptr) {
+        BuildLocalPoseMap(m_fromblendstate.animatiodata, fromFrame, localposefrom, m_fromblendstate.loop);
     }
 
     if (m_toblendstate.animatiodata != nullptr) {
-        BuildLocalPoseMap(m_toblendstate.animatiodata, CurrentFrame, localposeto);
+        BuildLocalPoseMap(m_toblendstate.animatiodata, toFrame, localposeto, m_toblendstate.loop);
     }
 
-    // ブレンドしたローカルポーズを生成
     std::unordered_map<std::string, SRTQ> blendedlocalpose;
     BlendLocalPose(localposefrom, localposeto, m_blendrate, blendedlocalpose);
 

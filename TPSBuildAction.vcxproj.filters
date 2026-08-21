@@ -303,6 +303,9 @@
     <ClInclude Include="Component\Player\PlayerControllerComponent.h">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Player\PlayerAnimationComponent.h">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
@@ -486,6 +489,9 @@
       <Filter>ソース ファイル\Component\Core</Filter>
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp">

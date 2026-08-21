@@ -46,6 +46,21 @@ void PlayerGroundCollisionComponent::SetGravity(float gravity)
     m_gravity = std::max(0.0f, gravity);
 }
 
+// -----------------------------
+//  接地中ならジャンプ用の上方向速度を設定する。
+// -----------------------------
+bool PlayerGroundCollisionComponent::RequestJump(float jumpVelocity)
+{
+    // 空中や地面未設定時はジャンプを受け付けず、二段ジャンプを防ぐ。
+    if (!m_isGrounded || jumpVelocity <= 0.0f) {
+        return false;
+    }
+
+    m_verticalVelocity = jumpVelocity;
+    m_isGrounded = false;
+    return true;
+}
+
 #pragma endregion
 
 // -----------------------------

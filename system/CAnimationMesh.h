@@ -28,7 +28,8 @@ protected:
 	void BuildLocalPoseMap(
 		const aiAnimation* animationdata,
 		int& CurrentFrame,
-		std::unordered_map<std::string, SRTQ>& localposemap);
+		std::unordered_map<std::string, SRTQ>& localposemap,
+		bool loop = true);
 
 public:
 	void SetCurentAnimation(aiAnimation* currentanimation);
@@ -40,6 +41,9 @@ public:
 
 	// アニメーションの更新
 	void Update(BoneCombMatrix& bonecombarray, int& CurrentFrame);
+	void Update(BoneCombMatrix& bonecombarray, int& CurrentFrame, bool loop);
+
+	bool CalculateSkinnedBounds(Vector3& outMin, Vector3& outMax) const;
 
 	// 描画
 	void Draw();
