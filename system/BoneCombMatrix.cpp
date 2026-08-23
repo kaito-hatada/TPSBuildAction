@@ -20,6 +20,10 @@ bool BoneCombMatrix::Create() {
 	}
 
 	// 行列群を定数バッファへセット
+	for (auto& matrix : ConstantBufferMemory.BoneCombMtx) {
+		DirectX::XMStoreFloat4x4(&matrix, DirectX::XMMatrixIdentity());
+	}
+
 	Update();
 
 	return true;

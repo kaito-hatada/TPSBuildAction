@@ -1,0 +1,63 @@
+﻿#pragma once
+
+// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include <array>
+
+#include "system/commontypes.h"
+
+#pragma endregion
+
+// -----------------------------
+//  建築システムで扱う共通型をまとめる。
+// -----------------------------
+#pragma region 建築型
+
+enum class BuildingType
+{
+    Wall,
+    Floor,
+    Stairs
+};
+
+struct BuildingGridCoord
+{
+    int x = 0;
+    int y = 0;
+    int z = 0;
+};
+
+inline bool operator==(const BuildingGridCoord& left, const BuildingGridCoord& right)
+{
+    return left.x == right.x && left.y == right.y && left.z == right.z;
+}
+
+struct BuildingPiecePlacement
+{
+    BuildingType type = BuildingType::Wall;
+    Vector3 position = Vector3(0.0f, 0.0f, 0.0f);
+    Vector3 size = Vector3(300.0f, 300.0f, 20.0f);
+    BuildingGridCoord gridCoord;
+    float gridSize = 300.0f;
+    float wallThickness = 20.0f;
+    int yawQuarterTurns = 0;
+    std::array<bool, 9> wallCells = {
+        true, true, true,
+        true, true, true,
+        true, true, true
+    };
+
+    // trueの場合、Sceneの建築ツールで調整するライブなGrid Size/Wall Thickness設定を
+    // 反映しない(ステージ側で固定配置した障害物など、生成時のサイズを保つ必要がある壁に使う)。
+    bool isFixedGeometry = false;
+
+    // falseの場合、壁編集(Fキー)の対象から除外し、見た目も3x3分割ではなく
+    // 継ぎ目のない1つの箱として描画する(ステージ用のただの壁で使う)。
+    bool isEditable = true;
+};
+
+#pragma endregion
+

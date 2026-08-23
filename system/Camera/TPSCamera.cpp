@@ -65,9 +65,23 @@ void TPSCamera::SetRequiresRightMouseButton(bool required)
     m_requiresRightMouseButton = required;
 }
 
+void TPSCamera::SetMouseLookEnabled(bool enabled)
+{
+    m_mouseLookEnabled = enabled;
+}
+
 void TPSCamera::UpdateRotationByMouse()
 {
     auto& input = CDirectInput::GetInstance();
+
+    if (!m_mouseLookEnabled) {
+        return;
+    }
+
+    if (input.CheckKeyBuffer(DIK_LMENU) || input.CheckKeyBuffer(DIK_RMENU)) {
+        // Keep ImGui usable while Alt is held.
+        return;
+    }
 
     if (m_requiresRightMouseButton && !input.GetMouseRButtonCheck()) {
         return;

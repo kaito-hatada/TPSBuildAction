@@ -1,0 +1,10 @@
+TPSCameraDistance 128.671
+TPSCameraTargetHeight 36.879
+BuildGridVisible 1
+BuildGridSpacing 90
+BuildDistance 160
+BuildMaxDistance 240
+WallSizeX 90
+WallSizeY 90
+WallSizeZ 12
+PlayerCollisionHeight 40

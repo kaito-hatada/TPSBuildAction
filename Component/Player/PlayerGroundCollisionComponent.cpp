@@ -9,6 +9,7 @@
 
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
+#include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Core/GameObject.h"
 
 #pragma endregion
@@ -47,6 +48,22 @@ void PlayerGroundCollisionComponent::SetGravity(float gravity)
 }
 
 // -----------------------------
+//  Floor/Stairsの上に乗れるようにするため、建築物管理を設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetBuildingManager(const BuildingManager* buildingManager)
+{
+    m_buildingManager = buildingManager;
+}
+
+// -----------------------------
+//  Floor/Stairsとの当たり判定に使うPlayerの半径を設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetPlayerRadius(float radius)
+{
+    m_playerRadius = std::max(1.0f, radius);
+}
+
+// -----------------------------
 //  接地中ならジャンプ用の上方向速度を設定する。
 // -----------------------------
 bool PlayerGroundCollisionComponent::RequestJump(float jumpVelocity)
@@ -59,6 +76,11 @@ bool PlayerGroundCollisionComponent::RequestJump(float jumpVelocity)
     m_verticalVelocity = jumpVelocity;
     m_isGrounded = false;
     return true;
+}
+
+void PlayerGroundCollisionComponent::ResetVerticalVelocity()
+{
+    m_verticalVelocity = 0.0f;
 }
 
 #pragma endregion
@@ -84,16 +106,34 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
     playerPosition.y += m_verticalVelocity * deltaSeconds;
     playerTransform.SetPosition(playerPosition);
 
-    if (!IsInsideGroundXZ(*m_groundObject)) {
+    // 素の地面と、Floor/Stairsの上面のうち高い方を支持面として扱う。
+    bool hasSupport = false;
+    float supportTopY = 0.0f;
+
+    if (IsInsideGroundXZ(*m_groundObject)) {
+        supportTopY = CalculateGroundTopY(*m_groundObject);
+        hasSupport = true;
+    }
+
+    if (m_buildingManager) {
+        float floorTopY = 0.0f;
+        if (m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, floorTopY)) {
+            if (!hasSupport || floorTopY > supportTopY) {
+                supportTopY = floorTopY;
+                hasSupport = true;
+            }
+        }
+    }
+
+    if (!hasSupport) {
         return;
     }
 
     const float playerFootY = playerPosition.y - m_footOffset;
-    const float groundTopY = CalculateGroundTopY(*m_groundObject);
 
-    if (playerFootY <= groundTopY) {
-        // 足元が地面上面以下に入った時だけ、Playerを上へ押し戻す。
-        playerPosition.y = groundTopY + m_footOffset;
+    if (playerFootY <= supportTopY) {
+        // 足元が支持面以下に入った時だけ、Playerを上へ押し戻す。
+        playerPosition.y = supportTopY + m_footOffset;
         playerTransform.SetPosition(playerPosition);
         m_verticalVelocity = 0.0f;
         m_isGrounded = true;

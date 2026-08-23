@@ -46,6 +46,9 @@
     <Filter Include="ソース ファイル\GameObject\Player">
       <UniqueIdentifier>{cb973083-4633-4a71-b507-3569a8557b45}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\GameObject\Building">
+      <UniqueIdentifier>{4f6e331e-e145-44fe-8f83-7413e8f674ab}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ソース ファイル\Component\Transform">
       <UniqueIdentifier>{a94126b5-9b63-44b6-8082-dd7a32828b7d}</UniqueIdentifier>
     </Filter>
@@ -54,6 +57,9 @@
     </Filter>
     <Filter Include="ソース ファイル\Component\Player">
       <UniqueIdentifier>{54eba98a-5962-4f8f-a7c8-e0cfd861655b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\Component\Building">
+      <UniqueIdentifier>{25a4d458-9348-462e-80e2-b0505c223c26}</UniqueIdentifier>
     </Filter>
     <Filter Include="ソース ファイル\system\Camera">
       <UniqueIdentifier>{d34e8742-00cd-43e2-92e8-5fb4ec0a1896}</UniqueIdentifier>
@@ -288,8 +294,20 @@
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Building\BuildingGridRenderComponent.h">
+      <Filter>ソース ファイル\Component\Building</Filter>
+    </ClInclude>
+    <ClInclude Include="Component\Building\BuildingPieceComponent.h">
+      <Filter>ソース ファイル\Component\Building</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Debug\TransformDebugControlComponent.h">
       <Filter>ソース ファイル\Component\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="GameObject\Building\BuildingManager.h">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClInclude>
+    <ClInclude Include="GameObject\Building\BuildingTypes.h">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
     <ClInclude Include="GameObject\Core\GameObject.h">
       <Filter>ソース ファイル\GameObject\Core</Filter>
@@ -304,6 +322,9 @@
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
     <ClInclude Include="Component\Player\PlayerAnimationComponent.h">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="Component\Player\PlayerBuildingCollisionComponent.h">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h">
@@ -476,8 +497,17 @@
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="Component\Building\BuildingGridRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Building</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Building\BuildingPieceComponent.cpp">
+      <Filter>ソース ファイル\Component\Building</Filter>
+    </ClCompile>
     <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp">
       <Filter>ソース ファイル\Component\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Building\BuildingManager.cpp">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Core\GameObject.cpp">
       <Filter>ソース ファイル\GameObject\Core</Filter>
@@ -492,6 +522,9 @@
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Player\PlayerBuildingCollisionComponent.cpp">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp">

@@ -12,6 +12,8 @@
 
 namespace GM31 {namespace GE {namespace {}
 namespace myAssimp{
+	constexpr bool kEnableAssimpVerboseLog = false;
+
 	std::vector<std::vector<VERTEX>> g_vertices{};				// 頂点データ（メッシュ単位）
 
 	std::vector<std::vector<unsigned int>> g_indices{};			// インデックスデータ（メッシュ単位）
@@ -71,7 +73,9 @@ namespace myAssimp{
 	void CreateNodeTree(aiNode* node, CTreeNode<std::string>* ptree) {
 
 		ptree->m_nodedata = std::string(node->mName.C_Str());
-//		std::cout << node->mName.C_Str() << std::endl;
+		if constexpr (kEnableAssimpVerboseLog) {
+			std::cout << node->mName.C_Str() << std::endl;
+		}
 
 		for (unsigned int n = 0; n < node->mNumChildren; n++)
 		{
@@ -101,7 +105,9 @@ namespace myAssimp{
 		// ボーン名で参照できるように空のボーン情報をセットする
 		g_BoneDictionary[node->mName.C_Str()] = bone;
 
-		std::cout << node->mName.C_Str() << std::endl;
+		if constexpr (kEnableAssimpVerboseLog) {
+			std::cout << node->mName.C_Str() << std::endl;
+		}
 
 		for (unsigned int n = 0; n < node->mNumChildren; n++)
 		{
@@ -130,12 +136,14 @@ namespace myAssimp{
 //	ts 20260531		bone.armaturename = std::string(mesh->mBones[bidx]->mArmature->mName.C_Str());
 
 			// デバッグ用
-			std::cout
-				<< "(" << bidx << ")"
-				<< bone.bonename
-				<< "(" << bone.meshname << ")"
-				<< "(" << bone.armaturename << ")"
-				<< std::endl;
+			if constexpr (kEnableAssimpVerboseLog) {
+				std::cout
+					<< "(" << bidx << ")"
+					<< bone.bonename
+					<< "(" << bone.meshname << ")"
+					<< "(" << bone.armaturename << ")"
+					<< std::endl;
+			}
 
 			// ボーンオフセット行列取得
 			bone.OffsetMatrix = mesh->mBones[bidx]->mOffsetMatrix;
@@ -254,7 +262,9 @@ namespace myAssimp{
 
 			// マテリアル名取得
 			std::string mtrlname = std::string(material->GetName().C_Str());
-			std::cout << mtrlname << std::endl;
+			if constexpr (kEnableAssimpVerboseLog) {
+				std::cout << mtrlname << std::endl;
+			}
 
 			// マテリアル情報
 			aiColor4D ambient;
@@ -310,7 +320,9 @@ namespace myAssimp{
 				{
 					// テクスチャパス取得
 					std::string texpath = std::string(path.C_Str());
-					std::cout << texpath << std::endl;
+					if constexpr (kEnableAssimpVerboseLog) {
+						std::cout << texpath << std::endl;
+					}
 
 					texpaths.push_back(texpath);
 					// 内蔵テクスチャかどうかを判断する
@@ -325,7 +337,9 @@ namespace myAssimp{
 						if (sts) {
 							g_diffuseTextures[m] = std::move(texture);
 						}
-						std::cout << "Embedded" << std::endl;
+						if constexpr (kEnableAssimpVerboseLog) {
+							std::cout << "Embedded" << std::endl;
+						}
 
 					}
 					else {
@@ -340,7 +354,9 @@ namespace myAssimp{
 							g_diffuseTextures[m] = std::move(texture);
 						}
 
-						std::cout << "other Embedded" << std::endl;
+						if constexpr (kEnableAssimpVerboseLog) {
+							std::cout << "other Embedded" << std::endl;
+						}
 					}
 				}
 				// ディフューズテクスチャがなかった場合
@@ -384,11 +400,11 @@ namespace myAssimp{
 		// シーン情報を構築
 		const aiScene* pScene = importer.ReadFile(
 			srcUtf8.c_str(),
-//			aiProcess_ConvertToLeftHanded |	// 左手座標系に変換する
-//			aiProcess_Triangulate);			// 三角形化する
+//			aiProcess_ConvertToLeftHanded |	// ??????????
+//			aiProcess_Triangulate);			// ??????
 			aiProcessPreset_TargetRealtime_MaxQuality |
 			aiProcess_ConvertToLeftHanded |
-			aiProcess_PopulateArmatureData);		// 20231225追加
+			aiProcess_PopulateArmatureData);		// 20231225??
 
 		if (pScene == nullptr)
 		{

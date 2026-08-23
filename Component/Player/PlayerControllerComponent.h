@@ -85,6 +85,8 @@ public:
     //  現在の移動速度を取得する。
     // -----------------------------
     float GetMoveSpeed() const { return m_moveSpeed; }
+    float GetDashSpeedMultiplier() const { return m_dashSpeedMultiplier; }
+    float GetJumpVelocity() const { return m_jumpVelocity; }
 
     // -----------------------------
     //  現在の入力状態を反映した移動速度を取得する。

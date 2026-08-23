@@ -37,8 +37,8 @@ void LineDrawerInit()
 	// シェーダーの初期化
 	g_shader.Create(
 		"shader/unlitTextureVS.hlsl",			// 頂点シェーダー
-		"shader/unlitTexturePS.hlsl",			// ピクセルシェーダー
-		"shader/GeometryShader.hlsl"			// ジオメトリシェーダ
+		"shader/unlitTexturePS.hlsl"			// ピクセルシェーダー
+		// "shader/GeometryShader.hlsl"			// ジオメトリシェーダ
 	);
 
 	// 定数バッファを作成する（線の太さを渡すため）add 20250724 by tomoki suzuki

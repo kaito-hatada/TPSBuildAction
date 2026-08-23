@@ -5,9 +5,11 @@
 // -----------------------------
 #pragma region インクルード
 
+#include <array>
 #include <cstdint>
 #include <string>
 
+#include "GameObject/Building/BuildingManager.h"
 #include "system/BuildConfig.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
@@ -24,8 +26,11 @@
 #pragma region 前方宣言
 
 class GameObject;
+class BuildingGridRenderComponent;
+class BuildingPieceComponent;
 class GroundRenderComponent;
 class PlayerAnimationComponent;
+class PlayerBuildingCollisionComponent;
 class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
 class TPSCamera;
@@ -36,6 +41,32 @@ class TransformDebugControlComponent;
 class GameScene final : public SceneBase
 {
 public:
+
+// -----------------------------
+//  ゲーム全体の進行状態をまとめる。
+// -----------------------------
+#pragma region ゲーム状態
+
+    enum class GameState
+    {
+        Title,
+        Playing,
+        Clear,
+        GameOver
+    };
+
+    // -----------------------------
+    //  Bキー配置で作るピースの種類。
+    // -----------------------------
+    enum class BuildPieceMode
+    {
+        EditableWall,
+        PlainWall,
+        PlainFloor,
+        PlainStairs
+    };
+
+#pragma endregion
 
 // -----------------------------
 //  コンストラクタ宣言をまとめる。
@@ -106,6 +137,119 @@ private:
     // -----------------------------
     void CreateTPSCamera();
 
+    // -----------------------------
+    //  建築システム用GameObjectを作成する。
+    // -----------------------------
+    void CreateBuildingObjects();
+
+    // -----------------------------
+    //  スタート/ゴールの目印を作成し、保存済みステージ配置を読み込む。
+    // -----------------------------
+    void CreateStageObjects();
+
+#pragma endregion
+
+// -----------------------------
+//  Debug調整値の保存・読込処理をまとめる。
+// -----------------------------
+#pragma region DebugSettings
+
+    // -----------------------------
+    //  ImGuiで調整した値をファイルから読み込む。
+    // -----------------------------
+    bool LoadDebugSettings();
+
+    // -----------------------------
+    //  ImGuiで調整した値をファイルへ保存する。
+    // -----------------------------
+    bool SaveDebugSettings() const;
+    void ApplyDebugSettings();
+
+#pragma endregion
+
+// -----------------------------
+//  Update処理で使用する補助関数をまとめる。
+// -----------------------------
+#pragma region Update
+
+    // -----------------------------
+    //  壁建築の入力・プレビュー・配置を更新する。
+    // -----------------------------
+    void UpdateBuildingSystem();
+    void UpdateWallEditSystem();
+
+    // -----------------------------
+    //  壁プレビューの位置と配置可否を更新する。
+    // -----------------------------
+    void RefreshWallPreview();
+
+    // -----------------------------
+    //  現在の入力状態からプレビュー配置情報を作る。
+    // -----------------------------
+    BuildingPiecePlacement CreatePreviewPlacement() const;
+    BuildingPiecePlacement CreateWallPreviewPlacement() const;
+    BuildingPiecePlacement CreateGroundWallPlacement() const;
+    bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;
+    BuildingPiecePlacement CreateFloorOrStairsPlacement(BuildingType type) const;
+
+    // -----------------------------
+    //  Playerの向きから水平な建築方向を作る。
+    // -----------------------------
+    Vector3 CalculateBuildForward() const;
+    Vector3 CalculateCameraForward() const;
+    Vector3 CalculateViewRightForWall(const BuildingPiecePlacement& placement) const;
+
+    // -----------------------------
+    //  水平方向を4方向の壁向きへ丸める。
+    // -----------------------------
+    int CalculateYawQuarterTurnsFromForward(const Vector3& forward) const;
+
+    // -----------------------------
+    //  現在のプレビュー位置へ壁を配置する。
+    // -----------------------------
+    bool TryPlacePreviewWall();
+
+    // -----------------------------
+    //  配置済みの最後の壁を削除する。
+    // -----------------------------
+    bool DeleteLastWall();
+
+    // -----------------------------
+    //  壁配置がゲーム用ルールを満たしているか確認する。
+    // -----------------------------
+    bool IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const;
+    BuildingGridCoord WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const;
+    Vector3 GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
+    void NormalizeBuildingGridSettings();
+    void RefreshPlacedWallsForGridSettings();
+    void ApplyPlayerDebugParameters();
+    void ResetPlayerPosition();
+    void TeleportPlayerToDebugPosition();
+
+    // -----------------------------
+    //  タイトル/クリア/ゲームオーバーを含む進行状態を更新する。
+    // -----------------------------
+    void UpdateGameStateSystem();
+    void EnterGameState(GameState newState);
+    void RestartStage();
+    bool IsPlayerNearGoal() const;
+    bool HasPlayerFallen() const;
+    bool TryBeginWallEdit();
+    void CancelWallEdit();
+    void ResetEditSelection();
+    void RefreshEditOverlay();
+    void SelectCurrentEditCell();
+    bool TryGetEditCellFromAim(int& cellIndex) const;
+    bool ApplySelectedEditPattern();
+    bool IsSelectedPattern(const std::array<bool, 9>& pattern) const;
+    std::string BuildSelectedCellsText() const;
+
+    // -----------------------------
+    //  ステージ配置(Plain Wall/Floor/Stairs)の保存・読込。
+    // -----------------------------
+    bool SaveStageLayout() const;
+    bool LoadStageLayout();
+
 #pragma endregion
 
 #if GAME_ENABLE_DEBUG_UI
@@ -118,6 +262,28 @@ private:
     //  GameScene用DebugUIを描画する。
     // -----------------------------
     void DrawDebugWindow();
+    void DrawPlayerInformationWindow();
+
+    // -----------------------------
+    //  建築システム用DebugUIを描画する。
+    // -----------------------------
+    void DrawBuildingDebugWindow();
+
+    // -----------------------------
+    //  壁編集用DebugUIを描画する。
+    // -----------------------------
+    void DrawWallEditDebugWindow();
+
+#pragma endregion
+#endif
+
+#if GAME_ENABLE_GAME_UI
+// -----------------------------
+//  本編用ゲームUI(Title/HUD/Clear/GameOver)を描画する。
+// -----------------------------
+#pragma region GameUI
+
+    void DrawGameUI();
 
 #pragma endregion
 #endif
@@ -130,13 +296,76 @@ private:
     // 本編Sceneで使う地面とPlayer。所有権はSceneBase/GameObject側が持つ。
     GameObject* m_groundObject = nullptr;
     GameObject* m_playerObject = nullptr;
+    GameObject* m_buildGridObject = nullptr;
+    GameObject* m_wallPreviewObject = nullptr;
 
     // 生成結果確認や後続機能の接続に使うComponent参照。所有権はGameObject側が持つ。
+    BuildingGridRenderComponent* m_buildGridRenderComponent = nullptr;
+    BuildingPieceComponent* m_wallPreviewComponent = nullptr;
     GroundRenderComponent* m_groundRenderComponent = nullptr;
     PlayerAnimationComponent* m_playerAnimationComponent = nullptr;
+    PlayerBuildingCollisionComponent* m_playerBuildingCollisionComponent = nullptr;
     PlayerControllerComponent* m_playerControllerComponent = nullptr;
     PlayerGroundCollisionComponent* m_playerGroundCollisionComponent = nullptr;
     TransformDebugControlComponent* m_playerTransformDebugComponent = nullptr;
+
+    // 壁・床へ拡張できるよう、配置済み建築物の管理はSceneから分ける。
+    BuildingManager m_buildingManager;
+
+    // タイトル/プレイ/クリア/ゲームオーバーの進行状態。
+    GameState m_gameState = GameState::Title;
+
+    // スタート/ゴールの目印GameObject。所有権はSceneBase側が持つ。
+    GameObject* m_startMarkerObject = nullptr;
+    GameObject* m_goalMarkerObject = nullptr;
+
+    // ゴール判定に使う位置と半径。Yは無視してXZ距離だけで判定する。
+    Vector3 m_goalPosition = Vector3(0.0f, 0.0f, 500.0f);
+    float m_goalReachRadius = 90.0f;
+
+    // このY座標以下まで落下したらGameOverにする。
+    float m_stageFallDeathY = -400.0f;
+
+    // 8/24用MVPでは壁だけを配置対象にする。
+    BuildingPiecePlacement m_wallPreviewPlacement;
+    Vector3 m_wallSize = Vector3(300.0f, 300.0f, 20.0f);
+    float m_buildGridSpacing = 300.0f;
+    float m_wallThickness = 20.0f;
+    float m_buildDistance = 300.0f;
+    float m_buildMaxDistance = 600.0f;
+    float m_editDistance = 150.0f;
+    float m_tpsCameraDistance = 220.0f;
+    float m_tpsCameraTargetHeight = 55.0f;
+    float m_tpsMouseSensitivity = 0.0035f;
+    float m_playerMoveSpeed = 180.0f;
+    float m_playerSprintSpeed = 324.0f;
+    float m_playerJumpPower = 420.0f;
+    float m_playerGravity = 980.0f;
+    float m_playerCollisionRadius = 18.0f;
+    float m_playerCollisionHeight = 120.0f;
+    Vector3 m_playerTeleportPosition = Vector3(0.0f, 0.0f, 80.0f);
+    bool m_isBuildingMode = false;
+    BuildPieceMode m_buildPieceMode = BuildPieceMode::EditableWall;
+    bool m_isBuildGridVisible = true;
+    bool m_showPlayerCollision = false;
+    bool m_isWallPreviewPlaceable = false;
+    int m_wallYawQuarterTurns = 0;
+    bool m_isWallEditMode = false;
+    bool m_isSelectingEditCells = false;
+    int m_hoveredEditCell = -1;
+    BuildingPieceComponent* m_editTargetWallComponent = nullptr;
+    mutable float m_debugEditMouseX = 0.0f;
+    mutable float m_debugEditMouseY = 0.0f;
+    mutable float m_debugEditLocalX = 0.0f;
+    mutable float m_debugEditLocalY = 0.0f;
+    mutable bool m_debugEditPlaneHit = false;
+    mutable bool m_debugEditInsideWall = false;
+    std::array<bool, 9> m_selectedEditCells = {
+        false, false, false,
+        false, false, false,
+        false, false, false
+    };
+    std::string m_lastEditMessage;
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;

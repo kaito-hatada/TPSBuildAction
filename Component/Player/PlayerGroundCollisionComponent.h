@@ -16,6 +16,7 @@
 // -----------------------------
 #pragma region 前方宣言
 
+class BuildingManager;
 class GameObject;
 
 #pragma endregion
@@ -63,9 +64,24 @@ public:
     void SetGravity(float gravity);
 
     // -----------------------------
+    //  Floor/Stairsの上に乗れるようにするため、建築物管理を設定する。
+    // -----------------------------
+    void SetBuildingManager(const BuildingManager* buildingManager);
+
+    // -----------------------------
+    //  Floor/Stairsとの当たり判定に使うPlayerの半径を設定する。
+    // -----------------------------
+    void SetPlayerRadius(float radius);
+
+    // -----------------------------
     //  接地中ならジャンプ用の上方向速度を設定する。
     // -----------------------------
     bool RequestJump(float jumpVelocity);
+
+    // -----------------------------
+    //  Debug移動後に縦方向速度を止める。
+    // -----------------------------
+    void ResetVerticalVelocity();
 
 #pragma endregion
 
@@ -78,6 +94,8 @@ public:
     //  現在Playerが地面に接しているか確認する。
     // -----------------------------
     bool IsGrounded() const { return m_isGrounded; }
+    float GetGravity() const { return m_gravity; }
+    float GetFootOffset() const { return m_footOffset; }
 
 #pragma endregion
 
@@ -121,6 +139,12 @@ private:
 
     // 判定対象の地面。Sceneが破棄される時はPlayerも一緒に破棄されるため非所有で保持する。
     GameObject* m_groundObject = nullptr;
+
+    // Floor/Stairsの上に乗れるようにするための建築物管理。非所有。
+    const BuildingManager* m_buildingManager = nullptr;
+
+    // Floor/StairsのXZ判定に使うPlayerの半径。
+    float m_playerRadius = 18.0f;
 
     // PlayerのTransform位置を足元として扱う場合は0。モデル中心を使う時はここを調整する。
     float m_footOffset = 0.0f;

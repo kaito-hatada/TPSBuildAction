@@ -6,8 +6,9 @@
 #include "Component/Player/PlayerAnimationComponent.h"
 
 #include <algorithm>
-#include <cmath>
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <utility>
 
 #include <assimp/scene.h>
@@ -34,6 +35,16 @@ namespace
 {
 constexpr const char* kSkinShaderName = "PlayerSkinShader";
 constexpr float kAnimationModelRotationCorrectionX = -1.57079632679f;
+constexpr std::array<PlayerAnimationState, 8> kDeferredClipLoadOrder = {
+    PlayerAnimationState::Idle,
+    PlayerAnimationState::Walk,
+    PlayerAnimationState::WalkStart,
+    PlayerAnimationState::WalkStop,
+    PlayerAnimationState::DashStart,
+    PlayerAnimationState::Dash,
+    PlayerAnimationState::Jump,
+    PlayerAnimationState::Climb,
+};
 
 // -----------------------------
 //  enumを配列Indexへ変換する。
@@ -117,8 +128,12 @@ const char* PlayerAnimationStateToString(PlayerAnimationState state)
         return "Walk";
     case PlayerAnimationState::WalkStop:
         return "WalkStop";
+    case PlayerAnimationState::DashStart:
+        return "DashStart";
     case PlayerAnimationState::Dash:
         return "Dash";
+    case PlayerAnimationState::DashFin:
+        return "DashFin";
     case PlayerAnimationState::Jump:
         return "Jump";
     case PlayerAnimationState::Climb:
@@ -188,7 +203,7 @@ void PlayerAnimationComponent::SetGroundCollision(PlayerGroundCollisionComponent
 // -----------------------------
 void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
 {
-    if (m_animationReady) {
+    if (m_animationReady && !CanEnterStateBeforeClipReady(nextState)) {
         nextState = SelectPlayableState(nextState);
     }
 
@@ -212,10 +227,6 @@ void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
     m_stateElapsedSeconds = 0.0f;
     m_isBlending = false;
 
-    if (nextState != PlayerAnimationState::Walk) {
-        ResetWalkStopRequest();
-    }
-
     if (!m_animationReady || !m_animationMesh || !nextAnimation) {
         return;
     }
@@ -228,7 +239,7 @@ void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
     m_animationObject = std::make_unique<CAnimationObject>();
     m_animationObject->SetAnimationMesh(m_animationMesh.get());
     m_animationObject->Init();
-    m_animationObject->ResetFrame(0.0f);
+    m_animationObject->ResetFrame(GetAnimationStartFrame(nextState));
 
     m_animationMesh->SetCurentAnimation(nextAnimation);
 
@@ -301,7 +312,9 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     const float deltaSeconds = CalculateDeltaSeconds(deltatime);
     m_stateElapsedSeconds += deltaSeconds;
 
-    ChangeState(ResolveNextState(deltaSeconds));
+    UpdateDeferredClipLoading();
+
+    ChangeState(ResolveNextState());
 
     if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
         return;
@@ -317,7 +330,7 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
 
-    if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
+    if (!m_animationReady || !m_animationObject) {
         return;
     }
 
@@ -347,11 +360,15 @@ void PlayerAnimationComponent::OnShutdown()
     m_loadedClipCount = 0;
     m_isBlending = false;
     m_blendFromAnimation = nullptr;
-    ResetWalkStopRequest();
+    ResetDeferredClipLoading();
     m_animationObject.reset();
     m_animationMesh.reset();
     for (auto& animationData : m_animationData) {
         animationData.reset();
+    }
+    for (auto& clip : m_clips) {
+        clip.animation = nullptr;
+        clip.durationSeconds = 0.0f;
     }
 }
 
@@ -384,9 +401,15 @@ void PlayerAnimationComponent::EnsureSkinningShader()
 // -----------------------------
 bool PlayerAnimationComponent::LoadAnimationResources()
 {
+    ResetDeferredClipLoading();
+
     m_loadedClipCount = 0;
     for (auto& animationData : m_animationData) {
         animationData.reset();
+    }
+    for (auto& clip : m_clips) {
+        clip.animation = nullptr;
+        clip.durationSeconds = 0.0f;
     }
 
     if (!m_skinShaderReady || !ExistsFile(m_setup.modelFileName)) {
@@ -406,17 +429,15 @@ bool PlayerAnimationComponent::LoadAnimationResources()
     m_animationObject->SetAnimationMesh(m_animationMesh.get());
     m_animationObject->Init();
 
-    for (std::size_t i = 0; i < ToClipIndex(PlayerAnimationState::Count); ++i) {
-        if (LoadClip(static_cast<PlayerAnimationState>(i))) {
-            ++m_loadedClipCount;
-        }
-    }
+    m_deferredClipLoadingComplete = false;
+    m_nextDeferredClipLoadIndex = 0;
+    StartNextDeferredClipLoad();
 
-    return m_loadedClipCount > 0;
+    return true;
 }
 
 // -----------------------------
-//  設定値からClip配列を作る。
+//  Build clip settings from setup.
 // -----------------------------
 void PlayerAnimationComponent::BuildClipSettings()
 {
@@ -468,6 +489,17 @@ void PlayerAnimationComponent::BuildClipSettings()
         nullptr
     };
 
+    m_clips[ToClipIndex(PlayerAnimationState::DashStart)] = {
+        "DashStart",
+        m_setup.dashStartAnimationFileName,
+        false,
+        1.0f,
+        m_setup.dashStartDurationSeconds,
+        0.0f,
+        m_setup.dashStartDurationSeconds,
+        nullptr
+    };
+
     m_clips[ToClipIndex(PlayerAnimationState::Dash)] = {
         "Dash",
         m_setup.dashAnimationFileName,
@@ -476,6 +508,17 @@ void PlayerAnimationComponent::BuildClipSettings()
         0.0f,
         0.0f,
         0.0f,
+        nullptr
+    };
+
+    m_clips[ToClipIndex(PlayerAnimationState::DashFin)] = {
+        "DashFin",
+        m_setup.idleAnimationFileName,
+        false,
+        1.0f,
+        m_setup.dashFinDurationSeconds,
+        0.0f,
+        m_setup.dashFinDurationSeconds,
         nullptr
     };
 
@@ -505,10 +548,9 @@ void PlayerAnimationComponent::BuildClipSettings()
 bool PlayerAnimationComponent::LoadClip(PlayerAnimationState state)
 {
     AnimationClip& clip = m_clips[ToClipIndex(state)];
-    clip.animation = nullptr;
-    clip.durationSeconds = 0.0f;
-
     if (!ExistsFile(clip.fileName)) {
+        clip.animation = nullptr;
+        clip.durationSeconds = 0.0f;
         return false;
     }
 
@@ -518,24 +560,215 @@ bool PlayerAnimationComponent::LoadClip(PlayerAnimationState state)
         return false;
     }
 
+    return ApplyLoadedClip(state, std::move(clipAnimationData));
+}
+
+bool PlayerAnimationComponent::ApplyLoadedClip(
+    PlayerAnimationState state,
+    std::unique_ptr<CAnimationData> clipAnimationData)
+{
+    AnimationClip& clip = m_clips[ToClipIndex(state)];
+    clip.animation = nullptr;
+    clip.durationSeconds = 0.0f;
+
+    if (!clipAnimationData) {
+        return false;
+    }
+
+    const aiScene* scene = clipAnimationData->GetAiScene(clip.name);
+    if (!scene || scene->mNumAnimations == 0) {
+        return false;
+    }
+
     clip.animation = clipAnimationData->GetAnimation(clip.name.c_str(), 0);
     if (state == PlayerAnimationState::WalkStart
         || state == PlayerAnimationState::Walk
         || state == PlayerAnimationState::WalkStop
-        || state == PlayerAnimationState::Dash) {
+        || state == PlayerAnimationState::DashStart
+        || state == PlayerAnimationState::Dash
+        || state == PlayerAnimationState::DashFin) {
         RemoveHorizontalRootMotion(clip.animation);
     }
 
     clip.durationSeconds = CalculateDurationSeconds(clip.animation, clip.fallbackDurationSeconds);
+    if (state == PlayerAnimationState::Jump && m_setup.jumpStartFrame > 0.0f) {
+        const float skippedSeconds = m_setup.jumpStartFrame / std::max(1.0f, m_setup.animationFrameRate);
+        clip.durationSeconds = std::max(0.0f, clip.durationSeconds - skippedSeconds);
+    }
     if (clip.maxDurationSeconds > 0.0f) {
         clip.durationSeconds = std::min(clip.durationSeconds, clip.maxDurationSeconds);
     }
+
     m_animationData[ToClipIndex(state)] = std::move(clipAnimationData);
     return clip.animation != nullptr;
 }
 
+bool PlayerAnimationComponent::ShareWalkStartFromWalkClip()
+{
+    AnimationClip& walkClip = m_clips[ToClipIndex(PlayerAnimationState::Walk)];
+    AnimationClip& walkStartClip = m_clips[ToClipIndex(PlayerAnimationState::WalkStart)];
+
+    if (walkStartClip.animation || !walkClip.animation) {
+        return false;
+    }
+
+    if (walkStartClip.fileName != walkClip.fileName) {
+        return false;
+    }
+
+    walkStartClip.animation = walkClip.animation;
+    walkStartClip.durationSeconds = CalculateDurationSeconds(
+        walkStartClip.animation,
+        walkStartClip.fallbackDurationSeconds);
+    if (walkStartClip.maxDurationSeconds > 0.0f) {
+        walkStartClip.durationSeconds = std::min(
+            walkStartClip.durationSeconds,
+            walkStartClip.maxDurationSeconds);
+    }
+
+    return true;
+}
+
+bool PlayerAnimationComponent::ShareDashFinFromIdleClip()
+{
+    AnimationClip& idleClip = m_clips[ToClipIndex(PlayerAnimationState::Idle)];
+    AnimationClip& dashFinClip = m_clips[ToClipIndex(PlayerAnimationState::DashFin)];
+
+    if (dashFinClip.animation || !idleClip.animation) {
+        return false;
+    }
+
+    if (dashFinClip.fileName != idleClip.fileName) {
+        return false;
+    }
+
+    dashFinClip.animation = idleClip.animation;
+    dashFinClip.durationSeconds = CalculateDurationSeconds(
+        dashFinClip.animation,
+        dashFinClip.fallbackDurationSeconds);
+    if (dashFinClip.maxDurationSeconds > 0.0f) {
+        dashFinClip.durationSeconds = std::min(
+            dashFinClip.durationSeconds,
+            dashFinClip.maxDurationSeconds);
+    }
+
+    return true;
+}
+
+void PlayerAnimationComponent::ResetDeferredClipLoading()
+{
+    if (m_deferredClipLoadFuture.valid()) {
+        m_deferredClipLoadFuture.wait();
+        (void)m_deferredClipLoadFuture.get();
+    }
+
+    m_deferredClipLoadState = PlayerAnimationState::Count;
+    m_nextDeferredClipLoadIndex = 0;
+    m_deferredClipLoadingComplete = true;
+}
+
+void PlayerAnimationComponent::StartNextDeferredClipLoad()
+{
+    if (m_deferredClipLoadingComplete || m_deferredClipLoadFuture.valid()) {
+        return;
+    }
+
+    while (m_nextDeferredClipLoadIndex < kDeferredClipLoadOrder.size()) {
+        const PlayerAnimationState state = kDeferredClipLoadOrder[m_nextDeferredClipLoadIndex];
+        ++m_nextDeferredClipLoadIndex;
+
+        if (!ShouldLoadClipDeferred(state)) {
+            continue;
+        }
+
+        const AnimationClip clip = m_clips[ToClipIndex(state)];
+        m_deferredClipLoadState = state;
+        m_deferredClipLoadFuture = std::async(
+            std::launch::async,
+            [clip]() -> std::unique_ptr<CAnimationData> {
+                auto clipAnimationData = std::make_unique<CAnimationData>();
+                const aiScene* scene = clipAnimationData->LoadAnimation(clip.fileName, clip.name);
+                if (!scene || scene->mNumAnimations == 0) {
+                    return nullptr;
+                }
+
+                return clipAnimationData;
+            });
+        return;
+    }
+
+    m_deferredClipLoadingComplete = true;
+}
+
+void PlayerAnimationComponent::UpdateDeferredClipLoading()
+{
+    if (m_deferredClipLoadingComplete) {
+        return;
+    }
+
+    if (!m_deferredClipLoadFuture.valid()) {
+        StartNextDeferredClipLoad();
+        return;
+    }
+
+    if (m_deferredClipLoadFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
+    const PlayerAnimationState loadedState = m_deferredClipLoadState;
+    std::unique_ptr<CAnimationData> clipAnimationData = m_deferredClipLoadFuture.get();
+    m_deferredClipLoadState = PlayerAnimationState::Count;
+
+    if (ApplyLoadedClip(loadedState, std::move(clipAnimationData))) {
+        ++m_loadedClipCount;
+        bool loadedCurrentState = loadedState == m_currentState;
+
+        if (loadedState == PlayerAnimationState::Idle && ShareDashFinFromIdleClip()) {
+            ++m_loadedClipCount;
+            loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::DashFin;
+        }
+        if (loadedState == PlayerAnimationState::Walk && ShareWalkStartFromWalkClip()) {
+            ++m_loadedClipCount;
+            loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::WalkStart;
+        }
+
+        if (loadedCurrentState && m_animationMesh && HasClip(m_currentState)) {
+            m_animationMesh->SetCurentAnimation(m_clips[ToClipIndex(m_currentState)].animation);
+            if (m_animationObject) {
+                m_animationObject->ResetFrame(GetAnimationStartFrame(m_currentState));
+            }
+        }
+    }
+
+    StartNextDeferredClipLoad();
+}
+
+bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state) const
+{
+    if (state == PlayerAnimationState::Count || HasClip(state)) {
+        return false;
+    }
+
+    const AnimationClip& clip = m_clips[ToClipIndex(state)];
+    if (!ExistsFile(clip.fileName)) {
+        return false;
+    }
+
+    if (state == PlayerAnimationState::WalkStart
+        && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Walk)].fileName) {
+        return false;
+    }
+
+    if (state == PlayerAnimationState::DashFin
+        && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Idle)].fileName) {
+        return false;
+    }
+
+    return true;
+}
+
 // -----------------------------
-//  モデルにSkinning用のWeightが入っているか確認する。
+//  Validate that the model has skinning weights.
 // -----------------------------
 bool PlayerAnimationComponent::ValidateSkinWeights()
 {
@@ -562,11 +795,11 @@ bool PlayerAnimationComponent::ValidateSkinWeights()
 // -----------------------------
 void PlayerAnimationComponent::ReloadAnimationResources()
 {
+    ResetDeferredClipLoading();
     m_animationReady = false;
     m_loadedClipCount = 0;
     m_skinnedVertexCount = 0;
     m_stateElapsedSeconds = 0.0f;
-    ResetWalkStopRequest();
     m_animationObject.reset();
     m_animationMesh.reset();
 
@@ -600,30 +833,69 @@ void PlayerAnimationComponent::ReloadAnimationResources()
 // -----------------------------
 //  現在の入力と接地状態から次の状態を決める。
 // -----------------------------
-PlayerAnimationState PlayerAnimationComponent::ResolveNextState(float deltaSeconds)
+PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
 {
     if (!m_controllerComponent) {
-        ResetWalkStopRequest();
         return PlayerAnimationState::Idle;
+    }
+
+    if (m_currentState == PlayerAnimationState::Climb) {
+        return IsOneShotFinished(PlayerAnimationState::Climb)
+            ? ResolveLocomotionState()
+            : PlayerAnimationState::Climb;
+    }
+
+    if (m_controllerComponent->IsClimbRequested()) {
+        return PlayerAnimationState::Climb;
+    }
+
+    if (m_currentState == PlayerAnimationState::Jump) {
+        const bool grounded = !m_groundCollisionComponent || m_groundCollisionComponent->IsGrounded();
+        return grounded && m_stateElapsedSeconds >= m_setup.jumpReturnDelaySeconds
+            ? ResolveLocomotionState()
+            : PlayerAnimationState::Jump;
+    }
+
+    if (m_controllerComponent->IsJumpRequested()) {
+        return PlayerAnimationState::Jump;
+    }
+
+    if (m_currentState == PlayerAnimationState::DashStart) {
+        const PlayerAnimationState locomotionState = ResolveLocomotionState();
+        if (locomotionState == PlayerAnimationState::Dash) {
+            return IsOneShotFinished(PlayerAnimationState::DashStart)
+                ? PlayerAnimationState::Dash
+                : PlayerAnimationState::DashStart;
+        }
+        if (locomotionState == PlayerAnimationState::Walk) {
+            return SelectWalkStartState();
+        }
+        return SelectDashFinState();
+    }
+
+    if (m_currentState == PlayerAnimationState::DashFin) {
+        const PlayerAnimationState locomotionState = ResolveLocomotionState();
+        if (locomotionState == PlayerAnimationState::Dash) {
+            return SelectDashStartState();
+        }
+        if (locomotionState == PlayerAnimationState::Walk) {
+            return SelectWalkStartState();
+        }
+        return IsOneShotFinished(PlayerAnimationState::DashFin)
+            ? PlayerAnimationState::Idle
+            : PlayerAnimationState::DashFin;
     }
 
     if (m_currentState == PlayerAnimationState::WalkStart) {
         const PlayerAnimationState locomotionState = ResolveLocomotionState();
         if (locomotionState == PlayerAnimationState::Dash) {
-            ResetWalkStopRequest();
-            return PlayerAnimationState::Dash;
+            return SelectDashStartState();
         }
         if (locomotionState == PlayerAnimationState::Idle) {
-            if (!HasClip(PlayerAnimationState::WalkStop)) {
-                ResetWalkStopRequest();
-                return PlayerAnimationState::Idle;
-            }
-
-            return IsOneShotFinished(PlayerAnimationState::WalkStart)
+            return HasClip(PlayerAnimationState::WalkStop)
                 ? PlayerAnimationState::WalkStop
-                : PlayerAnimationState::WalkStart;
+                : PlayerAnimationState::Idle;
         }
-        ResetWalkStopRequest();
         return IsOneShotFinished(PlayerAnimationState::WalkStart)
             ? PlayerAnimationState::Walk
             : PlayerAnimationState::WalkStart;
@@ -632,11 +904,9 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState(float deltaSecon
     if (m_currentState == PlayerAnimationState::WalkStop) {
         const PlayerAnimationState locomotionState = ResolveLocomotionState();
         if (locomotionState == PlayerAnimationState::Dash) {
-            ResetWalkStopRequest();
-            return PlayerAnimationState::Dash;
+            return SelectDashStartState();
         }
         if (locomotionState == PlayerAnimationState::Walk) {
-            ResetWalkStopRequest();
             return SelectWalkStartState();
         }
         return IsOneShotFinished(PlayerAnimationState::WalkStop)
@@ -644,52 +914,32 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState(float deltaSecon
             : PlayerAnimationState::WalkStop;
     }
 
-    if (m_currentState == PlayerAnimationState::Climb) {
-        ResetWalkStopRequest();
-        return IsOneShotFinished(PlayerAnimationState::Climb)
-            ? ResolveLocomotionState()
-            : PlayerAnimationState::Climb;
-    }
-
-    if (m_controllerComponent->IsClimbRequested()) {
-        ResetWalkStopRequest();
-        return PlayerAnimationState::Climb;
-    }
-
-    if (m_currentState == PlayerAnimationState::Jump) {
-        ResetWalkStopRequest();
-        const bool grounded = !m_groundCollisionComponent || m_groundCollisionComponent->IsGrounded();
-        return grounded && m_stateElapsedSeconds >= m_setup.jumpReturnDelaySeconds
-            ? ResolveLocomotionState()
-            : PlayerAnimationState::Jump;
-    }
-
-    if (m_controllerComponent->IsJumpRequested()) {
-        ResetWalkStopRequest();
-        return PlayerAnimationState::Jump;
-    }
-
     const PlayerAnimationState locomotionState = ResolveLocomotionState();
+    if (locomotionState == PlayerAnimationState::Dash) {
+        if (m_currentState == PlayerAnimationState::Dash) {
+            return PlayerAnimationState::Dash;
+        }
+        return SelectDashStartState();
+    }
+
     if (locomotionState == PlayerAnimationState::Walk) {
-        ResetWalkStopRequest();
         if (m_currentState == PlayerAnimationState::Idle) {
             return SelectWalkStartState();
         }
         return PlayerAnimationState::Walk;
     }
 
-    if (locomotionState == PlayerAnimationState::Idle && m_currentState == PlayerAnimationState::Walk) {
-        if (!HasClip(PlayerAnimationState::WalkStop)) {
-            ResetWalkStopRequest();
-            return PlayerAnimationState::Idle;
+    if (locomotionState == PlayerAnimationState::Idle) {
+        if (m_currentState == PlayerAnimationState::Walk) {
+            return HasClip(PlayerAnimationState::WalkStop)
+                ? PlayerAnimationState::WalkStop
+                : PlayerAnimationState::Idle;
         }
-
-        return ShouldEnterWalkStop(deltaSeconds)
-            ? PlayerAnimationState::WalkStop
-            : PlayerAnimationState::Walk;
+        if (m_currentState == PlayerAnimationState::Dash) {
+            return SelectDashFinState();
+        }
     }
 
-    ResetWalkStopRequest();
     return locomotionState;
 }
 
@@ -717,55 +967,6 @@ bool PlayerAnimationComponent::IsOneShotFinished(PlayerAnimationState state) con
     return durationSeconds <= 0.0f || m_stateElapsedSeconds >= durationSeconds;
 }
 
-bool PlayerAnimationComponent::ShouldEnterWalkStop(float deltaSeconds)
-{
-    if (!m_walkStopRequested) {
-        m_walkStopRequested = true;
-        m_walkStopRequestElapsedSeconds = 0.0f;
-    }
-    else {
-        m_walkStopRequestElapsedSeconds += deltaSeconds;
-    }
-
-    const float phase = CalculateClipPhase(PlayerAnimationState::Walk);
-    const float targetPhase = std::clamp(m_setup.walkStopTransitionPhase, 0.0f, 1.0f);
-    const float tolerance = std::clamp(m_setup.walkStopTransitionPhaseTolerance, 0.0f, 0.5f);
-    const float phaseDistance = std::fabs(phase - targetPhase);
-    const float circularDistance = std::min(phaseDistance, 1.0f - phaseDistance);
-
-    return circularDistance <= tolerance
-        || m_walkStopRequestElapsedSeconds >= std::max(0.0f, m_setup.walkStopMaxWaitSeconds);
-}
-
-float PlayerAnimationComponent::CalculateClipPhase(PlayerAnimationState state) const
-{
-    if (!m_animationObject || !HasClip(state)) {
-        return 0.0f;
-    }
-
-    const AnimationClip& clip = m_clips[ToClipIndex(state)];
-    const float durationSeconds = clip.durationSeconds > 0.0f
-        ? clip.durationSeconds
-        : clip.fallbackDurationSeconds;
-    const float frameCount = durationSeconds * std::max(1.0f, m_setup.animationFrameRate);
-    if (frameCount <= 0.0f) {
-        return 0.0f;
-    }
-
-    float frame = std::fmod(m_animationObject->GetCurrentFrame(), frameCount);
-    if (frame < 0.0f) {
-        frame += frameCount;
-    }
-
-    return frame / frameCount;
-}
-
-void PlayerAnimationComponent::ResetWalkStopRequest()
-{
-    m_walkStopRequested = false;
-    m_walkStopRequestElapsedSeconds = 0.0f;
-}
-
 // -----------------------------
 //  指定状態が再生できない時の代替状態を決める。
 // -----------------------------
@@ -781,6 +982,18 @@ PlayerAnimationState PlayerAnimationComponent::SelectPlayableState(PlayerAnimati
 
     if (HasClip(PlayerAnimationState::Walk)) {
         return PlayerAnimationState::Walk;
+    }
+
+    if (preferredState == PlayerAnimationState::DashStart && HasClip(PlayerAnimationState::Dash)) {
+        return PlayerAnimationState::Dash;
+    }
+
+    if (preferredState == PlayerAnimationState::DashFin && HasClip(PlayerAnimationState::Idle)) {
+        return PlayerAnimationState::Idle;
+    }
+
+    if (HasClip(PlayerAnimationState::DashStart)) {
+        return PlayerAnimationState::DashStart;
     }
 
     if (HasClip(PlayerAnimationState::Dash)) {
@@ -800,6 +1013,34 @@ PlayerAnimationState PlayerAnimationComponent::SelectPlayableState(PlayerAnimati
 // -----------------------------
 //  秒から既存Animation更新用のフレーム進行量へ変換する。
 // -----------------------------
+bool PlayerAnimationComponent::CanEnterStateBeforeClipReady(PlayerAnimationState state) const
+{
+    return state == PlayerAnimationState::Jump;
+}
+
+float PlayerAnimationComponent::GetAnimationStartFrame(PlayerAnimationState state) const
+{
+    if (state == PlayerAnimationState::Jump) {
+        return std::max(0.0f, m_setup.jumpStartFrame);
+    }
+
+    return 0.0f;
+}
+
+PlayerAnimationState PlayerAnimationComponent::SelectDashStartState() const
+{
+    return HasClip(PlayerAnimationState::DashStart)
+        ? PlayerAnimationState::DashStart
+        : PlayerAnimationState::Dash;
+}
+
+PlayerAnimationState PlayerAnimationComponent::SelectDashFinState() const
+{
+    return HasClip(PlayerAnimationState::DashFin)
+        ? PlayerAnimationState::DashFin
+        : PlayerAnimationState::Idle;
+}
+
 float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
 {
     const float deltaSeconds = CalculateDeltaSeconds(deltatime);

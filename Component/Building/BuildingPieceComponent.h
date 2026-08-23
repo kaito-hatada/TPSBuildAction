@@ -1,0 +1,121 @@
+﻿#pragma once
+
+// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include <array>
+#include <cstdint>
+#include <memory>
+
+#include "Component/Core/Component.h"
+#include "GameObject/Building/BuildingTypes.h"
+#include "system/commontypes.h"
+
+#pragma endregion
+
+// -----------------------------
+//  クラスの前方宣言をまとめる。
+// -----------------------------
+#pragma region 前方宣言
+
+class Box;
+
+#pragma endregion
+
+class BuildingPieceComponent final : public Component
+{
+public:
+
+// -----------------------------
+//  コンストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region コンストラクタ
+
+    BuildingPieceComponent() = default;
+
+#pragma endregion
+
+// -----------------------------
+//  デストラクタ宣言をまとめる。
+// -----------------------------
+#pragma region デストラクタ
+
+    ~BuildingPieceComponent() override = default;
+
+#pragma endregion
+
+// -----------------------------
+//  外部から値を設定する関数をまとめる。
+// -----------------------------
+#pragma region 値設定
+
+    void SetPlacement(const BuildingPiecePlacement& placement);
+    void SetType(BuildingType type);
+    void SetSize(const Vector3& size);
+    void SetColor(const Color& color);
+    void SetPreview(bool preview);
+    void SetWallCells(const std::array<bool, 9>& wallCells);
+    void ResetWallCells();
+    void SetEditOverlayVisible(bool visible);
+    void SetSelectedEditCells(const std::array<bool, 9>& selectedCells);
+
+#pragma endregion
+
+// -----------------------------
+//  外部から状態を取得する関数をまとめる。
+// -----------------------------
+#pragma region 値取得
+
+    BuildingType GetType() const { return m_placement.type; }
+    const Vector3& GetSize() const { return m_placement.size; }
+    const Color& GetColor() const { return m_color; }
+    const BuildingPiecePlacement& GetPlacement() const { return m_placement; }
+    const std::array<bool, 9>& GetWallCells() const { return m_placement.wallCells; }
+    bool IsPreview() const { return m_isPreview; }
+
+#pragma endregion
+
+protected:
+
+// -----------------------------
+//  Component基底クラスからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+    void OnInitialize() override;
+    void OnUpdate(uint64_t deltatime) override;
+    void OnDraw(uint64_t deltatime) override;
+    void OnShutdown() override;
+
+#pragma endregion
+
+private:
+
+// -----------------------------
+//  クラスが保持するメンバー変数をまとめる。
+// -----------------------------
+#pragma region メンバー変数
+
+    // 現段階では壁・床とも既存Boxプリミティブで仮表示する。
+    std::unique_ptr<Box> m_box;
+
+    // 配置後の判定にも使う建築ピース情報。
+    BuildingPiecePlacement m_placement;
+
+    // 配置済み/プレビューで色を変えられるようComponent側で保持する。
+    Color m_color = Color(0.45f, 0.65f, 0.95f, 1.0f);
+    Color m_editCellColor = Color(0.10f, 0.72f, 0.95f, 0.72f);
+    Color m_selectedCellColor = Color(0.46f, 0.46f, 0.46f, 0.82f);
+    bool m_isPreview = false;
+    bool m_showEditOverlay = false;
+    std::array<bool, 9> m_selectedEditCells = {
+        false, false, false,
+        false, false, false,
+        false, false, false
+    };
+
+#pragma endregion
+};
+

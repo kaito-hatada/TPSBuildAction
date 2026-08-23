@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <string>
 
@@ -39,7 +40,9 @@ enum class PlayerAnimationState
     WalkStart,
     Walk,
     WalkStop,
+    DashStart,
     Dash,
+    DashFin,
     Jump,
     Climb,
     Count,
@@ -71,6 +74,7 @@ struct PlayerAnimationSetupDesc
     std::string walkStartAnimationFileName;
     std::string walkAnimationFileName = "assets/model/player/animation/mixamo/Anim_Walk.fbx";
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
+    std::string dashStartAnimationFileName = "assets/model/player/animation/mixamo/Anim_DashStart.fbx";
     std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
@@ -81,6 +85,10 @@ struct PlayerAnimationSetupDesc
     // 見た目上、Dashだけ少し速く再生したい時の倍率。
     float dashPlaybackSpeed = 1.15f;
 
+    // Short playback windows for Dash start and finish.
+    float dashStartDurationSeconds = 0.22f;
+    float dashFinDurationSeconds = 0.16f;
+
     // Mixamo FBXを直接Animated Meshとして使う時の大きさ補正。
     float modelScaleMultiplier = 0.01f;
 
@@ -90,16 +98,14 @@ struct PlayerAnimationSetupDesc
     // Keep WalkStop short enough to avoid replaying spare end frames.
     float walkStopDurationSeconds = 0.55f;
 
-    // Delay WalkStop until the walk cycle is close to a planted-foot pose.
-    float walkStopTransitionPhase = 0.92f;
-    float walkStopTransitionPhaseTolerance = 0.10f;
-    float walkStopMaxWaitSeconds = 0.65f;
-
     // Cross-fade time between animation states.
-    float transitionBlendSeconds = 0.10f;
+    float transitionBlendSeconds = 0.14f;
 
     // Animation長が取得できない時に使う1回再生系の仮時間。
     float jumpFallbackDurationSeconds = 0.8f;
+
+    // Skip the crouch anticipation frames at the start of Mixamo Jump.
+    float jumpStartFrame = 8.0f;
     float climbFallbackDurationSeconds = 1.0f;
 
     // 着地直後に即Locomotionへ戻りすぎないための最小滞在時間。
@@ -255,6 +261,22 @@ private:
     // -----------------------------
     bool LoadClip(PlayerAnimationState state);
 
+    bool ApplyLoadedClip(
+        PlayerAnimationState state,
+        std::unique_ptr<CAnimationData> clipAnimationData);
+
+    bool ShareWalkStartFromWalkClip();
+
+    bool ShareDashFinFromIdleClip();
+
+    void ResetDeferredClipLoading();
+
+    void StartNextDeferredClipLoad();
+
+    void UpdateDeferredClipLoading();
+
+    bool ShouldLoadClipDeferred(PlayerAnimationState state) const;
+
     // -----------------------------
     //  モデルにSkinning用のWeightが入っているか確認する。
     // -----------------------------
@@ -275,7 +297,7 @@ private:
     // -----------------------------
     //  現在の入力と接地状態から次の状態を決める。
     // -----------------------------
-    PlayerAnimationState ResolveNextState(float deltaSeconds);
+    PlayerAnimationState ResolveNextState() const;
 
     // -----------------------------
     //  Idle / Walk / Dashのどれへ戻すか決める。
@@ -287,16 +309,18 @@ private:
     // -----------------------------
     bool IsOneShotFinished(PlayerAnimationState state) const;
 
-    bool ShouldEnterWalkStop(float deltaSeconds);
-
-    float CalculateClipPhase(PlayerAnimationState state) const;
-
-    void ResetWalkStopRequest();
-
     // -----------------------------
     //  指定状態が再生できない時の代替状態を決める。
     // -----------------------------
     PlayerAnimationState SelectPlayableState(PlayerAnimationState preferredState) const;
+
+    bool CanEnterStateBeforeClipReady(PlayerAnimationState state) const;
+
+    float GetAnimationStartFrame(PlayerAnimationState state) const;
+
+    PlayerAnimationState SelectDashStartState() const;
+
+    PlayerAnimationState SelectDashFinState() const;
 
     // -----------------------------
     //  秒から既存Animation更新用のフレーム進行量へ変換する。
@@ -321,6 +345,7 @@ private:
     std::array<AnimationClip, static_cast<std::size_t>(PlayerAnimationState::Count)> m_clips;
 
     std::array<std::unique_ptr<CAnimationData>, static_cast<std::size_t>(PlayerAnimationState::Count)> m_animationData;
+    std::future<std::unique_ptr<CAnimationData>> m_deferredClipLoadFuture;
     std::unique_ptr<CAnimationMeshBlender> m_animationMesh;
     std::unique_ptr<CAnimationObject> m_animationObject;
 
@@ -329,8 +354,6 @@ private:
 
     PlayerAnimationState m_currentState = PlayerAnimationState::Idle;
     float m_stateElapsedSeconds = 0.0f;
-    bool m_walkStopRequested = false;
-    float m_walkStopRequestElapsedSeconds = 0.0f;
     aiAnimation* m_blendFromAnimation = nullptr;
     float m_blendFromFrame = 0.0f;
     float m_blendFromPlaybackSpeed = 1.0f;
@@ -342,6 +365,9 @@ private:
     int m_skinnedVertexCount = 0;
     bool m_animationReady = false;
     bool m_skinShaderReady = false;
+    bool m_deferredClipLoadingComplete = true;
+    PlayerAnimationState m_deferredClipLoadState = PlayerAnimationState::Count;
+    std::size_t m_nextDeferredClipLoadIndex = 0;
 
 #pragma endregion
 };

@@ -21,12 +21,15 @@ public:
     void SetTargetOffset(const Vector3& offset);
     void SetMouseSensitivity(float sensitivity);
     void SetRequiresRightMouseButton(bool required);
+    void SetMouseLookEnabled(bool enabled);
 
     const TransformComponent* GetTarget() const { return m_targetTransform; }
     float GetYaw() const { return m_yaw; }
     float GetPitch() const { return m_pitch; }
     float GetDistance() const { return m_distance; }
+    float GetMouseSensitivity() const { return m_mouseSensitivity; }
     const Vector3& GetTargetOffset() const { return m_targetOffset; }
+    bool IsMouseLookEnabled() const { return m_mouseLookEnabled; }
 
 private:
     void UpdateRotationByMouse();
@@ -38,5 +41,6 @@ private:
     float m_distance = 150.0f;
     float m_mouseSensitivity = 0.004f;
     bool m_requiresRightMouseButton = true;
+    bool m_mouseLookEnabled = true;
     Vector3 m_targetOffset = Vector3(0.0f, 45.0f, 0.0f);
 };
