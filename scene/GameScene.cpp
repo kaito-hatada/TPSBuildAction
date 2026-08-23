@@ -85,8 +85,9 @@ const Color kPlainWallColor(0.55f, 0.55f, 0.58f, 1.0f);
 const Color kPlainFloorColor(0.45f, 0.40f, 0.32f, 1.0f);
 const Color kPlainStairsColor(0.70f, 0.55f, 0.20f, 1.0f);
 
-// Plain Floor/Stairsの厚み(縦方向のサイズ)。
-constexpr float kPlainFloorThickness = 20.0f;
+// Plain Floor/Stairsの厚みの調整範囲。実際の値はm_plainThickness(CreateStageウィンドウ)。
+constexpr float kMinimumPlainThickness = 2.0f;
+constexpr float kMaximumPlainThickness = 80.0f;
 
 // ステージ上のスタート/ゴール目印は薄い板として表示する。
 constexpr float kStageMarkerSize = 160.0f;
@@ -151,6 +152,11 @@ void GameScene::OnInit()
     CreateStageObjects();
     CreateTPSCamera();
 
+#if GAME_ENABLE_GAME_UI
+    // 画面中央の建築カーソル(照準)用テクスチャ。Debug/Releaseどちらでも読み込む。
+    m_cursorTextureReady = m_cursorTexture.Load(std::string("assets/texture/cursor_01.png"));
+#endif
+
     // タイトル画面から開始し、Enter/Spaceが押されるまでPlayerを動かせないようにする。
     EnterGameState(GameState::Title);
 
@@ -166,6 +172,7 @@ void GameScene::OnInit()
         DrawDebugWindow();
         DrawPlayerInformationWindow();
         DrawBuildingDebugWindow();
+        DrawCreateStageDebugWindow();
         DrawWallEditDebugWindow();
         });
 
@@ -213,6 +220,12 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerGravity") {
             m_playerGravity = std::clamp(value, 0.0f, 2400.0f);
         }
+        else if (key == "PlayerYawFollowDeadzoneDegrees") {
+            m_playerYawFollowDeadzoneDegrees = std::clamp(value, 0.0f, 180.0f);
+        }
+        else if (key == "PlayerYawFollowTurnSpeedDegrees") {
+            m_playerYawFollowTurnSpeedDegrees = std::clamp(value, 1.0f, 3600.0f);
+        }
         else if (key == "PlayerCollisionRadius") {
             m_playerCollisionRadius = std::clamp(value, 1.0f, 120.0f);
         }
@@ -233,6 +246,9 @@ bool GameScene::LoadDebugSettings()
         }
         else if (key == "WallThickness") {
             m_wallThickness = std::clamp(value, 1.0f, 80.0f);
+        }
+        else if (key == "PlainThickness") {
+            m_plainThickness = std::clamp(value, kMinimumPlainThickness, kMaximumPlainThickness);
         }
         else if (key == "BuildDistance") {
             m_buildDistance = std::clamp(value, 40.0f, 900.0f);
@@ -275,12 +291,15 @@ bool GameScene::SaveDebugSettings() const
     file << "PlayerSprintSpeed " << m_playerSprintSpeed << '\n';
     file << "PlayerJumpPower " << m_playerJumpPower << '\n';
     file << "PlayerGravity " << m_playerGravity << '\n';
+    file << "PlayerYawFollowDeadzoneDegrees " << m_playerYawFollowDeadzoneDegrees << '\n';
+    file << "PlayerYawFollowTurnSpeedDegrees " << m_playerYawFollowTurnSpeedDegrees << '\n';
     file << "PlayerCollisionRadius " << m_playerCollisionRadius << '\n';
     file << "PlayerCollisionHeight " << m_playerCollisionHeight << '\n';
     file << "PlayerCollisionVisible " << (m_showPlayerCollision ? 1 : 0) << '\n';
     file << "BuildGridVisible " << (m_isBuildGridVisible ? 1 : 0) << '\n';
     file << "GridSize " << m_buildGridSpacing << '\n';
     file << "WallThickness " << m_wallThickness << '\n';
+    file << "PlainThickness " << m_plainThickness << '\n';
     file << "BuildDistance " << m_buildDistance << '\n';
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
@@ -509,6 +528,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
     UpdateGameStateSystem();
 
+    // プレイ中はマウスカーソルを非表示+ウィンドウ内固定にする(Alt押下中/壁編集中は解放)。
+    UpdateCursorCaptureState();
+
 #if GAME_ENABLE_DEBUG_UI
     // AIが手動操作なしで検証するためのデバッグスクリプトを1フレーム分進める。
     UpdateDebugScript(deltatime);
@@ -556,9 +578,28 @@ void GameScene::UpdateBuildingSystem()
 
     if (input.CheckKeyBufferTrigger(DIK_B)) {
         m_isBuildingMode = !m_isBuildingMode;
+        // 通常のBuild ModeとCreateStage Modeを同時に有効化しない。
+        ResetToEditableWallIfLeavingCreateStageMode();
+    }
+
+    if (input.CheckKeyBufferTrigger(DIK_C)) {
+        SetCreateStageMode(!m_isCreateStageMode);
     }
 
     RefreshWallPreview();
+
+    if (m_isCreateStageMode) {
+        // CreateStage Mode中は1/2/3キーでPlain Wall/Floor/Stairsを即座に配置する。
+        if (input.CheckKeyBufferTrigger(DIK_1)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainWall);
+        }
+        else if (input.CheckKeyBufferTrigger(DIK_2)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainFloor);
+        }
+        else if (input.CheckKeyBufferTrigger(DIK_3)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainStairs);
+        }
+    }
 
     if (m_isBuildingMode
         && (input.GetMouseLButtonTrigger() || input.CheckKeyBufferTrigger(DIK_RETURN))) {
@@ -598,6 +639,20 @@ void GameScene::UpdateWallEditSystem()
 }
 
 // -----------------------------
+//  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にし、
+//  Altキーを押している間や壁編集中(マウスでセルを狙う必要がある)は解放する。
+// -----------------------------
+void GameScene::UpdateCursorCaptureState()
+{
+    auto& input = CDirectInput::GetInstance();
+
+    const bool altHeld = input.CheckKeyBuffer(DIK_LMENU) || input.CheckKeyBuffer(DIK_RMENU);
+    const bool shouldCapture = (m_gameState == GameState::Playing) && !m_isWallEditMode && !altHeld;
+
+    input.UpdateCursorCapture(shouldCapture);
+}
+
+// -----------------------------
 //  壁プレビューの位置と配置可否を更新する。
 // -----------------------------
 void GameScene::RefreshWallPreview()
@@ -613,7 +668,7 @@ void GameScene::RefreshWallPreview()
         return;
     }
 
-    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateBuildForward());
+    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
     m_wallPreviewPlacement = CreatePreviewPlacement();
     m_isWallPreviewPlaceable = IsWallPlacementAllowed(m_wallPreviewPlacement);
 
@@ -666,7 +721,7 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
     placement.isFixedGeometry = true;
 
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
-    const float thickness = kPlainFloorThickness;
+    const float thickness = m_plainThickness;
     placement.size = Vector3(gridSize, thickness, gridSize);
     placement.gridSize = gridSize;
     placement.wallThickness = thickness;
@@ -678,15 +733,28 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
         standingY = basePosition.y;
     }
 
-    const Vector3 forward = CalculateBuildForward();
-    const Vector3 targetPosition = basePosition + forward * m_buildDistance;
+    // カーソル(カメラ)が向いている水平方向を建築候補の方向として使う。
+    // Playerの体の向きはカメラ追従に遊び(デッドゾーン)があり最大45度ずれるため、
+    // 画面中央のカーソルと候補位置を一致させるにはカメラ向きを直接使う必要がある。
+    const Vector3 forward = CalculateCameraForward();
+    // Fortnite同様、置ける場所は常にPlayerの正面&一番近いグリッド1マスにする。
+    // (Build Distanceのような固定距離ではなく、現在いるセルから見て必ず1マス先に
+    // スナップさせることで、距離設定や立ち位置に関わらず狙った位置へ安定して置ける)
+    const Vector3 targetPosition = basePosition + forward * gridSize;
 
     const int gridX = static_cast<int>(std::floor(targetPosition.x / gridSize));
     const int gridZ = static_cast<int>(std::floor(targetPosition.z / gridSize));
 
     // Floor/Stairsは壁と同じグリッド層(gridSize単位)の境界にスナップする。
     // これにより、1つの壁ピースの一番下・一番上のどちらにもぴったり接続できる。
-    const float layerY = std::round(standingY / gridSize) * gridSize;
+    // カーソルを見上げている間は、Playerが今いる層ではなく1段上(頭上の床/天井)を
+    // 候補にする(動画20〜23秒付近の「見上げると頭上の床候補に変わる」挙動)。
+    // Stairsは連続設置(登りながら次々に置く)の安定性を優先し、見上げ動作による
+    // 層オフセットの対象からは除外する(見上げただけで1段飛ばしになり、
+    // 登れない隙間ができてしまうため)。
+    const int verticalLayerOffset = (type == BuildingType::Floor) ? CalculateCursorVerticalLayerOffset() : 0;
+    const float layerY = std::round(standingY / gridSize) * gridSize
+        + static_cast<float>(verticalLayerOffset) * gridSize;
     const int gridY = static_cast<int>(std::round(layerY / gridSize));
     placement.gridCoord = BuildingGridCoord{ gridX, gridY, gridZ };
 
@@ -720,10 +788,21 @@ BuildingPiecePlacement GameScene::CreateGroundWallPlacement() const
         basePosition = m_playerObject->GetTransform().GetPosition();
     }
 
-    const Vector3 forward = CalculateBuildForward();
-    Vector3 targetPosition = basePosition + forward * m_buildDistance;
+    // カーソル(カメラ)が向いている水平方向を建築候補の方向として使う
+    // (CreateFloorOrStairsPlacementと同じ理由。Playerの体の向きには追従の遊びがある)。
+    const Vector3 forward = CalculateCameraForward();
+    // Fortnite同様、置ける場所は常にPlayerの正面&一番近いグリッド1マスにする。
+    // (Build Distanceのような固定距離ではなく、現在いるセルから見て必ず1マス先に
+    // スナップさせることで、距離設定や立ち位置に関わらず狙った位置へ安定して置ける)
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    Vector3 targetPosition = basePosition + forward * gridSize;
 
-    placement.gridCoord = WorldPositionToGridCoord(targetPosition, 0, placement.yawQuarterTurns);
+    // Playerが今いるグリッド層を基準にし、カーソルを見上げている間は1段上を候補にする
+    // (以前は常に層0固定だったため、高い場所に立っている時に壁が置けなかった)。
+    const int baseLayerY = static_cast<int>(std::floor((basePosition.y - kBuildingGroundY) / gridSize));
+    const int gridY = baseLayerY + CalculateCursorVerticalLayerOffset();
+
+    placement.gridCoord = WorldPositionToGridCoord(targetPosition, gridY, placement.yawQuarterTurns);
     placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
     return placement;
 }
@@ -735,7 +814,7 @@ bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement)
     }
 
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
-    const Vector3 forward = CalculateBuildForward();
+    const Vector3 forward = CalculateCameraForward();
     const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.55f);
     const BuildingPieceRecord* frontWall = m_buildingManager.FindWallInFront(
         playerPosition,
@@ -763,23 +842,6 @@ bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement)
     return true;
 }
 
-// -----------------------------
-//  Active Cameraから水平な建築方向を作る。
-// -----------------------------
-Vector3 GameScene::CalculateBuildForward() const
-{
-    if (m_playerObject) {
-        const float playerYaw = m_playerObject->GetTransform().GetRotation().y - PI;
-        Vector3 forward(std::sin(playerYaw), 0.0f, std::cos(playerYaw));
-        if (forward.LengthSquared() > 0.000001f) {
-            forward.Normalize();
-            return forward;
-        }
-    }
-
-    return CalculateCameraForward();
-}
-
 Vector3 GameScene::CalculateCameraForward() const
 {
     Vector3 forward = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
@@ -791,6 +853,54 @@ Vector3 GameScene::CalculateCameraForward() const
 
     forward.Normalize();
     return forward;
+}
+
+// -----------------------------
+//  画面中央カーソル(=カメラの向き)を、ピッチ込みの3Dベクトルで返す。
+//  水平方向だけのCalculateCameraForward()と違い、見上げ/見下ろしの度合いを
+//  含んだまま返す(縦グリッド層の候補を選ぶために使う)。
+// -----------------------------
+Vector3 GameScene::CalculateCursorAimDirection() const
+{
+    Vector3 direction = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
+    if (direction.LengthSquared() <= 0.000001f) {
+        return Vector3(0.0f, 0.0f, 1.0f);
+    }
+
+    direction.Normalize();
+    return direction;
+}
+
+// -----------------------------
+//  カーソルの縦方向の傾きから、狙っているグリッド層のオフセットを求める。
+//  水平に近い間はPlayerが今いる層(オフセット0)のままにし、しきい値を超えて
+//  見上げた場合だけ1段上(頭上の床/壁)を建築候補にする
+//  (動画の「カーソルを上へ向けると頭上の床候補に切り替わる」挙動に対応)。
+//  TPSCameraのPitch可動域(約-8.6度〜+65.9度)は見下ろしがほぼ効かないため、
+//  見下ろし側のオフセットは扱わない。
+// -----------------------------
+int GameScene::CalculateCursorVerticalLayerOffset() const
+{
+    constexpr float kUpwardThresholdDegrees = 30.0f;
+
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const float pitchDegrees = RadiansToDegrees(std::asin(std::clamp(aimDirection.y, -1.0f, 1.0f)));
+
+    return (pitchDegrees > kUpwardThresholdDegrees) ? 1 : 0;
+}
+
+// -----------------------------
+//  現在選択中の建築ピースを、カーソルが指す配置候補へ今すぐ置いた場合に
+//  成功するかを返す(カーソルUIの色に使う。Build ModeのON/OFFに関わらず、
+//  常に最終的な建築可能判定を評価する)。
+// -----------------------------
+bool GameScene::IsCurrentCursorPlacementValid() const
+{
+    if (m_gameState != GameState::Playing || m_isWallEditMode) {
+        return false;
+    }
+
+    return IsWallPlacementAllowed(CreatePreviewPlacement());
 }
 
 Vector3 GameScene::CalculateViewRightForWall(const BuildingPiecePlacement& placement) const
@@ -831,7 +941,7 @@ bool GameScene::TryPlacePreviewWall()
         return false;
     }
 
-    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateBuildForward());
+    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
     m_wallPreviewPlacement = CreatePreviewPlacement();
     m_isWallPreviewPlaceable = IsWallPlacementAllowed(m_wallPreviewPlacement);
     if (!m_isWallPreviewPlaceable) {
@@ -891,6 +1001,59 @@ bool GameScene::DeleteLastWall()
 }
 
 // -----------------------------
+//  CキーとCreateStageウィンドウのチェックボックスから共通で呼ぶ、
+//  ステージ作成モードの切り替え処理。
+// -----------------------------
+void GameScene::SetCreateStageMode(bool enable)
+{
+    m_isCreateStageMode = enable;
+    m_isBuildingMode = enable;
+
+    if (enable) {
+        // 通常のBuild ModeとCreateStage Modeを同時に有効化しない。
+        if (m_isWallEditMode) {
+            CancelWallEdit();
+        }
+        m_buildPieceMode = BuildPieceMode::PlainWall;
+    }
+    else {
+        // CreateStage Modeで選択していたPiece種別(Floor/Stairs等)が
+        // 通常のBuild Modeへそのまま漏れないようにリセットする。
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+
+    RefreshWallPreview();
+}
+
+// -----------------------------
+//  Bキー・「Build Mode (B)」チェックボックスなど、通常Build Modeへの遷移操作から
+//  共通で呼ぶ。CreateStage Mode中だった場合のみ抜けて、選択中のPiece種別
+//  (Floor/Stairs等)が通常Build Modeへ漏れないようEditableWallへ戻す。
+// -----------------------------
+void GameScene::ResetToEditableWallIfLeavingCreateStageMode()
+{
+    if (m_isCreateStageMode) {
+        m_isCreateStageMode = false;
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+}
+
+// -----------------------------
+//  CreateStage Mode中の1/2/3キー、およびCreateStageウィンドウのボタンから
+//  共通で呼ぶ、指定した種類のPlainピースをその場へ即座に配置する処理。
+// -----------------------------
+bool GameScene::QuickPlaceStagePiece(BuildPieceMode mode)
+{
+    if (!m_isCreateStageMode) {
+        return false;
+    }
+
+    m_buildPieceMode = mode;
+    RefreshWallPreview();
+    return TryPlacePreviewWall();
+}
+
+// -----------------------------
 //  壁配置がゲーム用ルールを満たしているか確認する。
 // -----------------------------
 bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const
@@ -909,7 +1072,17 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
         return false;
     }
 
-    return m_buildingManager.CanPlace(placement);
+    if (!m_buildingManager.CanPlace(placement)) {
+        return false;
+    }
+
+    // 根本(Root/Support)判定: 空中への単独建築を禁止する。CreateStage用の
+    // 固定ジオメトリ(isFixedGeometry)はレベルデザイン用のためこの判定の対象外にする。
+    if (!placement.isFixedGeometry && !m_buildingManager.IsGroundOrSupportReachable(placement)) {
+        return false;
+    }
+
+    return true;
 }
 
 BuildingGridCoord GameScene::WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const
@@ -952,6 +1125,7 @@ void GameScene::NormalizeBuildingGridSettings()
 {
     m_buildGridSpacing = SnapGridSizeToMultipleOfThree(m_buildGridSpacing);
     m_wallThickness = std::clamp(m_wallThickness, 1.0f, 80.0f);
+    m_plainThickness = std::clamp(m_plainThickness, kMinimumPlainThickness, kMaximumPlainThickness);
     m_wallSize = Vector3(m_buildGridSpacing, m_buildGridSpacing, m_wallThickness);
     m_buildDistance = std::clamp(m_buildDistance, 1.0f, 900.0f);
     m_buildMaxDistance = std::clamp(std::max(m_buildMaxDistance, m_buildDistance), 1.0f, 1200.0f);
@@ -993,6 +1167,8 @@ void GameScene::ApplyPlayerDebugParameters()
         m_playerControllerComponent->SetMoveSpeed(m_playerMoveSpeed);
         m_playerControllerComponent->SetDashSpeedMultiplier(m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
         m_playerControllerComponent->SetJumpVelocity(m_playerJumpPower);
+        m_playerControllerComponent->SetYawFollowDeadzoneDegrees(m_playerYawFollowDeadzoneDegrees);
+        m_playerControllerComponent->SetYawFollowTurnSpeedDegrees(m_playerYawFollowTurnSpeedDegrees);
     }
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
@@ -1121,21 +1297,35 @@ bool GameScene::HasPlayerFallen() const
     return m_playerObject->GetTransform().GetPosition().y <= m_stageFallDeathY;
 }
 
+// -----------------------------
+//  画面中央カーソル(カメラの向き)が指している編集可能な壁を探す。
+//  「Fキーで実際に編集を開始できる対象」と「Fキー案内を表示する対象」を
+//  必ず一致させるため、TryBeginWallEditと編集プロンプト表示の両方から使う。
+// -----------------------------
+BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
+{
+    if (!m_playerObject) {
+        return nullptr;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const Vector3 forward = CalculateCameraForward();
+    const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.6f);
+    const float editReach = m_editDistance + m_buildGridSpacing * 0.5f;
+    return m_buildingManager.FindEditableWallInFront(
+        playerPosition,
+        forward,
+        editReach,
+        lateralRange);
+}
+
 bool GameScene::TryBeginWallEdit()
 {
     if (!m_playerObject) {
         return false;
     }
 
-    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
-    const Vector3 forward = CalculateBuildForward();
-    const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.6f);
-    const float editReach = m_editDistance + m_buildGridSpacing * 0.5f;
-    BuildingPieceRecord* targetRecord = m_buildingManager.FindEditableWallInFront(
-        playerPosition,
-        forward,
-        editReach,
-        lateralRange);
+    BuildingPieceRecord* targetRecord = FindEditableWallUnderCursor();
     if (!targetRecord || !targetRecord->component) {
         m_lastEditMessage = "No Editable Wall";
         return false;
@@ -1504,10 +1694,20 @@ bool GameScene::LoadStageLayout()
 //  対応コマンド:
 //    TELEPORT x y z            Playerを指定座標へ瞬間移動する
 //    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
+//    CAMERA_YAW degrees         TPSCameraのYawを度数で直接設定する(マウス不要)
+//    CAMERA_PITCH degrees       TPSCameraのPitchを度数で直接設定する(カーソルの
+//                               縦向き=頭上グリッド候補への切り替えを検証する用)
 //    START_PLAYING               Playing状態を開始する(移動・重力もこれで有効化)
 //    SET_BUILD_MODE mode        EditableWall/PlainWall/PlainFloor/PlainStairs
 //    PLACE                      現在のプレビュー位置へ配置する
 //    UNDO                       最後に置いたピースを削除する
+//    DESTROY_AT type x y z      指定した種類(Wall/Floor/Stairs)・グリッド座標の
+//                               ピースを1つ破壊する(根本(Root/Support)の崩壊を
+//                               Undoの順序に関係なく検証するための経路)
+//    CREATE_STAGE_MODE on|off   CreateStage Mode(Cキー相当)を切り替える
+//    QUICK_PLACE mode           CreateStage Mode中に、指定ピースを即座に配置する
+//                               (PlainWall/PlainFloor/PlainStairs)
+//    CLIMB                      Eキー相当。空中でよじ登り条件を満たす時だけ実際に登る
 //    BEGIN_EDIT                  正面のEditable Wallの編集を開始する
 //    SELECT_PATTERN name        center/left_lower/right_lower のいずれかを選択する
 //    APPLY_EDIT                 選択パターンを適用する
@@ -1590,6 +1790,12 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "FACE_YAW") {
         ExecuteDebugScriptFaceYaw(stream);
     }
+    else if (command == "CAMERA_YAW") {
+        ExecuteDebugScriptCameraYaw(stream);
+    }
+    else if (command == "CAMERA_PITCH") {
+        ExecuteDebugScriptCameraPitch(stream);
+    }
     else if (command == "START_PLAYING") {
         RestartStage();
     }
@@ -1601,6 +1807,23 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "UNDO") {
         DeleteLastWall();
+    }
+    else if (command == "DESTROY_AT") {
+        ExecuteDebugScriptDestroyAt(stream);
+    }
+    else if (command == "CREATE_STAGE_MODE") {
+        ExecuteDebugScriptCreateStageMode(stream);
+    }
+    else if (command == "QUICK_PLACE") {
+        ExecuteDebugScriptQuickPlace(stream);
+    }
+    else if (command == "CLIMB") {
+        ExecuteDebugScriptClimb();
+    }
+    else if (command == "TOGGLE_BUILD_MODE") {
+        // Bキーと同じ経路(m_isBuildingMode反転 + CreateStage Mode終了時のPiece種別リセット)を検証する。
+        m_isBuildingMode = !m_isBuildingMode;
+        ResetToEditableWallIfLeavingCreateStageMode();
     }
     else if (command == "BEGIN_EDIT") {
         TryBeginWallEdit();
@@ -1649,10 +1872,51 @@ void GameScene::ExecuteDebugScriptFaceYaw(std::istringstream& args)
         return;
     }
 
-    // CalculateBuildForward側の逆算(playerYaw = rotation.y - PI)に合わせて設定する。
+    // playerYaw = rotation.y - PIの逆算に合わせて設定する(見た目正面の180度補正込み)。
     Vector3 rotation = m_playerObject->GetTransform().GetRotation();
     rotation.y = static_cast<float>(quarterTurns) * PI * 0.5f + PI;
     m_playerObject->GetTransform().SetRotation(rotation);
+}
+
+// -----------------------------
+//  マウスを動かさずCamera Yawを直接設定する(度単位)。Yaw Follow(カメラ追従)の
+//  検証用。WASD相当の移動と組み合わせたい場合はDebugUIのPlayer情報ウィンドウの
+//  「Camera Yaw (Debug)」スライダーを使う(こちらはキー入力を伴わないため、
+//  移動なしでのカメラ回転のみを単体で確認する用途)。
+// -----------------------------
+void GameScene::ExecuteDebugScriptCameraYaw(std::istringstream& args)
+{
+    float degrees = 0.0f;
+    if (!(args >> degrees)) {
+        m_debugScriptStatus = "CAMERA_YAW: bad args";
+        return;
+    }
+
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_tpsCamera->SetYaw(DegreesToRadians(degrees));
+}
+
+// -----------------------------
+//  マウスを動かさずCamera Pitchを直接設定する(度単位)。カーソルを見上げた時に
+//  建築候補グリッドが頭上へ切り替わる挙動(CalculateCursorVerticalLayerOffset)を
+//  検証する用。
+// -----------------------------
+void GameScene::ExecuteDebugScriptCameraPitch(std::istringstream& args)
+{
+    float degrees = 0.0f;
+    if (!(args >> degrees)) {
+        m_debugScriptStatus = "CAMERA_PITCH: bad args";
+        return;
+    }
+
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_tpsCamera->SetPitch(DegreesToRadians(degrees));
 }
 
 void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
@@ -1681,6 +1945,97 @@ void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
     }
 
     m_isBuildingMode = true;
+    RefreshWallPreview();
+}
+
+void GameScene::ExecuteDebugScriptCreateStageMode(std::istringstream& args)
+{
+    std::string stateName;
+    if (!(args >> stateName)) {
+        m_debugScriptStatus = "CREATE_STAGE_MODE: bad args";
+        return;
+    }
+
+    if (stateName == "on") {
+        SetCreateStageMode(true);
+    }
+    else if (stateName == "off") {
+        SetCreateStageMode(false);
+    }
+    else {
+        m_debugScriptStatus = "CREATE_STAGE_MODE: unknown state " + stateName;
+    }
+}
+
+void GameScene::ExecuteDebugScriptQuickPlace(std::istringstream& args)
+{
+    std::string modeName;
+    if (!(args >> modeName)) {
+        m_debugScriptStatus = "QUICK_PLACE: bad args";
+        return;
+    }
+
+    BuildPieceMode mode;
+    if (modeName == "PlainWall") {
+        mode = BuildPieceMode::PlainWall;
+    }
+    else if (modeName == "PlainFloor") {
+        mode = BuildPieceMode::PlainFloor;
+    }
+    else if (modeName == "PlainStairs") {
+        mode = BuildPieceMode::PlainStairs;
+    }
+    else {
+        m_debugScriptStatus = "QUICK_PLACE: unknown mode " + modeName;
+        return;
+    }
+
+    if (!QuickPlaceStagePiece(mode)) {
+        m_debugScriptStatus = "QUICK_PLACE: failed (" + modeName + ")";
+    }
+}
+
+void GameScene::ExecuteDebugScriptClimb()
+{
+    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestClimb()) {
+        m_debugScriptStatus = "CLIMB: failed (condition not met)";
+    }
+}
+
+// -----------------------------
+//  指定した種類・グリッド座標のピースを1つ破壊する。UNDOと違い配置順序に
+//  関係なく任意のピースを狙えるため、根本(Root/Support)を失ったピースが
+//  実際に崩壊・削除されるかをAIが自動検証するために追加した。
+// -----------------------------
+void GameScene::ExecuteDebugScriptDestroyAt(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "DESTROY_AT: bad args";
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "DESTROY_AT: unknown type " + typeName;
+        return;
+    }
+
+    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+        m_debugScriptStatus = "DESTROY_AT: not found";
+        return;
+    }
+
     RefreshWallPreview();
 }
 
@@ -1827,6 +2182,9 @@ void GameScene::DrawGameUI()
             ImGui::Text("BUILD MODE: ON");
         }
         ImGui::End();
+
+        DrawBuildCursor();
+        DrawEditPrompt();
         return;
     }
 
@@ -1856,6 +2214,80 @@ void GameScene::DrawGameUI()
     ImGui::SetWindowFontScale(1.2f);
     ImGui::Text("%s", subline);
     ImGui::End();
+}
+
+// -----------------------------
+//  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく正式な
+//  ゲームUIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
+//  cursor_01.pngは横に白(左半分)/赤(右半分)を並べたテクスチャで、UVだけを
+//  切り替えて表示する(建築可能=白、不可能=赤)。色の判定は最終的な
+//  IsWallPlacementAllowed()の結果をそのまま使う(Rayが何かに当たっただけでは
+//  白にしない)。
+// -----------------------------
+void GameScene::DrawBuildCursor()
+{
+    if (!m_cursorTextureReady) {
+        return;
+    }
+
+    const bool placeable = IsCurrentCursorPlacementValid();
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f);
+
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(center.x - kCursorHalfSize, center.y - kCursorHalfSize);
+    const ImVec2 bottomRight(center.x + kCursorHalfSize, center.y + kCursorHalfSize);
+
+    // 左半分(U:0.0-0.5)が建築可能(白)、右半分(U:0.5-1.0)が建築不可(赤)。
+    const ImVec2 uvMin = placeable ? ImVec2(0.0f, 0.0f) : ImVec2(0.5f, 0.0f);
+    const ImVec2 uvMax = placeable ? ImVec2(0.5f, 1.0f) : ImVec2(1.0f, 1.0f);
+
+    ImGui::GetForegroundDrawList()->AddImage(
+        static_cast<ImTextureID>(m_cursorTexture.GetSRV()),
+        topLeft,
+        bottomRight,
+        uvMin,
+        uvMax);
+}
+
+// -----------------------------
+//  カーソルが編集可能な壁を指している間、Fキー案内(□にF)を画面中央に表示する。
+//  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
+//  対象の探索はTryBeginWallEditと同じFindEditableWallUnderCursor()を使うため、
+//  この案内が出ている時は必ずFキーで実際に編集を開始できる。
+// -----------------------------
+void GameScene::DrawEditPrompt()
+{
+    if (m_isWallEditMode) {
+        // 編集中は編集オーバーレイ自体が表示されるため、開始案内は出さない。
+        return;
+    }
+
+    if (!FindEditableWallUnderCursor()) {
+        return;
+    }
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    // カーソル本体と重ならないよう、画面中央より少し上へ表示する。
+    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f - 46.0f);
+
+    constexpr float kBoxHalfSize = 14.0f;
+    const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);
+    const ImVec2 boxMax(center.x + kBoxHalfSize, center.y + kBoxHalfSize);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(15, 15, 15, 210), 4.0f);
+    drawList->AddRect(boxMin, boxMax, IM_COL32(255, 255, 255, 255), 4.0f, 0, 2.0f);
+
+    const char* label = "F";
+    const ImVec2 textSize = ImGui::CalcTextSize(label);
+    drawList->AddText(
+        ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
+        IM_COL32(255, 255, 255, 255),
+        label);
 }
 
 #pragma endregion
@@ -1978,6 +2410,8 @@ void GameScene::DrawPlayerInformationWindow()
         bool changed = false;
         changed |= ImGui::SliderFloat("Move Speed", &m_playerMoveSpeed, 1.0f, 600.0f);
         changed |= ImGui::SliderFloat("Sprint Speed", &m_playerSprintSpeed, 1.0f, 900.0f);
+        changed |= ImGui::SliderFloat("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f deg");
+        changed |= ImGui::SliderFloat("Yaw Follow Turn Speed", &m_playerYawFollowTurnSpeedDegrees, 30.0f, 1440.0f, "%.1f deg/s");
         if (changed) {
             ApplyPlayerDebugParameters();
         }
@@ -1988,6 +2422,17 @@ void GameScene::DrawPlayerInformationWindow()
         changed |= ImGui::SliderFloat("Mouse Sensitivity", &m_tpsMouseSensitivity, 0.0001f, 0.02f, "%.4f");
         changed |= ImGui::SliderFloat("Camera Distance", &m_tpsCameraDistance, 60.0f, 500.0f);
         changed |= ImGui::SliderFloat("Camera Height", &m_tpsCameraTargetHeight, 10.0f, 160.0f);
+
+        // マウスを動かさずにCamera Yawだけを直接操作できるデバッグ用スライダー。
+        // 値は保存しない(その場でCameraへ書き込むだけの、いじり用のライブ値)。
+        // Yaw Follow(Movement欄)の遊び/追従の検証に、WASD入力と組み合わせて使う想定。
+        if (m_tpsCamera) {
+            float cameraYawDegrees = RadiansToDegrees(m_tpsCamera->GetYaw());
+            if (ImGui::SliderFloat("Camera Yaw (Debug)", &cameraYawDegrees, -180.0f, 180.0f, "%.1f deg")) {
+                m_tpsCamera->SetYaw(DegreesToRadians(cameraYawDegrees));
+            }
+        }
+
         if (changed) {
             ApplyPlayerDebugParameters();
         }
@@ -2025,6 +2470,19 @@ void GameScene::DrawPlayerInformationWindow()
         }
     }
 
+    ImGui::Separator();
+    // このウィンドウで調整した値は自動保存しない。誤操作で戻せなくなるのを防ぐため、
+    // 明示的にボタンを押した時だけファイル(GameSceneDebugSettings.txt)へ反映する。
+    if (ImGui::Button("Save Player Settings")) {
+        SaveDebugSettings();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Load Player Settings")) {
+        if (LoadDebugSettings()) {
+            ApplyDebugSettings();
+        }
+    }
+
     ImGui::End();
 }
 
@@ -2036,6 +2494,7 @@ void GameScene::DrawBuildingDebugWindow()
     ImGui::Begin("\xE5\xBB\xBA\xE7\xAF\x89");
 
     if (ImGui::Checkbox("Build Mode (B)", &m_isBuildingMode)) {
+        ResetToEditableWallIfLeavingCreateStageMode();
         RefreshWallPreview();
     }
 
@@ -2075,6 +2534,8 @@ void GameScene::DrawBuildingDebugWindow()
     ImGui::Text("Wall Count: %d / %d", static_cast<int>(m_buildingManager.GetPlacedCount()), static_cast<int>(kMaxWallCount));
     ImGui::Text("Placeable: %s", m_isWallPreviewPlaceable ? "OK" : "NG");
     ImGui::Text("Edit Mode: %s", m_isWallEditMode ? "ON" : "OFF");
+    ImGui::Text("Cursor Vertical Layer Offset: %d", CalculateCursorVerticalLayerOffset());
+    ImGui::Text("Cursor Placement Valid (UI color): %s", IsCurrentCursorPlacementValid() ? "White (OK)" : "Red (NG)");
     const auto& placedPieces = m_buildingManager.GetPieces();
     if (!placedPieces.empty()) {
         const auto& cells = placedPieces.back().placement.wallCells;
@@ -2120,6 +2581,7 @@ void GameScene::DrawBuildingDebugWindow()
         ImGui::Text("Edit Message: %s", m_lastEditMessage.c_str());
     }
     ImGui::Text("Keys: B Build / LClick or Enter Place / F Edit / Backspace Undo");
+    ImGui::Text("Keys: C CreateStage Mode / 1 Wall / 2 Floor / 3 Stairs");
 
     ImGui::Separator();
     ImGui::Text("AI Debug Script: %s", m_debugScriptActive ? "RUNNING" : "IDLE");
@@ -2131,6 +2593,107 @@ void GameScene::DrawBuildingDebugWindow()
     }
     if (ImGui::Button("Reload DebugScript.txt")) {
         LoadDebugScriptIfPresent();
+    }
+
+    ImGui::End();
+}
+
+// -----------------------------
+//  ステージ作成(Plain Wall/Floor/Stairs)専用DebugUIを描画する。
+//  建築ウィンドウから独立させ、Cキー+1/2/3キーでのステージ組み立てに
+//  必要な操作をこのウィンドウ1つにまとめる。
+// -----------------------------
+void GameScene::DrawCreateStageDebugWindow()
+{
+    ImGui::Begin("CreateStage");
+
+    bool createStageModeValue = m_isCreateStageMode;
+    if (ImGui::Checkbox(
+        "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE4\xBD\x9C\xE6\x88\x90\xE3\x83\xA2\xE3\x83\xBC\xE3\x83\x89" " (C)",
+        &createStageModeValue)) {
+        SetCreateStageMode(createStageModeValue);
+    }
+
+    ImGui::Text(
+        "\xE9\x85\x8D\xE7\xBD\xAE\xE3\x82\xAD\xE3\x83\xBC" ": 1=" "\xE5\xA3\x81" " / 2=" "\xE5\xBA\x8A" " / 3=" "\xE9\x9A\x8E\xE6\xAE\xB5");
+
+    ImGui::BeginDisabled(!m_isCreateStageMode);
+    if (ImGui::Button("\xE5\xA3\x81\xE3\x82\x92\xE8\xA8\xAD\xE7\xBD\xAE" " (1)")) {
+        QuickPlaceStagePiece(BuildPieceMode::PlainWall);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("\xE5\xBA\x8A\xE3\x82\x92\xE8\xA8\xAD\xE7\xBD\xAE" " (2)")) {
+        QuickPlaceStagePiece(BuildPieceMode::PlainFloor);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("\xE9\x9A\x8E\xE6\xAE\xB5\xE3\x82\x92\xE8\xA8\xAD\xE7\xBD\xAE" " (3)")) {
+        QuickPlaceStagePiece(BuildPieceMode::PlainStairs);
+    }
+    ImGui::EndDisabled();
+
+    ImGui::Separator();
+
+    // 厚み調整: 壁はm_wallThickness、床/階段はm_plainThicknessを共有する
+    // (建築ウィンドウのWall Thicknessスライダーと同じ値を指す)。
+    bool thicknessChanged = false;
+    bool thicknessCommitted = false;
+
+    thicknessChanged |= ImGui::SliderFloat("\xE5\xA3\x81\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\xBF", &m_wallThickness, 1.0f, 80.0f);
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    thicknessChanged |= ImGui::SliderFloat(
+        "\xE5\xBA\x8A\xE3\x83\xBB\xE9\x9A\x8E\xE6\xAE\xB5\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\xBF",
+        &m_plainThickness, kMinimumPlainThickness, kMaximumPlainThickness);
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    if (thicknessChanged) {
+        NormalizeBuildingGridSettings();
+    }
+    if (thicknessCommitted) {
+        // スライダー操作が終わった時点(ドラッグ終了/Enter確定)でファイルへ保存し、
+        // 建築ウィンドウの他の値まで含めて再起動後も同じ厚みで再開できるようにする。
+        SaveDebugSettings();
+    }
+
+    ImGui::Text("Piece Count: %d / %d", static_cast<int>(m_buildingManager.GetPlacedCount()), static_cast<int>(kMaxWallCount));
+
+    const char* currentModeName = "PlainWall";
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableWall:
+        currentModeName = "EditableWall";
+        break;
+    case BuildPieceMode::PlainFloor:
+        currentModeName = "PlainFloor";
+        break;
+    case BuildPieceMode::PlainStairs:
+        currentModeName = "PlainStairs";
+        break;
+    case BuildPieceMode::PlainWall:
+    default:
+        currentModeName = "PlainWall";
+        break;
+    }
+    ImGui::Text("Selected: %s", currentModeName);
+
+    ImGui::Separator();
+
+    if (ImGui::Button("\xE7\x9B\xB4\xE5\x89\x8D\xE3\x81\xAE\xE3\x83\x94\xE3\x83\xBC\xE3\x82\xB9\xE3\x82\x92\xE5\x89\x8A\xE9\x99\xA4")) {
+        DeleteLastWall();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("\xE5\x85\xA8\xE3\x83\x94\xE3\x83\xBC\xE3\x82\xB9\xE5\x89\x8A\xE9\x99\xA4")) {
+        m_buildingManager.DestroyAllPlacedPieces();
+        RefreshWallPreview();
+    }
+
+    if (ImGui::Button("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x82\x92\xE4\xBF\x9D\xE5\xAD\x98")) {
+        SaveStageLayout();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x82\x92\xE8\xAA\xAD\xE8\xBE\xBC")) {
+        m_buildingManager.DestroyAllPlacedPieces();
+        LoadStageLayout();
+        RefreshWallPreview();
     }
 
     ImGui::End();
@@ -2169,6 +2732,9 @@ void GameScene::DrawWallEditDebugWindow()
 // -----------------------------
 void GameScene::OnDispose()
 {
+    // Scene破棄後にカーソル非表示/固定が残らないよう、Playing中に離脱しても解放する。
+    CDirectInput::GetInstance().ReleaseCursorCaptureForFocusLoss();
+
 #if GAME_ENABLE_DEBUG_UI
     // Scene破棄後にDebugUIが古いthisを呼ばないよう、登録したコールバックを解除する。
     if (m_debugCallbackId != 0) {

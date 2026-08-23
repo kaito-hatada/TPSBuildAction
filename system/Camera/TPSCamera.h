@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstdint>
 
@@ -22,6 +22,13 @@ public:
     void SetMouseSensitivity(float sensitivity);
     void SetRequiresRightMouseButton(bool required);
     void SetMouseLookEnabled(bool enabled);
+
+    // -----------------------------
+    //  DebugUI/DebugScriptからカメラYaw/Pitchを直接操作するための設定。
+    //  マウス操作を介さずに任意の角度へ即座に切り替える(通常のマウス追従と併用可能)。
+    // -----------------------------
+    void SetYaw(float yaw);
+    void SetPitch(float pitch);
 
     const TransformComponent* GetTarget() const { return m_targetTransform; }
     float GetYaw() const { return m_yaw; }

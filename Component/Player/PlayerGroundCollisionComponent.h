@@ -79,6 +79,13 @@ public:
     bool RequestJump(float jumpVelocity);
 
     // -----------------------------
+    //  空中にいて、直近の接地面と届き先の中間より高い位置にいる時だけ、
+    //  正面のPlain Floor/Stairsへよじ登る(ジャンプ単体では届かない高さの
+    //  床に、明示的なよじ登り操作でだけ届けるようにする)。
+    // -----------------------------
+    bool RequestClimb();
+
+    // -----------------------------
     //  Debug移動後に縦方向速度を止める。
     // -----------------------------
     void ResetVerticalVelocity();
@@ -157,6 +164,10 @@ private:
 
     // DebugUIや後続のアニメーション分岐で使える接地状態。
     bool m_isGrounded = false;
+
+    // 直近で接地していたY座標。ジャンプ中もここは更新されないため、
+    // 「ジャンプ単体でどれだけ登れたか」をこの値との差分で判定できる。
+    float m_lastGroundedY = 0.0f;
 
 #pragma endregion
 };

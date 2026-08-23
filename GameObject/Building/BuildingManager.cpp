@@ -60,6 +60,9 @@ bool BuildingManager::DestroyLastPlacedPiece()
     }
 
     m_pieces.pop_back();
+
+    // 破壊によって地面まで接続できなくなった建築があれば、まとめて崩壊させる。
+    CollapseUnsupportedPieces();
     return true;
 }
 
@@ -188,10 +191,21 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
 // -----------------------------
 //  Playerの足元にあるFloor/Stairsの上面Yを探す。
 // -----------------------------
-bool BuildingManager::TryGetFloorSupportTopY(const Vector3& position, float radius, float& outTopY) const
+bool BuildingManager::TryGetFloorSupportTopY(
+    const Vector3& position,
+    float radius,
+    float lastGroundedY,
+    bool ignoreUnassistedStepGate,
+    float& outTopY) const
 {
     // 横からぶつかった時に上へ引き上げないよう、現在位置よりかなり下の床は無視する。
     constexpr float kStepTolerance = 20.0f;
+
+    // ジャンプだけでは壁1マス分(GridSize相当)の高さの平らな床に届かないよう、
+    // 直近の接地面から見て一定量を超える上昇が必要なPlain Floorは候補から外す。
+    // Stairsは連続的に登れる仕様のままにするため対象外(斜面を歩いて登る/
+    // 途中でジャンプする通常の動きを妨げないようにする)。
+    constexpr float kMaxUnassistedStepUp = 20.0f;
 
     bool found = false;
     float bestTopY = 0.0f;
@@ -223,6 +237,11 @@ bool BuildingManager::TryGetFloorSupportTopY(const Vector3& position, float radi
             }
 
             topY = record.placement.position.y + halfY;
+
+            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kMaxUnassistedStepUp) {
+                // よじ登りを使わない限り、この高さの床には支持を与えない。
+                continue;
+            }
         }
 
         if (position.y < topY - kStepTolerance) {
@@ -388,6 +407,107 @@ bool BuildingManager::UpdatePiecePlacement(BuildingPieceComponent* component, co
 #pragma endregion
 
 // -----------------------------
+//  根本(Root/Support)判定をまとめる。
+// -----------------------------
+#pragma region 根本判定
+
+bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
+{
+    if (placement.gridCoord.y <= 0) {
+        // グリッド層0(地面境界)は地面へ直接接続できるとみなす。
+        return true;
+    }
+
+    const CollisionRect candidateBounds = MakeCollisionRect(placement);
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        // 既存ピースは(isFixedGeometryな固定ジオメトリを含めて)全て「地面まで
+        // 接続済み」という不変条件を前提にしているため、隣接していれば接続可能。
+        const CollisionRect existingBounds = MakeCollisionRect(record.placement);
+        if (AreBoundsAdjacent(candidateBounds, existingBounds)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::size_t BuildingManager::CollapseUnsupportedPieces()
+{
+    if (m_pieces.empty()) {
+        return 0;
+    }
+
+    std::vector<CollisionRect> bounds;
+    bounds.reserve(m_pieces.size());
+    for (const BuildingPieceRecord& record : m_pieces) {
+        bounds.push_back(MakeCollisionRect(record.placement));
+    }
+
+    // isFixedGeometry(CreateStageのステージ用ピース)は常に「地面扱い」として
+    // 崩壊対象から除外し、他のピースの接続先としてだけ使う。
+    std::vector<bool> reachable(m_pieces.size(), false);
+    std::vector<std::size_t> queue;
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        if (m_pieces[i].placement.gridCoord.y <= 0 || m_pieces[i].placement.isFixedGeometry) {
+            reachable[i] = true;
+            queue.push_back(i);
+        }
+    }
+
+    for (std::size_t queueIndex = 0; queueIndex < queue.size(); ++queueIndex) {
+        const std::size_t current = queue[queueIndex];
+        for (std::size_t j = 0; j < m_pieces.size(); ++j) {
+            if (reachable[j]) {
+                continue;
+            }
+            if (AreBoundsAdjacent(bounds[current], bounds[j])) {
+                reachable[j] = true;
+                queue.push_back(j);
+            }
+        }
+    }
+
+    std::size_t collapsedCount = 0;
+    for (std::size_t i = m_pieces.size(); i-- > 0; ) {
+        if (reachable[i] || m_pieces[i].placement.isFixedGeometry) {
+            continue;
+        }
+
+        if (m_pieces[i].gameObject) {
+            m_pieces[i].gameObject->Destroy();
+        }
+        m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        ++collapsedCount;
+    }
+
+    return collapsedCount;
+}
+
+bool BuildingManager::DestroyPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord)
+{
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        if (m_pieces[i].placement.type != type || !(m_pieces[i].placement.gridCoord == gridCoord)) {
+            continue;
+        }
+
+        if (m_pieces[i].gameObject) {
+            m_pieces[i].gameObject->Destroy();
+        }
+        m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        CollapseUnsupportedPieces();
+        return true;
+    }
+
+    return false;
+}
+
+#pragma endregion
+
+// -----------------------------
 //  内部判定用の補助関数をまとめる。
 // -----------------------------
 #pragma region 内部処理
@@ -429,6 +549,19 @@ bool BuildingManager::IsOverlapping(const CollisionRect& left, const CollisionRe
     return std::abs(left.center.x - right.center.x) < (left.halfX + right.halfX - kOverlapMargin)
         && std::abs(left.center.y - right.center.y) < (left.halfY + right.halfY - kOverlapMargin)
         && std::abs(left.center.z - right.center.z) < (left.halfZ + right.halfZ - kOverlapMargin);
+}
+
+bool BuildingManager::AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right)
+{
+    // 各軸ごとの隙間(負なら重なっている)を求め、3軸とも許容量以下なら
+    // 「面が触れている/わずかに重なっている」とみなして接続扱いにする。
+    constexpr float kTouchTolerance = 8.0f;
+
+    const float gapX = std::abs(left.center.x - right.center.x) - (left.halfX + right.halfX);
+    const float gapY = std::abs(left.center.y - right.center.y) - (left.halfY + right.halfY);
+    const float gapZ = std::abs(left.center.z - right.center.z) - (left.halfZ + right.halfZ);
+
+    return gapX <= kTouchTolerance && gapY <= kTouchTolerance && gapZ <= kTouchTolerance;
 }
 
 Vector3 BuildingManager::GetWallRight(int yawQuarterTurns)
@@ -481,9 +614,19 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
         return false;
     }
 
+    // BuildingPieceComponent側はピッチ45度で傾けた箱のローカルY=+厚み/2の面を
+    // 踏み面(見た目の上面)として描画している。当たり判定側はこれまで箱の中心
+    // (ローカルY=0、gridSizeだけで決まる理想対角線)を基準にしていたため、
+    // 厚みの半分だけ実際の踏み面より低い位置で足を止めてしまい、下半身が
+    // めり込んで見えていた。踏み面は中心よりcos45度*厚み/2だけ高いため、
+    // その分をここで足し上げて実際の見た目の上面に合わせる。
+    constexpr float kCosPitch45 = 0.70710678118654752440f;
+    const float thickness = std::max(1.0f, placement.size.y);
+    const float treadRise = thickness * 0.5f * kCosPitch45;
+
     const float clampedAlong = std::clamp(along, -halfSize, halfSize);
     const float baseY = placement.position.y - halfSize;
-    outTopY = baseY + (clampedAlong + halfSize);
+    outTopY = baseY + (clampedAlong + halfSize) + treadRise;
     return true;
 }
 

@@ -19,6 +19,7 @@
 #pragma region 前方宣言
 
 class PlayerGroundCollisionComponent;
+class TransformComponent;
 
 #pragma endregion
 
@@ -73,6 +74,17 @@ public:
     //  ジャンプ処理に使う地面判定Componentを設定する。
     // -----------------------------
     void SetGroundCollision(PlayerGroundCollisionComponent* groundCollisionComponent);
+
+    // -----------------------------
+    //  Camera(移動入力)方向への追従を始めるまでの"遊び"角度(度)を設定する。
+    //  この範囲内は現在の向きを維持し、超えた時だけ目標方向へ回転を始める。
+    // -----------------------------
+    void SetYawFollowDeadzoneDegrees(float degrees);
+
+    // -----------------------------
+    //  遊びを超えた後、目標方向へ近づく回転速度(度/秒)を設定する。
+    // -----------------------------
+    void SetYawFollowTurnSpeedDegrees(float degreesPerSecond);
 
 #pragma endregion
 
@@ -152,6 +164,18 @@ private:
     Vector3 CalculateCameraRelativeMove() const;
 
     // -----------------------------
+    //  Active Cameraの水平な向き(Y=0に正規化した前方向)を求める。
+    // -----------------------------
+    Vector3 CalculateCameraFlatForward() const;
+
+    // -----------------------------
+    //  カメラ方向への追従を判定する。移動入力がない間は"遊び"付きで緩やかに、
+    //  移動入力がある間はカメラ方向へ即座に向く(歩いている向きと見た目の正面が
+    //  ズレないようにするため)。
+    // -----------------------------
+    void UpdateFacingTowardCamera(TransformComponent& transform, float deltaSeconds, bool isMoving);
+
+    // -----------------------------
     //  ジャンプ入力を見て、接地中なら上方向速度を渡す。
     // -----------------------------
     void UpdateJumpInput();
@@ -189,6 +213,12 @@ private:
 
     // このフレームによじ登り入力が押されたか。
     bool m_climbRequested = false;
+
+    // Camera(移動入力)方向との角度差がこの値(ラジアン)以下の間は、現在の向きを維持する。
+    float m_yawFollowDeadzoneRadians = 0.785398163f; // 45度
+
+    // 遊びを超えた時に目標方向へ近づく回転速度(ラジアン/秒)。
+    float m_yawFollowTurnSpeedRadPerSec = 8.37758041f; // 480度/秒
 
 #pragma endregion
 };

@@ -159,6 +159,10 @@ private:
 public:
     static void Init();
     static void Dispose();
+    // Recreates the swap chain buffers, render target/depth-stencil views and
+    // viewport for a new client size. Called from Application::WndProc on WM_SIZE
+    // so the minimize/maximize/restore title bar buttons render correctly.
+    static void Resize(unsigned int width, unsigned int height);
     static void Begin();
     static void End();
     static void SetDepthEnable(bool Enable);

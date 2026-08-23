@@ -13,6 +13,7 @@
 
 #include "GameObject/Building/BuildingManager.h"
 #include "system/BuildConfig.h"
+#include "system/CTexture.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 
@@ -181,6 +182,12 @@ private:
     void UpdateWallEditSystem();
 
     // -----------------------------
+    //  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にし、
+    //  Altキーを押している間や壁編集中だけ解放する。
+    // -----------------------------
+    void UpdateCursorCaptureState();
+
+    // -----------------------------
     //  壁プレビューの位置と配置可否を更新する。
     // -----------------------------
     void RefreshWallPreview();
@@ -195,11 +202,24 @@ private:
     BuildingPiecePlacement CreateFloorOrStairsPlacement(BuildingType type) const;
 
     // -----------------------------
-    //  Playerの向きから水平な建築方向を作る。
+    //  Active Cameraから水平な建築方向を作る。
     // -----------------------------
-    Vector3 CalculateBuildForward() const;
     Vector3 CalculateCameraForward() const;
     Vector3 CalculateViewRightForWall(const BuildingPiecePlacement& placement) const;
+
+    // -----------------------------
+    //  画面中央カーソル(=カメラの向き)を基準に配置候補グリッドを決める。
+    //  ピッチ込みの3D方向と、それを元にした縦グリッド層のオフセットを返す。
+    // -----------------------------
+    Vector3 CalculateCursorAimDirection() const;
+    int CalculateCursorVerticalLayerOffset() const;
+
+    // -----------------------------
+    //  現在選択中の建築ピースを、カーソルが指す配置候補へ今すぐ置いた場合に
+    //  成功するかどうかを返す(カーソルUIの色切り替えに使う。Build Mode等の
+    //  状態には依存せず、常に最終的な建築可能判定を評価する)。
+    // -----------------------------
+    bool IsCurrentCursorPlacementValid() const;
 
     // -----------------------------
     //  水平方向を4方向の壁向きへ丸める。
@@ -215,6 +235,14 @@ private:
     //  配置済みの最後の壁を削除する。
     // -----------------------------
     bool DeleteLastWall();
+
+    // -----------------------------
+    //  Cキーで切り替えるステージ作成モード。ONの間はPlain Wall/Floor/Stairsの
+    //  クイック配置(1/2/3キー)が使えるよう、Build Modeも合わせて有効化する。
+    // -----------------------------
+    void SetCreateStageMode(bool enable);
+    bool QuickPlaceStagePiece(BuildPieceMode mode);
+    void ResetToEditableWallIfLeavingCreateStageMode();
 
     // -----------------------------
     //  壁配置がゲーム用ルールを満たしているか確認する。
@@ -236,6 +264,7 @@ private:
     void RestartStage();
     bool IsPlayerNearGoal() const;
     bool HasPlayerFallen() const;
+    BuildingPieceRecord* FindEditableWallUnderCursor();
     bool TryBeginWallEdit();
     void CancelWallEdit();
     void ResetEditSelection();
@@ -268,7 +297,13 @@ private:
     void ExecuteDebugScriptLine(const std::string& line);
     void ExecuteDebugScriptTeleport(std::istringstream& args);
     void ExecuteDebugScriptFaceYaw(std::istringstream& args);
+    void ExecuteDebugScriptCameraYaw(std::istringstream& args);
+    void ExecuteDebugScriptCameraPitch(std::istringstream& args);
+    void ExecuteDebugScriptDestroyAt(std::istringstream& args);
     void ExecuteDebugScriptSetBuildMode(std::istringstream& args);
+    void ExecuteDebugScriptClimb();
+    void ExecuteDebugScriptCreateStageMode(std::istringstream& args);
+    void ExecuteDebugScriptQuickPlace(std::istringstream& args);
     void ExecuteDebugScriptSelectPattern(std::istringstream& args);
     void ExecuteDebugScriptWait(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
@@ -302,6 +337,11 @@ private:
     void DrawBuildingDebugWindow();
 
     // -----------------------------
+    //  ステージ作成(Plain Wall/Floor/Stairs)専用DebugUIを描画する。
+    // -----------------------------
+    void DrawCreateStageDebugWindow();
+
+    // -----------------------------
     //  壁編集用DebugUIを描画する。
     // -----------------------------
     void DrawWallEditDebugWindow();
@@ -316,6 +356,19 @@ private:
 #pragma region GameUI
 
     void DrawGameUI();
+
+    // -----------------------------
+    //  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく
+    //  正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
+    // -----------------------------
+    void DrawBuildCursor();
+
+    // -----------------------------
+    //  カーソルが編集可能な壁を指している間、Fキー案内(□にF)を画面中央に
+    //  表示する。デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの
+    //  両方で呼び出す。
+    // -----------------------------
+    void DrawEditPrompt();
 
 #pragma endregion
 #endif
@@ -373,11 +426,18 @@ private:
     float m_playerSprintSpeed = 324.0f;
     float m_playerJumpPower = 420.0f;
     float m_playerGravity = 980.0f;
+    // Camera(移動入力)方向との角度差がこの値(度)以下の間はPlayerの向きを維持する。
+    float m_playerYawFollowDeadzoneDegrees = 45.0f;
+    // 遊びを超えた時に目標方向へ近づく回転速度(度/秒)。
+    float m_playerYawFollowTurnSpeedDegrees = 480.0f;
     float m_playerCollisionRadius = 18.0f;
     float m_playerCollisionHeight = 120.0f;
     Vector3 m_playerTeleportPosition = Vector3(0.0f, 0.0f, 80.0f);
     bool m_isBuildingMode = false;
+    bool m_isCreateStageMode = false;
     BuildPieceMode m_buildPieceMode = BuildPieceMode::EditableWall;
+    // Plain Floor/Stairsの厚み(縦方向のサイズ)。CreateStageウィンドウのスライダーで調整する。
+    float m_plainThickness = 20.0f;
     bool m_isBuildGridVisible = true;
     bool m_showPlayerCollision = false;
     bool m_isWallPreviewPlaceable = false;
@@ -401,6 +461,11 @@ private:
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;
+
+    // 画面中央に固定表示する建築カーソル(照準)用テクスチャ。cursor_01.pngの
+    // 左半分が建築可能(白)、右半分が建築不可(赤)のUVになっている。
+    CTexture m_cursorTexture;
+    bool m_cursorTextureReady = false;
 
 #if GAME_ENABLE_DEBUG_CAMERA
     bool m_isDebugFreeCameraActive = false;

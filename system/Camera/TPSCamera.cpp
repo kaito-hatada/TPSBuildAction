@@ -70,6 +70,21 @@ void TPSCamera::SetMouseLookEnabled(bool enabled)
     m_mouseLookEnabled = enabled;
 }
 
+void TPSCamera::SetYaw(float yaw)
+{
+    m_yaw = yaw;
+    if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
+        m_yaw = std::fmod(m_yaw, kPi * 2.0f);
+    }
+    RefreshCameraTransform();
+}
+
+void TPSCamera::SetPitch(float pitch)
+{
+    m_pitch = std::clamp(pitch, kPitchMin, kPitchMax);
+    RefreshCameraTransform();
+}
+
 void TPSCamera::UpdateRotationByMouse()
 {
     auto& input = CDirectInput::GetInstance();

@@ -117,7 +117,7 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 
     if (m_buildingManager) {
         float floorTopY = 0.0f;
-        if (m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, floorTopY)) {
+        if (m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, m_lastGroundedY, false, floorTopY)) {
             if (!hasSupport || floorTopY > supportTopY) {
                 supportTopY = floorTopY;
                 hasSupport = true;
@@ -137,7 +137,53 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
         playerTransform.SetPosition(playerPosition);
         m_verticalVelocity = 0.0f;
         m_isGrounded = true;
+        m_lastGroundedY = supportTopY;
     }
+}
+
+// -----------------------------
+//  空中にいて、直近の接地面と届き先の中間より高い位置にいる時だけ、
+//  正面のPlain Floor/Stairsへよじ登る。
+// -----------------------------
+bool PlayerGroundCollisionComponent::RequestClimb()
+{
+    // 接地中はよじ登り不要。地面が無ければ判定できない。
+    if (m_isGrounded || !m_buildingManager) {
+        return false;
+    }
+
+    GameObject* owner = GetGameObject();
+    if (!owner) {
+        return false;
+    }
+
+    const Vector3 playerPosition = owner->GetTransform().GetPosition();
+
+    float targetTopY = 0.0f;
+    if (!m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, m_lastGroundedY, true, targetTopY)) {
+        return false;
+    }
+
+    // ジャンプ単体で届く高さなら、よじ登りを使わせる必要はない。
+    if (targetTopY <= m_lastGroundedY) {
+        return false;
+    }
+
+    // 「壁の半分より上」を、直近の接地面から届き先までの中間点として扱う。
+    const float halfwayY = (m_lastGroundedY + targetTopY) * 0.5f;
+    if (playerPosition.y < halfwayY) {
+        return false;
+    }
+
+    TransformComponent& playerTransform = owner->GetTransform();
+    Vector3 newPosition = playerPosition;
+    newPosition.y = targetTopY + m_footOffset;
+    playerTransform.SetPosition(newPosition);
+
+    m_verticalVelocity = 0.0f;
+    m_isGrounded = true;
+    m_lastGroundedY = targetTopY;
+    return true;
 }
 
 // -----------------------------

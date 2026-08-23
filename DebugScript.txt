@@ -1,40 +1,71 @@
-# AI自走デバッグ用サンプルスクリプト。
-# Plain Stairsの傾斜とEditableWallの壁編集を、手動操作なしで一通り検証する。
-# 注意: 壁/Floor/Stairsはグリッド線にスナップされるため、座標は
-# 「Player位置 + forward*BuildDistance」を実際のGridSizeで丸めた位置に来る。
+# 3件の不具合修正の自動検証。
+# GameSceneDebugSettings.txt: GridSize=90, EditDistance=150, WallThickness=1 を前提にした座標。
 
 START_PLAYING
+
+# ==== A. Stairsの連続設置が見上げ動作で1段飛ばしにならないこと ====
+CREATE_STAGE_MODE on
+TELEPORT 600 0 600
+CAMERA_YAW 0
+CAMERA_PITCH 0
+SET_BUILD_MODE PlainStairs
+WAIT 150
+SCREENSHOT A1_stairs_pitch0_gridY_should_be_0
+
+CAMERA_PITCH 45
+WAIT 150
+SCREENSHOT A2_stairs_pitch45_gridY_should_still_be_0_not_1
+
+TELEPORT 600 90 690
+CAMERA_PITCH 0
+WAIT 150
+SCREENSHOT A3_stairs_after_climb_pitch0_gridY_should_be_1
+
+CAMERA_PITCH 45
+WAIT 150
+SCREENSHOT A4_stairs_after_climb_pitch45_gridY_should_still_be_1_not_2
+
+# ==== B. Floorは従来通り見上げでgridY+1になること(回帰確認) ====
+TELEPORT 600 0 600
+CAMERA_PITCH 0
+SET_BUILD_MODE PlainFloor
+WAIT 150
+SCREENSHOT B1_floor_pitch0_gridY_should_be_0
+
+CAMERA_PITCH 45
+WAIT 150
+SCREENSHOT B2_floor_pitch45_gridY_should_be_1
+
+# ==== C. 静止時のカメラ追従Yaw(既存の遊び+滑らか回転)が壊れていないこと ====
+CREATE_STAGE_MODE off
 TELEPORT 0 0 0
 FACE_YAW 0
-WAIT 200
-SCREENSHOT 01_start
+CAMERA_YAW 0
+CAMERA_PITCH 0
+WAIT 150
+SCREENSHOT C1_initial_facing
 
-SET_BUILD_MODE PlainStairs
-WAIT 200
-SCREENSHOT 02_stairs_preview
-PLACE
+CAMERA_YAW 30
 WAIT 300
-SCREENSHOT 03_stairs_placed
+SCREENSHOT C2_camera_30deg_should_stay
 
-TELEPORT 0 0 -300
-FACE_YAW 0
+CAMERA_YAW 90
+WAIT 1000
+SCREENSHOT C3_camera_90deg_should_follow
+
+# ==== D. カーソルが編集可能な壁を指すとFキー案内が出て、実際にFで編集できること ====
+TELEPORT 900 0 900
+CAMERA_YAW 0
+CAMERA_PITCH 0
 SET_BUILD_MODE EditableWall
-WAIT 200
-SCREENSHOT 04_wall_preview
+WAIT 150
 PLACE
-WAIT 300
-SCREENSHOT 05_wall_placed
+WAIT 150
+SCREENSHOT D1_wall_placed
 
-# 直前のPLACEで置いた壁は(BuildDistance=160, GridSize=90前提で)Z=-180付近の
-# グリッド線上に配置される。編集にはその壁より手前(Z<-180)から+Z方向を向く必要がある。
-TELEPORT 0 0 -260
-FACE_YAW 0
+WAIT 150
+SCREENSHOT D2_should_show_F_prompt_near_crosshair
 BEGIN_EDIT
-WAIT 200
-SCREENSHOT 06_edit_begin
-SELECT_PATTERN left_lower
-WAIT 200
-SCREENSHOT 07_edit_selected
-APPLY_EDIT
-WAIT 300
-SCREENSHOT 08_edit_applied
+WAIT 150
+SCREENSHOT D3_edit_mode_on_prompt_should_be_hidden
+CANCEL_EDIT

@@ -25,6 +25,7 @@
 namespace
 {
 constexpr float kPlayerVisualYawOffset = 3.14159265358979323846f;
+constexpr float kDegreesToRadians = PI / 180.0f;
 
 // -----------------------------
 //  長さがあるVectorだけ正規化する。
@@ -39,6 +40,20 @@ Vector3 NormalizeOrZero(const Vector3& value)
 
     const float invLength = 1.0f / std::sqrt(lengthSquared);
     return Vector3(value.x * invLength, value.y * invLength, value.z * invLength);
+}
+
+// -----------------------------
+//  角度差を(-PI, PI]の範囲へ丸める。
+// -----------------------------
+float WrapAngleToPi(float angle)
+{
+    while (angle > PI) {
+        angle -= 2.0f * PI;
+    }
+    while (angle <= -PI) {
+        angle += 2.0f * PI;
+    }
+    return angle;
 }
 }
 
@@ -94,6 +109,24 @@ void PlayerControllerComponent::SetGroundCollision(PlayerGroundCollisionComponen
     m_groundCollisionComponent = groundCollisionComponent;
 }
 
+// -----------------------------
+//  Camera(移動入力)方向への追従を始めるまでの"遊び"角度(度)を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetYawFollowDeadzoneDegrees(float degrees)
+{
+    // 負値は常時追従(遊びなし)と等価になり不正ではないため、0未満だけ丸める。
+    m_yawFollowDeadzoneRadians = std::max(0.0f, degrees) * kDegreesToRadians;
+}
+
+// -----------------------------
+//  遊びを超えた後、目標方向へ近づく回転速度(度/秒)を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetYawFollowTurnSpeedDegrees(float degreesPerSecond)
+{
+    // 0以下だと遊びを超えても一切回転できなくなるため、最低速度を保証する。
+    m_yawFollowTurnSpeedRadPerSec = std::max(1.0f, degreesPerSecond) * kDegreesToRadians;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -131,8 +164,19 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
         return;
     }
 
+    // fpscontrolのdelta timeはマイクロ秒なので、秒へ変換して大きすぎるフレーム差を丸める。
+    const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+    TransformComponent& transform = owner->GetTransform();
+
     const Vector3 moveDirection = CalculateCameraRelativeMove();
-    if (moveDirection.LengthSquared() <= 0.000001f) {
+    const bool isMoving = moveDirection.LengthSquared() > 0.000001f;
+
+    // カメラ方向への追従は移動入力の有無に関わらず毎フレーム判定する(立ち止まって
+    // カメラだけ回した場合でも追従する)。移動中は"遊び"を挟まずカメラ方向へ即座に
+    // 向ける(歩いている向きと見た目の正面がズレて見える問題を防ぐ)。
+    UpdateFacingTowardCamera(transform, deltaSeconds, isMoving);
+
+    if (!isMoving) {
         // このフレームは移動入力なし。
         return;
     }
@@ -141,16 +185,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     m_isMoving = true;
     m_isDashing = input.CheckKeyBuffer(DIK_LSHIFT) || input.CheckKeyBuffer(DIK_RSHIFT);
 
-    // fpscontrolのdelta timeはマイクロ秒なので、秒へ変換して大きすぎるフレーム差を丸める。
-    const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
-    TransformComponent& transform = owner->GetTransform();
     transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
-
-    // 地面上の実際の移動方向へPlayerを向ける。
-    // 仮Playerモデルの見た目の正面が操作上の正面と逆なので、Yawへ180度補正を足す。
-    Vector3 rotation = transform.GetRotation();
-    rotation.y = std::atan2(moveDirection.x, moveDirection.z) + kPlayerVisualYawOffset;
-    transform.SetRotation(rotation);
 }
 
 // -----------------------------
@@ -177,19 +212,7 @@ Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 {
     auto& input = CDirectInput::GetInstance();
 
-    // WASDを地面上のカメラ基準移動にするため、Active Cameraの前方向を水平化する。
-    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
-    const Vector3 cameraLookat = CameraManager::GetActiveCameraLookat();
-    Vector3 flatForward = cameraLookat - cameraPosition;
-    flatForward.y = 0.0f;
-    flatForward = NormalizeOrZero(flatForward);
-
-    if (flatForward.LengthSquared() <= 0.000001f) {
-        // Camera方向が未初期化などで不正な場合の保険。
-        flatForward = Vector3(0.0f, 0.0f, 1.0f);
-    }
-
-    // 移動方向はCamera基準をそのまま使い、モデルの見た目補正はRotation側だけで行う。
+    const Vector3 flatForward = CalculateCameraFlatForward();
     const Vector3 right = NormalizeOrZero(Vector3(flatForward.z, 0.0f, -flatForward.x));
     Vector3 move(0.0f, 0.0f, 0.0f);
 
@@ -211,6 +234,60 @@ Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 }
 
 // -----------------------------
+//  Active Cameraの水平な向き(Y=0に正規化した前方向)を求める。
+//  WASD移動とカメラ追従Yawの両方から共通で使う。
+// -----------------------------
+Vector3 PlayerControllerComponent::CalculateCameraFlatForward() const
+{
+    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
+    const Vector3 cameraLookat = CameraManager::GetActiveCameraLookat();
+    Vector3 flatForward = cameraLookat - cameraPosition;
+    flatForward.y = 0.0f;
+    flatForward = NormalizeOrZero(flatForward);
+
+    if (flatForward.LengthSquared() <= 0.000001f) {
+        // Camera方向が未初期化などで不正な場合の保険。
+        flatForward = Vector3(0.0f, 0.0f, 1.0f);
+    }
+
+    return flatForward;
+}
+
+// -----------------------------
+//  カメラ方向への追従を判定する。
+//  ・移動入力がある間: WASDでの移動方向は毎フレームcameraFlatForward基準で瞬時に
+//    決まるため、見た目の正面が移動方向とズレて見えないよう"遊び"を挟まず
+//    カメラ方向へ即座に向ける。
+//  ・移動入力がない間: カメラが少し動いただけでは向きを変えないよう、遊び
+//    (m_yawFollowDeadzoneRadians)を超えた時だけ一定角速度で滑らかに追従させる
+//    (立ち止まっていても判定する)。
+// -----------------------------
+void PlayerControllerComponent::UpdateFacingTowardCamera(TransformComponent& transform, float deltaSeconds, bool isMoving)
+{
+    const Vector3 cameraFlatForward = CalculateCameraFlatForward();
+
+    // 仮Playerモデルの見た目の正面が操作上の正面と逆なので、Yawへ180度補正を足す。
+    const float targetYaw = std::atan2(cameraFlatForward.x, cameraFlatForward.z) + kPlayerVisualYawOffset;
+
+    Vector3 rotation = transform.GetRotation();
+    const float angleDiff = WrapAngleToPi(targetYaw - rotation.y);
+
+    if (isMoving) {
+        // 移動中は移動方向と見た目の正面を常に一致させる(瞬時に向く)。
+        rotation.y = targetYaw;
+        transform.SetRotation(rotation);
+        return;
+    }
+
+    if (std::abs(angleDiff) > m_yawFollowDeadzoneRadians) {
+        const float maxStep = m_yawFollowTurnSpeedRadPerSec * deltaSeconds;
+        const float step = std::clamp(angleDiff, -maxStep, maxStep);
+        rotation.y = WrapAngleToPi(rotation.y + step);
+        transform.SetRotation(rotation);
+    }
+}
+
+// -----------------------------
 //  ジャンプ入力を見て、接地中なら上方向速度を渡す。
 // -----------------------------
 void PlayerControllerComponent::UpdateJumpInput()
@@ -218,6 +295,11 @@ void PlayerControllerComponent::UpdateJumpInput()
     auto& input = CDirectInput::GetInstance();
 
     m_climbRequested = input.CheckKeyBufferTrigger(DIK_E);
+    if (m_climbRequested && m_groundCollisionComponent) {
+        // 空中でよじ登り条件(直近の接地面と届き先の中間より高い位置)を満たす時だけ、
+        // Componentの内部判定で実際に登らせる。条件を満たさない時は何もしない。
+        m_groundCollisionComponent->RequestClimb();
+    }
 
     if (!input.CheckKeyBufferTrigger(DIK_SPACE)) {
         return;

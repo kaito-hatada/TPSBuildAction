@@ -232,6 +232,69 @@ void Renderer::Init()
 }
 
 /**
+ * Recreates the swap chain buffers, render target/depth-stencil views and
+ * viewport to match a new client size. Called from Application::WndProc on
+ * WM_SIZE (minimize/maximize/restore via the title bar buttons).
+ */
+void Renderer::Resize(unsigned int width, unsigned int height)
+{
+    if (!m_SwapChain || !m_Device || !m_DeviceContext || width == 0 || height == 0) {
+        // Renderer not initialized yet (e.g. the WM_SIZE fired during
+        // CreateWindowEx, before Renderer::Init() runs), or minimized.
+        return;
+    }
+
+    m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+    m_RenderTargetView.Reset();
+    m_DepthStencilView.Reset();
+
+    HRESULT hr = m_SwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    if (FAILED(hr)) {
+        return;
+    }
+
+    ComPtr<ID3D11Texture2D> renderTarget;
+    hr = m_SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(renderTarget.GetAddressOf()));
+    if (FAILED(hr) || !renderTarget) {
+        return;
+    }
+    m_Device->CreateRenderTargetView(renderTarget.Get(), nullptr, m_RenderTargetView.GetAddressOf());
+
+    D3D11_TEXTURE2D_DESC textureDesc{};
+    textureDesc.Width = width;
+    textureDesc.Height = height;
+    textureDesc.MipLevels = 1;
+    textureDesc.ArraySize = 1;
+    textureDesc.Format = DXGI_FORMAT_D32_FLOAT;
+    textureDesc.SampleDesc.Count = 1;
+    textureDesc.SampleDesc.Quality = 0;
+    textureDesc.Usage = D3D11_USAGE_DEFAULT;
+    textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+
+    ComPtr<ID3D11Texture2D> depthStencil;
+    hr = m_Device->CreateTexture2D(&textureDesc, nullptr, depthStencil.GetAddressOf());
+    if (FAILED(hr)) {
+        return;
+    }
+
+    D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc{};
+    depthStencilViewDesc.Format = textureDesc.Format;
+    depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    m_Device->CreateDepthStencilView(depthStencil.Get(), &depthStencilViewDesc, m_DepthStencilView.GetAddressOf());
+
+    m_DeviceContext->OMSetRenderTargets(1, m_RenderTargetView.GetAddressOf(), m_DepthStencilView.Get());
+
+    D3D11_VIEWPORT viewport{};
+    viewport.Width = static_cast<FLOAT>(width);
+    viewport.Height = static_cast<FLOAT>(height);
+    viewport.MinDepth = 0.0f;
+    viewport.MaxDepth = 1.0f;
+    viewport.TopLeftX = 0;
+    viewport.TopLeftY = 0;
+    m_DeviceContext->RSSetViewports(1, &viewport);
+}
+
+/**
  * @brief 使用していたリソースを全て解放します。
  *
  * @details

@@ -20,6 +20,7 @@ private:
 	int						m_width{};				// �}�E�X�̂w���W�ő�
 	int						m_height{};				// �}�E�X�̂x���W�ő�
 	HWND					m_hwnd{};
+	bool					m_isCursorCaptured{};	// カーソルを非表示+ウィンドウ内固定にしているか
 	CDirectInput() :m_dinput(nullptr), m_dikeyboard(nullptr), m_dimouse(nullptr) {
 	}
 public:
@@ -302,6 +303,7 @@ public:
 	// DirectInput �I������
 	//----------------------------------
 	void Dispose(){
+		ReleaseCursorCaptureForFocusLoss();
 		if(m_dikeyboard!=nullptr){
 			m_dikeyboard->Release();
 		}
@@ -324,6 +326,51 @@ public:
 		SetActiveWindow(m_hwnd);
 		SetFocus(m_hwnd);
 		SetCursorPos(x/2, y/2);
+	}
+
+	//----------------------------------
+	// マウスカーソルの表示/非表示とウィンドウ内への拘束(ClipCursor)を切り替える。
+	// captureがtrueの間は非表示にしてクライアント領域内へ固定し、falseなら解放する。
+	// ShowCursorはアプリ単位ではなくシステム全体に影響する参照カウント方式のため、
+	// 状態が変化した時だけ呼び、毎フレーム無条件には呼ばない。
+	//----------------------------------
+	void UpdateCursorCapture(bool capture) {
+		if (capture != m_isCursorCaptured) {
+			m_isCursorCaptured = capture;
+			ShowCursor(capture ? FALSE : TRUE);
+			if (!capture) {
+				ClipCursor(nullptr);
+			}
+		}
+
+		if (!m_isCursorCaptured) {
+			return;
+		}
+
+		// ウィンドウの移動・最大化/元に戻すでクライアント領域が変わっても
+		// 追従できるよう、拘束中は毎フレーム範囲を再計算する。
+		RECT clientRect{};
+		GetClientRect(m_hwnd, &clientRect);
+		POINT topLeft{ clientRect.left, clientRect.top };
+		POINT bottomRight{ clientRect.right, clientRect.bottom };
+		ClientToScreen(m_hwnd, &topLeft);
+		ClientToScreen(m_hwnd, &bottomRight);
+		RECT clipRect{ topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
+		ClipCursor(&clipRect);
+	}
+
+	//----------------------------------
+	// ウィンドウがフォーカスを失った時に呼ぶ。ShowCursor(FALSE)はシステム全体の
+	// カーソル表示に影響するため、フォーカスが外れたまま非表示状態を残さないよう
+	// ここで強制的に表示状態へ戻す。
+	//----------------------------------
+	void ReleaseCursorCaptureForFocusLoss() {
+		if (!m_isCursorCaptured) {
+			return;
+		}
+		m_isCursorCaptured = false;
+		ShowCursor(TRUE);
+		ClipCursor(nullptr);
 	}
 };
 

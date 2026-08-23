@@ -53,7 +53,16 @@ public:
 
     bool CanPlace(const BuildingPiecePlacement& placement) const;
     bool ResolvePlayerCollision(Vector3& position, float radius, float height) const;
-    bool TryGetFloorSupportTopY(const Vector3& position, float radius, float& outTopY) const;
+    // ignoreUnassistedStepGateがfalseの間、lastGroundedYから見て一定量を超える
+    // 上昇が必要なPlain Floor(平らな床)は候補から除外する(ジャンプだけで
+    // 壁1マス分上の床へ届かないようにするための制限。Stairsはこの制限の対象外)。
+    // よじ登り(RequestClimb)からはtrueを渡し、制限を無視して候補を探す。
+    bool TryGetFloorSupportTopY(
+        const Vector3& position,
+        float radius,
+        float lastGroundedY,
+        bool ignoreUnassistedStepGate,
+        float& outTopY) const;
     BuildingPieceRecord* FindRecordByComponent(BuildingPieceComponent* component);
     const BuildingPieceRecord* FindWallAtGrid(const BuildingGridCoord& gridCoord) const;
     const BuildingPieceRecord* FindHighestWallAtColumn(int gridX, int gridZ, int yawQuarterTurns) const;
@@ -68,6 +77,30 @@ public:
         float editDistance,
         float maxLateralDistance);
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
+
+#pragma endregion
+
+// -----------------------------
+//  根本(Root/Support)判定をまとめる。
+//  「地面、または地面まで接続済みの既存建築に隣接しているか」で、
+//  空中への単独建築を禁止する。isFixedGeometry(CreateStageのステージ用ピース)は
+//  常に有効な接続先として扱い、崩壊対象からも除外する(レベルデザイン用の
+//  固定ジオメトリはプレイヤーの建築ルールと切り離すため)。
+// -----------------------------
+#pragma region 根本判定
+
+    // まだ配置していない候補が、地面またはすでに配置済みの建築(=不変条件として
+    // 全て地面まで接続済み)へ隣接しているかを判定する。
+    bool IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const;
+
+    // 建築が1つ破壊された直後に呼ぶ。地面(またはisFixedGeometryな既存建築)まで
+    // 接続をたどれなくなった非固定ピースを検出し、GameObjectごと削除(崩壊)する。
+    // 削除した数を返す。
+    std::size_t CollapseUnsupportedPieces();
+
+    // Debug/検証用: 指定した種類・グリッド座標のピースを1つ破壊し、
+    // CollapseUnsupportedPiecesまで実行する(崩壊挙動をAIが自動検証するための経路)。
+    bool DestroyPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord);
 
 #pragma endregion
 
@@ -99,6 +132,9 @@ private:
 
     static CollisionRect MakeCollisionRect(const BuildingPiecePlacement& placement, int cellIndex = -1);
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
+    // 根本判定用: 2つの建築のバウンディングがほぼ接している(=隣接している)かを見る。
+    // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
+    static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);
     static Vector3 GetWallRight(int yawQuarterTurns);
     static Vector3 GetWallForward(int yawQuarterTurns);
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);

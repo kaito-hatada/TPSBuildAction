@@ -6,6 +6,8 @@
 #include "Application.h"
 #include "game.h"
 #include "system/BuildConfig.h"
+#include "system/CDirectInput.h"
+#include "system/renderer.h"
 
 // ImGui本体用
 #if GAME_ENABLE_IMGUI
@@ -177,7 +179,10 @@ bool Application::InitWnd()
     rc.bottom = static_cast<LONG>(m_Height);
 
     // ウィンドウサイズを調整.
-    auto style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    // 最小化・最大化/元に戻す・閉じるボタンを表示するため、既存のWS_SYSMENUに
+    // WS_MINIMIZEBOX/WS_MAXIMIZEBOXを追加する(ドラッグでの可変リサイズは
+    // 対象外のため、WS_THICKFRAMEは付けない)。
+    auto style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
     AdjustWindowRect(&rc, style, FALSE);
 
     // ウィンドウを生成.
@@ -280,6 +285,34 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
     {
         PostQuitMessage(0);
+    }
+    break;
+
+    case WM_SIZE:
+    {
+        // 最小化中(SIZE_MINIMIZED)はクライアントサイズが0になるため対象外にする。
+        // 最大化/元に戻す/初回作成時のサイズ変化にだけ追従してスワップチェーンを
+        // 作り直す(ドラッグでの連続リサイズはWS_THICKFRAME非対応のため発生しない)。
+        if (wp != SIZE_MINIMIZED) {
+            const uint32_t newWidth = static_cast<uint32_t>(LOWORD(lp));
+            const uint32_t newHeight = static_cast<uint32_t>(HIWORD(lp));
+            if (newWidth > 0 && newHeight > 0
+                && (newWidth != m_Width || newHeight != m_Height)) {
+                m_Width = newWidth;
+                m_Height = newHeight;
+                Renderer::Resize(newWidth, newHeight);
+            }
+        }
+    }
+    break;
+
+    case WM_ACTIVATE:
+    {
+        // ShowCursor(FALSE)はシステム全体に影響するため、他アプリへ
+        // フォーカスが移った(Alt+Tab等)時は必ずカーソル表示状態へ戻す。
+        if (LOWORD(wp) == WA_INACTIVE) {
+            CDirectInput::GetInstance().ReleaseCursorCaptureForFocusLoss();
+        }
     }
     break;
 
