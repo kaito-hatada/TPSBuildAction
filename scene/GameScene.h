@@ -7,7 +7,9 @@
 
 #include <array>
 #include <cstdint>
+#include <sstream>
 #include <string>
+#include <vector>
 
 #include "GameObject/Building/BuildingManager.h"
 #include "system/BuildConfig.h"
@@ -251,6 +253,36 @@ private:
     bool LoadStageLayout();
 
 #pragma endregion
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  AIが手動操作なしで建築・編集を検証するためのデバッグスクリプト。
+//  DebugScript.txtが存在する場合のみ起動時に読み込み、キー/マウス入力を介さず
+//  既存のprivate関数を直接呼び出して1行ずつ実行する。Releaseビルドでは
+//  GAME_ENABLE_DEBUG_UIごとコンパイルから除外されるため本編には影響しない。
+// -----------------------------
+#pragma region AIデバッグスクリプト
+
+    void LoadDebugScriptIfPresent();
+    void UpdateDebugScript(uint64_t deltatime);
+    void ExecuteDebugScriptLine(const std::string& line);
+    void ExecuteDebugScriptTeleport(std::istringstream& args);
+    void ExecuteDebugScriptFaceYaw(std::istringstream& args);
+    void ExecuteDebugScriptSetBuildMode(std::istringstream& args);
+    void ExecuteDebugScriptSelectPattern(std::istringstream& args);
+    void ExecuteDebugScriptWait(std::istringstream& args);
+    void ExecuteDebugScriptScreenshot(std::istringstream& args);
+    void CaptureDebugScreenshotIfPending();
+
+    std::vector<std::string> m_debugScriptLines;
+    std::size_t m_debugScriptIndex = 0;
+    bool m_debugScriptActive = false;
+    uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
+    std::string m_debugScriptStatus;
+    std::string m_pendingScreenshotName;
+
+#pragma endregion
+#endif
 
 #if GAME_ENABLE_DEBUG_UI
 // -----------------------------

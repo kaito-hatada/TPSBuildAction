@@ -202,20 +202,31 @@ bool BuildingManager::TryGetFloorSupportTopY(const Vector3& position, float radi
             continue;
         }
 
-        const float halfX = record.placement.size.x * 0.5f;
-        const float halfZ = record.placement.size.z * 0.5f;
-        const float halfY = record.placement.size.y * 0.5f;
+        float topY = 0.0f;
 
-        if (position.x < record.placement.position.x - halfX - radius
-            || position.x > record.placement.position.x + halfX + radius
-            || position.z < record.placement.position.z - halfZ - radius
-            || position.z > record.placement.position.z + halfZ + radius) {
-            continue;
+        if (record.placement.type == BuildingType::Stairs) {
+            // Stairsは斜面のため、位置に応じて連続的に変わる支持高さを求める。
+            if (!TryGetStairsTopY(record.placement, position, radius, topY)) {
+                continue;
+            }
+        }
+        else {
+            const float halfX = record.placement.size.x * 0.5f;
+            const float halfZ = record.placement.size.z * 0.5f;
+            const float halfY = record.placement.size.y * 0.5f;
+
+            if (position.x < record.placement.position.x - halfX - radius
+                || position.x > record.placement.position.x + halfX + radius
+                || position.z < record.placement.position.z - halfZ - radius
+                || position.z > record.placement.position.z + halfZ + radius) {
+                continue;
+            }
+
+            topY = record.placement.position.y + halfY;
         }
 
-        const float topY = record.placement.position.y + halfY;
         if (position.y < topY - kStepTolerance) {
-            // Playerがこの床よりかなり下にいる場合は、横から潜り込んでいるだけとみなす。
+            // Playerがこの床/階段よりかなり下にいる場合は、横から潜り込んでいるだけとみなす。
             continue;
         }
 
@@ -446,6 +457,34 @@ Vector3 BuildingManager::GetWallForward(int yawQuarterTurns)
     default:
         return Vector3(0.0f, 0.0f, 1.0f);
     }
+}
+
+// -----------------------------
+//  Stairsの斜面上で、指定位置の直下にある支持面のYを求める。
+//  GetWallForward(yaw)方向が低い端(-halfSize)から高い端(+halfSize)へ上る向きになる
+//  (BuildingPieceComponent側の描画ピッチと対応させているため、向きを変える場合は
+//  両方を合わせて直すこと)。
+// -----------------------------
+bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY)
+{
+    const float gridSize = std::max(1.0f, placement.gridSize);
+    const float halfSize = gridSize * 0.5f;
+
+    const Vector3 toPoint = position - placement.position;
+    const float lateral = toPoint.Dot(GetWallRight(placement.yawQuarterTurns));
+    const float along = toPoint.Dot(GetWallForward(placement.yawQuarterTurns));
+
+    if (lateral < -halfSize - radius || lateral > halfSize + radius) {
+        return false;
+    }
+    if (along < -halfSize - radius || along > halfSize + radius) {
+        return false;
+    }
+
+    const float clampedAlong = std::clamp(along, -halfSize, halfSize);
+    const float baseY = placement.position.y - halfSize;
+    outTopY = baseY + (clampedAlong + halfSize);
+    return true;
 }
 
 #pragma endregion

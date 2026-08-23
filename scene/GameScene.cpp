@@ -36,7 +36,11 @@
 #endif
 
 #if GAME_ENABLE_DEBUG_UI
+#include <filesystem>
+#include <wincodec.h>
+#include <ScreenGrab.h>
 #include "system/DebugUI.h"
+#include "system/renderer.h"
 #endif
 
 #if GAME_ENABLE_GAME_UI
@@ -164,6 +168,9 @@ void GameScene::OnInit()
         DrawBuildingDebugWindow();
         DrawWallEditDebugWindow();
         });
+
+    // AIが手動操作なしで検証できるよう、DebugScript.txtがあれば読み込んでおく。
+    LoadDebugScriptIfPresent();
 #endif
 }
 
@@ -472,6 +479,14 @@ void GameScene::CreateStageObjects()
 // -----------------------------
 void GameScene::OnUpdate(uint64_t deltatime)
 {
+#if GAME_ENABLE_DEBUG_UI
+    // 直前フレームでSCREENSHOTが予約されていれば、今フレームのRenderer::Begin()が
+    // バックバッファをクリアする前(=前フレームの描画結果がまだ残っている状態)で撮影する。
+    // GameScene::OnDraw()はSceneBase::draw()内でDrawGameObjects()より先に呼ばれるため、
+    // OnDraw側で撮影すると3Dオブジェクトが描かれる前のクリア直後を撮ってしまう。
+    CaptureDebugScreenshotIfPending();
+#endif
+
 #if GAME_ENABLE_DEBUG_CAMERA
     // F1で本番用TPSCameraとDebugFreeCameraを切り替える。
     if (CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_F1)) {
@@ -493,6 +508,11 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
     UpdateGameStateSystem();
+
+#if GAME_ENABLE_DEBUG_UI
+    // AIが手動操作なしで検証するためのデバッグスクリプトを1フレーム分進める。
+    UpdateDebugScript(deltatime);
+#endif
 }
 
 // -----------------------------
@@ -652,10 +672,10 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
     placement.wallThickness = thickness;
 
     Vector3 basePosition(0.0f, 0.0f, 0.0f);
-    float topY = 0.0f;
+    float standingY = 0.0f;
     if (m_playerObject) {
         basePosition = m_playerObject->GetTransform().GetPosition();
-        topY = basePosition.y;
+        standingY = basePosition.y;
     }
 
     const Vector3 forward = CalculateBuildForward();
@@ -663,14 +683,25 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
 
     const int gridX = static_cast<int>(std::floor(targetPosition.x / gridSize));
     const int gridZ = static_cast<int>(std::floor(targetPosition.z / gridSize));
-    // gridCoord.yは重複配置チェック用に、上面の高さをthickness単位でまとめた値にする
-    // (Floor/Stairsは連続した高さを取れるため、壁のような整数グリッド層は使わない)。
-    const int heightBucket = static_cast<int>(std::round(topY / thickness));
-    placement.gridCoord = BuildingGridCoord{ gridX, heightBucket, gridZ };
+
+    // Floor/Stairsは壁と同じグリッド層(gridSize単位)の境界にスナップする。
+    // これにより、1つの壁ピースの一番下・一番上のどちらにもぴったり接続できる。
+    const float layerY = std::round(standingY / gridSize) * gridSize;
+    const int gridY = static_cast<int>(std::round(layerY / gridSize));
+    placement.gridCoord = BuildingGridCoord{ gridX, gridY, gridZ };
 
     const float worldX = (static_cast<float>(gridX) + 0.5f) * gridSize;
     const float worldZ = (static_cast<float>(gridZ) + 0.5f) * gridSize;
-    placement.position = Vector3(worldX, topY - thickness * 0.5f, worldZ);
+
+    if (type == BuildingType::Stairs) {
+        // Stairsはlayer境界(低い端)から1グリッド分上へ連続的に立ち上がる斜面として扱う。
+        // 見た目の傾斜はBuildingPieceComponent側、当たり判定の斜面計算はBuildingManager側で行う。
+        placement.yawQuarterTurns = CalculateYawQuarterTurnsFromForward(forward);
+        placement.position = Vector3(worldX, layerY + gridSize * 0.5f, worldZ);
+    }
+    else {
+        placement.position = Vector3(worldX, layerY - thickness * 0.5f, worldZ);
+    }
 
     return placement;
 }
@@ -1464,6 +1495,289 @@ bool GameScene::LoadStageLayout()
 
 #pragma endregion
 
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  AIが手動操作なしで建築・編集を検証するためのデバッグスクリプト。
+//  1行1コマンドのテキストファイル(DebugScript.txt)を起動時に読み込み、
+//  キー/マウス入力を介さず既存のprivate関数を直接呼び出して実行する。
+//
+//  対応コマンド:
+//    TELEPORT x y z            Playerを指定座標へ瞬間移動する
+//    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
+//    START_PLAYING               Playing状態を開始する(移動・重力もこれで有効化)
+//    SET_BUILD_MODE mode        EditableWall/PlainWall/PlainFloor/PlainStairs
+//    PLACE                      現在のプレビュー位置へ配置する
+//    UNDO                       最後に置いたピースを削除する
+//    BEGIN_EDIT                  正面のEditable Wallの編集を開始する
+//    SELECT_PATTERN name        center/left_lower/right_lower のいずれかを選択する
+//    APPLY_EDIT                 選択パターンを適用する
+//    CANCEL_EDIT                  壁編集を終了する
+//    WAIT ms                    指定ミリ秒待つ(次のPresentまで結果を反映させる用)
+//    SCREENSHOT name             debug_output/name.png へ保存する
+//    # から始まる行、空行は無視する
+// -----------------------------
+#pragma region AIデバッグスクリプト
+
+namespace
+{
+constexpr const char* kDebugScriptFileName = "DebugScript.txt";
+constexpr const char* kDebugScreenshotDirectory = "debug_output";
+}
+
+void GameScene::LoadDebugScriptIfPresent()
+{
+    std::ifstream file(kDebugScriptFileName);
+    if (!file) {
+        return;
+    }
+
+    m_debugScriptLines.clear();
+    std::string line;
+    while (std::getline(file, line)) {
+        m_debugScriptLines.push_back(line);
+    }
+
+    m_debugScriptIndex = 0;
+    m_debugScriptWaitRemainingMicroseconds = 0;
+    m_pendingScreenshotName.clear();
+    m_debugScriptActive = !m_debugScriptLines.empty();
+    m_debugScriptStatus = m_debugScriptActive ? "Running" : "Empty Script";
+}
+
+void GameScene::UpdateDebugScript(uint64_t deltatime)
+{
+    if (!m_debugScriptActive) {
+        return;
+    }
+
+    if (m_debugScriptWaitRemainingMicroseconds > 0) {
+        m_debugScriptWaitRemainingMicroseconds =
+            (deltatime < m_debugScriptWaitRemainingMicroseconds)
+            ? (m_debugScriptWaitRemainingMicroseconds - deltatime)
+            : 0;
+        return;
+    }
+
+    // WAIT/SCREENSHOTに当たるまで、1フレームで複数コマンドをまとめて処理する。
+    while (m_debugScriptIndex < m_debugScriptLines.size()) {
+        const std::string line = m_debugScriptLines[m_debugScriptIndex];
+        ++m_debugScriptIndex;
+        ExecuteDebugScriptLine(line);
+        if (m_debugScriptWaitRemainingMicroseconds > 0 || !m_pendingScreenshotName.empty()) {
+            break;
+        }
+    }
+
+    if (m_debugScriptIndex >= m_debugScriptLines.size()) {
+        m_debugScriptActive = false;
+        m_debugScriptStatus = "Finished";
+    }
+}
+
+void GameScene::ExecuteDebugScriptLine(const std::string& line)
+{
+    std::istringstream stream(line);
+    std::string command;
+    stream >> command;
+
+    if (command.empty() || command[0] == '#') {
+        return;
+    }
+
+    if (command == "TELEPORT") {
+        ExecuteDebugScriptTeleport(stream);
+    }
+    else if (command == "FACE_YAW") {
+        ExecuteDebugScriptFaceYaw(stream);
+    }
+    else if (command == "START_PLAYING") {
+        RestartStage();
+    }
+    else if (command == "SET_BUILD_MODE") {
+        ExecuteDebugScriptSetBuildMode(stream);
+    }
+    else if (command == "PLACE") {
+        TryPlacePreviewWall();
+    }
+    else if (command == "UNDO") {
+        DeleteLastWall();
+    }
+    else if (command == "BEGIN_EDIT") {
+        TryBeginWallEdit();
+    }
+    else if (command == "SELECT_PATTERN") {
+        ExecuteDebugScriptSelectPattern(stream);
+    }
+    else if (command == "APPLY_EDIT") {
+        ApplySelectedEditPattern();
+    }
+    else if (command == "CANCEL_EDIT") {
+        CancelWallEdit();
+    }
+    else if (command == "WAIT") {
+        ExecuteDebugScriptWait(stream);
+    }
+    else if (command == "SCREENSHOT") {
+        ExecuteDebugScriptScreenshot(stream);
+    }
+    else {
+        m_debugScriptStatus = "Unknown Command: " + command;
+    }
+}
+
+void GameScene::ExecuteDebugScriptTeleport(std::istringstream& args)
+{
+    Vector3 position;
+    if (!(args >> position.x >> position.y >> position.z)) {
+        m_debugScriptStatus = "TELEPORT: bad args";
+        return;
+    }
+
+    m_playerTeleportPosition = position;
+    TeleportPlayerToDebugPosition();
+}
+
+void GameScene::ExecuteDebugScriptFaceYaw(std::istringstream& args)
+{
+    int quarterTurns = 0;
+    if (!(args >> quarterTurns)) {
+        m_debugScriptStatus = "FACE_YAW: bad args";
+        return;
+    }
+
+    if (!m_playerObject) {
+        return;
+    }
+
+    // CalculateBuildForward側の逆算(playerYaw = rotation.y - PI)に合わせて設定する。
+    Vector3 rotation = m_playerObject->GetTransform().GetRotation();
+    rotation.y = static_cast<float>(quarterTurns) * PI * 0.5f + PI;
+    m_playerObject->GetTransform().SetRotation(rotation);
+}
+
+void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
+{
+    std::string modeName;
+    if (!(args >> modeName)) {
+        m_debugScriptStatus = "SET_BUILD_MODE: bad args";
+        return;
+    }
+
+    if (modeName == "EditableWall") {
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+    else if (modeName == "PlainWall") {
+        m_buildPieceMode = BuildPieceMode::PlainWall;
+    }
+    else if (modeName == "PlainFloor") {
+        m_buildPieceMode = BuildPieceMode::PlainFloor;
+    }
+    else if (modeName == "PlainStairs") {
+        m_buildPieceMode = BuildPieceMode::PlainStairs;
+    }
+    else {
+        m_debugScriptStatus = "SET_BUILD_MODE: unknown mode " + modeName;
+        return;
+    }
+
+    m_isBuildingMode = true;
+    RefreshWallPreview();
+}
+
+void GameScene::ExecuteDebugScriptSelectPattern(std::istringstream& args)
+{
+    std::string patternName;
+    if (!(args >> patternName)) {
+        m_debugScriptStatus = "SELECT_PATTERN: bad args";
+        return;
+    }
+
+    // ApplySelectedEditPatternが認識する3パターンと同じ配列を直接設定する
+    // (マウスレイを介さないことでDirectInputの自動操作の限界を回避する)。
+    if (patternName == "center") {
+        m_selectedEditCells = {
+            false, false, false,
+            false, true, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "left_lower") {
+        m_selectedEditCells = {
+            false, false, false,
+            true, true, false,
+            true, true, false
+        };
+    }
+    else if (patternName == "right_lower") {
+        m_selectedEditCells = {
+            false, false, false,
+            false, true, true,
+            false, true, true
+        };
+    }
+    else {
+        m_debugScriptStatus = "SELECT_PATTERN: unknown pattern " + patternName;
+        return;
+    }
+
+    RefreshEditOverlay();
+}
+
+void GameScene::ExecuteDebugScriptWait(std::istringstream& args)
+{
+    float milliseconds = 0.0f;
+    if (!(args >> milliseconds)) {
+        m_debugScriptStatus = "WAIT: bad args";
+        return;
+    }
+
+    m_debugScriptWaitRemainingMicroseconds = static_cast<uint64_t>(std::max(0.0f, milliseconds) * 1000.0f);
+}
+
+void GameScene::ExecuteDebugScriptScreenshot(std::istringstream& args)
+{
+    std::string name;
+    if (!(args >> name)) {
+        name = "screenshot";
+    }
+
+    m_pendingScreenshotName = name;
+}
+
+void GameScene::CaptureDebugScreenshotIfPending()
+{
+    if (m_pendingScreenshotName.empty()) {
+        return;
+    }
+
+    const std::string name = m_pendingScreenshotName;
+    m_pendingScreenshotName.clear();
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+
+    IDXGISwapChain* swapChain = Renderer::GetSwapChain();
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    if (!swapChain || FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+        m_debugScriptStatus = "Screenshot Failed (GetBuffer)";
+        return;
+    }
+
+    const std::string path = std::string(kDebugScreenshotDirectory) + "/" + name + ".png";
+    const std::wstring widePath = std::filesystem::path(path).wstring();
+
+    const HRESULT hr = DirectX::SaveWICTextureToFile(
+        Renderer::GetDeviceContext(),
+        backBuffer.Get(),
+        GUID_ContainerFormatPng,
+        widePath.c_str());
+
+    m_debugScriptStatus = SUCCEEDED(hr) ? ("Screenshot: " + path) : "Screenshot Failed (Save)";
+}
+
+#pragma endregion
+#endif
+
 // -----------------------------
 //  本編用Sceneの描画入口。
 // -----------------------------
@@ -1806,6 +2120,19 @@ void GameScene::DrawBuildingDebugWindow()
         ImGui::Text("Edit Message: %s", m_lastEditMessage.c_str());
     }
     ImGui::Text("Keys: B Build / LClick or Enter Place / F Edit / Backspace Undo");
+
+    ImGui::Separator();
+    ImGui::Text("AI Debug Script: %s", m_debugScriptActive ? "RUNNING" : "IDLE");
+    ImGui::Text("Script Line: %d / %d",
+        static_cast<int>(m_debugScriptIndex),
+        static_cast<int>(m_debugScriptLines.size()));
+    if (!m_debugScriptStatus.empty()) {
+        ImGui::Text("Status: %s", m_debugScriptStatus.c_str());
+    }
+    if (ImGui::Button("Reload DebugScript.txt")) {
+        LoadDebugScriptIfPresent();
+    }
+
     ImGui::End();
 }
 

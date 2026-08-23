@@ -6,6 +6,7 @@
 #include "Component/Building/BuildingPieceComponent.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
@@ -28,8 +29,12 @@ void BuildingPieceComponent::SetPlacement(const BuildingPiecePlacement& placemen
         return;
     }
 
+    // Stairsは設置面に対してローカルZ+方向へ45度立ち上がるランプとして扱う。
+    // ピッチを先に適用してからyawで向きを揃えることで、傾斜のまま4方向へ向けられる。
+    const float pitch = (placement.type == BuildingType::Stairs) ? -PI * 0.25f : 0.0f;
+
     owner->GetTransform().SetPosition(placement.position);
-    owner->GetTransform().SetRotation(Vector3(0.0f, static_cast<float>(placement.yawQuarterTurns) * PI * 0.5f, 0.0f));
+    owner->GetTransform().SetRotation(Vector3(pitch, static_cast<float>(placement.yawQuarterTurns) * PI * 0.5f, 0.0f));
 }
 
 void BuildingPieceComponent::SetType(BuildingType type)
@@ -116,12 +121,19 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     }
 
     if (!m_placement.isEditable) {
-        // ステージ用のただの壁は、3x3分割せず継ぎ目のない1つの箱として描画する。
+        // ステージ用のただの壁/Floor/Stairsは、3x3分割せず継ぎ目のない1つの箱として描画する。
         const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
+
+        // Stairsは45度傾けて描画するため、footprint(size.z)そのままだと斜面が短く見える。
+        // 実際に描く箱の奥行きをcos45度分だけ伸ばし、footprint(判定用サイズ)は変えない。
+        const float drawDepth = (m_placement.type == BuildingType::Stairs)
+            ? m_placement.size.z / std::cos(PI * 0.25f)
+            : m_placement.size.z;
+
         m_box->SetSize(
             std::max(1.0f, m_placement.size.x),
             std::max(1.0f, m_placement.size.y),
-            std::max(1.0f, m_placement.size.z));
+            std::max(1.0f, drawDepth));
         m_box->Draw(ownerWorld, m_color);
         return;
     }

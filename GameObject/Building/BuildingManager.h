@@ -101,6 +101,7 @@ private:
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
     static Vector3 GetWallRight(int yawQuarterTurns);
     static Vector3 GetWallForward(int yawQuarterTurns);
+    static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);
 
 #pragma endregion
 

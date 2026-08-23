@@ -1,0 +1,40 @@
+# AI自走デバッグ用サンプルスクリプト。
+# Plain Stairsの傾斜とEditableWallの壁編集を、手動操作なしで一通り検証する。
+# 注意: 壁/Floor/Stairsはグリッド線にスナップされるため、座標は
+# 「Player位置 + forward*BuildDistance」を実際のGridSizeで丸めた位置に来る。
+
+START_PLAYING
+TELEPORT 0 0 0
+FACE_YAW 0
+WAIT 200
+SCREENSHOT 01_start
+
+SET_BUILD_MODE PlainStairs
+WAIT 200
+SCREENSHOT 02_stairs_preview
+PLACE
+WAIT 300
+SCREENSHOT 03_stairs_placed
+
+TELEPORT 0 0 -300
+FACE_YAW 0
+SET_BUILD_MODE EditableWall
+WAIT 200
+SCREENSHOT 04_wall_preview
+PLACE
+WAIT 300
+SCREENSHOT 05_wall_placed
+
+# 直前のPLACEで置いた壁は(BuildDistance=160, GridSize=90前提で)Z=-180付近の
+# グリッド線上に配置される。編集にはその壁より手前(Z<-180)から+Z方向を向く必要がある。
+TELEPORT 0 0 -260
+FACE_YAW 0
+BEGIN_EDIT
+WAIT 200
+SCREENSHOT 06_edit_begin
+SELECT_PATTERN left_lower
+WAIT 200
+SCREENSHOT 07_edit_selected
+APPLY_EDIT
+WAIT 300
+SCREENSHOT 08_edit_applied
