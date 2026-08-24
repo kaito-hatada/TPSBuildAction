@@ -64,6 +64,9 @@
     <Filter Include="ソース ファイル\system\Camera">
       <UniqueIdentifier>{d34e8742-00cd-43e2-92e8-5fb4ec0a1896}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\system\Sound">
+      <UniqueIdentifier>{7a6f5c19-2f7b-4a3b-9f2e-9c6c6f2c9b31}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="system\AimOrientation.h">
@@ -76,6 +79,12 @@
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
     <ClInclude Include="system\BoxDrawer.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CTexturedBoxMesh.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\TexturedBoxDrawer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
     <ClInclude Include="system\C3DShape.h">
@@ -279,6 +288,21 @@
     <ClInclude Include="scene\GameScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\LoadingScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\TitleScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\GameOverScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\StageSelectScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\StageClearScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="fpscontrol.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
@@ -333,6 +357,12 @@
     <ClInclude Include="system\Camera\TPSCamera.h">
       <Filter>ソース ファイル\system\Camera</Filter>
     </ClInclude>
+    <ClInclude Include="system\Sound\SoundManager.h">
+      <Filter>ソース ファイル\system\Sound</Filter>
+    </ClInclude>
+    <ClInclude Include="system\Sound\SoundTypes.h">
+      <Filter>ソース ファイル\system\Sound</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="system\AssimpPerse.cpp">
@@ -342,6 +372,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\BoxDrawer.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\TexturedBoxDrawer.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\C3DShape.cpp">
@@ -488,6 +521,21 @@
     <ClCompile Include="scene\GameScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
+    <ClCompile Include="scene\LoadingScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\TitleScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\GameOverScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\StageSelectScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\StageClearScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
     <ClCompile Include="Component\Transform\TransformComponent.cpp">
       <Filter>ソース ファイル\Component\Transform</Filter>
     </ClCompile>
@@ -532,6 +580,9 @@
     </ClCompile>
     <ClCompile Include="system\Camera\TPSCamera.cpp">
       <Filter>ソース ファイル\system\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="system\Sound\SoundManager.cpp">
+      <Filter>ソース ファイル\system\Sound</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

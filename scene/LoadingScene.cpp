@@ -1,0 +1,276 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "scene/LoadingScene.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "Application.h"
+#include "system/Scene/scenemanager.h"
+#include "system/imgui/imgui.h"
+
+#pragma endregion
+
+namespace {
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kDegToRad = kPi / 180.0f;
+}
+
+// -----------------------------
+//  外部から次Sceneを指定するための関数。
+// -----------------------------
+#pragma region Scene遷移
+
+void LoadingScene::SetNextScene(const std::string& sceneName)
+{
+    if (!sceneName.empty()) {
+        s_nextSceneName = sceneName;
+    }
+}
+
+void LoadingScene::RequestSceneChangeWithLoading(const std::string& nextSceneName)
+{
+    SetNextScene(nextSceneName);
+    SceneManager::RequestSceneChange("LoadingScene");
+}
+
+#pragma endregion
+
+// -----------------------------
+//  SceneBaseからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+void LoadingScene::OnInit()
+{
+    m_state = LoadingState::FadeIn;
+    m_elapsedTime = 0.0f;
+    m_iconRotationDegrees = 0.0f;
+    m_textDotTimer = 0.0f;
+    m_textDotCount = 0;
+    m_transitionRequested = false;
+
+#if GAME_ENABLE_DEBUG_UI
+    m_debugCallbackId = DebugUI::RedistDebugFunction([this]() {
+        DrawDebugWindow();
+        });
+#endif
+}
+
+void LoadingScene::OnUpdate(uint64_t deltatime)
+{
+    // Loading中は入力を一切読まないため、Player操作やSceneスキップ入力は
+    // 自然に無効化される(仕様書26項)。
+
+    const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+    m_elapsedTime += deltaSeconds;
+
+    UpdateAnimationTimers(deltaSeconds);
+
+    switch (m_state) {
+    case LoadingState::FadeIn:
+        if (m_elapsedTime >= m_fadeInDuration) {
+            m_state = LoadingState::Loading;
+        }
+        break;
+
+    case LoadingState::Loading:
+        // 実際のロード(次Sceneの生成)はSceneManager::RequestSceneChangeを
+        // 呼んだ瞬間に同一フレーム内で同期的に行われる(ChangeSceneNowが
+        // 即座に重いinit()を呼ぶ)。最低表示時間が経過した直後、暗転させずに
+        // 予約する(Loading表示が残ったフレームのまま重い初期化がブロック
+        // することで、ブロック中も画面が暗転せずロード画面に見える)。
+        if (!m_transitionRequested && m_elapsedTime >= m_minimumDisplayTime) {
+            // 二重Scene変更防止: 一度だけ切り替え要求を発行する。
+            m_transitionRequested = true;
+            SceneManager::RequestSceneChange(s_nextSceneName);
+        }
+        break;
+    }
+}
+
+void LoadingScene::OnDraw(uint64_t deltatime)
+{
+    (void)deltatime;
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const float centerX = screenWidth * 0.5f;
+    const float centerY = screenHeight * 0.5f;
+
+    DrawBackground();
+    DrawLoadingIcon(centerX, centerY - 10.0f);
+    DrawLoadingText(centerX, centerY + 46.0f);
+    DrawProgressBar(centerX, centerY + 76.0f);
+    DrawFadeInOverlay();
+}
+
+void LoadingScene::OnDispose()
+{
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugCallbackId != 0) {
+        DebugUI::RemoveDebugFunction(m_debugCallbackId);
+        m_debugCallbackId = 0;
+    }
+#endif
+}
+
+#pragma endregion
+
+// -----------------------------
+//  内部処理。
+// -----------------------------
+#pragma region 内部処理
+
+void LoadingScene::UpdateAnimationTimers(float deltaSeconds)
+{
+    // FPS依存にならないよう、deltaTimeベースで回転させる。
+    m_iconRotationDegrees += m_iconRotationSpeedDegrees * deltaSeconds;
+    if (m_iconRotationDegrees > 360.0f) {
+        m_iconRotationDegrees = std::fmod(m_iconRotationDegrees, 360.0f);
+    }
+
+    constexpr float kDotIntervalSeconds = 0.4f;
+    m_textDotTimer += deltaSeconds;
+    while (m_textDotTimer >= kDotIntervalSeconds) {
+        m_textDotTimer -= kDotIntervalSeconds;
+        m_textDotCount = (m_textDotCount + 1) % 4;
+    }
+}
+
+float LoadingScene::CalculateProgress() const
+{
+    return std::clamp(m_elapsedTime / std::max(0.01f, m_minimumDisplayTime), 0.0f, 1.0f);
+}
+
+void LoadingScene::DrawBackground() const
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(0.0f, 0.0f),
+        ImVec2(screenWidth, screenHeight),
+        IM_COL32(12, 14, 20, 255));
+
+    ImFont* font = ImGui::GetFont();
+    const char* title = "LOADING";
+    constexpr float kTitleFontSize = 40.0f;
+    const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    drawList->AddText(
+        font, kTitleFontSize,
+        ImVec2(screenWidth * 0.5f - titleSize.x * 0.5f, screenHeight * 0.5f - 130.0f),
+        IM_COL32(235, 238, 245, 255),
+        title);
+}
+
+void LoadingScene::DrawLoadingIcon(float centerX, float centerY) const
+{
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+    constexpr float kRadius = 22.0f;
+    constexpr float kThickness = 5.0f;
+    constexpr float kArcSpanDegrees = 260.0f;
+
+    // 背景の薄いリング。
+    drawList->AddCircle(ImVec2(centerX, centerY), kRadius, IM_COL32(70, 74, 90, 255), 48, kThickness);
+
+    // 時間経過で回転する明るいアーク(FPS非依存)。
+    const float startAngle = m_iconRotationDegrees * kDegToRad;
+    const float endAngle = startAngle + kArcSpanDegrees * kDegToRad;
+    drawList->PathArcTo(ImVec2(centerX, centerY), kRadius, startAngle, endAngle, 32);
+    drawList->PathStroke(IM_COL32(120, 190, 255, 255), 0, kThickness);
+}
+
+void LoadingScene::DrawLoadingText(float centerX, float centerY) const
+{
+    std::string text = "Loading";
+    text.append(static_cast<std::size_t>(m_textDotCount), '.');
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
+    drawList->AddText(
+        ImVec2(centerX - textSize.x * 0.5f, centerY),
+        IM_COL32(210, 214, 224, 255),
+        text.c_str());
+}
+
+void LoadingScene::DrawProgressBar(float centerX, float centerY) const
+{
+    constexpr float kBarWidth = 260.0f;
+    constexpr float kBarHeight = 8.0f;
+
+    const float progress = CalculateProgress();
+
+    const ImVec2 barMin(centerX - kBarWidth * 0.5f, centerY);
+    const ImVec2 barMax(centerX + kBarWidth * 0.5f, centerY + kBarHeight);
+    const ImVec2 fillMax(barMin.x + kBarWidth * progress, barMax.y);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(barMin, barMax, IM_COL32(40, 42, 52, 255), 3.0f);
+    if (progress > 0.0f) {
+        drawList->AddRectFilled(barMin, fillMax, IM_COL32(120, 190, 255, 255), 3.0f);
+    }
+    drawList->AddRect(barMin, barMax, IM_COL32(90, 94, 108, 255), 3.0f);
+
+    char percentText[8]{};
+    std::snprintf(percentText, sizeof(percentText), "%d%%", static_cast<int>(progress * 100.0f));
+    const ImVec2 percentSize = ImGui::CalcTextSize(percentText);
+    drawList->AddText(
+        ImVec2(barMax.x + 10.0f, centerY - percentSize.y * 0.5f + kBarHeight * 0.5f),
+        IM_COL32(210, 214, 224, 255),
+        percentText);
+}
+
+void LoadingScene::DrawFadeInOverlay() const
+{
+    float alpha = 0.0f;
+    if (m_state == LoadingState::FadeIn) {
+        alpha = 1.0f - std::clamp(m_elapsedTime / std::max(0.01f, m_fadeInDuration), 0.0f, 1.0f);
+    }
+
+    if (alpha <= 0.0f) {
+        return;
+    }
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const int alphaByte = static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(0.0f, 0.0f),
+        ImVec2(screenWidth, screenHeight),
+        IM_COL32(0, 0, 0, alphaByte));
+}
+
+#pragma endregion
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  Loading設定確認用DebugUI。Debug/Develop限定。
+// -----------------------------
+void LoadingScene::DrawDebugWindow()
+{
+    ImGui::Begin("Loading Debug");
+
+    const char* stateText = (m_state == LoadingState::Loading) ? "Loading" : "FadeIn";
+
+    ImGui::Text("Current State: %s", stateText);
+    ImGui::Text("Next Scene: %s", s_nextSceneName.c_str());
+    ImGui::Text("Elapsed Time: %.2f s", m_elapsedTime);
+    ImGui::Text("Current Progress: %.0f %%", CalculateProgress() * 100.0f);
+    ImGui::Text("Transition Requested: %s", m_transitionRequested ? "true" : "false");
+
+    ImGui::SliderFloat("Minimum Display Time", &m_minimumDisplayTime, 0.5f, 4.0f);
+    ImGui::SliderFloat("Fade In Time", &m_fadeInDuration, 0.05f, 1.0f);
+    ImGui::SliderFloat("Loading Icon Rotation Speed", &m_iconRotationSpeedDegrees, 30.0f, 720.0f);
+
+    ImGui::End();
+}
+#endif

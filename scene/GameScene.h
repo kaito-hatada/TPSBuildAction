@@ -52,7 +52,6 @@ public:
 
     enum class GameState
     {
-        Title,
         Playing,
         Clear,
         GameOver
@@ -149,6 +148,14 @@ private:
     //  スタート/ゴールの目印を作成し、保存済みステージ配置を読み込む。
     // -----------------------------
     void CreateStageObjects();
+
+    // -----------------------------
+    //  仕様書指定の4枚の編集壁(直線通路2枚+曲がり角2枚)を固定ジオメトリとして
+    //  配置する。Plain Wall/Floorと違いisEditable=trueのため、StageLayout.txt
+    //  (isEditableなピースは保存/読込対象外)ではなくここで直接組み立てる。
+    // -----------------------------
+    void CreateDesignedEditableWalls();
+    void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns);
 
 #pragma endregion
 
@@ -253,19 +260,50 @@ private:
     void NormalizeBuildingGridSettings();
     void RefreshPlacedWallsForGridSettings();
     void ApplyPlayerDebugParameters();
+
+    // -----------------------------
+    //  Normal/Build ModeのCamera距離切り替えと、壁を貫通させないための
+    //  Camera Collisionを毎フレーム計算し、TPSCameraへ反映する。
+    // -----------------------------
+    void UpdateCameraDistanceAndCollision();
     void ResetPlayerPosition();
     void TeleportPlayerToDebugPosition();
 
     // -----------------------------
     //  タイトル/クリア/ゲームオーバーを含む進行状態を更新する。
     // -----------------------------
-    void UpdateGameStateSystem();
+    void UpdateGameStateSystem(uint64_t deltatime);
     void EnterGameState(GameState newState);
     void RestartStage();
+
     bool IsPlayerNearGoal() const;
     bool HasPlayerFallen() const;
+
+    // -----------------------------
+    //  制限時間タイマー(15秒)の更新。ロード中は進めず、Playerが操作可能に
+    //  なった瞬間(RestartStage)から減少を開始する。0秒でGameOverSceneへの
+    //  遷移を1回だけ要求する。
+    // -----------------------------
+    void UpdateStageTimer(uint64_t deltatime);
+    // WASDのいずれかが押されているか(タイマー開始トリガー用)。
+    bool IsPlayerProvidingMovementInput() const;
     BuildingPieceRecord* FindEditableWallUnderCursor();
+
+    // -----------------------------
+    //  画面中央カーソル(ピッチ込みの3D方向)が指している破壊可能なピースを
+    //  探す。Wall/Floor/Stairsを問わず、isFixedGeometryなステージ固定ピースは
+    //  対象外(Xキーの任意ピース破壊、破壊案内UIの両方から使う)。
+    // -----------------------------
+    const BuildingPieceRecord* FindDestructiblePieceUnderCursor() const;
+
+    // -----------------------------
+    //  カーソルが指す破壊可能ピースを1つ破壊する(根本判定による連鎖崩壊込み)。
+    // -----------------------------
+    bool TryDestroyPieceUnderCursor();
     bool TryBeginWallEdit();
+    // 編集開始時、実際のマウスカーソルを対象壁の中心の画面座標へ移動させ、
+    // どの壁を編集する場合も初期カーソル位置が必ず3x3マスの真ん中になるようにする。
+    void CenterMouseCursorOnWall(const BuildingPiecePlacement& placement) const;
     void CancelWallEdit();
     void ResetEditSelection();
     void RefreshEditOverlay();
@@ -346,6 +384,11 @@ private:
     // -----------------------------
     void DrawWallEditDebugWindow();
 
+    // -----------------------------
+    //  Sound(BGM/SE)動作確認用DebugUIを描画する。
+    // -----------------------------
+    void DrawSoundDebugWindow();
+
 #pragma endregion
 #endif
 
@@ -356,6 +399,12 @@ private:
 #pragma region GameUI
 
     void DrawGameUI();
+
+    // -----------------------------
+    //  残り時間タイマーUI(画面上部中央)を描画する。Debug機能ではなく本編の
+    //  正式UIのため、Debug/Releaseの両方で呼び出す。
+    // -----------------------------
+    void DrawTimerUI();
 
     // -----------------------------
     //  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく
@@ -369,6 +418,13 @@ private:
     //  両方で呼び出す。
     // -----------------------------
     void DrawEditPrompt();
+
+    // -----------------------------
+    //  カーソルが破壊可能なピースを指している間、Xキー案内(□にX)を
+    //  画面中央に表示する。デバッグ表示ではなく正式なゲームUIのため、
+    //  Debug/Releaseの両方で呼び出す。
+    // -----------------------------
+    void DrawDestroyPrompt();
 
 #pragma endregion
 #endif
@@ -397,19 +453,37 @@ private:
     // 壁・床へ拡張できるよう、配置済み建築物の管理はSceneから分ける。
     BuildingManager m_buildingManager;
 
-    // タイトル/プレイ/クリア/ゲームオーバーの進行状態。
-    GameState m_gameState = GameState::Title;
+    // プレイ/クリア/ゲームオーバーの進行状態。GameSceneはTitleSceneから
+    // StageSelectSceneを経由してのみ生成されるため、常にPlayingから始まる。
+    GameState m_gameState = GameState::Playing;
 
     // スタート/ゴールの目印GameObject。所有権はSceneBase側が持つ。
     GameObject* m_startMarkerObject = nullptr;
     GameObject* m_goalMarkerObject = nullptr;
 
     // ゴール判定に使う位置と半径。Yは無視してXZ距離だけで判定する。
-    Vector3 m_goalPosition = Vector3(0.0f, 0.0f, 500.0f);
-    float m_goalReachRadius = 90.0f;
+    // Grid(6,11)のセル中心((6+0.5)*90, (11+0.5)*90)。GridSize=90前提。
+    Vector3 m_goalPosition = Vector3(585.0f, 0.0f, 1035.0f);
+    float m_goalReachRadius = 42.0f;
 
     // このY座標以下まで落下したらGameOverにする。
     float m_stageFallDeathY = -400.0f;
+
+    // 制限時間(秒)。RestartStageでリセットされるが、実際に減り始めるのは
+    // Playerが最初に移動入力(WASD)をした瞬間から(CreateStageウィンドウの
+    // +/-ボタンで調整できるよう、コンパイル時定数ではなくメンバー変数にしてある)。
+    // Goal到達時は停止する。
+    float m_stageTimeLimitSeconds = 15.0f;
+    float m_stageTimeRemaining = m_stageTimeLimitSeconds;
+    bool m_isStageTimerRunning = false;
+    // Playerが最初に移動入力(WASD)をするまでタイマーを止めておくための印。
+    // ロード直後、操作に慣れる間もなくタイマーが減ってしまう問題を防ぐ。
+    bool m_hasPlayerStartedMoving = false;
+    // 0秒到達によるGameOverScene遷移(SceneManager::RequestSceneChange)を
+    // 1回だけ発行するための印(多重遷移禁止)。
+    bool m_gameOverSceneRequested = false;
+    // Goal到達によるStageClearScene遷移を1回だけ発行するための印(多重遷移禁止)。
+    bool m_gameClearSceneRequested = false;
 
     // 8/24用MVPでは壁だけを配置対象にする。
     BuildingPiecePlacement m_wallPreviewPlacement;
@@ -432,7 +506,7 @@ private:
     float m_playerYawFollowTurnSpeedDegrees = 480.0f;
     float m_playerCollisionRadius = 18.0f;
     float m_playerCollisionHeight = 120.0f;
-    Vector3 m_playerTeleportPosition = Vector3(0.0f, 0.0f, 80.0f);
+    Vector3 m_playerTeleportPosition = Vector3(750.0f, 0.0f, 750.0f);
     bool m_isBuildingMode = false;
     bool m_isCreateStageMode = false;
     BuildPieceMode m_buildPieceMode = BuildPieceMode::EditableWall;

@@ -14,6 +14,7 @@
 #include "GameObject/Core/GameObject.h"
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
+#include "system/Sound/SoundManager.h"
 
 #pragma endregion
 
@@ -273,8 +274,12 @@ void PlayerControllerComponent::UpdateFacingTowardCamera(TransformComponent& tra
     const float angleDiff = WrapAngleToPi(targetYaw - rotation.y);
 
     if (isMoving) {
-        // 移動中は移動方向と見た目の正面を常に一致させる(瞬時に向く)。
-        rotation.y = targetYaw;
+        // 移動中は遊び(デッドゾーン)を設けず常にCamera方向を追うが、
+        // 瞬時のスナップではなく高速な補間で向ける
+        // (Fortnite風TPSカメラ仕様書の「補間なしの即時切り替えを避ける」指定に合わせる)。
+        const float maxStep = m_movingYawTurnSpeedRadPerSec * deltaSeconds;
+        const float step = std::clamp(angleDiff, -maxStep, maxStep);
+        rotation.y = WrapAngleToPi(rotation.y + step);
         transform.SetRotation(rotation);
         return;
     }
@@ -312,6 +317,7 @@ void PlayerControllerComponent::UpdateJumpInput()
     if (m_groundCollisionComponent->RequestJump(m_jumpVelocity)) {
         // AnimationComponentがJumpへ入るための1フレームだけの印。
         m_jumpRequested = true;
+        SoundManager::PlaySE(SeId::PlayerJump);
     }
 }
 

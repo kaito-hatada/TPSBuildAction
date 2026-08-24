@@ -106,8 +106,10 @@ private:
 
     // 配置済み/プレビューで色を変えられるようComponent側で保持する。
     Color m_color = Color(0.45f, 0.65f, 0.95f, 1.0f);
-    Color m_editCellColor = Color(0.10f, 0.72f, 0.95f, 0.72f);
-    Color m_selectedCellColor = Color(0.46f, 0.46f, 0.46f, 0.82f);
+    // 編集モード中、各セルは水色(未選択)/選択色(なぞった箇所はうすい灰色)を白枠で囲って表示する。
+    Color m_editCellColor = Color(0.35f, 0.80f, 0.95f, 0.90f);
+    Color m_selectedCellColor = Color(0.80f, 0.80f, 0.80f, 0.90f);
+    Color m_editBorderColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
     bool m_isPreview = false;
     bool m_showEditOverlay = false;
     std::array<bool, 9> m_selectedEditCells = {

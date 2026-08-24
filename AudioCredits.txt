@@ -1,0 +1,33 @@
+AudioCredits.txt
+=================
+
+現在プロジェクトに含まれている音源は、Soundシステムの動作確認用に
+コード生成したプレースホルダー(著作権フリー、自前生成の単純な波形)です。
+配布・提出前に、以下の魔王魂公式サイトから実際の音源へ差し替えてください。
+
+BGM (assets/sound/bgm/bgm_game_placeholder.wav)
+  現在: 生成プレースホルダー(アルペジオ風ループ、8秒)
+  差し替え候補: 魔王魂 「ファンタジー12」(ループファイル版推奨)
+  取得元: https://maou.audio/ (公式サイト内で「ファンタジー12」を検索)
+  Music: 魔王魂
+
+SE (assets/sound/se/se_action_placeholder.wav)
+  現在: 生成プレースホルダー(短い打撃音)
+  差し替え候補: 魔王魂 「戦闘01」(斬る音)
+  取得元: https://maou.audio/ (公式サイト内で「戦闘01」を検索)
+  Music: 魔王魂
+
+差し替え手順:
+  1. 魔王魂公式サイトから上記2曲をダウンロードする(非公式サイト/転載サイトは使用しない)。
+  2. ダウンロードしたファイルをWAV形式のまま、それぞれ
+     assets/sound/bgm/bgm_game_placeholder.wav
+     assets/sound/se/se_action_placeholder.wav
+     という同名で上書きする(SoundManagerはファイル名で参照しているため、
+     ファイル名を変える場合は system/Sound/SoundManager.cpp の
+     GetBgmFilePath / GetSeFilePath も合わせて変更する)。
+  3. 魔王魂の利用規約に従い、提出物のクレジット表記にも
+     「Music: 魔王魂」を明記する。
+
+注意:
+  魔王魂の音源は著作権放棄素材ではありません。上記の通り出典を明記し、
+  非公式サイトからの取得・無断転載は行わないでください。

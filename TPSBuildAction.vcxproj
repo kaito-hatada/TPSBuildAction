@@ -182,6 +182,11 @@
     <ClInclude Include="scene\CarScene.h" />
     <ClInclude Include="scene\DevelopmentScene.h" />
     <ClInclude Include="scene\GameScene.h" />
+    <ClInclude Include="scene\LoadingScene.h" />
+    <ClInclude Include="scene\TitleScene.h" />
+    <ClInclude Include="scene\GameOverScene.h" />
+    <ClInclude Include="scene\StageSelectScene.h" />
+    <ClInclude Include="scene\StageClearScene.h" />
     <ClInclude Include="Component\Building\BuildingGridRenderComponent.h" />
     <ClInclude Include="Component\Building\BuildingPieceComponent.h" />
     <ClInclude Include="Component\Transform\TransformComponent.h" />
@@ -201,6 +206,8 @@
     <ClInclude Include="system\AssimpPerse.h" />
     <ClInclude Include="system\BoneCombMatrix.h" />
     <ClInclude Include="system\BoxDrawer.h" />
+    <ClInclude Include="system\CTexturedBoxMesh.h" />
+    <ClInclude Include="system\TexturedBoxDrawer.h" />
     <ClInclude Include="system\C3DShape.h" />
     <ClInclude Include="system\camera.h" />
     <ClInclude Include="system\CameraManager.h" />
@@ -236,6 +243,8 @@
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
     <ClInclude Include="system\Camera\TPSCamera.h" />
+    <ClInclude Include="system\Sound\SoundManager.h" />
+    <ClInclude Include="system\Sound\SoundTypes.h" />
     <ClInclude Include="system\DirectWrite.h" />
     <ClInclude Include="system\dx11helper.h" />
     <ClInclude Include="system\imgui\imconfig.h" />
@@ -271,6 +280,11 @@
     <ClCompile Include="scene\CarScene.cpp" />
     <ClCompile Include="scene\DevelopmentScene.cpp" />
     <ClCompile Include="scene\GameScene.cpp" />
+    <ClCompile Include="scene\LoadingScene.cpp" />
+    <ClCompile Include="scene\TitleScene.cpp" />
+    <ClCompile Include="scene\GameOverScene.cpp" />
+    <ClCompile Include="scene\StageSelectScene.cpp" />
+    <ClCompile Include="scene\StageClearScene.cpp" />
     <ClCompile Include="Component\Building\BuildingGridRenderComponent.cpp" />
     <ClCompile Include="Component\Building\BuildingPieceComponent.cpp" />
     <ClCompile Include="Component\Transform\TransformComponent.cpp" />
@@ -288,6 +302,7 @@
     <ClCompile Include="system\AssimpPerse.cpp" />
     <ClCompile Include="system\BoneCombMatrix.cpp" />
     <ClCompile Include="system\BoxDrawer.cpp" />
+    <ClCompile Include="system\TexturedBoxDrawer.cpp" />
     <ClCompile Include="system\C3DShape.cpp" />
     <ClCompile Include="system\camera.cpp" />
     <ClCompile Include="system\CameraManager.cpp" />
@@ -312,6 +327,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="system\Camera\TPSCamera.cpp" />
+    <ClCompile Include="system\Sound\SoundManager.cpp" />
     <ClCompile Include="system\DebugUI.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>

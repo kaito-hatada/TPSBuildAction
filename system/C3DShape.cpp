@@ -3,6 +3,7 @@
 #include "commontypes.h"
 #include "SphereDrawer.h"
 #include "BoxDrawer.h"
+#include "TexturedBoxDrawer.h"
 #include "CylinderDrawer.h"
 #include "ConeDrawer.h"
 #include "LineDrawer.h"
@@ -15,6 +16,7 @@ C3DShape::C3DShape() {
     if (m_first) {
           SphereDrawerInit();
           BoxDrawerInit();
+          TexturedBoxDrawerInit();
           CylinderDrawerInit();
           ConeDrawerInit(true);
           LineDrawerInit();

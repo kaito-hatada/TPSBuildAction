@@ -11,8 +11,44 @@
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
 #include "system/C3DShape.h"
+#include "system/CTexture.h"
+#include "system/TexturedBoxDrawer.h"
 
 #pragma endregion
+
+// -----------------------------
+//  PlainWall/PlainFloorの正式テクスチャ。全ピースで共有するため、
+//  ここで1度だけ読み込んでキャッシュする(ピース1つごとに個別ロードしない)。
+// -----------------------------
+namespace
+{
+
+constexpr const char* kPlainWallTexturePath = "assets/texture/Stage_PlainWall.png";
+constexpr const char* kPlainFloorTexturePath = "assets/texture/Stage_PlainFloor.png";
+
+CTexture& GetPlainWallTexture()
+{
+    static CTexture texture;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        texture.Load(std::string(kPlainWallTexturePath));
+    }
+    return texture;
+}
+
+CTexture& GetPlainFloorTexture()
+{
+    static CTexture texture;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        texture.Load(std::string(kPlainFloorTexturePath));
+    }
+    return texture;
+}
+
+}
 
 // -----------------------------
 //  外部から値を設定する関数をまとめる。
@@ -130,6 +166,25 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             ? m_placement.size.z / std::cos(PI * 0.25f)
             : m_placement.size.z;
 
+        // PlainWall/PlainFloorは正式なステージテクスチャを実際に貼って描画する
+        // (Stairsは今回のステージで未使用のため、これまで通り単色で描く)。
+        CTexture* plainTexture = nullptr;
+        if (m_placement.type == BuildingType::Wall) {
+            plainTexture = &GetPlainWallTexture();
+        }
+        else if (m_placement.type == BuildingType::Floor) {
+            plainTexture = &GetPlainFloorTexture();
+        }
+
+        if (plainTexture && plainTexture->GetSRV()) {
+            const Matrix4x4 scale = Matrix4x4::CreateScale(
+                std::max(1.0f, m_placement.size.x),
+                std::max(1.0f, m_placement.size.y),
+                std::max(1.0f, drawDepth));
+            TexturedBoxDrawerDraw(scale * ownerWorld, Color(1.0f, 1.0f, 1.0f, 1.0f), *plainTexture);
+            return;
+        }
+
         m_box->SetSize(
             std::max(1.0f, m_placement.size.x),
             std::max(1.0f, m_placement.size.y),
@@ -152,18 +207,32 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 continue;
             }
 
-            Color drawColor = m_color;
-            if (m_showEditOverlay) {
-                drawColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
-            }
-
             const float localX = (static_cast<float>(column) - 1.0f) * cellWidth;
             const float localY = (1.0f - static_cast<float>(row)) * cellHeight;
             const Matrix4x4 cellWorld =
                 Matrix4x4::CreateTranslation(localX, localY, 0.0f) * ownerWorld;
 
-            m_box->SetSize(drawWidth, drawHeight, drawDepth);
-            m_box->Draw(cellWorld, drawColor);
+            if (m_showEditOverlay) {
+                // 編集モード中は、白枠(外側)+水色または選択色(内側、少し手前に
+                // 出して白枠と重ならないようにする)の二重描画で、マスごとに
+                // 白枠で囲われた見た目にする。
+                constexpr float kEditBorderThickness = 6.0f;
+                constexpr float kEditInnerDepthBias = 2.0f;
+
+                const Color drawColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                const float innerWidth = std::max(1.0f, drawWidth - kEditBorderThickness * 2.0f);
+                const float innerHeight = std::max(1.0f, drawHeight - kEditBorderThickness * 2.0f);
+
+                m_box->SetSize(drawWidth, drawHeight, drawDepth);
+                m_box->Draw(cellWorld, m_editBorderColor);
+
+                m_box->SetSize(innerWidth, innerHeight, drawDepth + kEditInnerDepthBias);
+                m_box->Draw(cellWorld, drawColor);
+            }
+            else {
+                m_box->SetSize(drawWidth, drawHeight, drawDepth);
+                m_box->Draw(cellWorld, m_color);
+            }
         }
     }
 }

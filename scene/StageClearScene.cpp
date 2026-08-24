@@ -1,0 +1,210 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "scene/StageClearScene.h"
+
+#include <cstdio>
+
+#include "Application.h"
+#include "scene/LoadingScene.h"
+#include "system/CDirectInput.h"
+#include "system/Sound/SoundManager.h"
+#include "system/imgui/imgui.h"
+
+#pragma endregion
+
+// -----------------------------
+//  static関数。
+// -----------------------------
+#pragma region static関数
+
+void StageClearScene::SetClearTimeSeconds(float clearTimeSeconds)
+{
+    s_clearTimeSeconds = clearTimeSeconds;
+}
+
+#pragma endregion
+
+// -----------------------------
+//  SceneBaseからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+void StageClearScene::OnInit()
+{
+    m_selectedIndex = 0;
+    SoundManager::PlaySE(SeId::UiSelect);
+}
+
+void StageClearScene::OnUpdate(uint64_t deltatime)
+{
+    (void)deltatime;
+    UpdateMenuInput();
+}
+
+void StageClearScene::OnDraw(uint64_t deltatime)
+{
+    (void)deltatime;
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const float centerX = screenWidth * 0.5f;
+
+    DrawBackground();
+    // 「真ん中よりちょい上」に見出し+クリアタイムを配置する。
+    DrawClearText(centerX, screenHeight * 0.32f);
+    DrawMenu(centerX, screenHeight * 0.64f);
+    DrawKeyHints();
+}
+
+void StageClearScene::OnDispose()
+{
+}
+
+#pragma endregion
+
+// -----------------------------
+//  内部処理。
+// -----------------------------
+#pragma region 内部処理
+
+void StageClearScene::UpdateMenuInput()
+{
+    auto& input = CDirectInput::GetInstance();
+
+    const int itemCount = static_cast<int>(MenuItem::Count);
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+        m_selectedIndex = (m_selectedIndex + itemCount - 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+        m_selectedIndex = (m_selectedIndex + 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+
+    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
+    if (!confirmPressed) {
+        return;
+    }
+
+    SoundManager::PlaySE(SeId::UiSelect);
+
+    switch (static_cast<MenuItem>(m_selectedIndex)) {
+    case MenuItem::StageSelect:
+        LoadingScene::RequestSceneChangeWithLoading("StageSelectScene");
+        break;
+    case MenuItem::Title:
+        LoadingScene::RequestSceneChangeWithLoading("TitleScene");
+        break;
+    default:
+        break;
+    }
+}
+
+void StageClearScene::DrawBackground() const
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(0.0f, 0.0f),
+        ImVec2(screenWidth, screenHeight),
+        IM_COL32(16, 22, 18, 255));
+}
+
+void StageClearScene::DrawClearText(float centerX, float centerY) const
+{
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+
+    constexpr float kHeadlineFontSize = 52.0f;
+    // 全角の「！！」込みで見出しを表示する。
+    const char* headline = "StageClear\xEF\xBC\x81\xEF\xBC\x81";  // StageClear！！
+    const ImVec2 headlineSize = font->CalcTextSizeA(kHeadlineFontSize, 10000.0f, 0.0f, headline);
+    drawList->AddText(
+        font, kHeadlineFontSize,
+        ImVec2(centerX - headlineSize.x * 0.5f, centerY - headlineSize.y * 0.5f),
+        IM_COL32(140, 235, 160, 255),
+        headline);
+
+    char clearTimeText[64];
+    std::snprintf(clearTimeText, sizeof(clearTimeText), "Clear Time: %.2f s", s_clearTimeSeconds);
+
+    constexpr float kSubFontSize = 24.0f;
+    const ImVec2 subSize = font->CalcTextSizeA(kSubFontSize, 10000.0f, 0.0f, clearTimeText);
+    drawList->AddText(
+        font, kSubFontSize,
+        ImVec2(centerX - subSize.x * 0.5f, centerY + headlineSize.y * 0.5f + 16.0f),
+        IM_COL32(230, 235, 225, 255),
+        clearTimeText);
+}
+
+void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
+{
+    static const char* kMenuLabels[static_cast<int>(MenuItem::Count)] = {
+        "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x82\xBB\xE3\x83\xAC\xE3\x82\xAF\xE3\x83\x88\xE3\x81\xB8",  // ステージセレクトへ
+        "\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\x88\xE3\x83\xAB\xE3\x81\xB8",  // タイトルへ
+    };
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+
+    constexpr float kItemFontSize = 24.0f;
+    constexpr float kItemHeight = 44.0f;
+    constexpr float kBoxWidth = 280.0f;
+    const int itemCount = static_cast<int>(MenuItem::Count);
+    const float boxHeight = kItemHeight * itemCount;
+
+    const ImVec2 boxMin(centerX - kBoxWidth * 0.5f, menuCenterY - boxHeight * 0.5f);
+    const ImVec2 boxMax(centerX + kBoxWidth * 0.5f, menuCenterY + boxHeight * 0.5f);
+
+    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(20, 30, 24, 220), 6.0f);
+    drawList->AddRect(boxMin, boxMax, IM_COL32(150, 190, 160, 255), 6.0f, 0, 2.0f);
+
+    for (int i = 0; i < itemCount; ++i) {
+        const float itemTop = boxMin.y + kItemHeight * i;
+        const bool isSelected = (i == m_selectedIndex);
+
+        if (isSelected) {
+            drawList->AddRectFilled(
+                ImVec2(boxMin.x + 6.0f, itemTop + 4.0f),
+                ImVec2(boxMax.x - 6.0f, itemTop + kItemHeight - 4.0f),
+                IM_COL32(120, 255, 160, 90), 4.0f);
+        }
+
+        const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 210, 200, 255);
+        const ImVec2 textSize = font->CalcTextSizeA(kItemFontSize, 10000.0f, 0.0f, kMenuLabels[i]);
+        drawList->AddText(
+            font, kItemFontSize,
+            ImVec2(centerX - textSize.x * 0.5f, itemTop + (kItemHeight - textSize.y) * 0.5f),
+            textColor,
+            kMenuLabels[i]);
+    }
+}
+
+void StageClearScene::DrawKeyHints() const
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    // W/S(または上下キー): 選択   Enter/Space: 決定
+    static const char* kHintText =
+        "W/S: "
+        "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
+        "\xE6\xB1\xBA\xE5\xAE\x9A";
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const ImVec2 textSize = ImGui::CalcTextSize(kHintText);
+
+    constexpr float kMargin = 18.0f;
+    const ImVec2 textPos(
+        screenWidth - kMargin - textSize.x,
+        screenHeight - kMargin - textSize.y);
+
+    drawList->AddText(textPos, IM_COL32(190, 210, 195, 255), kHintText);
+}
+
+#pragma endregion

@@ -17,7 +17,23 @@ public:
     void Dispose() override;
 
     void SetTarget(const TransformComponent* targetTransform);
+
+    // -----------------------------
+    //  目標(欲しい)距離を設定する。実際の距離(GetDistance)はここへ
+    //  SetDistanceLerpSpeedで指定した速度で滑らかに近づく
+    //  (Normal/Build Modeの距離切り替えを瞬間的にしないため)。
+    // -----------------------------
     void SetDistance(float distance);
+    void SetDistanceLerpSpeed(float unitsPerSecond);
+
+    // -----------------------------
+    //  壁等との衝突判定側(GameScene)が毎フレーム計算する、
+    //  「これ以上Playerから離れるとカメラが壁の向こうに出てしまう」距離。
+    //  実際の距離は 目標距離への補間結果 と この値 の小さい方になるため、
+    //  壁へ近づく時は瞬時に、壁から離れる時は滑らかに戻る。
+    // -----------------------------
+    void SetCollisionLimitedDistance(float maxDistance);
+
     void SetTargetOffset(const Vector3& offset);
     void SetMouseSensitivity(float sensitivity);
     void SetRequiresRightMouseButton(bool required);
@@ -33,19 +49,49 @@ public:
     const TransformComponent* GetTarget() const { return m_targetTransform; }
     float GetYaw() const { return m_yaw; }
     float GetPitch() const { return m_pitch; }
+
+    // -----------------------------
+    //  実際に描画へ使っている距離(目標距離への補間 + 衝突制限の反映後)。
+    // -----------------------------
     float GetDistance() const { return m_distance; }
+    float GetDesiredDistance() const { return m_desiredDistance; }
     float GetMouseSensitivity() const { return m_mouseSensitivity; }
     const Vector3& GetTargetOffset() const { return m_targetOffset; }
     bool IsMouseLookEnabled() const { return m_mouseLookEnabled; }
 
+    // -----------------------------
+    //  Playerの位置に対するCamera注視点(Pivot)のワールド座標。
+    //  カメラ衝突判定のRay起点として、Scene側から使う。
+    // -----------------------------
+    Vector3 GetPivotPosition() const { return m_lookat; }
+
+    // -----------------------------
+    //  Pivotから現在のCamera位置へ向かう単位ベクトル
+    //  (=カメラ衝突RayでPivotから飛ばす方向)。
+    // -----------------------------
+    Vector3 GetPivotToCameraDirection() const;
+
 private:
     void UpdateRotationByMouse();
+    void UpdateDistanceLerp(float deltaSeconds);
     void RefreshCameraTransform();
 
     const TransformComponent* m_targetTransform = nullptr;
     float m_yaw = 0.0f;
     float m_pitch = 0.25f;
+
+    // 実際に描画へ使う距離(毎フレームUpdateDistanceLerpで更新)。
     float m_distance = 150.0f;
+
+    // Normal/Build Modeなどが指定する目標距離。m_distanceはここへ
+    // m_distanceLerpSpeedの速度で近づく。
+    float m_desiredDistance = 150.0f;
+    float m_distanceLerpSpeed = 500.0f;
+
+    // Scene側(BuildingManager等)が毎フレーム更新する、壁に埋まらないための
+    // 上限距離。既定値は実質無制限。
+    float m_collisionLimitedDistance = 100000.0f;
+
     float m_mouseSensitivity = 0.004f;
     bool m_requiresRightMouseButton = true;
     bool m_mouseLookEnabled = true;

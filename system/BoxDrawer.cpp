@@ -12,6 +12,10 @@ static CMeshRenderer g_renderer;
 static CMaterial g_material;
 static CShader g_shader;
 
+// Ambient(環境光)の強さのスケール。Light.Ambient(0.2)と合わせて、光源から見て
+// 裏側になる面でも設定した色を暗いバージョンとして視認できるようにする。
+static constexpr float kBoxAmbientScale = 2.0f;
+
 void BoxDrawerInit()
 {
 	g_mesh.Init(
@@ -33,7 +37,12 @@ void BoxDrawerInit()
 
 	MATERIAL mtrl;
 	// マテリアル生成
-	mtrl.Ambient = Color(0, 0, 0, 0);
+	// Ambientを0のままにすると、平行光源の向きと正反対を向く面(dot=0でsaturateにより0クランプ)は
+	// 環境光の補いが一切無いため完全な黒として描画されてしまう(壁の向きによって
+	// 茶色/水色が真っ黒に見える不具合の原因)。ここでのAmbientは初期値のダミーで、
+	// 実際の値は毎回の描画時にBoxDrawerDraw側でDiffuseと同じ色味に連動させて設定する
+	// (連動させないとAmbient由来の暗部が常に無彩色のグレーになり色が抜けて見える)。
+	mtrl.Ambient = Color(1, 1, 1, 1);
 	mtrl.Diffuse = Color(1, 1, 0, 1);
 	mtrl.Emission = Color(0, 0, 0, 0);
 	mtrl.Specular = Color(0, 0, 0, 0);
@@ -55,6 +64,9 @@ void BoxDrawerDraw(float width, float height, float depth,
 
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
+	// 光源から見て裏側になる面(dot=0でクランプ)でも設定した色味のまま暗く見える
+	// ようにするため、Ambientも同じ色をスケールして連動させる(無彩色グレーで暗くならないように)。
+	g_material.SetAmbient(col * kBoxAmbientScale);
 	g_material.Update();
 
 	g_material.SetGPU();
@@ -67,6 +79,7 @@ void BoxDrawerDraw(SRT rts,Color col)
 
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
+	g_material.SetAmbient(col * kBoxAmbientScale);
 	g_material.Update();
 	g_material.SetGPU();
 
@@ -79,6 +92,7 @@ void BoxDrawerDraw(Matrix4x4 mtx, Color col)
 {
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
+	g_material.SetAmbient(col * kBoxAmbientScale);
 	g_material.Update();
 	g_material.SetGPU();
 

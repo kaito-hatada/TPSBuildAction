@@ -220,5 +220,10 @@ private:
     // 遊びを超えた時に目標方向へ近づく回転速度(ラジアン/秒)。
     float m_yawFollowTurnSpeedRadPerSec = 8.37758041f; // 480度/秒
 
+    // 移動中にCamera方向へ向く回転速度(ラジアン/秒)。移動中は遊び(デッドゾーン)を
+    // 設けないが、瞬時のスナップではなくこの速度で滑らかに補間する
+    // (Fortnite風TPSカメラ仕様書: 補間なしの即時切り替えを避けるための指定)。
+    float m_movingYawTurnSpeedRadPerSec = 18.84955592f; // 1080度/秒
+
 #pragma endregion
 };

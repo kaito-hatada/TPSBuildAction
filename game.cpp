@@ -1,4 +1,5 @@
-﻿#include	"Application.h"
+﻿#include	"game.h"
+#include	"Application.h"
 #include	"system/renderer.h"
 #include	"system/BuildConfig.h"
 
@@ -13,34 +14,77 @@
 #include    "system/CDirectInput.h"
 #include	"system/Scene/scenemanager.h"
 #include	"system/CameraManager.h"
+#include	"system/Sound/SoundManager.h"
+#include	"scene/LoadingScene.h"
 #include	"fpscontrol.h"
 
+#if GAME_ENABLE_DEBUG_UI
+#include	<cstdlib>
+#include	<fstream>
+#include	<string>
+#endif
 
-void gameinit() 
+
+void gameinit()
 {
-	// レンダラの初期化    
+	// レンダラの初期化
 	Renderer::Init();
 
-	// DirectInputの初期化
-	CDirectInput::GetInstance().Init(Application::GetHInstance(), 
-		Application::GetWindow(),
-		Application::GetWidth(),
-		Application::GetHeight());
-
-	// ImGui本体の初期化
+	// ImGui本体の初期化(LoadingSceneの描画に必要な最小限)。
 	// DebugUIだけでなく、ポーズ画面やメニュー画面でも使用する。
 #if GAME_ENABLE_IMGUI
 	ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
 #endif
 
+	// シーンマネージャの初期化、LoadingSceneへ即座に入る。
+	// この後に続くDirectInput/CameraManager/SoundManagerの初期化(特にSoundの
+	// WAV読み込みが実測で約0.5秒かかる)には実測できる時間がかかるため、その間も
+	// 画面が暗転せずLoadingSceneの1フレーム目が表示され続けるよう、ここで先に
+	// 1回だけ明示的にPresentしておく(通常のgameloop()開始はこの後になる)。
+	SceneManager::Init();
+	LoadingScene::SetNextScene("TitleScene");
+
+#if GAME_ENABLE_DEBUG_UI
+	// DebugBootScene.txtが存在する場合、そこに書かれたScene名から起動する
+	// (DebugScript.txtによるGameScene内操作の自動検証を、Title/StageSelectの
+	// 手動遷移を経由せず素早く回すためのAI検証専用フック。Releaseでは
+	// GAME_ENABLE_DEBUG_UIごとコンパイルから除外されるため本編に影響しない)。
+	// TPS_ENABLE_DEBUG_SCRIPT=1の環境変数を明示的に立てた起動時だけ有効にする。
+	// これにより、DebugBootScene.txtの消し忘れがあっても、依頼者の通常起動
+	// (ダブルクリック/Visual StudioのF5)には一切影響しない。
+	{
+		char* debugScriptEnv = nullptr;
+		std::size_t debugScriptEnvLength = 0;
+		// MSVCではgetenvがC4996(非推奨)のため、_dupenv_sを使う。
+		const errno_t err = _dupenv_s(&debugScriptEnv, &debugScriptEnvLength, "TPS_ENABLE_DEBUG_SCRIPT");
+		const bool debugScriptEnabled = (err == 0 && debugScriptEnv != nullptr && std::string(debugScriptEnv) == "1");
+		std::free(debugScriptEnv);
+
+		if (debugScriptEnabled) {
+			std::ifstream bootOverrideFile("DebugBootScene.txt");
+			std::string overrideSceneName;
+			if (bootOverrideFile && std::getline(bootOverrideFile, overrideSceneName) && !overrideSceneName.empty()) {
+				LoadingScene::SetNextScene(overrideSceneName);
+			}
+		}
+	}
+#endif
+
+	SceneManager::SetCurrentScene("LoadingScene");
+	gamedraw(0);
+
+	// DirectInputの初期化
+	CDirectInput::GetInstance().Init(Application::GetHInstance(),
+		Application::GetWindow(),
+		Application::GetWidth(),
+		Application::GetHeight());
+
 	// CameraManagerの初期化
 	CameraManager::Init();
 
-	// シーンマネージャの初期化
-	SceneManager::Init();
-
-	// 本編用Sceneから開始する。
-	SceneManager::SetCurrentScene("GameScene");
+	// SoundManagerの初期化。SceneManagerと同じApplication直下のライフサイクルで
+	// 管理し、Scene遷移(LoadingScene経由の再生成含む)をまたいでBGMを継続させる。
+	SoundManager::Init();
 
 }
 
@@ -51,6 +95,9 @@ void gameupdate(uint64_t deltatime)
 
 	// シーンマネージャの更新
 	SceneManager::Update(deltatime);
+
+	// SoundManagerの更新(鳴り終わったSE Voiceの後片付け)
+	SoundManager::Update(deltatime);
 
 }
 
@@ -86,6 +133,9 @@ void gamedispose()
 {
 	// シーンマネージャの終了処理
 	SceneManager::Dispose();
+
+	// SoundManagerの終了処理
+	SoundManager::Dispose();
 
 	// CameraManagerの終了処理
 	CameraManager::Dispose();

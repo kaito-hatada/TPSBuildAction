@@ -56,7 +56,9 @@ public:
     // ignoreUnassistedStepGateがfalseの間、lastGroundedYから見て一定量を超える
     // 上昇が必要なPlain Floor(平らな床)は候補から除外する(ジャンプだけで
     // 壁1マス分上の床へ届かないようにするための制限。Stairsはこの制限の対象外)。
-    // よじ登り(RequestClimb)からはtrueを渡し、制限を無視して候補を探す。
+    // よじ登り(RequestClimb)からはtrueを渡し、制限を無視して候補を探すが、
+    // Stairsは下からすり抜けて登れてしまうためよじ登りの対象からは除外する
+    // (Stairsは常に斜面を歩いて登る通常の移動だけで到達させる)。
     bool TryGetFloorSupportTopY(
         const Vector3& position,
         float radius,
@@ -76,6 +78,25 @@ public:
         const Vector3& forward,
         float editDistance,
         float maxLateralDistance);
+
+    // 任意ピース破壊用: originから3D方向directionへ向けたカーソル基準で、
+    // 最も手前の破壊可能ピースを1つ探す。Wall/Floor/Stairsを問わず対象にし、
+    // isFixedGeometry(ステージ固定ジオメトリ)は対象外にする。
+    const BuildingPieceRecord* FindDestructiblePieceAlongRay(
+        const Vector3& origin,
+        const Vector3& direction,
+        float maxDistance,
+        float maxLateralDistance) const;
+
+    // TPSCameraの衝突判定用: origin(Camera Pivot)からdirection方向へ
+    // maxDistanceまでの間で最も近いWallとの交差距離を求める。
+    // Wallのyawは90度単位のみのため、ワールド軸並行AABBとして扱える。
+    bool FindNearestWallHitDistance(
+        const Vector3& origin,
+        const Vector3& direction,
+        float maxDistance,
+        float& outDistance) const;
+
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
 
 #pragma endregion

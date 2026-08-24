@@ -1,71 +1,71 @@
-# 3件の不具合修正の自動検証。
-# GameSceneDebugSettings.txt: GridSize=90, EditDistance=150, WallThickness=1 を前提にした座標。
-
+# ===== 回帰確認スクリプト (GridSize=90) =====
+# 注意: Goal到達で即座にStageClearSceneへ遷移するようになったため、
+# ゴール到達後のSCREENSHOTはGameScene側では撮れない(Scene切り替えで
+# 先に進めなくなる)。StageClearSceneの見た目はWin32 API経由の外部
+# スクリーンショットで別途確認する(詳細はHANDOFF.md参照)。
 START_PLAYING
-
-# ==== A. Stairsの連続設置が見上げ動作で1段飛ばしにならないこと ====
-CREATE_STAGE_MODE on
-TELEPORT 600 0 600
+TELEPORT 225 0 225
 CAMERA_YAW 0
 CAMERA_PITCH 0
-SET_BUILD_MODE PlainStairs
-WAIT 150
-SCREENSHOT A1_stairs_pitch0_gridY_should_be_0
-
-CAMERA_PITCH 45
-WAIT 150
-SCREENSHOT A2_stairs_pitch45_gridY_should_still_be_0_not_1
-
-TELEPORT 600 90 690
-CAMERA_PITCH 0
-WAIT 150
-SCREENSHOT A3_stairs_after_climb_pitch0_gridY_should_be_1
-
-CAMERA_PITCH 45
-WAIT 150
-SCREENSHOT A4_stairs_after_climb_pitch45_gridY_should_still_be_1_not_2
-
-# ==== B. Floorは従来通り見上げでgridY+1になること(回帰確認) ====
-TELEPORT 600 0 600
-CAMERA_PITCH 0
-SET_BUILD_MODE PlainFloor
-WAIT 150
-SCREENSHOT B1_floor_pitch0_gridY_should_be_0
-
-CAMERA_PITCH 45
-WAIT 150
-SCREENSHOT B2_floor_pitch45_gridY_should_be_1
-
-# ==== C. 静止時のカメラ追従Yaw(既存の遊び+滑らか回転)が壊れていないこと ====
-CREATE_STAGE_MODE off
-TELEPORT 0 0 0
-FACE_YAW 0
-CAMERA_YAW 0
-CAMERA_PITCH 0
-WAIT 150
-SCREENSHOT C1_initial_facing
-
-CAMERA_YAW 30
 WAIT 300
-SCREENSHOT C2_camera_30deg_should_stay
+SCREENSHOT scale90_00_start
 
-CAMERA_YAW 90
-WAIT 1000
-SCREENSHOT C3_camera_90deg_should_follow
+# タイマー: WASD入力なしでは減少しないことを確認
+WAIT 3000
+SCREENSHOT scale90_01_timer_still_full
 
-# ==== D. カーソルが編集可能な壁を指すとFキー案内が出て、実際にFで編集できること ====
-TELEPORT 900 0 900
+# 編集壁1 (z=7 グリッド線) を開通させて通過
+TELEPORT 225 0 600
 CAMERA_YAW 0
 CAMERA_PITCH 0
-SET_BUILD_MODE EditableWall
-WAIT 150
-PLACE
-WAIT 150
-SCREENSHOT D1_wall_placed
-
-WAIT 150
-SCREENSHOT D2_should_show_F_prompt_near_crosshair
+WAIT 200
 BEGIN_EDIT
-WAIT 150
-SCREENSHOT D3_edit_mode_on_prompt_should_be_hidden
-CANCEL_EDIT
+SELECT_PATTERN right_lower
+APPLY_EDIT
+WAIT 300
+TELEPORT 225 0 660
+WAIT 300
+SCREENSHOT scale90_02_wall1_opened_passed
+
+# 編集壁2 (z=9 グリッド線) を開通させて通過
+TELEPORT 225 0 800
+CAMERA_YAW 0
+CAMERA_PITCH 0
+WAIT 200
+BEGIN_EDIT
+SELECT_PATTERN right_lower
+APPLY_EDIT
+WAIT 300
+TELEPORT 225 0 860
+WAIT 300
+SCREENSHOT scale90_03_wall2_opened_passed
+
+# 編集壁3 (z=10 グリッド線, 曲がり角入口) を開通させて通過
+TELEPORT 225 0 880
+CAMERA_YAW 0
+CAMERA_PITCH 0
+WAIT 200
+BEGIN_EDIT
+SELECT_PATTERN right_lower
+APPLY_EDIT
+WAIT 300
+TELEPORT 225 0 930
+WAIT 300
+SCREENSHOT scale90_04_wall3_opened_passed
+
+# 曲がり角を抜けて編集壁4 (x=4 グリッド線) を開通させて通過
+TELEPORT 315 0 1035
+CAMERA_YAW 90
+CAMERA_PITCH 0
+WAIT 200
+BEGIN_EDIT
+SELECT_PATTERN right_lower
+APPLY_EDIT
+WAIT 300
+TELEPORT 380 0 1035
+WAIT 300
+SCREENSHOT scale90_05_wall4_opened_passed
+
+# ゴール到達(この直後にStageClearSceneへ自動遷移するため、以降のGameScene側の
+# コマンドは実行されない)
+TELEPORT 585 0 1035

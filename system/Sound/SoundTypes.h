@@ -1,0 +1,23 @@
+﻿#pragma once
+
+// -----------------------------
+//  Soundシステムで扱うID型をまとめる。
+//  ゲーム側はファイルパスを直接扱わず、このIDを指定して再生を指示する。
+//  今後BGM/SEの種類を増やす場合は、ここへ追加してSoundManager::GetBgmFilePath/
+//  GetSeFilePathの対応表を伸ばすだけでよい。
+// -----------------------------
+
+enum class BgmId
+{
+    Title,
+    Game,
+};
+
+enum class SeId
+{
+    UiSelect,
+    Build,
+    Edit,
+    Destroy,
+    PlayerJump,
+};

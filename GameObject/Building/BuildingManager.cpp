@@ -110,6 +110,23 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
     const float playerBottomY = position.y;
     const float playerTopY = position.y + height;
 
+    // 階段のすぐそばにWallを建てても登り口・道中で押し返されて登れなくなら
+    // ないよう、近くのStairsが現在位置で提供している支持面の高さを先に求めて
+    // おく。この高さ以下のWallセルは「階段の下に埋もれている」とみなし、
+    // 押し返し対象から外す(階段の上まで届くWallセル自体は従来どおり有効)。
+    constexpr float kNoStairsSupportY = -1000000.0f;
+    float nearbyStairsSupportTopY = kNoStairsSupportY;
+    for (const BuildingPieceRecord& stairsRecord : m_pieces) {
+        if (stairsRecord.placement.type != BuildingType::Stairs || !stairsRecord.gameObject || stairsRecord.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        float stairsTopY = 0.0f;
+        if (TryGetStairsTopY(stairsRecord.placement, position, radius, stairsTopY)) {
+            nearbyStairsSupportTopY = std::max(nearbyStairsSupportTopY, stairsTopY);
+        }
+    }
+
     for (const BuildingPieceRecord& record : m_pieces) {
         if (record.placement.type != BuildingType::Wall || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
@@ -137,6 +154,14 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
             const float verticalPadding = cellSize * 0.25f;
             const float cellBottomY = rect.center.y - rect.halfY - verticalPadding;
             const float cellTopY = rect.center.y + rect.halfY + verticalPadding;
+
+            if (cellBottomY <= nearbyStairsSupportTopY + verticalPadding) {
+                // このWallセルの下端が、近くのStairsが今この位置で提供している
+                // 支持面以下にある(=階段の下に埋もれている)ため、登る妨げに
+                // ならないよう押し返しをスキップする。
+                continue;
+            }
+
             if (playerTopY < cellBottomY || playerBottomY > cellTopY) {
                 continue;
             }
@@ -213,6 +238,13 @@ bool BuildingManager::TryGetFloorSupportTopY(
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        if (ignoreUnassistedStepGate && record.placement.type == BuildingType::Stairs) {
+            // よじ登り(Eキー)はStairsの下からすり抜けて登れてしまうため対象外にする。
+            // Stairsは常に斜面を歩いて登る通常の移動(ignoreUnassistedStepGate=false)
+            // だけで到達させる。
             continue;
         }
 
@@ -388,6 +420,116 @@ BuildingPieceRecord* BuildingManager::FindEditableWallInFront(
     }
 
     return nearest;
+}
+
+const BuildingPieceRecord* BuildingManager::FindDestructiblePieceAlongRay(
+    const Vector3& origin,
+    const Vector3& direction,
+    float maxDistance,
+    float maxLateralDistance) const
+{
+    const BuildingPieceRecord* nearest = nullptr;
+    float nearestDistance = maxDistance;
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (record.placement.isFixedGeometry || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            // ステージ側の固定ジオメトリは、プレイヤーが破壊できるピースから除外する。
+            continue;
+        }
+
+        const Vector3 toPiece = record.placement.position - origin;
+        const float forwardDistance = toPiece.Dot(direction);
+        if (forwardDistance <= 0.0f || forwardDistance > maxDistance) {
+            continue;
+        }
+
+        const Vector3 closestPoint = direction * forwardDistance;
+        const Vector3 lateral = toPiece - closestPoint;
+
+        // ピースの対角半径分だけ許容範囲を広げ、正面付近のものを狙えるようにする。
+        const float pieceRadius = std::max({ record.placement.size.x, record.placement.size.y, record.placement.size.z }) * 0.5f;
+        const float allowedLateral = maxLateralDistance + pieceRadius;
+        if (lateral.LengthSquared() > allowedLateral * allowedLateral) {
+            continue;
+        }
+
+        if (forwardDistance < nearestDistance) {
+            nearestDistance = forwardDistance;
+            nearest = &record;
+        }
+    }
+
+    return nearest;
+}
+
+bool BuildingManager::FindNearestWallHitDistance(
+    const Vector3& origin,
+    const Vector3& direction,
+    float maxDistance,
+    float& outDistance) const
+{
+    bool found = false;
+    float nearestDistance = maxDistance;
+
+    const float axesOrigin[3] = { origin.x, origin.y, origin.z };
+    const float axesDir[3] = { direction.x, direction.y, direction.z };
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (record.placement.type != BuildingType::Wall || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        // Wallのyawは90度単位のみのため、回転後もワールド軸並行AABBのまま扱える。
+        const bool rotateRightAngle = (std::abs(record.placement.yawQuarterTurns) % 2) != 0;
+        const float halfX = (rotateRightAngle ? record.placement.size.z : record.placement.size.x) * 0.5f;
+        const float halfY = record.placement.size.y * 0.5f;
+        const float halfZ = (rotateRightAngle ? record.placement.size.x : record.placement.size.z) * 0.5f;
+
+        const float axesMin[3] = {
+            record.placement.position.x - halfX,
+            record.placement.position.y - halfY,
+            record.placement.position.z - halfZ,
+        };
+        const float axesMax[3] = {
+            record.placement.position.x + halfX,
+            record.placement.position.y + halfY,
+            record.placement.position.z + halfZ,
+        };
+
+        float tMin = 0.0f;
+        float tMax = nearestDistance;
+        bool hit = true;
+
+        for (int axis = 0; axis < 3 && hit; ++axis) {
+            if (std::abs(axesDir[axis]) < 0.000001f) {
+                if (axesOrigin[axis] < axesMin[axis] || axesOrigin[axis] > axesMax[axis]) {
+                    hit = false;
+                }
+                continue;
+            }
+
+            float t1 = (axesMin[axis] - axesOrigin[axis]) / axesDir[axis];
+            float t2 = (axesMax[axis] - axesOrigin[axis]) / axesDir[axis];
+            if (t1 > t2) {
+                std::swap(t1, t2);
+            }
+            tMin = std::max(tMin, t1);
+            tMax = std::min(tMax, t2);
+            if (tMin > tMax) {
+                hit = false;
+            }
+        }
+
+        if (hit && tMin >= 0.0f && tMin < nearestDistance) {
+            nearestDistance = tMin;
+            found = true;
+        }
+    }
+
+    if (found) {
+        outDistance = nearestDistance;
+    }
+    return found;
 }
 
 bool BuildingManager::UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement)
@@ -624,9 +766,15 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
     const float thickness = std::max(1.0f, placement.size.y);
     const float treadRise = thickness * 0.5f * kCosPitch45;
 
+    // 歩行アニメーションは物理位置と独立して動くため、45度斜面を歩く時に
+    // 足の踏み込みモーションが踏み面よりわずかに低く沈んで見えることがある。
+    // 見た目のめり込みを吸収するため、踏み面の支持高さを少しだけ底上げする
+    // (浮きが目立たない範囲の小さな値に留める)。
+    constexpr float kStairsFootSinkMargin = 4.0f;
+
     const float clampedAlong = std::clamp(along, -halfSize, halfSize);
     const float baseY = placement.position.y - halfSize;
-    outTopY = baseY + (clampedAlong + halfSize) + treadRise;
+    outTopY = baseY + (clampedAlong + halfSize) + treadRise + kStairsFootSinkMargin;
     return true;
 }
 

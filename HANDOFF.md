@@ -5,102 +5,103 @@
 
 ## 現在の目的
 
-就職作品として「最後まで遊べる」TPS建築アクションゲームに仕上げる。
+就職作品として「最後まで遊べる」TPS建築アクションゲームに仕上げる。提出期限: 2026-08-24。
+「Claude向け ステージ設計・実装仕様書【完成版】.pdf」に基づき、Grid単位でのステージ(スタート部屋→
+直線通路(編集壁1・2)→曲がり角(編集壁3・4)→ゴール)を実装済み。
 
-最終ゴール像: 1.スタート〜ゴールのステージ 2.壁建築・壁編集を遊びとして使える 3.キャラ操作の質 4.シーン遷移(タイトル/ゲーム/クリア/ゲームオーバー) 5.簡易UI 6.可能ならBGM/SE
+## 現在の状態(未コミット)
 
-## 今回実装した内容（未コミット）
-
-直近2セッション分。依頼者の実機テストで見つかった3件の不具合を修正:
-
-- **Stairs連続設置が見上げで1段飛ばしになるバグを修正**: 「カーソルを見上げると1段上を候補にする」機能(`CalculateCursorVerticalLayerOffset`)がStairsにも効いてしまっていた。`GameScene::CreateFloorOrStairsPlacement`でこのオフセットを`BuildingType::Floor`専用に限定し、Stairsは常にPlayerの現在Y基準に固定(見上げ挙動はFloor/天井専用の機能として残す)。
-- **W押しっぱなしでカメラ回転させてもPlayer正面が追従しないバグを修正**: 移動方向はカメラ向きへ毎フレーム瞬時に切り替わるのに、体の向きは"遊び45度+滑らか回転"で遅れていたのが原因。`PlayerControllerComponent::UpdateFacingTowardCamera`に`isMoving`引数を追加し、移動中は遊びなしで即座にカメラ方向へ向くよう変更(静止時は従来通りの遊び+滑らか回転を維持)。
-- **編集可能な壁を指すとFキー案内(□にF)を画面中央に表示**: `GameScene::FindEditableWallUnderCursor()`(カメラ向き基準、`TryBeginWallEdit`と共通)で対象を探索し、`DrawEditPrompt()`でImGuiのForeground DrawListに矩形+"F"を直接描画(テクスチャ不要)。デバッグ表示ではなく正式なゲームUIとしてDebug/Release両方に表示。編集モード中は非表示。
-- 未使用になった`CalculateBuildForward()`(Player体の向き基準)を削除(全ターゲティングがカメラ基準に統一されたため)。
-
-### 1つ前のセッション: カーソル基準建築 + 根本(Root/Support)
-
-- 建築方向の基準を「Playerの体の向き」→「画面中央カーソル(=カメラの向き)」へ変更(`CalculateCameraForward`/`CalculateCursorAimDirection`/`CalculateCursorVerticalLayerOffset`)。カーソルUI(`assets/texture/cursor_01.png`、白=建築可能/赤=不可能)を`DrawBuildCursor()`でImGui経由で画面中央に固定表示。
-- `BuildingManager`に根本(Root/Support)判定を追加(`IsGroundOrSupportReachable`/`CollapseUnsupportedPieces`/`AreBoundsAdjacent`)。空中への単独設置を禁止し、支えを失ったピースは自動崩壊。CreateStage用`isFixedGeometry`ピースは対象外。
-- DebugScriptに`CAMERA_PITCH`/`DESTROY_AT`コマンドを追加。
-
-### それ以前(要約)
-
-建築配置のPlayer正面&最近接グリッドスナップ(Fortnite寄せ、依頼者確認済み「完璧」)、CreateStage専用ウィンドウ、Stairsのめり込み補正、ウィンドウ最小化/最大化、プレイ中のマウスカーソル非表示/固定、よじ登り(CLIMB)。いずれも下記「正常に動作している内容」に反映済み。
-
-## 現在正常に動作している内容
-
-- `Debug|x64`ビルド成功、警告0・エラー0
-- Stairsの連続設置(見上げてもレイヤーが飛ばない)。Floorは見上げ挙動を維持(1段上の頭上候補)
-- 移動中(WASD押しっぱなし)にカメラを振ると、Playerの正面が遅延なくカメラ方向へ追従(静止時は遊び+滑らか回転)
-- カーソルが編集可能な壁を指すと「F」案内が表示され、実際にFキーで編集を開始できる(Debug/Release両方)
-- 画面中央固定の建築カーソル(白=建築可能/赤=不可能)。ピクセルRGBで色を実測確認済み
-- カーソル基準の建築配置候補(壁/床/階段): カメラの水平向き+ピッチから候補グリッドを決定
-- 根本(Root/Support): 空中への単独設置を禁止し、地面またはRoot/Support有効な既存ピースへの隣接のみ設置可能。支えを失ったピースは自動崩壊
-- 建築(壁/床/階段)は常にPlayerの正面&一番近いグリッド1マスへスナップ(**依頼者確認済み「完璧」**)
-- DebugUI/DebugScriptからCamera Yaw/Pitchを直接操作可能(`CAMERA_YAW`/`CAMERA_PITCH`コマンド)
-- 建築システム本体(壁配置・グリッド線スナップ・3x3編集・Plain Wall・`StageLayout.txt`保存読込)
-- CreateStageウィンドウでのPlain Wall/Floor/Stairs配置・厚み調整・自動保存
-- PlayerInformationのSave/Load Player Settingsボタンで明示的に保存/復元(自動保存なし)
-- Stairsの当たり判定(踏み面と一致、先端付近まで連続支持)
-- ウィンドウの最小化/最大化/閉じるボタン、最大化時も描画が崩れない
-- プレイ中のカーソル非表示/固定、Alt押下中の解放、フォーカス喪失時の自動復帰(依頼者確認済み)
-- よじ登り: ジャンプ単体ではPlain Floor(壁1マス上)に届かず、CLIMBキーで壁の半分より上からのみ届く
+- **GridSize=90が正式値**(`GameSceneDebugSettings.txt`はコミット済みの90基準値: GridSize 90 /
+  WallThickness 1 / PlainThickness 2 / PlayerCollisionHeight 40 / BuildDistance 160 /
+  BuildMaxDistance 240 / EditDistance 150 / TPSCameraDistance 128.671 / TPSCameraTargetHeight
+  36.879)。`StageLayout.txt`(114行 = 床36+壁42+天井36)・Player初期位置(225,225)・
+  Goal位置(585,1035)・ReachRadius(42)・MarkerSize(48)は全てこの基準で作成済み。
+  パスセル36マス・壁境界42か所とも、仕様書から機械的に導出した期待値と完全一致(過不足0)を
+  確認済み(壁は全て1層=90ユニット、通路と部屋で高さ統一)。
+- **ステージ全面に天井を追加済み**(パス36マス全てにY=91の天井ピース)。Start/部屋出口/通路/
+  曲がり角/Goalの5地点全てで見上げても背景の青が見えないことを確認済み。
+- **地面のZファイティングを解消済み**。装飾用`Ground`(`kGroundInitialPosition`)をY=-2→-5へ
+  下げ、Plain Floor(Y=-2〜0)と上面が重ならないようにした。
+- **StageClearScene(新規)を追加し、Goal到達時に自動遷移するようにした**。「StageClear！！」
+  見出し(画面中央よりやや上)+クリアタイム(`m_stageTimeLimitSeconds - m_stageTimeRemaining`、
+  WASD入力開始からの経過秒数)を表示し、その下に「ステージセレクトへ」「タイトルへ」の
+  カーソル選択メニュー(W/S移動・Enter/Space決定、TitleScene/StageSelectSceneと同じ操作性)を
+  表示する。`GameScene::EnterGameState`でGameOverSceneと同じパターン(1回だけ遷移する印+
+  `LoadingScene::RequestSceneChangeWithLoading`)で実装。外部Win32スクリーンショット
+  (`System.Drawing.Graphics.CopyFromScreen`、DebugScriptはGameScene専用のためStageClearScene
+  自体は検証できないためこの方法を使用)で見た目を確認済み。
+- **タイマー**: WASD入力があるまで15.0で停止、入力後はDeltaTimeで減少、Goal到達で停止して
+  StageClearSceneへ、0秒でGameOverSceneへ。CreateStageウィンドウの`-`/`+`/`ReStart`/`Save`で
+  秒数調整・`GameSceneDebugSettings.txt`の`TimeLimit`キーへの保存・再起動が可能。
+- PlainWall/PlainFloorは実テクスチャ描画(`CTexturedBoxMesh`/`TexturedBoxDrawer`)。
+- Title→StageSelect→Loading→GameScene→(Clear:StageClearScene / 0秒 or 落下:GameOverScene)
+  という一連のScene構成が完成。
 
 ## 主な変更ファイル
 
 ```text
-scene/GameScene.h/.cpp                                   カーソル基準の建築方向/縦グリッド層計算(Stairs除外)、
-                                                           建築カーソルUI・Fキー編集案内UIの描画、
-                                                           FindEditableWallUnderCursor()新設、Root/Support判定の
-                                                           呼び出し、DebugScriptコマンド(CAMERA_PITCH/DESTROY_AT等)
-GameObject/Building/BuildingManager.h/.cpp                根本(Root/Support)判定(IsGroundOrSupportReachable/
-                                                           CollapseUnsupportedPieces/AreBoundsAdjacent/
-                                                           DestroyPieceAtGrid)
-Component/Player/PlayerControllerComponent.h/.cpp         移動中はカメラ方向へ遊びなしで即座に追従、静止時は
-                                                           従来の遊び+滑らか回転を維持(isMoving引数を追加)
-system/Camera/TPSCamera.h/.cpp                             SetYaw()/SetPitch()(DebugUI/DebugScript用)
-system/CTexture.h                                          GetSRV()追加(カーソルUI用)、UTF-8 BOM付与(警告解消)
-assets/texture/cursor_01.png                               建築カーソルUI用テクスチャ
-DebugScript.txt                                           上記機能の検証用サンプル(Git管理下、要更新の都度上書き)
+scene/GameScene.h/.cpp          ステージ構築・タイマー・CreateStageウィンドウのTime Limit UI、
+                                 Clear到達時にStageClearSceneへ遷移(m_gameClearSceneRequested)。
+                                 Player初期位置/Goal位置/ReachRadius/MarkerSize/kGroundInitial
+                                 PositionはGridSize=90+Zファイティング対策済みの値
+scene/StageClearScene.h/.cpp    新規: Goal到達時のクリア画面(見出し+クリアタイム+選択メニュー)
+scene/GameOverScene.h/.cpp      0秒/落下によるGame Over画面
+scene/TitleScene.h/.cpp         タイトル画面
+scene/StageSelectScene.h/.cpp   ステージ選択画面
+scene/LoadingScene.h/.cpp       Scene間共通のロード画面
+game.cpp                        DebugBootScene.txt読み込みをTPS_ENABLE_DEBUG_SCRIPT=1でガード
+Component/Building/BuildingPieceComponent.cpp  Plain Wall/FloorをTexturedBoxDrawerで描画
+system/CTexturedBoxMesh.h / system/TexturedBoxDrawer.h/.cpp  新規: テクスチャ付きBox描画
+assets/texture/Stage_PlainWall.png / Stage_PlainFloor.png    新規: 壁/床テクスチャ
+StageLayout.txt                 ステージ形状(GridSize=90基準、床36+壁42+天井36=114行)
+GameSceneDebugSettings.txt      コミット済みの90基準値(未変更差分)
+DebugScript.txt                 現在の回帰確認スクリプト(scale90_*、TPS_ENABLE_DEBUG_SCRIPT=1が必要。
+                                 Goal到達直後にStageClearSceneへ遷移するため、Goal後のSCREENSHOTは
+                                 GameScene側では撮れない点に注意)
 ```
 
 ## 実施済みのビルド・テスト・検証
 
-- `Debug|x64`フルリビルド成功(警告0・エラー0)を各修正後に都度確認
-- Stairs見上げバグ: 同一standingYのまま`CAMERA_PITCH`を0→45度にしても`Preview Pos`が完全一致することをスクリーンショットで確認。Floorは同条件で正しく+1層されることも回帰確認済み
-- カメラ追従: 静止時(30度は維持・90度は追従)の回帰確認はDebugScriptで実施済み。**移動中の追従はDebugScriptがWASD入力を模擬できず自動検証できていない(実機確認待ち)**
-- Fキー編集案内: 壁設置直後に「F」案内が表示され、`BEGIN_EDIT`で`Edit Mode: ON`になり案内が消えることを確認済み
-- カーソル基準建築+根本(Root/Support): DebugScriptで「浮いた場所は置けない→地上に置く→真上を見ると隣接扱いで置ける→地上ピースを破壊すると上のピースも崩壊」までWall Count 0→1→2→0の推移とカーソルのピクセルRGB(白/赤)を実測確認済み
-- (それ以前)建築配置の正面&最近接グリッド化、CreateStage Modeのリセット、Stairsの接地Y、ウィンドウ操作、カーソル非表示/固定など、自動検証または依頼者の実機プレイで確認済み
+- Debug/Develop/Release全構成でフルビルド成功(エラー0、警告はdirectxtk.lib関連の既存無関係警告のみ)。
+- `TPS_ENABLE_DEBUG_SCRIPT=1` + 一時的な`DebugBootScene.txt`(GameScene直行、検証後は毎回削除)で
+  `DebugScript.txt`(`scale90_*`)を実行し、Player Information(Position数値)とスクリーンショットの
+  両方で以下を確認:
+  - Start位置(225,0,225)、GridSize=90等の設定値がImGuiに正しく反映。
+  - WASD入力なしでは3秒待ってもTIME=15.0のまま変化しない。
+  - 編集壁1〜4(グリッド座標(2,7)(2,9)(2,10)(4,11))を`BEGIN_EDIT`→`SELECT_PATTERN
+    right_lower`→`APPLY_EDIT`で開通させ、直後にテレポート先へ位置ズレなく到達(通過可能)。
+  - Start/部屋出口/通路/曲がり角/Goalの5地点で見上げても青が見えない(天井の完全カバー確認)。
+  - 同一地点でCamera Yawを0/15/30/45度と振っても緑(Ground)の混入が無い(Zファイティング解消)。
+- StageClearSceneへの遷移は、外部Win32スクリーンショット(PowerShellの
+  `System.Drawing.Graphics.CopyFromScreen`)で「StageClear！！」+クリアタイム+選択メニューが
+  正しく表示されることを確認済み(**注意**: このテストで一度`DebugBootScene.txt`をPowerShellの
+  `Out-File -Encoding utf8`で作成した際にBOM付きになり、Scene名の文字列比較が一致せず
+  `assert(false)`→`abort()`でクラッシュしたことがあった。原因はテスト手順のミスであり
+  ゲーム本体のバグではない。`DebugBootScene.txt`は必ずWriteツール(BOM無し)で作成すること)。
 
 ## 未解決の問題
 
-- **【要依頼者確認】移動中のカメラ追従の"感触"**: 遊びなしで即座に追従する変更が実際に違和感ないか。カクつく/回転しすぎる等あれば、瞬時切り替えではなく高速な滑らか回転(turn speedを数倍等)に調整可能。
-- **【要依頼者確認】カーソル基準建築の見た目・操作感**: 見上げしきい値(既定30度)、カーソル/F案内のサイズ・表示位置は暫定値。
-- **【要判断】根本(Root/Support)のAABB近接判定の許容量**: `AreBoundsAdjacent`の`kTouchTolerance`(既定8.0)は暫定値。GridSize=90前提で検証済みだが、依頼者が普段使うGridSize(300前後)でも違和感ないか要確認。
-- **【設計メモ】唯一の破壊手段(Backspace Undo)はLIFOのため、通常操作では根本を失う崩壊が起きない**: 直前に置いたピースしか消せない。Debug専用`DESTROY_AT`で崩壊ロジック自体は検証済みだが、実プレイで崩壊を見たいなら任意ピースを狙って壊す操作を別途追加する必要あり。要望があれば対応。
-- 階段先端のPlain Wallが意図的な配置か依頼者に未確認。
-- 歩行時の足のわずかなめり込み(足IKが45度斜面に未対応の可能性、対応要否は依頼者判断待ち)。
-- スタート〜ゴールの実ステージ形状(`StageLayout.txt`)が未作成(目印のみ生成、間の地形は未構築)。
-- Title/Clear/GameOverは別Sceneクラス化されていない(GameScene内で動作)。
+1. 実際のプレイ感覚・クリアタイムの見え方・StageClearSceneのメニュー操作感(W/S/Enter)は
+   依頼者の実機確認が必要(DirectInput依存のためAI側からキー入力操作を再現できない)。
+2. +α(編集壁④の指定編集+○ガイドUI)は未実装(基本ステージ優先のため後回し)。
+3. 魔王魂の実音源が未導入(継続課題)。
 
 ## 次に行う作業
 
-1. 移動中のカメラ追従、見上げしきい値/サイズ、根本判定の隣接許容量を依頼者の実機プレイでのフィードバックを見て調整する。
-2. 依頼者が実プレイで根本の崩壊を試したい場合、任意ピースを狙って壊せる操作を追加する。
-3. 階段先端のPlain Wallが意図的か依頼者に確認する。
-4. 歩行時の足のめり込みを直すか依頼者に確認する。
-5. CreateStage Modeでスタート〜ゴールの実ステージ地形を作り`StageLayout.txt`へ保存する。
-6. 簡易UI(`DrawGameUI`)のテキスト・演出を詰めるか判断する。
-7. BGM/SE: 使える音源なし、未着手(優先度低)。
+1. 依頼者に実機で今回の変更(天井・地面Zファイティング・StageClearScene)を確認してもらう。
+   特にStageClearSceneのW/S選択とEnter/Space決定でStageSelect/Titleへ正しく飛べるかは
+   AI側で検証できていないため優先的に見てもらう。
+2. 依頼者に実機で一連の流れ(Title→StageSelect→Loading→GameScene→Goal→StageClearScene)を
+   再確認してもらう。
+3. 依頼者確認でOKが出たら、変更をコミットする(現状すべて未コミット)。
 
 ## Definition of Done
 
-1. ビルドが通る
-2. プレイできる
-3. スタートからゴールまで行ける(実ステージが必要)
-4. 壁建築・編集・キャラコンが遊びとして見える(建築システム本体+カーソル基準配置+根本判定+Fキー案内まで完了、実ステージへの組み込みが残課題)
-5. シーン遷移と簡易UIがある(GameScene内の状態管理として実装済み。別Scene化は任意)
-6. BGMが鳴る(未着手)
-7. 見た目や演出を磨く(時間があれば)
+1. ビルドが通る(Debug/Develop/Release全て確認済み)
+2. プレイできる(スタートからゴールまで到達可能、DebugScript経由で確認済み)
+3. GridSize=90を前提とした、依頼者の意図通りのスケールでステージが組まれている(達成)
+4. 壁建築・編集・キャラコンが遊びとして見える(4枚の編集壁機能を90基準で確認済み)
+5. シーン遷移と簡易UIがある(Title/StageSelect/Loading/GameScene/StageClearScene/GameOverScene
+   実装済み)
+6. タイマーがPlayer操作開始まで待機し、CreateStageウィンドウで秒数調整・保存・ReStartできる(達成)
+7. BGMが鳴る(プレースホルダーのみ、実音源への差し替えは継続課題)

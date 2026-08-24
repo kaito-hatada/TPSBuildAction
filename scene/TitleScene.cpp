@@ -1,0 +1,190 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "scene/TitleScene.h"
+
+#include "Application.h"
+#include "scene/LoadingScene.h"
+#include "system/CDirectInput.h"
+#include "system/Sound/SoundManager.h"
+#include "system/imgui/imgui.h"
+
+#pragma endregion
+
+// -----------------------------
+//  SceneBaseからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+void TitleScene::OnInit()
+{
+    m_selectedIndex = 0;
+
+    // Title専用BGM。GameSceneのBGM(BgmId::Game)とは別IDのため、
+    // StageSelect/GameSceneへ進んで初めて切り替わる。
+    SoundManager::PlayBGM(BgmId::Title, true);
+}
+
+void TitleScene::OnUpdate(uint64_t deltatime)
+{
+    (void)deltatime;
+    UpdateMenuInput();
+}
+
+void TitleScene::OnDraw(uint64_t deltatime)
+{
+    (void)deltatime;
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const float centerX = screenWidth * 0.5f;
+
+    DrawBackground();
+    // 「真ん中よりちょい上」にタイトルを配置する。
+    DrawTitleText(centerX, screenHeight * 0.38f);
+    DrawMenu(centerX, screenHeight * 0.72f);
+    DrawKeyHints();
+}
+
+void TitleScene::OnDispose()
+{
+}
+
+#pragma endregion
+
+// -----------------------------
+//  内部処理。
+// -----------------------------
+#pragma region 内部処理
+
+void TitleScene::UpdateMenuInput()
+{
+    auto& input = CDirectInput::GetInstance();
+
+    const int itemCount = static_cast<int>(MenuItem::Count);
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+        m_selectedIndex = (m_selectedIndex + itemCount - 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+        m_selectedIndex = (m_selectedIndex + 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+
+    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
+    if (!confirmPressed) {
+        return;
+    }
+
+    SoundManager::PlaySE(SeId::UiSelect);
+
+    switch (static_cast<MenuItem>(m_selectedIndex)) {
+    case MenuItem::StartGame:
+        LoadingScene::RequestSceneChangeWithLoading("StageSelectScene");
+        break;
+    case MenuItem::QuitGame:
+        // ウィンドウの閉じるボタン(WM_CLOSE -> DefWindowProcのDestroyWindow -> WM_DESTROY ->
+        // PostQuitMessage)と同じ経路でアプリケーションを終了させる。
+        PostMessage(Application::GetWindow(), WM_CLOSE, 0, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+void TitleScene::DrawBackground() const
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(0.0f, 0.0f),
+        ImVec2(screenWidth, screenHeight),
+        IM_COL32(18, 22, 34, 255));
+}
+
+void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
+{
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+
+    constexpr float kTitleFontSize = 56.0f;
+    const char* title = "TPSBuildAction";
+    const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    drawList->AddText(
+        font, kTitleFontSize,
+        ImVec2(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f),
+        IM_COL32(235, 238, 245, 255),
+        title);
+}
+
+void TitleScene::DrawMenu(float centerX, float menuCenterY) const
+{
+    static const char* kMenuLabels[static_cast<int>(MenuItem::Count)] = {
+        "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE9\x96\x8B\xE5\xA7\x8B",   // ゲーム開始
+        "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE7\xB5\x82\xE4\xBA\x86",  // ゲーム終了
+    };
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+
+    constexpr float kItemFontSize = 26.0f;
+    constexpr float kItemHeight = 46.0f;
+    constexpr float kBoxWidth = 260.0f;
+    const int itemCount = static_cast<int>(MenuItem::Count);
+    const float boxHeight = kItemHeight * itemCount;
+
+    const ImVec2 boxMin(centerX - kBoxWidth * 0.5f, menuCenterY - boxHeight * 0.5f);
+    const ImVec2 boxMax(centerX + kBoxWidth * 0.5f, menuCenterY + boxHeight * 0.5f);
+
+    // 画像1に合わせた囲い枠。
+    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(20, 24, 40, 220), 6.0f);
+    drawList->AddRect(boxMin, boxMax, IM_COL32(150, 160, 190, 255), 6.0f, 0, 2.0f);
+
+    for (int i = 0; i < itemCount; ++i) {
+        const float itemTop = boxMin.y + kItemHeight * i;
+        const bool isSelected = (i == m_selectedIndex);
+
+        if (isSelected) {
+            drawList->AddRectFilled(
+                ImVec2(boxMin.x + 6.0f, itemTop + 4.0f),
+                ImVec2(boxMax.x - 6.0f, itemTop + kItemHeight - 4.0f),
+                IM_COL32(120, 190, 255, 90), 4.0f);
+        }
+
+        const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 194, 205, 255);
+        const ImVec2 textSize = font->CalcTextSizeA(kItemFontSize, 10000.0f, 0.0f, kMenuLabels[i]);
+        drawList->AddText(
+            font, kItemFontSize,
+            ImVec2(centerX - textSize.x * 0.5f, itemTop + (kItemHeight - textSize.y) * 0.5f),
+            textColor,
+            kMenuLabels[i]);
+    }
+}
+
+void TitleScene::DrawKeyHints() const
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    // W/S(または上下キー): 選択   Enter/Space: 決定
+    static const char* kHintText =
+        "W/S: "
+        "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
+        "\xE6\xB1\xBA\xE5\xAE\x9A";
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const ImVec2 textSize = ImGui::CalcTextSize(kHintText);
+
+    constexpr float kMargin = 18.0f;
+    const ImVec2 textPos(
+        screenWidth - kMargin - textSize.x,
+        screenHeight - kMargin - textSize.y);
+
+    drawList->AddText(textPos, IM_COL32(170, 174, 186, 255), kHintText);
+}
+
+#pragma endregion

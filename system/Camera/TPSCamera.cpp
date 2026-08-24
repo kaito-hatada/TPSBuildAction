@@ -20,8 +20,9 @@ void TPSCamera::Init()
 
 void TPSCamera::Update(uint64_t deltatime)
 {
-    (void)deltatime;
+    const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     UpdateRotationByMouse();
+    UpdateDistanceLerp(deltaSeconds);
     RefreshCameraTransform();
 }
 
@@ -45,8 +46,19 @@ void TPSCamera::SetTarget(const TransformComponent* targetTransform)
 
 void TPSCamera::SetDistance(float distance)
 {
-    m_distance = std::max(10.0f, distance);
-    RefreshCameraTransform();
+    // 瞬間的に切り替えず、Updateの度にUpdateDistanceLerpで滑らかに近づける
+    // (Normal Mode <-> Build Modeの距離切り替えを補間するため)。
+    m_desiredDistance = std::max(10.0f, distance);
+}
+
+void TPSCamera::SetDistanceLerpSpeed(float unitsPerSecond)
+{
+    m_distanceLerpSpeed = std::max(0.1f, unitsPerSecond);
+}
+
+void TPSCamera::SetCollisionLimitedDistance(float maxDistance)
+{
+    m_collisionLimitedDistance = std::max(10.0f, maxDistance);
 }
 
 void TPSCamera::SetTargetOffset(const Vector3& offset)
@@ -109,6 +121,33 @@ void TPSCamera::UpdateRotationByMouse()
     if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
         m_yaw = std::fmod(m_yaw, kPi * 2.0f);
     }
+}
+
+Vector3 TPSCamera::GetPivotToCameraDirection() const
+{
+    // RefreshCameraTransformと同じ計算でCamera Forward(Pivot→カメラの逆方向)
+    // を求める。カメラ衝突判定のRay方向としてScene側から使う。
+    const Vector3 forward(
+        std::sin(m_yaw) * std::cos(m_pitch),
+        std::sin(m_pitch),
+        std::cos(m_yaw) * std::cos(m_pitch));
+    return forward * -1.0f;
+}
+
+void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
+{
+    // 目標距離(Normal/Build Mode等)へ、一定速度で近づける。
+    const float maxStep = m_distanceLerpSpeed * deltaSeconds;
+    if (m_distance < m_desiredDistance) {
+        m_distance = std::min(m_desiredDistance, m_distance + maxStep);
+    }
+    else if (m_distance > m_desiredDistance) {
+        m_distance = std::max(m_desiredDistance, m_distance - maxStep);
+    }
+
+    // 壁等への衝突制限は、近づく時は瞬時に、制限が緩んだ時は上のLerpの
+    // 結果に任せて滑らかに戻す。
+    m_distance = std::min(m_distance, m_collisionLimitedDistance);
 }
 
 void TPSCamera::RefreshCameraTransform()

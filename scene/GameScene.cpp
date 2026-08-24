@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -29,7 +31,10 @@
 #include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
+#include "system/Sound/SoundManager.h"
 #include "system/utility.h"
+#include "scene/LoadingScene.h"
+#include "scene/StageClearScene.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
 #include "system/DebugFreeCamera.h"
@@ -57,12 +62,17 @@
 namespace
 {
 
-const Vector3 kGroundInitialPosition(0.0f, -2.0f, 0.0f);
+// Y=-5(上面-3)は、Plain Floor(y=-1、厚み2→上面0/下面-2)の下面より低く保ち、
+// 装飾用地面とPlain Floorの上面が同じ高さになって起きていたZファイティング
+// (カメラを動かすと地面がチカチカする不具合)を避けるための値。
+const Vector3 kGroundInitialPosition(0.0f, -5.0f, 0.0f);
 const Vector3 kGroundInitialSize(1200.0f, 4.0f, 1200.0f);
 const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;
-const Vector3 kPlayerInitialPosition(0.0f, kPlayerFootOffset, 80.0f);
+// スタート部屋(5x5Grid, X/Z=0..4)の中央セル(2,2)。仕様書のGrid座標系(1マス=1Grid=
+// m_buildGridSpacing)に合わせ、ワールド座標は(gridX+0.5)*GridSizeで計算する。
+const Vector3 kPlayerInitialPosition(225.0f, kPlayerFootOffset, 225.0f);
 const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
 const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
 
@@ -75,12 +85,12 @@ constexpr std::size_t kMaxWallCount = 64;
 constexpr const char* kDebugSettingsFileName = "GameSceneDebugSettings.txt";
 constexpr const char* kPlayerPrsSettingsFileName = "PlayerPRSSettings.txt";
 
-const Color kWallPlacedColor(0.42f, 0.58f, 0.82f, 1.0f);
+const Color kWallPlacedColor(0.55f, 0.30f, 0.12f, 1.0f);
 const Color kWallPreviewValidColor(0.10f, 0.80f, 0.45f, 0.55f);
 const Color kWallPreviewInvalidColor(0.90f, 0.18f, 0.12f, 0.55f);
 
 // Plain Wall/Floor/Stairs(編集不可のステージ用ピース)は、Playerが建築する
-// 編集可能な壁(青)と見分けが付くよう、種類ごとに別の色で表示する。
+// 編集可能な壁(茶色)と見分けが付くよう、種類ごとに別の色で表示する。
 const Color kPlainWallColor(0.55f, 0.55f, 0.58f, 1.0f);
 const Color kPlainFloorColor(0.45f, 0.40f, 0.32f, 1.0f);
 const Color kPlainStairsColor(0.70f, 0.55f, 0.20f, 1.0f);
@@ -90,7 +100,7 @@ constexpr float kMinimumPlainThickness = 2.0f;
 constexpr float kMaximumPlainThickness = 80.0f;
 
 // ステージ上のスタート/ゴール目印は薄い板として表示する。
-constexpr float kStageMarkerSize = 160.0f;
+constexpr float kStageMarkerSize = 48.0f;
 constexpr float kStageMarkerHeight = 6.0f;
 const Color kStartMarkerColor(0.25f, 0.55f, 0.95f, 1.0f);
 const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
@@ -157,8 +167,13 @@ void GameScene::OnInit()
     m_cursorTextureReady = m_cursorTexture.Load(std::string("assets/texture/cursor_01.png"));
 #endif
 
-    // タイトル画面から開始し、Enter/Spaceが押されるまでPlayerを動かせないようにする。
-    EnterGameState(GameState::Title);
+    // GameSceneはStageSelectSceneからのみ生成されるため、常にPlaying状態から始める。
+    RestartStage();
+
+    // BGMはSoundManager(Application直下)が管理するため、GameSceneが再生成
+    // されても同じBGM_Gameが指定されていれば0秒から再生し直されない
+    // (LoadingScene経由のTitle->Game遷移でBGMが途切れないことの確認になる)。
+    SoundManager::PlayBGM(BgmId::Game, true);
 
 #if GAME_ENABLE_DEBUG_CAMERA
     // Debug/Developでは自由移動カメラも登録し、F1でTPSCameraと切り替えられるようにする。
@@ -174,6 +189,7 @@ void GameScene::OnInit()
         DrawBuildingDebugWindow();
         DrawCreateStageDebugWindow();
         DrawWallEditDebugWindow();
+        DrawSoundDebugWindow();
         });
 
     // AIが手動操作なしで検証できるよう、DebugScript.txtがあれば読み込んでおく。
@@ -259,6 +275,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "EditDistance") {
             m_editDistance = std::clamp(value, 1.0f, 900.0f);
         }
+        else if (key == "TimeLimit") {
+            m_stageTimeLimitSeconds = std::clamp(value, 1.0f, 300.0f);
+        }
         else if (key == "WallSizeX") {
             m_buildGridSpacing = SnapGridSizeToMultipleOfThree(value);
         }
@@ -303,6 +322,7 @@ bool GameScene::SaveDebugSettings() const
     file << "BuildDistance " << m_buildDistance << '\n';
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
+    file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
     return true;
 }
 
@@ -311,7 +331,6 @@ void GameScene::ApplyDebugSettings()
     NormalizeBuildingGridSettings();
 
     if (m_tpsCamera) {
-        m_tpsCamera->SetDistance(m_tpsCameraDistance);
         m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
         m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
     }
@@ -489,6 +508,65 @@ void GameScene::CreateStageObjects()
     // ステージ本体はPlain Wall/Floor/Stairsを使って手動で組み立てるため、
     // ここでは障害物を自動生成しない。保存済みレイアウトがあれば読み込む。
     LoadStageLayout();
+
+    // 仕様書指定の編集壁4枚(直線通路2枚+曲がり角2枚)。isEditable=trueのため
+    // StageLayout.txt(Plain Wall/Floor/Stairs専用)の保存/読込対象外であり、
+    // ここで直接組み立てる。
+    CreateDesignedEditableWalls();
+}
+
+// -----------------------------
+//  仕様書12〜26項で指定された編集壁4枚を固定ジオメトリとして配置する。
+// -----------------------------
+void GameScene::CreateDesignedEditableWalls()
+{
+    // 編集壁①: 直線通路(2,6)と(2,7)の間を塞ぐ(z=7のグリッド線、yaw0)。
+    PlaceDesignedEditableWall(2, 7, 0);
+    // 編集壁②: 直線通路(2,8)と(2,9)の間を塞ぐ(z=9のグリッド線、yaw0)。
+    PlaceDesignedEditableWall(2, 9, 0);
+    // 編集壁③: 曲がり角区間への進入(2,9)と(2,10)の間を塞ぐ(z=10のグリッド線、yaw0)。
+    PlaceDesignedEditableWall(2, 10, 0);
+    // 編集壁④: 曲がり角の出口(3,11)と(4,11)の間を塞ぐ(x=4のグリッド線、yaw1)。
+    PlaceDesignedEditableWall(4, 11, 1);
+}
+
+// -----------------------------
+//  指定したグリッド座標・向きへ、編集可能(isEditable=true)かつ固定ジオメトリ
+//  (isFixedGeometry=true、ライブGrid設定変更の影響を受けない)の壁を1枚配置する。
+//  TryPlacePreviewWallと同じ「GameObject作成→Component追加→BuildingManagerへ登録」
+//  という既存の建築ピース生成経路をそのまま再利用する。
+// -----------------------------
+void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns)
+{
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Wall;
+    placement.gridCoord = BuildingGridCoord{ gridX, 0, gridZ };
+    placement.yawQuarterTurns = yawQuarterTurns;
+    placement.size = m_wallSize;
+    placement.gridSize = m_buildGridSpacing;
+    placement.wallThickness = m_wallThickness;
+    placement.isEditable = true;
+    placement.isFixedGeometry = true;
+    placement.position = GridCoordToWallWorldPosition(placement.gridCoord, yawQuarterTurns);
+
+    GameObject* wallObject = CreateGameObject(m_buildingManager.CreateObjectName(placement.type));
+    if (!wallObject) {
+        return;
+    }
+
+    auto* wallComponent = wallObject->AddComponent<BuildingPieceComponent>();
+    if (!wallComponent) {
+        wallObject->Destroy();
+        return;
+    }
+
+    wallComponent->SetPreview(false);
+    wallComponent->SetPlacement(placement);
+    wallComponent->ResetWallCells();
+    wallComponent->SetColor(kWallPlacedColor);
+
+    placement.wallCells = wallComponent->GetWallCells();
+    m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, placement);
 }
 
 #pragma endregion
@@ -526,7 +604,7 @@ void GameScene::OnUpdate(uint64_t deltatime)
     UpdateBuildingSystem();
 
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
-    UpdateGameStateSystem();
+    UpdateGameStateSystem(deltatime);
 
     // プレイ中はマウスカーソルを非表示+ウィンドウ内固定にする(Alt押下中/壁編集中は解放)。
     UpdateCursorCaptureState();
@@ -609,6 +687,10 @@ void GameScene::UpdateBuildingSystem()
     if (input.CheckKeyBufferTrigger(DIK_BACK)) {
         DeleteLastWall();
     }
+
+    if (input.CheckKeyBufferTrigger(DIK_X)) {
+        TryDestroyPieceUnderCursor();
+    }
 }
 
 void GameScene::UpdateWallEditSystem()
@@ -639,17 +721,21 @@ void GameScene::UpdateWallEditSystem()
 }
 
 // -----------------------------
-//  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にし、
-//  Altキーを押している間や壁編集中(マウスでセルを狙う必要がある)は解放する。
+//  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にする。
+//  壁編集中(マウスでセルを狙う必要がある)は表示に戻すが、ウィンドウ外へ
+//  出て操作不能にならないようウィンドウ内固定(ClipCursor)はそのまま維持する。
+//  Altキーを押している間は非表示/固定の両方を解放する(デバッグ用の逃げ道)。
 // -----------------------------
 void GameScene::UpdateCursorCaptureState()
 {
     auto& input = CDirectInput::GetInstance();
 
     const bool altHeld = input.CheckKeyBuffer(DIK_LMENU) || input.CheckKeyBuffer(DIK_RMENU);
-    const bool shouldCapture = (m_gameState == GameState::Playing) && !m_isWallEditMode && !altHeld;
+    const bool isPlaying = (m_gameState == GameState::Playing);
+    const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
+    const bool shouldConfine = isPlaying && !altHeld;
 
-    input.UpdateCursorCapture(shouldCapture);
+    input.UpdateCursorCapture(shouldHide, shouldConfine);
 }
 
 // -----------------------------
@@ -985,6 +1071,7 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
     RefreshWallPreview();
+    SoundManager::PlaySE(SeId::Build);
     return true;
 }
 
@@ -1076,9 +1163,13 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
         return false;
     }
 
-    // 根本(Root/Support)判定: 空中への単独建築を禁止する。CreateStage用の
-    // 固定ジオメトリ(isFixedGeometry)はレベルデザイン用のためこの判定の対象外にする。
-    if (!placement.isFixedGeometry && !m_buildingManager.IsGroundOrSupportReachable(placement)) {
+    // 根本(Root/Support)判定: 空中への単独建築を禁止する。Create Stage Mode中
+    // (レベルデザイン用にステージ固定ジオメトリを手動配置している間)だけこの
+    // 判定を免除する。Plain Wall/Floor/Stairs(isFixedGeometry)であっても、
+    // 通常プレイ中に置く場合は他のピースと同様に根本判定の対象にする
+    // (isFixedGeometryだけで免除すると、通常プレイ中でもStairs/Floorが
+    // 常に空中配置できてしまっていたため)。
+    if (!m_isCreateStageMode && !m_buildingManager.IsGroundOrSupportReachable(placement)) {
         return false;
     }
 
@@ -1179,9 +1270,52 @@ void GameScene::ApplyPlayerDebugParameters()
         m_playerBuildingCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
     }
     if (m_tpsCamera) {
-        m_tpsCamera->SetDistance(m_tpsCameraDistance);
         m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
         m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
+    }
+
+    UpdateCameraDistanceAndCollision();
+}
+
+// -----------------------------
+//  壁を貫通させないためのCamera Collisionと、Groundに潜り込ませないための
+//  制限を計算し、TPSCameraへ反映する。Build/ステージ作成モード中の距離
+//  ズームアウトは不要のため廃止し、Camera距離は常にm_tpsCameraDistanceを使う。
+// -----------------------------
+void GameScene::UpdateCameraDistanceAndCollision()
+{
+    if (!m_tpsCamera || !m_playerObject) {
+        return;
+    }
+
+    m_tpsCamera->SetDistance(m_tpsCameraDistance);
+
+    const Vector3 pivot = m_tpsCamera->GetPivotPosition();
+    const Vector3 pivotToCamera = m_tpsCamera->GetPivotToCameraDirection();
+
+    constexpr float kCollisionMargin = 15.0f;
+    float hitDistance = m_tpsCameraDistance;
+    bool isLimited = m_buildingManager.FindNearestWallHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance);
+
+    // マウスを大きく上に振ってPitchが上がると、Pivotから見てカメラがGround
+    // より下へ回り込み、Groundメッシュの内側に入って画面が暗転することが
+    // あった。Pivotからカメラ方向へ飛ばしたRayがGround面(kBuildingGroundY)を
+    // 割り込む手前で距離を制限し、これを防ぐ。
+    constexpr float kGroundClearance = 20.0f;
+    if (pivotToCamera.y < -0.0001f && pivot.y > kBuildingGroundY + kGroundClearance) {
+        const float groundHitDistance = (pivot.y - (kBuildingGroundY + kGroundClearance)) / -pivotToCamera.y;
+        if (!isLimited || groundHitDistance < hitDistance) {
+            hitDistance = groundHitDistance;
+        }
+        isLimited = true;
+    }
+
+    if (isLimited) {
+        m_tpsCamera->SetCollisionLimitedDistance(std::max(10.0f, hitDistance - kCollisionMargin));
+    }
+    else {
+        // 制限なし(何にも当たらないので目標距離まで自由に離れられる)。
+        m_tpsCamera->SetCollisionLimitedDistance(m_tpsCameraDistance);
     }
 }
 
@@ -1210,34 +1344,78 @@ void GameScene::TeleportPlayerToDebugPosition()
 }
 
 // -----------------------------
-//  Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を行う。
+//  Clear/GameOverの入力待ちと、ゴール到達/落下判定を行う。
 // -----------------------------
-void GameScene::UpdateGameStateSystem()
+void GameScene::UpdateGameStateSystem(uint64_t deltatime)
 {
     auto& input = CDirectInput::GetInstance();
     const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
 
     switch (m_gameState) {
-    case GameState::Title:
-        if (confirmPressed) {
-            RestartStage();
-        }
-        break;
     case GameState::Playing:
         if (IsPlayerNearGoal()) {
+            // Goalとタイマーの競合防止: Goal到達を落下判定・タイマー更新より先に
+            // 判定し、必ず先にタイマーを止めてからClearへ入る。これにより、
+            // 同じフレームでタイマーが0になっていてもGameOverへは飛ばない。
+            m_isStageTimerRunning = false;
             EnterGameState(GameState::Clear);
         }
         else if (HasPlayerFallen()) {
+            m_isStageTimerRunning = false;
             EnterGameState(GameState::GameOver);
+        }
+        else {
+            UpdateStageTimer(deltatime);
         }
         break;
     case GameState::Clear:
     case GameState::GameOver:
         if (confirmPressed) {
+            SoundManager::PlaySE(SeId::UiSelect);
             RestartStage();
         }
         break;
     }
+}
+
+// -----------------------------
+//  制限時間タイマーを更新する。0秒に達したら1回だけGameOverScene遷移を発行する。
+// -----------------------------
+void GameScene::UpdateStageTimer(uint64_t deltatime)
+{
+    if (!m_isStageTimerRunning) {
+        return;
+    }
+
+    // Loading完了直後は、Playerが実際にWASDで動き出すまでタイマーを15.0のまま
+    // 止めておく(ロード時間の揺れや、操作に慣れる間の待ち時間が制限時間を
+    // 圧迫しないようにするため)。一度動き出したら、以降はGoal/GameOverまで
+    // ずっと減少を続ける(立ち止まっても時間を止め直したりはしない)。
+    if (!m_hasPlayerStartedMoving) {
+        if (!IsPlayerProvidingMovementInput()) {
+            return;
+        }
+        m_hasPlayerStartedMoving = true;
+    }
+
+    const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+    m_stageTimeRemaining -= deltaSeconds;
+
+    if (m_stageTimeRemaining <= 0.0f) {
+        m_stageTimeRemaining = 0.0f;
+        m_isStageTimerRunning = false;
+        EnterGameState(GameState::GameOver);
+    }
+}
+
+// -----------------------------
+//  WASDのいずれかが押されているか(タイマー開始トリガー用)。
+// -----------------------------
+bool GameScene::IsPlayerProvidingMovementInput() const
+{
+    auto& input = CDirectInput::GetInstance();
+    return input.CheckKeyBuffer(DIK_W) || input.CheckKeyBuffer(DIK_A)
+        || input.CheckKeyBuffer(DIK_S) || input.CheckKeyBuffer(DIK_D);
 }
 
 // -----------------------------
@@ -1255,10 +1433,24 @@ void GameScene::EnterGameState(GameState newState)
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled);
     }
+
+    if (newState == GameState::GameOver && !m_gameOverSceneRequested) {
+        // 0秒到達/落下によるGame Over。既存SceneManager(LoadingScene経由)を
+        // 使ってGameOverSceneへ遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
+        m_gameOverSceneRequested = true;
+        LoadingScene::RequestSceneChangeWithLoading("GameOverScene");
+    }
+    else if (newState == GameState::Clear && !m_gameClearSceneRequested) {
+        // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
+        // タイマーが実際に減っていた秒数)をStageClearSceneへ引き継いでから遷移する。
+        m_gameClearSceneRequested = true;
+        StageClearScene::SetClearTimeSeconds(m_stageTimeLimitSeconds - m_stageTimeRemaining);
+        LoadingScene::RequestSceneChangeWithLoading("StageClearScene");
+    }
 }
 
 // -----------------------------
-//  Playerをスタート位置へ戻し、Playing状態を開始する。
+//  Playerをスタート位置へ戻し、Playing状態(タイマー15秒)を開始する。
 // -----------------------------
 void GameScene::RestartStage()
 {
@@ -1268,6 +1460,16 @@ void GameScene::RestartStage()
     if (m_wallPreviewObject) {
         m_wallPreviewObject->SetActive(false);
     }
+
+    // タイマーは表示上15.0(m_stageTimeLimitSeconds)にリセットするが、
+    // 実際に減り始めるのはPlayerが最初にWASDで動き出した瞬間から
+    // (UpdateStageTimer側でIsPlayerProvidingMovementInput()を見て制御する)。
+    m_stageTimeRemaining = m_stageTimeLimitSeconds;
+    m_isStageTimerRunning = true;
+    m_hasPlayerStartedMoving = false;
+    m_gameOverSceneRequested = false;
+    m_gameClearSceneRequested = false;
+
     EnterGameState(GameState::Playing);
 }
 
@@ -1319,6 +1521,46 @@ BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
         lateralRange);
 }
 
+// -----------------------------
+//  画面中央カーソル(ピッチ込みの3D方向)が指している破壊可能なピースを探す。
+//  カメラ位置からの3D Rayを使うため、上下(頭上/足元)のFloor・Stairsも
+//  Wallと同様に対象になる。
+// -----------------------------
+const BuildingPieceRecord* GameScene::FindDestructiblePieceUnderCursor() const
+{
+    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.5f);
+
+    return m_buildingManager.FindDestructiblePieceAlongRay(
+        cameraPosition,
+        aimDirection,
+        m_buildMaxDistance,
+        lateralRange);
+}
+
+// -----------------------------
+//  カーソルが指す破壊可能ピースを1つ破壊する(Xキーから呼ぶ)。
+// -----------------------------
+bool GameScene::TryDestroyPieceUnderCursor()
+{
+    const BuildingPieceRecord* target = FindDestructiblePieceUnderCursor();
+    if (!target) {
+        return false;
+    }
+
+    const BuildingType type = target->placement.type;
+    const BuildingGridCoord gridCoord = target->placement.gridCoord;
+
+    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+        return false;
+    }
+
+    RefreshWallPreview();
+    SoundManager::PlaySE(SeId::Destroy);
+    return true;
+}
+
 bool GameScene::TryBeginWallEdit()
 {
     if (!m_playerObject) {
@@ -1338,14 +1580,57 @@ bool GameScene::TryBeginWallEdit()
     m_isWallEditMode = true;
     m_isSelectingEditCells = false;
     m_editTargetWallComponent = targetRecord->component;
-    m_hoveredEditCell = -1;
     m_lastEditMessage.clear();
     if (m_tpsCamera) {
         m_tpsCamera->SetMouseLookEnabled(false);
     }
     ResetEditSelection();
+
+    // 編集開始時のカーソルは、どの壁を編集する場合も必ず3x3マスの真ん中
+    // (index 4)になるようにする。実際のマウスカーソルを対象壁の中心の
+    // 画面座標へ動かし、次フレーム以降のTryGetEditCellFromAimも自然に
+    // 真ん中を指すようにする(Fortnite等の編集開始時の挙動に合わせる)。
+    constexpr int kCenterEditCellIndex = 4;
+    m_hoveredEditCell = kCenterEditCellIndex;
+    CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
+
     RefreshEditOverlay();
     return true;
+}
+
+// -----------------------------
+//  対象壁の中心(ワールド座標)を現在のCameraで画面座標へ投影し、
+//  実際のマウスカーソルをそこへ移動させる。壁が画面外にある場合は何もしない。
+// -----------------------------
+void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement) const
+{
+    const int screenWidth = std::max(1, static_cast<int>(Application::GetWidth()));
+    const int screenHeight = std::max(1, static_cast<int>(Application::GetHeight()));
+
+    const Matrix4x4 view = CameraManager::GetViewMatrix();
+    const Matrix4x4 projection = CameraManager::GetProjectionMatrix();
+
+    const DirectX::XMVECTOR worldCenter = DirectX::XMVectorSet(
+        placement.position.x, placement.position.y, placement.position.z, 1.0f);
+    const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+        worldCenter,
+        0.0f, 0.0f,
+        static_cast<float>(screenWidth), static_cast<float>(screenHeight),
+        0.0f, 1.0f,
+        projection, view, DirectX::XMMatrixIdentity());
+
+    Vector3 screenPos{};
+    DirectX::XMStoreFloat3(&screenPos, projected);
+
+    if (screenPos.x < 0.0f || screenPos.x > static_cast<float>(screenWidth)
+        || screenPos.y < 0.0f || screenPos.y > static_cast<float>(screenHeight)) {
+        // 壁の中心が画面外(カメラの裏側等)の場合は、無理にカーソルを動かさない。
+        return;
+    }
+
+    POINT clientPoint{ static_cast<LONG>(screenPos.x), static_cast<LONG>(screenPos.y) };
+    ClientToScreen(Application::GetWindow(), &clientPoint);
+    SetCursorPos(clientPoint.x, clientPoint.y);
 }
 
 void GameScene::CancelWallEdit()
@@ -1545,6 +1830,7 @@ bool GameScene::ApplySelectedEditPattern()
 
     m_buildingManager.UpdatePiecePlacement(m_editTargetWallComponent, editedPlacement);
     m_lastEditMessage = "Edit Applied";
+    SoundManager::PlaySE(SeId::Edit);
     return true;
 }
 
@@ -1722,10 +2008,30 @@ namespace
 {
 constexpr const char* kDebugScriptFileName = "DebugScript.txt";
 constexpr const char* kDebugScreenshotDirectory = "debug_output";
+// DebugScript.txtが存在するだけで実行されないよう、環境変数による明示的な
+// 有効化を必須にする(通常のダブルクリック/Visual StudioのF5起動では絶対に
+// 有効にならない)。AIが自動検証でexeを起動する時だけこの環境変数を立てて
+// 使う。DebugScript.txtの中身を消し忘れても、依頼者の通常起動には一切影響しない。
+constexpr const char* kDebugScriptEnableEnvVar = "TPS_ENABLE_DEBUG_SCRIPT";
+
+bool IsDebugScriptEnabledByEnvironment()
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    // MSVCではgetenvがC4996(非推奨)のため、_dupenv_sを使う。
+    const errno_t err = _dupenv_s(&value, &valueLength, kDebugScriptEnableEnvVar);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
 }
 
 void GameScene::LoadDebugScriptIfPresent()
 {
+    if (!IsDebugScriptEnabledByEnvironment()) {
+        return;
+    }
+
     std::ifstream file(kDebugScriptFileName);
     if (!file) {
         return;
@@ -2174,7 +2480,7 @@ void GameScene::DrawGameUI()
         ImGui::SetWindowFontScale(1.15f);
         ImGui::Text("OBJECTIVE: Reach the GOAL ahead");
         ImGui::Text("WASD Move / Shift Dash / Space Jump");
-        ImGui::Text("B Build / LClick or Enter Place / F Edit / Backspace Undo");
+        ImGui::Text("B Build / LClick or Enter Place / F Edit / X Destroy / Backspace Undo");
         if (m_isWallEditMode) {
             ImGui::Text("EDIT MODE: ON");
         }
@@ -2183,18 +2489,16 @@ void GameScene::DrawGameUI()
         }
         ImGui::End();
 
+        DrawTimerUI();
         DrawBuildCursor();
         DrawEditPrompt();
+        DrawDestroyPrompt();
         return;
     }
 
     const char* headline = nullptr;
     const char* subline = nullptr;
     switch (m_gameState) {
-    case GameState::Title:
-        headline = "TPS BUILD ACTION";
-        subline = "Press ENTER or SPACE to Start";
-        break;
     case GameState::Clear:
         headline = "STAGE CLEAR!";
         subline = "Press ENTER or SPACE to Retry";
@@ -2213,6 +2517,54 @@ void GameScene::DrawGameUI()
     ImGui::Text("%s", headline);
     ImGui::SetWindowFontScale(1.2f);
     ImGui::Text("%s", subline);
+    ImGui::End();
+}
+
+// -----------------------------
+//  残り時間タイマーUI(画面上部中央、横約50%・縦約13%)を描画する。ゲーム本編の
+//  正式UIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
+// -----------------------------
+void GameScene::DrawTimerUI()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    constexpr ImGuiWindowFlags kOverlayFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
+
+    ImGui::SetNextWindowPos(
+        ImVec2(screenWidth * 0.5f, screenHeight * 0.13f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::Begin("##StageTimer", nullptr, kOverlayFlags);
+
+    ImFont* font = ImGui::GetFont();
+    constexpr float kLabelFontSize = 18.0f;
+    constexpr float kValueFontSize = 34.0f;
+
+    const char* label = "TIME";
+    const ImVec2 labelSize = font->CalcTextSizeA(kLabelFontSize, 10000.0f, 0.0f, label);
+
+    char valueText[16]{};
+    std::snprintf(valueText, sizeof(valueText), "%.1f", m_stageTimeRemaining);
+    const ImVec2 valueSize = font->CalcTextSizeA(kValueFontSize, 10000.0f, 0.0f, valueText);
+
+    const float blockWidth = std::max(labelSize.x, valueSize.x);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+
+    // 残り5秒以下は赤みを強くし、一目で残り時間が少ないと分かるようにする。
+    const bool isUrgent = m_stageTimeRemaining <= 5.0f;
+    const ImU32 valueColor = isUrgent ? IM_COL32(255, 90, 90, 255) : IM_COL32(255, 255, 255, 255);
+
+    drawList->AddText(font, kLabelFontSize,
+        ImVec2(origin.x + (blockWidth - labelSize.x) * 0.5f, origin.y),
+        IM_COL32(200, 205, 220, 255), label);
+    drawList->AddText(font, kValueFontSize,
+        ImVec2(origin.x + (blockWidth - valueSize.x) * 0.5f, origin.y + labelSize.y + 2.0f),
+        valueColor, valueText);
+
+    ImGui::Dummy(ImVec2(blockWidth, labelSize.y + valueSize.y + 4.0f));
     ImGui::End();
 }
 
@@ -2290,6 +2642,45 @@ void GameScene::DrawEditPrompt()
         label);
 }
 
+// -----------------------------
+//  カーソルが破壊可能なピースを指している間、Xキー案内(□にX)を画面中央に
+//  表示する。デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの
+//  両方で呼び出す。対象の探索はTryDestroyPieceUnderCursorと同じ
+//  FindDestructiblePieceUnderCursor()を使うため、この案内が出ている時は
+//  必ずXキーで実際に破壊できる。
+// -----------------------------
+void GameScene::DrawDestroyPrompt()
+{
+    if (m_isWallEditMode) {
+        // 編集中はXキーを受け付けないため、案内も出さない。
+        return;
+    }
+
+    if (!FindDestructiblePieceUnderCursor()) {
+        return;
+    }
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    // Fキー案内(編集)と重ならないよう、画面中央より少し下へ表示する。
+    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f + 24.0f);
+
+    constexpr float kBoxHalfSize = 14.0f;
+    const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);
+    const ImVec2 boxMax(center.x + kBoxHalfSize, center.y + kBoxHalfSize);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(15, 15, 15, 210), 4.0f);
+    drawList->AddRect(boxMin, boxMax, IM_COL32(255, 120, 120, 255), 4.0f, 0, 2.0f);
+
+    const char* label = "X";
+    const ImVec2 textSize = ImGui::CalcTextSize(label);
+    drawList->AddText(
+        ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
+        IM_COL32(255, 160, 160, 255),
+        label);
+}
+
 #pragma endregion
 #endif
 
@@ -2352,6 +2743,10 @@ void GameScene::DrawDebugWindow()
 #if GAME_ENABLE_DEBUG_CAMERA
     ImGui::Text("DebugFreeCamera\xE4\xBD\xBF\xE7\x94\xA8\xE4\xB8\xAD: %s", m_isDebugFreeCameraActive ? "ON" : "OFF");
 #endif
+    if (ImGui::Button("Test Loading -> GameScene")) {
+        // LoadingSceneを経由したGameScene再生成を検証する。
+        LoadingScene::RequestSceneChangeWithLoading("GameScene");
+    }
     ImGui::End();
 }
 
@@ -2633,6 +3028,29 @@ void GameScene::DrawCreateStageDebugWindow()
 
     ImGui::Separator();
 
+    // 制限時間の調整。+/-ボタンで1秒単位、ReStartボタンで即座に反映して
+    // Playing状態を最初から(タイマー含め)やり直す。
+    ImGui::Text("Time Limit: %.0f s", m_stageTimeLimitSeconds);
+    if (ImGui::Button("-##TimeLimit")) {
+        m_stageTimeLimitSeconds = std::max(1.0f, m_stageTimeLimitSeconds - 1.0f);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("+##TimeLimit")) {
+        m_stageTimeLimitSeconds = std::min(300.0f, m_stageTimeLimitSeconds + 1.0f);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("ReStart")) {
+        RestartStage();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save##TimeLimit")) {
+        // GameSceneDebugSettings.txtのTimeLimitキーへ保存し、再起動後も
+        // -/+で調整した秒数を引き継げるようにする。
+        SaveDebugSettings();
+    }
+
+    ImGui::Separator();
+
     // 厚み調整: 壁はm_wallThickness、床/階段はm_plainThicknessを共有する
     // (建築ウィンドウのWall Thicknessスライダーと同じ値を指す)。
     bool thicknessChanged = false;
@@ -2715,12 +3133,74 @@ void GameScene::DrawWallEditDebugWindow()
     ImGui::Text("Hovered Cell: %d", m_hoveredEditCell >= 0 ? m_hoveredEditCell + 1 : 0);
     const std::string selectedCellsText = BuildSelectedCellsText();
     ImGui::Text("Selected Cells: %s", selectedCellsText.c_str());
+    if (m_editTargetWallComponent) {
+        const std::array<bool, 9>& wallCells = m_editTargetWallComponent->GetWallCells();
+        std::string wallCellsText;
+        for (bool cell : wallCells) {
+            wallCellsText += cell ? '1' : '0';
+        }
+        ImGui::Text("Wall Cells: %s", wallCellsText.c_str());
+        ImGui::Text("IsSelecting: %s", m_isSelectingEditCells ? "true" : "false");
+    }
     if (!m_lastEditMessage.empty()) {
         ImGui::Text("%s", m_lastEditMessage.c_str());
     }
     if (ImGui::Button("Cancel Edit (F)")) {
         CancelWallEdit();
     }
+    ImGui::End();
+}
+
+// -----------------------------
+//  Sound(BGM/SE)の動作確認用DebugUI。Debug/Develop限定(Releaseでは
+//  GAME_ENABLE_DEBUG_UIごとコンパイル対象から外れる)。
+// -----------------------------
+void GameScene::DrawSoundDebugWindow()
+{
+    ImGui::Begin("Sound Debug");
+
+    ImGui::Text("Initialized: %s", SoundManager::IsInitialized() ? "OK" : "NG");
+    ImGui::Text("Current BGM: %s", SoundManager::HasCurrentBgm()
+        ? SoundManager::GetBgmDisplayName(SoundManager::GetCurrentBgmId())
+        : "None");
+    ImGui::Text("BGM State: %s", !SoundManager::HasCurrentBgm() ? "Stopped"
+        : (SoundManager::IsBgmPaused() ? "Paused" : "Playing"));
+
+    float masterVolume = SoundManager::GetMasterVolume();
+    if (ImGui::SliderFloat("Master Volume", &masterVolume, 0.0f, 1.0f)) {
+        SoundManager::SetMasterVolume(masterVolume);
+    }
+
+    float bgmVolume = SoundManager::GetBGMVolume();
+    if (ImGui::SliderFloat("BGM Volume", &bgmVolume, 0.0f, 1.0f)) {
+        SoundManager::SetBGMVolume(bgmVolume);
+    }
+
+    float seVolume = SoundManager::GetSEVolume();
+    if (ImGui::SliderFloat("SE Volume", &seVolume, 0.0f, 1.0f)) {
+        SoundManager::SetSEVolume(seVolume);
+    }
+
+    if (ImGui::Button("Play BGM")) {
+        SoundManager::PlayBGM(BgmId::Game, true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Stop BGM")) {
+        SoundManager::StopBGM();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Pause BGM")) {
+        SoundManager::PauseBGM();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Resume BGM")) {
+        SoundManager::ResumeBGM();
+    }
+
+    if (ImGui::Button("Play SE")) {
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+
     ImGui::End();
 }
 

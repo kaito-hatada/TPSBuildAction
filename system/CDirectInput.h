@@ -20,7 +20,8 @@ private:
 	int						m_width{};				// �}�E�X�̂w���W�ő�
 	int						m_height{};				// �}�E�X�̂x���W�ő�
 	HWND					m_hwnd{};
-	bool					m_isCursorCaptured{};	// カーソルを非表示+ウィンドウ内固定にしているか
+	bool					m_isCursorHidden{};		// カーソルを非表示にしているか
+	bool					m_isCursorConfined{};	// カーソルをウィンドウ内に固定(ClipCursor)しているか
 	CDirectInput() :m_dinput(nullptr), m_dikeyboard(nullptr), m_dimouse(nullptr) {
 	}
 public:
@@ -329,23 +330,28 @@ public:
 	}
 
 	//----------------------------------
-	// マウスカーソルの表示/非表示とウィンドウ内への拘束(ClipCursor)を切り替える。
-	// captureがtrueの間は非表示にしてクライアント領域内へ固定し、falseなら解放する。
+	// マウスカーソルの表示/非表示とウィンドウ内への拘束(ClipCursor)を、
+	// それぞれ独立に切り替える。hideは非表示化(通常プレイ中の視点操作用)、
+	// confineはウィンドウ内へのClipCursor拘束(壁編集中もマウスがゲーム外へ
+	// 出ないようにするため、非表示state非表示とは無関係に維持できる)。
 	// ShowCursorはアプリ単位ではなくシステム全体に影響する参照カウント方式のため、
 	// 状態が変化した時だけ呼び、毎フレーム無条件には呼ばない。
 	//----------------------------------
-	void UpdateCursorCapture(bool capture) {
-		if (capture != m_isCursorCaptured) {
-			m_isCursorCaptured = capture;
-			ShowCursor(capture ? FALSE : TRUE);
-			if (!capture) {
-				ClipCursor(nullptr);
-			}
+	void UpdateCursorCapture(bool hide, bool confine) {
+		if (hide != m_isCursorHidden) {
+			m_isCursorHidden = hide;
+			ShowCursor(hide ? FALSE : TRUE);
 		}
 
-		if (!m_isCursorCaptured) {
+		if (!confine) {
+			if (m_isCursorConfined) {
+				m_isCursorConfined = false;
+				ClipCursor(nullptr);
+			}
 			return;
 		}
+
+		m_isCursorConfined = true;
 
 		// ウィンドウの移動・最大化/元に戻すでクライアント領域が変わっても
 		// 追従できるよう、拘束中は毎フレーム範囲を再計算する。
@@ -361,16 +367,18 @@ public:
 
 	//----------------------------------
 	// ウィンドウがフォーカスを失った時に呼ぶ。ShowCursor(FALSE)はシステム全体の
-	// カーソル表示に影響するため、フォーカスが外れたまま非表示状態を残さないよう
-	// ここで強制的に表示状態へ戻す。
+	// カーソル表示に影響するため、フォーカスが外れたまま非表示/拘束状態を残さない
+	// よう、ここで強制的に解放する。
 	//----------------------------------
 	void ReleaseCursorCaptureForFocusLoss() {
-		if (!m_isCursorCaptured) {
-			return;
+		if (m_isCursorHidden) {
+			m_isCursorHidden = false;
+			ShowCursor(TRUE);
 		}
-		m_isCursorCaptured = false;
-		ShowCursor(TRUE);
-		ClipCursor(nullptr);
+		if (m_isCursorConfined) {
+			m_isCursorConfined = false;
+			ClipCursor(nullptr);
+		}
 	}
 };
 

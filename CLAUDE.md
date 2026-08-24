@@ -63,14 +63,40 @@
 
 `DirectInput` を使用しているため、AI による OS レベルのキー入力再現には依存しない。代わりに `DebugScript.txt`（プロジェクトルート）による Debug/Develop 限定の自動操作経路を使う。
 
-- 起動時に `DebugScript.txt` が存在する場合のみ読み込み、キー/マウス入力なしでコマンドを実行する。
+- 起動時に `DebugScript.txt` が存在し、かつ環境変数 `TPS_ENABLE_DEBUG_SCRIPT=1` が設定されている場合のみ読み込み、キー/マウス入力なしでコマンドを実行する（詳細は次項）。
 - 実装: `scene/GameScene.h` / `scene/GameScene.cpp` の `LoadDebugScriptIfPresent` / `UpdateDebugScript` / `ExecuteDebugScriptLine` 系関数。
 - 対応コマンド例: `TELEPORT` `FACE_YAW` `WAIT` `SET_BUILD_MODE` `PLACE` `BEGIN_EDIT` `SELECT_PATTERN` `APPLY_EDIT` `SCREENSHOT`
 - 見た目確認が必要な場合は、このスクリプト経由で自動操作しスクリーンショットを取得するフローを優先する（依頼者の手動操作を減らす）。
 - 既存のゲームロジック（Player操作・建築配置・座標変換・当たり判定等）を、AI検証用に別実装しない。既存 private 関数等を安全に呼び出す薄い経路を追加する形で実現する。
 - DebugScript / AI検証機能・ImGui・Screenshot検証等は、原則 Debug/Develop ビルド限定とし、Release バイナリから除外される構成を維持する。
 
-## 5. 開発・自走デバッグ運用ルール
+### 4.0.1 環境変数ゲート（依頼者の手動プレイに自動操作を混入させないための必須ルール）
+
+**背景**: `DebugScript.txt` はファイルが存在するだけで `GameScene` 起動時に無条件で自動実行される設計だったため、Claude が検証後にスクリプト内容を消し忘れると、依頼者が Title からステージセレクトを経て手動で GameScene に到達しても、その瞬間にスクリプトが自動実行されクリアまで進んでしまう事故が起きた（2026-08-24）。同様に `DebugBootScene.txt`（存在する場合、起動 Scene を上書きする AI 検証専用フック）にも同じリスクがある。
+
+これを防ぐため、両方の読み込み処理を環境変数 `TPS_ENABLE_DEBUG_SCRIPT=1` が設定されている時だけ有効になるようゲートしてある（`game.cpp` / `scene/GameScene.cpp` の `LoadDebugScriptIfPresent` 冒頭）。**この環境変数を明示的に立てない限り、`DebugScript.txt` や `DebugBootScene.txt` の中身が何であっても、通常のダブルクリック起動や Visual Studio の F5 起動には一切影響しない。**
+
+- **AI が自走検証のために起動する時**は、必ずこの環境変数を立てて起動すること（例: `TPS_ENABLE_DEBUG_SCRIPT=1 ./x64/Debug/TPSBuildAction.exe`）。立てずに起動すると `DebugScript.txt`/`DebugBootScene.txt` は無視され、Titleで止まる。
+- 依頼者が手動でビルド・実行する場合は、この環境変数を設定しない限り常に安全（無効）である。
+- `DebugBootScene.txt` は一時的な検証専用ファイルのため、検証が終わったら削除しておく（環境変数ゲートがあるため消し忘れても実害はないが、リポジトリを綺麗に保つため）。
+- `DebugScript.txt` の中身は「現時点の回帰確認スクリプト」として残してよい（環境変数を立てない限り実行されないため）。
+
+## 4.1 依頼者提供の動画の確認手段
+
+依頼者からゲーム画面の録画(mp4)が渡されることがある。Claude Code環境では動画を直接再生できないため、以下の手順を標準手段として使う(2026-08-24 に動作確認済み)。
+
+1. まず動画ファイルをそのまま画像読み込みツールで開こうとしない(バイナリのため失敗する)。
+2. ffmpeg を使う。このマシンには winget で `Gyan.FFmpeg` が導入済みで、実体は以下のパスにある(PATHには通っていないためフルパス指定が必要):
+   `C:\Users\kaito\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0-full_build\bin\ffmpeg.exe`
+   (バージョン等が変わっている場合は `Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Recurse -Filter ffmpeg.exe` で再探索する。)
+3. 動画全体を俯瞰するには、コンタクトシート(タイル画像)を作るのが最も効率的:
+   `ffmpeg -i "<動画パス>" -vf "fps=1,scale=384:-1,tile=6x4" -qscale:v 3 "<出力先>\contact_sheet.jpg" -y`
+   (動画が長い場合は `-ss <秒数>` で開始位置をずらし、tile枚数に合わせて分割する。)
+4. 気になる区間は個別フレームを高解像度で書き出して詳細確認する:
+   `ffmpeg -ss <秒> -i "<動画パス>" -frames:v 1 -qscale:v 2 "<出力先>\t<秒>.jpg" -y`
+5. 抽出した画像はスクラッチディレクトリに保存し、通常の画像読み込みツールで時系列に確認する。
+
+ffmpeg が使えない状況を除き、この手順で動画確認を諦めない。
 
 TPSBuildAction 開発・自走デバッグ共通ルール.pdf（依頼者提供）に基づく運用方針。
 
