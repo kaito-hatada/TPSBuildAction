@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -14,8 +15,10 @@
 #include "GameObject/Building/BuildingManager.h"
 #include "system/BuildConfig.h"
 #include "system/CTexture.h"
+#include "system/GameSettings.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
+#include "scene/StageSelection.h"
 
 #if GAME_ENABLE_DEBUG_UI
 #include "system/DebugUI.h"
@@ -38,11 +41,16 @@ class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
 class TPSCamera;
 class TransformDebugControlComponent;
+class StageEditorController;
 
 #pragma endregion
 
 class GameScene final : public SceneBase
 {
+    // StageEditer(SceneView/GameView 同時表示エディタ)は GameScene のサブモードとして
+    // 動作し、BuildingManager やステージ保存など内部状態へ直接触れる必要があるため friend にする。
+    friend class StageEditorController;
+
 public:
 
 // -----------------------------
@@ -63,9 +71,40 @@ public:
     enum class BuildPieceMode
     {
         EditableWall,
+        EditableFloor,
         PlainWall,
         PlainFloor,
         PlainStairs
+    };
+
+    enum class PauseUiState
+    {
+        Gameplay,
+        PauseMenu,
+        Settings
+    };
+
+    enum class SettingsTab
+    {
+        Game,
+        Audio,
+        Mouse,
+        KeyboardControls
+    };
+
+    enum class MouseSensitivityAxis
+    {
+        X,
+        Y
+    };
+
+    enum class PauseConfirmDialog
+    {
+        None,
+        Restart,
+        ReturnToTitle,
+        ResetBindings,
+        ReplaceBinding
     };
 
 #pragma endregion
@@ -80,11 +119,33 @@ public:
 #pragma endregion
 
 // -----------------------------
+//  StageEditer(エディタモード)から使う公開ヘルパ。
+// -----------------------------
+#pragma region StageEditer連携
+
+    // SceneBaseの一括描画を止めているエディタモードで、指定のRenderTarget/カメラ設定の
+    // まま所有GameObjectをまとめて描くための入口(protectedなDrawGameObjectsの薄い委譲)。
+    void DrawGameObjectsForEditor(uint64_t deltatime) { DrawGameObjects(deltatime); }
+
+    // エディタの Play / Stop。GameObject更新の凍結解除・再凍結と、Playerのspawn復帰。
+    void EnterEditorPlay();
+    void ExitEditorPlay();
+
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証用: 次フレームのRenderer::Begin()前にバックバッファ(ImGui込み)を保存する。
+    void RequestEditorScreenshot(const std::string& name) { m_pendingScreenshotName = name; }
+#endif
+
+#pragma endregion
+
+// -----------------------------
 //  デストラクタ宣言をまとめる。
 // -----------------------------
 #pragma region デストラクタ
 
-    ~GameScene() override = default;
+    // m_editor(unique_ptr<StageEditorController>)が前方宣言のため、
+    // デストラクタ本体は .cpp 側(完全型が見える場所)で定義する。
+    ~GameScene() override;
 
 #pragma endregion
 
@@ -206,12 +267,18 @@ private:
     BuildingPiecePlacement CreateWallPreviewPlacement() const;
     BuildingPiecePlacement CreateGroundWallPlacement() const;
     bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;
+    bool TryCreateAttachedWallPlacement(BuildingPiecePlacement& placement) const;
     BuildingPiecePlacement CreateFloorOrStairsPlacement(BuildingType type) const;
+    bool TryCreateAttachedFloorPlacement(BuildingPiecePlacement& placement) const;
+    BuildingPiecePlacement CreateWallPlacementAtGrid(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
+    BuildingPiecePlacement CreateFloorOrStairsPlacementAtGrid(BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
+    bool IsPlacementInPlayerForwardBuildArea(const BuildingPiecePlacement& placement) const;
 
     // -----------------------------
     //  Active Cameraから水平な建築方向を作る。
     // -----------------------------
     Vector3 CalculateCameraForward() const;
+    Vector3 CalculatePlayerFacingForward() const;
     Vector3 CalculateViewRightForWall(const BuildingPiecePlacement& placement) const;
 
     // -----------------------------
@@ -278,6 +345,10 @@ private:
 
     bool IsPlayerNearGoal() const;
     bool HasPlayerFallen() const;
+    bool IsFreeBuildStage() const;
+    bool DoesCurrentStageUseGoal() const;
+    bool DoesCurrentStageUseTimeLimit() const;
+    const char* GetCurrentStageDebugName() const;
 
     // -----------------------------
     //  制限時間タイマー(15秒)の更新。ロード中は進めず、Playerが操作可能に
@@ -287,7 +358,18 @@ private:
     void UpdateStageTimer(uint64_t deltatime);
     // WASDのいずれかが押されているか(タイマー開始トリガー用)。
     bool IsPlayerProvidingMovementInput() const;
+    void UpdatePauseUiInput();
+    void OpenPauseMenu();
+    void ResumeGameplay();
+    void OpenSettings();
+    void StepBackPauseUi();
+    void ApplyEditedSettings();
+    void CancelEditedSettings();
+    void BeginBindingWait(InputAction action);
+    void CommitPendingBinding(bool replaceExisting);
+    void ActivateBuildPieceMode(BuildPieceMode mode);
     BuildingPieceRecord* FindEditableWallUnderCursor();
+    BuildingPieceRecord* FindEditablePieceUnderCursor();
 
     // -----------------------------
     //  画面中央カーソル(ピッチ込みの3D方向)が指している破壊可能なピースを
@@ -310,6 +392,7 @@ private:
     void SelectCurrentEditCell();
     bool TryGetEditCellFromAim(int& cellIndex) const;
     bool ApplySelectedEditPattern();
+    bool ResetCurrentEditTarget();
     bool IsSelectedPattern(const std::array<bool, 9>& pattern) const;
     std::string BuildSelectedCellsText() const;
 
@@ -318,6 +401,7 @@ private:
     // -----------------------------
     bool SaveStageLayout() const;
     bool LoadStageLayout();
+    const std::string& GetActiveStageLayoutFileName() const;
 
 #pragma endregion
 
@@ -339,11 +423,26 @@ private:
     void ExecuteDebugScriptCameraPitch(std::istringstream& args);
     void ExecuteDebugScriptDestroyAt(std::istringstream& args);
     void ExecuteDebugScriptSetBuildMode(std::istringstream& args);
+    void ExecuteDebugScriptJump();
     void ExecuteDebugScriptClimb();
     void ExecuteDebugScriptCreateStageMode(std::istringstream& args);
     void ExecuteDebugScriptQuickPlace(std::istringstream& args);
+    void ExecuteDebugScriptPlaceGrid(std::istringstream& args);
+    void ExecuteDebugScriptBeginEditAt(std::istringstream& args);
     void ExecuteDebugScriptSelectPattern(std::istringstream& args);
+    void ExecuteDebugScriptAssertPieceCount(std::istringstream& args);
+    void ExecuteDebugScriptAssertFloorCells(std::istringstream& args);
+    void ExecuteDebugScriptAssertPiecePresence(std::istringstream& args, bool expectedPresent);
+    void ExecuteDebugScriptAssertFloorSupport(std::istringstream& args);
+    void ExecuteDebugScriptAssertCeiling(std::istringstream& args);
+    void ExecuteDebugScriptAssertRayHit(std::istringstream& args);
+    void ExecuteDebugScriptAssertStage(std::istringstream& args);
+    void ExecuteDebugScriptAssertTimeLimit(std::istringstream& args);
+    void ExecuteDebugScriptAssertPreview(std::istringstream& args);
+    void ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args);
+    void ApplyDebugStageOverrideIfPresent();
     void ExecuteDebugScriptWait(std::istringstream& args);
+    void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
     void CaptureDebugScreenshotIfPending();
 
@@ -425,6 +524,15 @@ private:
     //  Debug/Releaseの両方で呼び出す。
     // -----------------------------
     void DrawDestroyPrompt();
+    void DrawStageEditerRuntimeUI();
+    void StopStageEditerRuntime();
+    void DrawPauseAndSettingsUI();
+    void DrawPauseMenuUI();
+    void DrawSettingsUI();
+    void DrawMouseSettingsUI();
+    void DrawKeyboardControlsUI();
+    void DrawKeyboardBindingRow(InputAction action);
+    void DrawConfirmDialogUI();
 
 #pragma endregion
 #endif
@@ -452,6 +560,21 @@ private:
 
     // 壁・床へ拡張できるよう、配置済み建築物の管理はSceneから分ける。
     BuildingManager m_buildingManager;
+
+    // StageSelectSceneで選ばれたステージ種別。生成物・Goal・Timerをここから分岐する。
+    StageId m_currentStageId = StageId::Tutorial;
+    bool m_isStageEditerRuntime = false;
+    // SceneView/GameView 同時表示エディタモード。true の間は m_editor がUI・描画を受け持つ。
+    bool m_isStageEditorEditor = false;
+    std::unique_ptr<StageEditorController> m_editor;
+    std::string m_stageLayoutFileName = "StageLayout.txt";
+    bool m_applyToStageConfirmOpen = false;
+    bool m_applyStageLayoutSelected = true;
+    std::string m_stageEditerRuntimeMessage;
+    bool m_pendingStageEditerAutoStopForDebug = false;
+    int m_stageEditerAutoStopFrameCount = 0;
+    bool m_pendingStageEditerAutoApplyDialogForDebug = false;
+    int m_stageEditerAutoApplyDialogFrameCount = 0;
 
     // プレイ/クリア/ゲームオーバーの進行状態。GameSceneはTitleSceneから
     // StageSelectSceneを経由してのみ生成されるため、常にPlayingから始まる。
@@ -484,6 +607,19 @@ private:
     bool m_gameOverSceneRequested = false;
     // Goal到達によるStageClearScene遷移を1回だけ発行するための印(多重遷移禁止)。
     bool m_gameClearSceneRequested = false;
+    PauseUiState m_pauseUiState = PauseUiState::Gameplay;
+    SettingsTab m_settingsTab = SettingsTab::Mouse;
+    MouseSensitivityAxis m_selectedMouseSensitivityAxis = MouseSensitivityAxis::X;
+    PauseConfirmDialog m_confirmDialog = PauseConfirmDialog::None;
+    GameSettingsSnapshot m_editingSettings;
+    bool m_hasEditingSettings = false;
+    InputAction m_waitingForInputAction = InputAction::Count;
+    bool m_waitingForBindingMouseRelease = false;
+    bool m_ignoreNextMouseLeftBinding = false;
+    InputAction m_pendingBindingAction = InputAction::Count;
+    InputAction m_conflictingBindingAction = InputAction::Count;
+    InputBinding m_pendingBinding;
+    std::string m_keyConfigMessage;
 
     // 8/24用MVPでは壁だけを配置対象にする。
     BuildingPiecePlacement m_wallPreviewPlacement;
@@ -505,13 +641,14 @@ private:
     // 遊びを超えた時に目標方向へ近づく回転速度(度/秒)。
     float m_playerYawFollowTurnSpeedDegrees = 480.0f;
     float m_playerCollisionRadius = 18.0f;
-    float m_playerCollisionHeight = 120.0f;
+    float m_playerCollisionHeight = 40.0f;
     Vector3 m_playerTeleportPosition = Vector3(750.0f, 0.0f, 750.0f);
     bool m_isBuildingMode = false;
     bool m_isCreateStageMode = false;
     BuildPieceMode m_buildPieceMode = BuildPieceMode::EditableWall;
-    // Plain Floor/Stairsの厚み(縦方向のサイズ)。CreateStageウィンドウのスライダーで調整する。
-    float m_plainThickness = 20.0f;
+    // Floor/Stairsの厚み(縦方向のサイズ)。建築DebugUIのスライダーで個別調整する。
+    float m_floorThickness = 20.0f;
+    float m_stairsThickness = 20.0f;
     bool m_isBuildGridVisible = true;
     bool m_showPlayerCollision = false;
     bool m_isWallPreviewPlaceable = false;

@@ -74,6 +74,11 @@ public:
     void SetPlayerRadius(float radius);
 
     // -----------------------------
+    //  Floor/Stairsの下面判定に使うPlayerの高さを設定する。
+    // -----------------------------
+    void SetPlayerHeight(float height);
+
+    // -----------------------------
     //  接地中ならジャンプ用の上方向速度を設定する。
     // -----------------------------
     bool RequestJump(float jumpVelocity);
@@ -152,6 +157,9 @@ private:
 
     // Floor/StairsのXZ判定に使うPlayerの半径。
     float m_playerRadius = 18.0f;
+
+    // Floor/Stairsの下面判定に使うPlayerの高さ。
+    float m_playerHeight = 40.0f;
 
     // PlayerのTransform位置を足元として扱う場合は0。モデル中心を使う時はここを調整する。
     float m_footOffset = 0.0f;

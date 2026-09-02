@@ -13,7 +13,7 @@
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
 #include "system/CameraManager.h"
-#include "system/CDirectInput.h"
+#include "system/GameSettings.h"
 #include "system/Sound/SoundManager.h"
 
 #pragma endregion
@@ -182,9 +182,9 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
         return;
     }
 
-    auto& input = CDirectInput::GetInstance();
+    auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
-    m_isDashing = input.CheckKeyBuffer(DIK_LSHIFT) || input.CheckKeyBuffer(DIK_RSHIFT);
+    m_isDashing = settings.IsActionPressed(InputAction::Sprint);
 
     transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
 }
@@ -211,22 +211,22 @@ void PlayerControllerComponent::ResetFrameInputState()
 // -----------------------------
 Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 {
-    auto& input = CDirectInput::GetInstance();
+    auto& settings = GameSettings::GetInstance();
 
     const Vector3 flatForward = CalculateCameraFlatForward();
     const Vector3 right = NormalizeOrZero(Vector3(flatForward.z, 0.0f, -flatForward.x));
     Vector3 move(0.0f, 0.0f, 0.0f);
 
-    if (input.CheckKeyBuffer(DIK_W)) {
+    if (settings.IsActionPressed(InputAction::MoveForward)) {
         move += flatForward;
     }
-    if (input.CheckKeyBuffer(DIK_S)) {
+    if (settings.IsActionPressed(InputAction::MoveBackward)) {
         move -= flatForward;
     }
-    if (input.CheckKeyBuffer(DIK_D)) {
+    if (settings.IsActionPressed(InputAction::MoveRight)) {
         move += right;
     }
-    if (input.CheckKeyBuffer(DIK_A)) {
+    if (settings.IsActionPressed(InputAction::MoveLeft)) {
         move -= right;
     }
 
@@ -297,16 +297,16 @@ void PlayerControllerComponent::UpdateFacingTowardCamera(TransformComponent& tra
 // -----------------------------
 void PlayerControllerComponent::UpdateJumpInput()
 {
-    auto& input = CDirectInput::GetInstance();
+    auto& settings = GameSettings::GetInstance();
 
-    m_climbRequested = input.CheckKeyBufferTrigger(DIK_E);
+    m_climbRequested = settings.IsActionTriggered(InputAction::Climb);
     if (m_climbRequested && m_groundCollisionComponent) {
         // 空中でよじ登り条件(直近の接地面と届き先の中間より高い位置)を満たす時だけ、
         // Componentの内部判定で実際に登らせる。条件を満たさない時は何もしない。
         m_groundCollisionComponent->RequestClimb();
     }
 
-    if (!input.CheckKeyBufferTrigger(DIK_SPACE)) {
+    if (!settings.IsActionTriggered(InputAction::Jump)) {
         return;
     }
 

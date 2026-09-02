@@ -36,6 +36,7 @@ public:
 
     void SetTargetOffset(const Vector3& offset);
     void SetMouseSensitivity(float sensitivity);
+    void SetMouseSensitivity(float sensitivityX, float sensitivityY);
     void SetRequiresRightMouseButton(bool required);
     void SetMouseLookEnabled(bool enabled);
 
@@ -55,7 +56,9 @@ public:
     // -----------------------------
     float GetDistance() const { return m_distance; }
     float GetDesiredDistance() const { return m_desiredDistance; }
-    float GetMouseSensitivity() const { return m_mouseSensitivity; }
+    float GetMouseSensitivity() const { return m_mouseSensitivityX; }
+    float GetMouseSensitivityX() const { return m_mouseSensitivityX; }
+    float GetMouseSensitivityY() const { return m_mouseSensitivityY; }
     const Vector3& GetTargetOffset() const { return m_targetOffset; }
     bool IsMouseLookEnabled() const { return m_mouseLookEnabled; }
 
@@ -92,7 +95,8 @@ private:
     // 上限距離。既定値は実質無制限。
     float m_collisionLimitedDistance = 100000.0f;
 
-    float m_mouseSensitivity = 0.004f;
+    float m_mouseSensitivityX = 0.004f;
+    float m_mouseSensitivityY = 0.004f;
     bool m_requiresRightMouseButton = true;
     bool m_mouseLookEnabled = true;
     Vector3 m_targetOffset = Vector3(0.0f, 45.0f, 0.0f);

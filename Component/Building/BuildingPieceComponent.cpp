@@ -83,8 +83,14 @@ void BuildingPieceComponent::SetSize(const Vector3& size)
     m_placement.size.x = std::max(1.0f, size.x);
     m_placement.size.y = std::max(1.0f, size.y);
     m_placement.size.z = std::max(1.0f, size.z);
-    m_placement.gridSize = std::max(m_placement.size.x, m_placement.size.y);
-    m_placement.wallThickness = m_placement.size.z;
+    if (m_placement.type == BuildingType::Wall) {
+        m_placement.gridSize = std::max(m_placement.size.x, m_placement.size.y);
+        m_placement.wallThickness = m_placement.size.z;
+    }
+    else {
+        m_placement.gridSize = std::max(m_placement.size.x, m_placement.size.z);
+        m_placement.wallThickness = m_placement.size.y;
+    }
 }
 
 void BuildingPieceComponent::SetColor(const Color& color)
@@ -108,6 +114,19 @@ void BuildingPieceComponent::ResetWallCells()
         true, true, true,
         true, true, true,
         true, true, true
+    };
+}
+
+void BuildingPieceComponent::SetFloorCells(const std::array<bool, 4>& floorCells)
+{
+    m_placement.floorCells = floorCells;
+}
+
+void BuildingPieceComponent::ResetFloorCells()
+{
+    m_placement.floorCells = {
+        true, true,
+        true, true
     };
 }
 
@@ -193,12 +212,75 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         return;
     }
 
+    const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
+
+    if (m_placement.type == BuildingType::Floor) {
+        const float cellWidth = std::max(1.0f, m_placement.size.x * 0.5f);
+        const float cellDepth = std::max(1.0f, m_placement.size.z * 0.5f);
+        const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
+        const float drawHeight = std::max(1.0f, m_placement.size.y);
+        const float drawDepth = std::max(1.0f, cellDepth - 2.0f);
+
+        for (int row = 0; row < 2; ++row) {
+            for (int column = 0; column < 2; ++column) {
+                const int cellIndex = row * 2 + column;
+                if (!m_placement.floorCells[cellIndex]) {
+                    continue;
+                }
+
+                const float localX = (static_cast<float>(column) - 0.5f) * cellWidth;
+                const float localZ = (0.5f - static_cast<float>(row)) * cellDepth;
+                const Matrix4x4 cellWorld =
+                    Matrix4x4::CreateTranslation(localX, 0.0f, localZ) * ownerWorld;
+
+                m_box->SetSize(drawWidth, drawHeight, drawDepth);
+                m_box->Draw(cellWorld, m_color);
+
+                if (m_showEditOverlay) {
+                    // Floor edit uses the same center-marker language as wall edit:
+                    // cyan = selectable, gray = currently selected. Draw it on both
+                    // sides so editing remains readable from above or below.
+                    constexpr float kEditOverlaySurfaceGap = 0.5f;
+                    constexpr float kEditBorderThickness = 3.0f;
+                    constexpr float kEditMarkerScale = 0.48f;
+                    constexpr float kEditBorderHeight = 1.0f;
+                    constexpr float kEditInnerHeight = 2.0f;
+
+                    const Color drawColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                    const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScale);
+                    const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScale);
+                    const float innerWidth = std::max(1.0f, markerWidth - kEditBorderThickness * 2.0f);
+                    const float innerDepth = std::max(1.0f, markerDepth - kEditBorderThickness * 2.0f);
+
+                    const auto drawFloorMarker = [&](float sideSign) {
+                        const float surfaceY = sideSign * drawHeight * 0.5f;
+                        const float borderCenterY = surfaceY + sideSign * (kEditOverlaySurfaceGap + kEditBorderHeight * 0.5f);
+                        const float innerCenterY = surfaceY + sideSign * (kEditOverlaySurfaceGap + kEditInnerHeight * 0.5f);
+                        const Matrix4x4 borderWorld =
+                            Matrix4x4::CreateTranslation(localX, borderCenterY, localZ) * ownerWorld;
+                        const Matrix4x4 innerWorld =
+                            Matrix4x4::CreateTranslation(localX, innerCenterY, localZ) * ownerWorld;
+
+                        m_box->SetSize(markerWidth, kEditBorderHeight, markerDepth);
+                        m_box->Draw(borderWorld, m_editBorderColor);
+
+                        m_box->SetSize(innerWidth, kEditInnerHeight, innerDepth);
+                        m_box->Draw(innerWorld, drawColor);
+                    };
+
+                    drawFloorMarker(1.0f);
+                    drawFloorMarker(-1.0f);
+                }
+            }
+        }
+        return;
+    }
+
     const float cellWidth = std::max(1.0f, m_placement.size.x / 3.0f);
     const float cellHeight = std::max(1.0f, m_placement.size.y / 3.0f);
     const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
     const float drawHeight = std::max(1.0f, cellHeight - 2.0f);
     const float drawDepth = std::max(1.0f, m_placement.size.z);
-    const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
 
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
@@ -244,4 +326,3 @@ void BuildingPieceComponent::OnShutdown()
 {
     m_box.reset();
 }
-

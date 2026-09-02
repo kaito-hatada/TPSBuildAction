@@ -40,6 +40,10 @@ protected:
 
     void UpdateGameObjects(uint64_t deltatime);
     void DrawGameObjects(uint64_t deltatime);
+    void SetGameObjectUpdateEnabled(bool enabled) { m_gameObjectUpdateEnabled = enabled; }
+    // StageEditerのように、Scene側が独自のカメラ/RenderTargetでGameObjectを
+    // 描き分けたいフレームでは、SceneBaseの自動一括描画を止められるようにする。
+    void SetGameObjectDrawEnabled(bool enabled) { m_gameObjectDrawEnabled = enabled; }
 
     std::size_t GetGameObjectCount() const { return m_gameObjects.size(); }
 
@@ -53,6 +57,13 @@ private:
 
     // Sceneが所有するGameObject群。所有権はSceneBaseに集約する。
     std::vector<std::unique_ptr<GameObject>> m_gameObjects;
+
+    // Pauseメニューなど、Scene固有UIだけ動かしたいフレームでGameObject更新を止める。
+    bool m_gameObjectUpdateEnabled = true;
+
+    // StageEditerがSceneView/GameViewへ自前で描画するフレームで、SceneBaseの
+    // 一括描画(バックバッファへのフルスクリーン描画)を止めるための印。
+    bool m_gameObjectDrawEnabled = true;
 
     // GameObject名が重複しても内部識別できるよう、生成順に一意IDを発行する。
     uint64_t m_nextGameObjectId = 1;

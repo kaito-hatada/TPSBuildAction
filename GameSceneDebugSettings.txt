@@ -5,6 +5,8 @@ PlayerMoveSpeed 180
 PlayerSprintSpeed 324
 PlayerJumpPower 420
 PlayerGravity 980
+PlayerYawFollowDeadzoneDegrees 45
+PlayerYawFollowTurnSpeedDegrees 480
 PlayerCollisionRadius 18
 PlayerCollisionHeight 40
 PlayerCollisionVisible 0
@@ -12,6 +14,9 @@ BuildGridVisible 1
 GridSize 90
 WallThickness 1
 PlainThickness 2
+FloorThickness 2
+StairsThickness 2
 BuildDistance 160
 BuildMaxDistance 240
 EditDistance 150
+TimeLimit 15

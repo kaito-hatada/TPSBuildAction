@@ -53,6 +53,7 @@ public:
 
     bool CanPlace(const BuildingPiecePlacement& placement) const;
     bool ResolvePlayerCollision(Vector3& position, float radius, float height) const;
+    bool ResolvePlayerCeilingCollision(Vector3& position, const Vector3& previousPosition, float radius, float height) const;
     // ignoreUnassistedStepGateがfalseの間、lastGroundedYから見て一定量を超える
     // 上昇が必要なPlain Floor(平らな床)は候補から除外する(ジャンプだけで
     // 壁1マス分上の床へ届かないようにするための制限。Stairsはこの制限の対象外)。
@@ -65,6 +66,18 @@ public:
         float lastGroundedY,
         bool ignoreUnassistedStepGate,
         float& outTopY) const;
+    bool TryGetFloorSupportTopYAlongMovement(
+        const Vector3& previousPosition,
+        const Vector3& position,
+        float radius,
+        float lastGroundedY,
+        bool ignoreUnassistedStepGate,
+        float& outTopY) const;
+    bool TryGetNearestCeilingBottomY(
+        const Vector3& position,
+        float radius,
+        float minBottomY,
+        float& outBottomY) const;
     BuildingPieceRecord* FindRecordByComponent(BuildingPieceComponent* component);
     const BuildingPieceRecord* FindWallAtGrid(const BuildingGridCoord& gridCoord) const;
     const BuildingPieceRecord* FindHighestWallAtColumn(int gridX, int gridZ, int yawQuarterTurns) const;
@@ -78,6 +91,17 @@ public:
         const Vector3& forward,
         float editDistance,
         float maxLateralDistance);
+    BuildingPieceRecord* FindEditablePieceAlongRay(
+        const Vector3& origin,
+        const Vector3& direction,
+        float maxDistance);
+
+    // StageEditer用: isEditable / isFixedGeometry を問わず、ray に当たる最も手前の
+    // ピースを返す(ステージ形状ピースの選択に使う)。破棄予約済みだけ除外する。
+    BuildingPieceRecord* FindPieceAlongRay(
+        const Vector3& origin,
+        const Vector3& direction,
+        float maxDistance);
 
     // 任意ピース破壊用: originから3D方向directionへ向けたカーソル基準で、
     // 最も手前の破壊可能ピースを1つ探す。Wall/Floor/Stairsを問わず対象にし、
@@ -89,15 +113,15 @@ public:
         float maxLateralDistance) const;
 
     // TPSCameraの衝突判定用: origin(Camera Pivot)からdirection方向へ
-    // maxDistanceまでの間で最も近いWallとの交差距離を求める。
-    // Wallのyawは90度単位のみのため、ワールド軸並行AABBとして扱える。
-    bool FindNearestWallHitDistance(
+    // maxDistanceまでの間で最も近いWall/Floor/Stairsとの交差距離を求める。
+    bool FindNearestPieceHitDistance(
         const Vector3& origin,
         const Vector3& direction,
         float maxDistance,
         float& outDistance) const;
 
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
+    const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;
 
 #pragma endregion
 
@@ -131,6 +155,7 @@ public:
 #pragma region 値取得
 
     std::size_t GetPlacedCount() const { return m_pieces.size(); }
+    std::size_t GetPlayerPlacedCount() const;
     const std::vector<BuildingPieceRecord>& GetPieces() const { return m_pieces; }
     std::vector<BuildingPieceRecord>& GetMutablePieces() { return m_pieces; }
 
@@ -152,10 +177,14 @@ private:
     };
 
     static CollisionRect MakeCollisionRect(const BuildingPiecePlacement& placement, int cellIndex = -1);
+    static CollisionRect MakeFloorCellCollisionRect(const BuildingPiecePlacement& placement, int cellIndex);
+    static std::vector<CollisionRect> MakeActiveCollisionRects(const BuildingPiecePlacement& placement);
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
+    static bool TryGetRayHitDistance(const CollisionRect& rect, const Vector3& origin, const Vector3& direction, float maxDistance, float& outDistance);
     // 根本判定用: 2つの建築のバウンディングがほぼ接している(=隣接している)かを見る。
     // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
     static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);
+    static bool AnyBoundsAdjacent(const std::vector<CollisionRect>& left, const std::vector<CollisionRect>& right);
     static Vector3 GetWallRight(int yawQuarterTurns);
     static Vector3 GetWallForward(int yawQuarterTurns);
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);

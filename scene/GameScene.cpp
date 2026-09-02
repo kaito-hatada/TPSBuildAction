@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -25,16 +26,20 @@
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
+#include "GameObject/Building/BuildingPlacementResolver.h"
 #include "GameObject/Building/BuildingTypes.h"
 #include "GameObject/Core/GameObject.h"
 #include "GameObject/Player/PlayerFactory.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
+#include "system/GameSettings.h"
+#include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/utility.h"
 #include "scene/LoadingScene.h"
 #include "scene/StageClearScene.h"
+#include "scene/StageEditorController.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
 #include "system/DebugFreeCamera.h"
@@ -67,6 +72,7 @@ namespace
 // (カメラを動かすと地面がチカチカする不具合)を避けるための値。
 const Vector3 kGroundInitialPosition(0.0f, -5.0f, 0.0f);
 const Vector3 kGroundInitialSize(1200.0f, 4.0f, 1200.0f);
+const Vector3 kFreeBuildGroundSize(3600.0f, 4.0f, 3600.0f);
 const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;
@@ -84,8 +90,29 @@ constexpr float kMaximumGridSize = 600.0f;
 constexpr std::size_t kMaxWallCount = 64;
 constexpr const char* kDebugSettingsFileName = "GameSceneDebugSettings.txt";
 constexpr const char* kPlayerPrsSettingsFileName = "PlayerPRSSettings.txt";
+constexpr const char* kStageEditerAutoStopEnvVar = "TPS_STAGE_EDITER_AUTO_STOP";
+constexpr const char* kStageEditerAutoApplyDialogEnvVar = "TPS_STAGE_EDITER_AUTO_OPEN_APPLY";
+
+constexpr const char* kUiKeyChangeCanceled = "\xE3\x82\xAD\xE3\x83\xBC\xE5\xA4\x89\xE6\x9B\xB4\xE3\x82\x92\xE3\x82\xAD\xE3\x83\xA3\xE3\x83\xB3\xE3\x82\xBB\xE3\x83\xAB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiSettingsApplied = "\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x8F\x8D\xE6\x98\xA0\xE3\x81\x97\xE3\x81\xA6\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiPressKeyForBinding = "\x20\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x8B\xE3\x82\xAD\xE3\x83\xBC\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82";
+constexpr const char* kUiKeyAlreadyAssigned = "\xE3\x81\x9D\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\xAF\xE3\x81\x99\xE3\x81\xA7\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x89\xE3\x82\x8C\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiNoSettingsInTab = "\xE3\x81\x93\xE3\x81\xAE\xE3\x82\xBF\xE3\x83\x96\xE3\x81\xAB\xE3\x81\xAF\xE7\x8F\xBE\xE5\x9C\xA8\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x82\x8B\xE9\xA0\x85\xE7\x9B\xAE\xE3\x81\x8C\xE3\x81\x82\xE3\x82\x8A\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93\xE3\x80\x82";
+constexpr const char* kUiMouseSensitivityHelp = "\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9\xE8\xA6\x96\xE7\x82\xB9\xE6\x84\x9F\xE5\xBA\xA6\xE3\x82\x92\x30\x25\xE3\x81\x8B\xE3\x82\x89\x31\x30\x30\x25\xE3\x81\xAE\xE7\xAF\x84\xE5\x9B\xB2\xE3\x81\xA7\xE8\xAA\xBF\xE6\x95\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82\xE3\x82\xB9\xE3\x83\xA9\xE3\x82\xA4\xE3\x83\x80\xE3\x83\xBC\xE3\x82\x92\xE9\x81\xB8\xE6\x8A\x9E\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8B\xE3\x82\x89\xE5\xB7\xA6\xE7\x9F\xA2\xE5\x8D\xB0\x2F\xE5\x8F\xB3\xE7\x9F\xA2\xE5\x8D\xB0\xE3\x82\xAD\xE3\x83\xBC\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x99\xE3\x81\xA8\xE3\x80\x81\x31\x25\xE3\x81\x9A\xE3\x81\xA4\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiWaitingForKey = "\xE3\x82\xAD\xE3\x83\xBC\xE5\x85\xA5\xE5\x8A\x9B\xE5\xBE\x85\xE3\x81\xA1";
+constexpr const char* kUiWaitingForKeyEllipsis = "\xE3\x82\xAD\xE3\x83\xBC\xE5\x85\xA5\xE5\x8A\x9B\xE5\xBE\x85\xE3\x81\xA1\x2E\x2E\x2E";
+constexpr const char* kUiEscCancelsKeyChange = "\x45\x53\x43\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x99\xE3\x81\xA8\xE7\x8F\xBE\xE5\x9C\xA8\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE5\xA4\x89\xE6\x9B\xB4\xE3\x82\x92\xE3\x82\xAD\xE3\x83\xA3\xE3\x83\xB3\xE3\x82\xBB\xE3\x83\xAB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiKeyboardHelp = "\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\x97\xE3\x81\x9F\xE3\x81\x84\xE3\x82\xAD\xE3\x83\xBC\xE6\x9E\xA0\xE3\x82\x92\xE5\xB7\xA6\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF\xE3\x81\xA7\xE9\x81\xB8\xE6\x8A\x9E\xE3\x81\x97\xE3\x80\x81\xE3\x81\x9D\xE3\x81\xAE\xE5\xBE\x8C\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x81\x9F\xE3\x81\x84\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\xBE\xE3\x81\x9F\xE3\x81\xAF\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9\xE3\x83\x9C\xE3\x82\xBF\xE3\x83\xB3\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82\x4D\x6F\x75\x73\x65\x20\x34\x20\x2F\x20\x4D\x6F\x75\x73\x65\x20\x35\xE3\x81\xAB\xE3\x82\x82\xE5\xAF\xBE\xE5\xBF\x9C\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiBindingCleared = "\x20\xE3\x81\xAE\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x92\xE8\xA7\xA3\xE9\x99\xA4\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiRestartConfirm = "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE3\x82\x92\xE6\x9C\x80\xE5\x88\x9D\xE3\x81\x8B\xE3\x82\x89\xE3\x82\x84\xE3\x82\x8A\xE7\x9B\xB4\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiReturnToTitleConfirm = "\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\x88\xE3\x83\xAB\xE3\x81\xB8\xE6\x88\xBB\xE3\x82\x8A\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiResetBindingsConfirm = "\xE3\x81\x99\xE3\x81\xB9\xE3\x81\xA6\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x88\x9D\xE6\x9C\x9F\xE7\x8A\xB6\xE6\x85\x8B\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiBindingsReset = "\xE3\x82\xAD\xE3\x83\xBC\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x88\x9D\xE6\x9C\x9F\xE7\x8A\xB6\xE6\x85\x8B\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\x99\xE3\x82\x8B\xE3\x81\xAB\xE3\x81\xAF\x41\x50\x50\x4C\x59\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82";
+constexpr const char* kUiBindingConflictTitle = "\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\x8C\xE9\x87\x8D\xE8\xA4\x87\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99";
+constexpr const char* kUiBindingConflictFormat = "\x25\x73\x20\xE3\x81\xAF\xE3\x81\x99\xE3\x81\xA7\xE3\x81\xAB\x20\x25\x73\x20\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x89\xE3\x82\x8C\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
 
 const Color kWallPlacedColor(0.55f, 0.30f, 0.12f, 1.0f);
+const Color kFloorPlacedColor(0.34f, 0.55f, 0.72f, 1.0f);
 const Color kWallPreviewValidColor(0.10f, 0.80f, 0.45f, 0.55f);
 const Color kWallPreviewInvalidColor(0.90f, 0.18f, 0.12f, 0.55f);
 
@@ -95,9 +122,13 @@ const Color kPlainWallColor(0.55f, 0.55f, 0.58f, 1.0f);
 const Color kPlainFloorColor(0.45f, 0.40f, 0.32f, 1.0f);
 const Color kPlainStairsColor(0.70f, 0.55f, 0.20f, 1.0f);
 
-// Plain Floor/Stairsの厚みの調整範囲。実際の値はm_plainThickness(CreateStageウィンドウ)。
-constexpr float kMinimumPlainThickness = 2.0f;
-constexpr float kMaximumPlainThickness = 80.0f;
+// Wall/Floor/Stairsの厚み調整範囲。
+constexpr float kMinimumPieceThickness = 1.0f;
+constexpr float kMinimumFloorThickness = 2.0f;
+constexpr float kMaximumPieceThickness = 80.0f;
+constexpr float kPlacementRearRejectGridScale = 0.15f;
+constexpr float kPlacementWideSideForwardGridScale = 0.35f;
+constexpr float kPlacementWideSideGridScale = 1.35f;
 
 // ステージ上のスタート/ゴール目印は薄い板として表示する。
 constexpr float kStageMarkerSize = 48.0f;
@@ -133,6 +164,24 @@ Vector3 RightFromForward(const Vector3& forward)
     return Vector3(forward.z, 0.0f, -forward.x);
 }
 
+bool IsAltCursorReleaseHeld()
+{
+    auto& input = CDirectInput::GetInstance();
+    return input.CheckKeyBuffer(DIK_LMENU)
+        || input.CheckKeyBuffer(DIK_RMENU)
+        || (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+}
+
+bool IsEnvironmentFlagEnabled(const char* name)
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, name);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
+
 float DegreesToRadians(float degrees)
 {
     return degrees * PI / 180.0f;
@@ -148,12 +197,35 @@ float RadiansToDegrees(float radians)
 #pragma endregion
 
 // -----------------------------
+//  デストラクタ。m_editor(StageEditorController)の完全型がここで見える。
+// -----------------------------
+GameScene::~GameScene() = default;
+
+// -----------------------------
 //  本編用Sceneの初期化入口。
 // -----------------------------
 void GameScene::OnInit()
 {
+    m_currentStageId = StageSelection::GetSelectedStageId();
+    m_isStageEditerRuntime = StageSelection::IsStageEditerRuntime();
+    m_isStageEditorEditor = StageSelection::IsStageEditorEditor();
+    m_stageLayoutFileName = m_isStageEditerRuntime && !StageSelection::GetRuntimeStageLayoutFileName().empty()
+        ? StageSelection::GetRuntimeStageLayoutFileName()
+        : kStageLayoutFileName;
+    m_applyToStageConfirmOpen = false;
+    m_applyStageLayoutSelected = true;
+    m_stageEditerRuntimeMessage.clear();
+    m_pendingStageEditerAutoStopForDebug = m_isStageEditerRuntime && IsEnvironmentFlagEnabled(kStageEditerAutoStopEnvVar);
+    m_stageEditerAutoStopFrameCount = 0;
+    m_pendingStageEditerAutoApplyDialogForDebug = m_isStageEditerRuntime && IsEnvironmentFlagEnabled(kStageEditerAutoApplyDialogEnvVar);
+    m_stageEditerAutoApplyDialogFrameCount = 0;
+    GameSettings::GetInstance().Load();
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
+
+#if GAME_ENABLE_DEBUG_UI
+    ApplyDebugStageOverrideIfPresent();
+#endif
 
     // 本番用Sceneに必要な最小リソースを準備する。
     CreateGroundObject();
@@ -183,18 +255,37 @@ void GameScene::OnInit()
 
 #if GAME_ENABLE_DEBUG_UI
     // 本番Sceneの状態確認だけを行うDebugUIを登録する。
-    m_debugCallbackId = DebugUI::RedistDebugFunction([this]() {
-        DrawDebugWindow();
-        DrawPlayerInformationWindow();
-        DrawBuildingDebugWindow();
-        DrawCreateStageDebugWindow();
-        DrawWallEditDebugWindow();
-        DrawSoundDebugWindow();
-        });
+    // StageEditerエディタモードでは、これらの大量のDebugウィンドウがエディタUIと
+    // 重なって邪魔になるため登録しない(必要な情報はエディタのConsole/Inspectorで見る)。
+    if (!m_isStageEditorEditor) {
+        m_debugCallbackId = DebugUI::RedistDebugFunction([this]() {
+            DrawDebugWindow();
+            DrawPlayerInformationWindow();
+            DrawBuildingDebugWindow();
+            DrawCreateStageDebugWindow();
+            DrawWallEditDebugWindow();
+            DrawSoundDebugWindow();
+            });
+    }
 
     // AIが手動操作なしで検証できるよう、DebugScript.txtがあれば読み込んでおく。
     LoadDebugScriptIfPresent();
 #endif
+
+    // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、
+    //  - SceneBaseの一括描画(バックバッファへのフルスクリーン描画)を止め、
+    //    m_editor が SceneView / GameView の2つのRenderTargetへ描き分ける。
+    //  - 起動直後は Play していない状態(GameObject更新を凍結)から始める。
+    if (m_isStageEditorEditor) {
+        m_editor = std::make_unique<StageEditorController>(*this);
+        SetGameObjectDrawEnabled(false);
+        SetGameObjectUpdateEnabled(false);
+        // ライブ建築用の縦グリッド表示はエディタのSceneViewでは邪魔なので隠す。
+        m_isBuildGridVisible = false;
+        if (m_buildGridRenderComponent) {
+            m_buildGridRenderComponent->SetVisible(false);
+        }
+    }
 }
 
 // -----------------------------
@@ -261,10 +352,19 @@ bool GameScene::LoadDebugSettings()
             m_buildGridSpacing = SnapGridSizeToMultipleOfThree(value);
         }
         else if (key == "WallThickness") {
-            m_wallThickness = std::clamp(value, 1.0f, 80.0f);
+            m_wallThickness = std::clamp(value, kMinimumPieceThickness, kMaximumPieceThickness);
+        }
+        else if (key == "FloorThickness") {
+            m_floorThickness = std::clamp(value, kMinimumFloorThickness, kMaximumPieceThickness);
+        }
+        else if (key == "StairsThickness") {
+            m_stairsThickness = std::clamp(value, kMinimumFloorThickness, kMaximumPieceThickness);
         }
         else if (key == "PlainThickness") {
-            m_plainThickness = std::clamp(value, kMinimumPlainThickness, kMaximumPlainThickness);
+            // 旧設定との互換。個別キーが後ろにあればそちらで上書きされる。
+            const float thickness = std::clamp(value, kMinimumFloorThickness, kMaximumPieceThickness);
+            m_floorThickness = thickness;
+            m_stairsThickness = thickness;
         }
         else if (key == "BuildDistance") {
             m_buildDistance = std::clamp(value, 40.0f, 900.0f);
@@ -285,7 +385,7 @@ bool GameScene::LoadDebugSettings()
             m_buildGridSpacing = SnapGridSizeToMultipleOfThree(value);
         }
         else if (key == "WallSizeZ") {
-            m_wallThickness = std::clamp(value, 1.0f, 80.0f);
+            m_wallThickness = std::clamp(value, kMinimumPieceThickness, kMaximumPieceThickness);
         }
     }
 
@@ -318,7 +418,9 @@ bool GameScene::SaveDebugSettings() const
     file << "BuildGridVisible " << (m_isBuildGridVisible ? 1 : 0) << '\n';
     file << "GridSize " << m_buildGridSpacing << '\n';
     file << "WallThickness " << m_wallThickness << '\n';
-    file << "PlainThickness " << m_plainThickness << '\n';
+    file << "PlainThickness " << m_floorThickness << '\n';
+    file << "FloorThickness " << m_floorThickness << '\n';
+    file << "StairsThickness " << m_stairsThickness << '\n';
     file << "BuildDistance " << m_buildDistance << '\n';
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
@@ -331,8 +433,10 @@ void GameScene::ApplyDebugSettings()
     NormalizeBuildingGridSettings();
 
     if (m_tpsCamera) {
+        auto& settings = GameSettings::GetInstance();
+        m_tpsMouseSensitivity = (settings.GetMouseSensitivityXScale() + settings.GetMouseSensitivityYScale()) * 0.5f;
         m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
-        m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
+        m_tpsCamera->SetMouseSensitivity(settings.GetMouseSensitivityXScale(), settings.GetMouseSensitivityYScale());
     }
     ApplyPlayerDebugParameters();
     if (m_buildGridRenderComponent) {
@@ -372,7 +476,7 @@ void GameScene::CreateGroundObject()
         return;
     }
 
-    m_groundRenderComponent->SetSize(kGroundInitialSize);
+    m_groundRenderComponent->SetSize(IsFreeBuildStage() ? kFreeBuildGroundSize : kGroundInitialSize);
     m_groundRenderComponent->SetColor(kGroundInitialColor);
 }
 
@@ -472,6 +576,7 @@ void GameScene::CreateBuildingObjects()
         if (m_playerGroundCollisionComponent) {
             m_playerGroundCollisionComponent->SetBuildingManager(&m_buildingManager);
             m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+            m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
         }
     }
 }
@@ -481,6 +586,12 @@ void GameScene::CreateBuildingObjects()
 // -----------------------------
 void GameScene::CreateStageObjects()
 {
+    if (IsFreeBuildStage()) {
+        // 建築・編集検証用ステージは「地面だけ」にするため、
+        // Start/Goal目印、StageLayout、仕様確認用の固定編集壁を生成しない。
+        return;
+    }
+
     // Startの目印。
     m_startMarkerObject = CreateGameObject("StartMarker");
     if (m_startMarkerObject) {
@@ -576,6 +687,29 @@ void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTu
 // -----------------------------
 void GameScene::OnUpdate(uint64_t deltatime)
 {
+    // StageEditer(SceneView/GameView 同時表示エディタ)モードの分岐。
+    //  - 常に m_editor->Update() を回す(Play中でも SceneView 編集・カメラ操作を止めない)。
+    //  - Play していない間は GameObject 更新を凍結し、ゲーム進行(タイマー/ゴール判定/建築入力)へ
+    //    落とさずここで抜ける。Play 中は通常の更新経路へそのまま進む。
+    if (m_isStageEditorEditor && m_editor) {
+#if GAME_ENABLE_DEBUG_UI
+        // エディタUIの自走スクリーンショット確認用。前フレームの描画結果(ImGui込み)を
+        // Renderer::Begin()のクリア前に撮るため、ここで処理する。
+        CaptureDebugScreenshotIfPending();
+#endif
+        m_editor->Update(deltatime);
+        GameSettings::GetInstance().SetInputSuppressed(m_editor->IsGameInputSuppressed());
+        if (!m_editor->IsPlaying()) {
+            SetGameObjectUpdateEnabled(false);
+            CameraManager::Update(deltatime);
+            UpdateCursorCaptureState();
+            return;
+        }
+    }
+
+    UpdatePauseUiInput();
+    SetGameObjectUpdateEnabled(m_pauseUiState == PauseUiState::Gameplay);
+
 #if GAME_ENABLE_DEBUG_UI
     // 直前フレームでSCREENSHOTが予約されていれば、今フレームのRenderer::Begin()が
     // バックバッファをクリアする前(=前フレームの描画結果がまだ残っている状態)で撮影する。
@@ -593,8 +727,34 @@ void GameScene::OnUpdate(uint64_t deltatime)
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("GameDebugFreeCamera");
 #endif
 
+    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || m_isStageEditorEditor;
     if (m_tpsCamera) {
-        m_tpsCamera->SetMouseLookEnabled(!m_isWallEditMode);
+        // エディタモードでは GameView パネルにフォーカスがある時だけカメラ操作を許可する。
+        const bool editorAllowsMouseLook = !m_isStageEditorEditor || (m_editor && m_editor->IsGameViewFocused());
+        m_tpsCamera->SetMouseLookEnabled(
+            m_pauseUiState == PauseUiState::Gameplay && !m_isWallEditMode && !altCursorReleaseHeld && editorAllowsMouseLook);
+    }
+
+    if (m_pauseUiState != PauseUiState::Gameplay) {
+        UpdateCursorCaptureState();
+        return;
+    }
+
+    if (m_pendingStageEditerAutoStopForDebug) {
+        ++m_stageEditerAutoStopFrameCount;
+        if (m_stageEditerAutoStopFrameCount >= 90) {
+            m_pendingStageEditerAutoStopForDebug = false;
+            StopStageEditerRuntime();
+            return;
+        }
+    }
+
+    if (m_pendingStageEditerAutoApplyDialogForDebug) {
+        ++m_stageEditerAutoApplyDialogFrameCount;
+        if (m_stageEditerAutoApplyDialogFrameCount >= 90) {
+            m_pendingStageEditerAutoApplyDialogForDebug = false;
+            m_applyToStageConfirmOpen = true;
+        }
     }
 
     // Active Cameraだけを更新する。TPSCameraはPlayerのTransformを追従する。
@@ -625,7 +785,7 @@ void GameScene::OnUpdate(uint64_t deltatime)
 // -----------------------------
 void GameScene::UpdateBuildingSystem()
 {
-    auto& input = CDirectInput::GetInstance();
+    auto& settings = GameSettings::GetInstance();
 
     ApplyDebugSettings();
 
@@ -637,7 +797,7 @@ void GameScene::UpdateBuildingSystem()
         return;
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_F)) {
+    if (settings.IsActionTriggered(InputAction::Edit)) {
         if (m_isWallEditMode) {
             CancelWallEdit();
         }
@@ -654,20 +814,26 @@ void GameScene::UpdateBuildingSystem()
         return;
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_B)) {
+    if (settings.IsActionTriggered(InputAction::BuildWall)) {
         m_isBuildingMode = !m_isBuildingMode;
         // 通常のBuild ModeとCreateStage Modeを同時に有効化しない。
         ResetToEditableWallIfLeavingCreateStageMode();
+        m_buildPieceMode = BuildPieceMode::EditableWall;
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_C)) {
-        SetCreateStageMode(!m_isCreateStageMode);
+    if (settings.IsActionTriggered(InputAction::BuildFloor)) {
+        ActivateBuildPieceMode(BuildPieceMode::EditableFloor);
+    }
+
+    if (settings.IsActionTriggered(InputAction::BuildStair)) {
+        ActivateBuildPieceMode(BuildPieceMode::PlainStairs);
     }
 
     RefreshWallPreview();
 
     if (m_isCreateStageMode) {
         // CreateStage Mode中は1/2/3キーでPlain Wall/Floor/Stairsを即座に配置する。
+        auto& input = CDirectInput::GetInstance();
         if (input.CheckKeyBufferTrigger(DIK_1)) {
             QuickPlaceStagePiece(BuildPieceMode::PlainWall);
         }
@@ -680,24 +846,36 @@ void GameScene::UpdateBuildingSystem()
     }
 
     if (m_isBuildingMode
-        && (input.GetMouseLButtonTrigger() || input.CheckKeyBufferTrigger(DIK_RETURN))) {
+        && (settings.IsActionTriggered(InputAction::ConfirmEdit) || CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN))) {
         TryPlacePreviewWall();
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_BACK)) {
+    if (settings.IsActionTriggered(InputAction::UndoBuild)) {
         DeleteLastWall();
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_X)) {
+    if (settings.IsActionTriggered(InputAction::Destroy)) {
         TryDestroyPieceUnderCursor();
     }
 }
 
 void GameScene::UpdateWallEditSystem()
 {
+    auto& settings = GameSettings::GetInstance();
     auto& input = CDirectInput::GetInstance();
 
-    if (input.GetMouseLButtonCheck()) {
+    if (settings.IsActionTriggered(InputAction::ResetEdit)) {
+        if (ResetCurrentEditTarget()) {
+            CancelWallEdit();
+        }
+        return;
+    }
+
+    const bool selectingEditCell =
+        settings.IsActionPressed(InputAction::ConfirmEdit)
+        || input.GetMouseLButtonCheck();
+
+    if (selectingEditCell) {
         m_isSelectingEditCells = true;
         SelectCurrentEditCell();
         RefreshEditOverlay();
@@ -730,8 +908,8 @@ void GameScene::UpdateCursorCaptureState()
 {
     auto& input = CDirectInput::GetInstance();
 
-    const bool altHeld = input.CheckKeyBuffer(DIK_LMENU) || input.CheckKeyBuffer(DIK_RMENU);
-    const bool isPlaying = (m_gameState == GameState::Playing);
+    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
+    const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
     const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
     const bool shouldConfine = isPlaying && !altHeld;
 
@@ -768,6 +946,7 @@ void GameScene::RefreshWallPreview()
 BuildingPiecePlacement GameScene::CreatePreviewPlacement() const
 {
     switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
     case BuildPieceMode::PlainFloor:
         return CreateFloorOrStairsPlacement(BuildingType::Floor);
     case BuildPieceMode::PlainStairs:
@@ -785,7 +964,7 @@ BuildingPiecePlacement GameScene::CreatePreviewPlacement() const
 BuildingPiecePlacement GameScene::CreateWallPreviewPlacement() const
 {
     BuildingPiecePlacement placement;
-    if (!TryCreateStackedWallPlacement(placement)) {
+    if (!TryCreateAttachedWallPlacement(placement) && !TryCreateStackedWallPlacement(placement)) {
         placement = CreateGroundWallPlacement();
     }
 
@@ -800,17 +979,13 @@ BuildingPiecePlacement GameScene::CreateWallPreviewPlacement() const
 // -----------------------------
 BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type) const
 {
-    BuildingPiecePlacement placement;
-    placement.type = type;
-    placement.yawQuarterTurns = 0;
-    placement.isEditable = false;
-    placement.isFixedGeometry = true;
-
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
-    const float thickness = m_plainThickness;
-    placement.size = Vector3(gridSize, thickness, gridSize);
-    placement.gridSize = gridSize;
-    placement.wallThickness = thickness;
+    if (type == BuildingType::Floor) {
+        BuildingPiecePlacement attachedPlacement;
+        if (TryCreateAttachedFloorPlacement(attachedPlacement)) {
+            return attachedPlacement;
+        }
+    }
 
     Vector3 basePosition(0.0f, 0.0f, 0.0f);
     float standingY = 0.0f;
@@ -842,33 +1017,14 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
     const float layerY = std::round(standingY / gridSize) * gridSize
         + static_cast<float>(verticalLayerOffset) * gridSize;
     const int gridY = static_cast<int>(std::round(layerY / gridSize));
-    placement.gridCoord = BuildingGridCoord{ gridX, gridY, gridZ };
-
-    const float worldX = (static_cast<float>(gridX) + 0.5f) * gridSize;
-    const float worldZ = (static_cast<float>(gridZ) + 0.5f) * gridSize;
-
-    if (type == BuildingType::Stairs) {
-        // Stairsはlayer境界(低い端)から1グリッド分上へ連続的に立ち上がる斜面として扱う。
-        // 見た目の傾斜はBuildingPieceComponent側、当たり判定の斜面計算はBuildingManager側で行う。
-        placement.yawQuarterTurns = CalculateYawQuarterTurnsFromForward(forward);
-        placement.position = Vector3(worldX, layerY + gridSize * 0.5f, worldZ);
-    }
-    else {
-        placement.position = Vector3(worldX, layerY - thickness * 0.5f, worldZ);
-    }
-
-    return placement;
+    return CreateFloorOrStairsPlacementAtGrid(
+        type,
+        BuildingGridCoord{ gridX, gridY, gridZ },
+        (type == BuildingType::Stairs) ? CalculateYawQuarterTurnsFromForward(forward) : 0);
 }
 
 BuildingPiecePlacement GameScene::CreateGroundWallPlacement() const
 {
-    BuildingPiecePlacement placement;
-    placement.type = BuildingType::Wall;
-    placement.size = m_wallSize;
-    placement.gridSize = m_buildGridSpacing;
-    placement.wallThickness = m_wallThickness;
-    placement.yawQuarterTurns = m_wallYawQuarterTurns;
-
     Vector3 basePosition(0.0f, 0.0f, 0.0f);
     if (m_playerObject) {
         basePosition = m_playerObject->GetTransform().GetPosition();
@@ -888,9 +1044,8 @@ BuildingPiecePlacement GameScene::CreateGroundWallPlacement() const
     const int baseLayerY = static_cast<int>(std::floor((basePosition.y - kBuildingGroundY) / gridSize));
     const int gridY = baseLayerY + CalculateCursorVerticalLayerOffset();
 
-    placement.gridCoord = WorldPositionToGridCoord(targetPosition, gridY, placement.yawQuarterTurns);
-    placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
-    return placement;
+    const BuildingGridCoord gridCoord = WorldPositionToGridCoord(targetPosition, gridY, m_wallYawQuarterTurns);
+    return CreateWallPlacementAtGrid(gridCoord, m_wallYawQuarterTurns);
 }
 
 bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const
@@ -928,6 +1083,140 @@ bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement)
     return true;
 }
 
+bool GameScene::TryCreateAttachedWallPlacement(BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    BuildingPlacementResolverContext context;
+    context.buildingManager = &m_buildingManager;
+    context.playerPosition = m_playerObject->GetTransform().GetPosition();
+    context.playerForward = CalculatePlayerFacingForward();
+    context.cameraForward = CalculateCameraForward();
+    context.aimOrigin = CameraManager::GetActiveCameraPosition();
+    context.aimDirection = CalculateCursorAimDirection();
+    context.gridSize = std::max(1.0f, m_buildGridSpacing);
+    context.buildMaxDistance = m_buildMaxDistance;
+    context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
+    context.createWallPlacement = [this](const BuildingGridCoord& gridCoord, int yawQuarterTurns)
+    {
+        return CreateWallPlacementAtGrid(gridCoord, yawQuarterTurns);
+    };
+    context.isPlacementAllowed = [this](const BuildingPiecePlacement& candidate)
+    {
+        return IsWallPlacementAllowed(candidate);
+    };
+
+    BuildingPlacementResolver resolver;
+    return resolver.TryCreateAttachedWallPlacement(context, placement);
+}
+
+bool GameScene::TryCreateAttachedFloorPlacement(BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    BuildingPlacementResolverContext context;
+    context.buildingManager = &m_buildingManager;
+    context.playerPosition = m_playerObject->GetTransform().GetPosition();
+    context.playerForward = CalculatePlayerFacingForward();
+    context.cameraForward = CalculateCameraForward();
+    context.aimOrigin = CameraManager::GetActiveCameraPosition();
+    context.aimDirection = CalculateCursorAimDirection();
+    context.gridSize = std::max(1.0f, m_buildGridSpacing);
+    context.buildMaxDistance = m_buildMaxDistance;
+    context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
+    context.createFloorOrStairsPlacement = [this](BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns)
+    {
+        return CreateFloorOrStairsPlacementAtGrid(type, gridCoord, yawQuarterTurns);
+    };
+    context.isPlacementAllowed = [this](const BuildingPiecePlacement& candidate)
+    {
+        return IsWallPlacementAllowed(candidate);
+    };
+
+    BuildingPlacementResolver resolver;
+    return resolver.TryCreateAttachedFloorPlacement(context, placement);
+}
+
+BuildingPiecePlacement GameScene::CreateWallPlacementAtGrid(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Wall;
+    placement.size = m_wallSize;
+    placement.gridSize = m_buildGridSpacing;
+    placement.wallThickness = m_wallThickness;
+    placement.gridCoord = gridCoord;
+    placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
+    placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
+    placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
+    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainWall);
+    return placement;
+}
+
+BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacementAtGrid(BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float thickness = (type == BuildingType::Stairs) ? m_stairsThickness : m_floorThickness;
+
+    BuildingPiecePlacement placement;
+    placement.type = type;
+    placement.gridCoord = gridCoord;
+    placement.gridSize = gridSize;
+    placement.size = Vector3(gridSize, thickness, gridSize);
+    placement.wallThickness = thickness;
+    placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
+    placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableFloor);
+    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainFloor || m_buildPieceMode == BuildPieceMode::PlainStairs);
+
+    const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
+    const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
+    if (type == BuildingType::Stairs) {
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+    }
+    else {
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+    }
+
+    return placement;
+}
+
+bool GameScene::IsPlacementInPlayerForwardBuildArea(const BuildingPiecePlacement& placement) const
+{
+    if (m_isCreateStageMode) {
+        return true;
+    }
+
+    if (!m_playerObject) {
+        return false;
+    }
+
+    const float gridSize = std::max(1.0f, placement.gridSize);
+    const Vector3 forward = CalculatePlayerFacingForward();
+    const Vector3 right = RightFromForward(forward);
+
+    Vector3 toPlacement = placement.position - m_playerObject->GetTransform().GetPosition();
+    toPlacement.y = 0.0f;
+    if (toPlacement.LengthSquared() <= 0.000001f) {
+        return true;
+    }
+
+    const float forwardDistance = toPlacement.Dot(forward);
+    if (forwardDistance < -gridSize * kPlacementRearRejectGridScale) {
+        return false;
+    }
+
+    const float lateralDistance = std::abs(toPlacement.Dot(right));
+    if (lateralDistance > gridSize * kPlacementWideSideGridScale
+        && forwardDistance < gridSize * kPlacementWideSideForwardGridScale) {
+        return false;
+    }
+
+    return true;
+}
+
 Vector3 GameScene::CalculateCameraForward() const
 {
     Vector3 forward = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
@@ -935,6 +1224,22 @@ Vector3 GameScene::CalculateCameraForward() const
 
     if (forward.LengthSquared() <= 0.000001f) {
         return Vector3(0.0f, 0.0f, 1.0f);
+    }
+
+    forward.Normalize();
+    return forward;
+}
+
+Vector3 GameScene::CalculatePlayerFacingForward() const
+{
+    if (!m_playerObject) {
+        return CalculateCameraForward();
+    }
+
+    const float yaw = m_playerObject->GetTransform().GetRotation().y - PI;
+    Vector3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+    if (forward.LengthSquared() <= 0.000001f) {
+        return CalculateCameraForward();
     }
 
     forward.Normalize();
@@ -1048,6 +1353,9 @@ bool GameScene::TryPlacePreviewWall()
 
     Color pieceColor = kWallPlacedColor;
     switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
+        pieceColor = kFloorPlacedColor;
+        break;
     case BuildPieceMode::PlainWall:
         pieceColor = kPlainWallColor;
         break;
@@ -1066,9 +1374,11 @@ bool GameScene::TryPlacePreviewWall()
     wallComponent->SetPreview(false);
     wallComponent->SetPlacement(m_wallPreviewPlacement);
     wallComponent->ResetWallCells();
+    wallComponent->ResetFloorCells();
     wallComponent->SetColor(pieceColor);
 
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
+    m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
     RefreshWallPreview();
     SoundManager::PlaySE(SeId::Build);
@@ -1145,7 +1455,7 @@ bool GameScene::QuickPlaceStagePiece(BuildPieceMode mode)
 // -----------------------------
 bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const
 {
-    if (m_buildingManager.GetPlacedCount() >= kMaxWallCount) {
+    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
         return false;
     }
 
@@ -1156,6 +1466,10 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
     Vector3 distance = placement.position - m_playerObject->GetTransform().GetPosition();
     distance.y = 0.0f;
     if (distance.LengthSquared() > m_buildMaxDistance * m_buildMaxDistance) {
+        return false;
+    }
+
+    if (!IsPlacementInPlayerForwardBuildArea(placement)) {
         return false;
     }
 
@@ -1215,8 +1529,9 @@ Vector3 GameScene::GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoo
 void GameScene::NormalizeBuildingGridSettings()
 {
     m_buildGridSpacing = SnapGridSizeToMultipleOfThree(m_buildGridSpacing);
-    m_wallThickness = std::clamp(m_wallThickness, 1.0f, 80.0f);
-    m_plainThickness = std::clamp(m_plainThickness, kMinimumPlainThickness, kMaximumPlainThickness);
+    m_wallThickness = std::clamp(m_wallThickness, kMinimumPieceThickness, kMaximumPieceThickness);
+    m_floorThickness = std::clamp(m_floorThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    m_stairsThickness = std::clamp(m_stairsThickness, kMinimumFloorThickness, kMaximumPieceThickness);
     m_wallSize = Vector3(m_buildGridSpacing, m_buildGridSpacing, m_wallThickness);
     m_buildDistance = std::clamp(m_buildDistance, 1.0f, 900.0f);
     m_buildMaxDistance = std::clamp(std::max(m_buildMaxDistance, m_buildDistance), 1.0f, 1200.0f);
@@ -1264,6 +1579,7 @@ void GameScene::ApplyPlayerDebugParameters()
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
         m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+        m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
     }
     if (m_playerBuildingCollisionComponent) {
         m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
@@ -1278,7 +1594,7 @@ void GameScene::ApplyPlayerDebugParameters()
 }
 
 // -----------------------------
-//  壁を貫通させないためのCamera Collisionと、Groundに潜り込ませないための
+//  建築物を貫通させないためのCamera Collisionと、Groundに潜り込ませないための
 //  制限を計算し、TPSCameraへ反映する。Build/ステージ作成モード中の距離
 //  ズームアウトは不要のため廃止し、Camera距離は常にm_tpsCameraDistanceを使う。
 // -----------------------------
@@ -1290,12 +1606,23 @@ void GameScene::UpdateCameraDistanceAndCollision()
 
     m_tpsCamera->SetDistance(m_tpsCameraDistance);
 
+    Vector3 targetOffset(0.0f, m_tpsCameraTargetHeight, 0.0f);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    float ceilingBottomY = 0.0f;
+    if (m_buildingManager.TryGetNearestCeilingBottomY(playerPosition, m_playerCollisionRadius, playerPosition.y, ceilingBottomY)) {
+        constexpr float kPivotCeilingClearance = 40.0f;
+        constexpr float kMinimumTargetHeight = 6.0f;
+        const float maxTargetHeightUnderCeiling = ceilingBottomY - playerPosition.y - kPivotCeilingClearance;
+        targetOffset.y = std::clamp(maxTargetHeightUnderCeiling, kMinimumTargetHeight, m_tpsCameraTargetHeight);
+    }
+    m_tpsCamera->SetTargetOffset(targetOffset);
+
     const Vector3 pivot = m_tpsCamera->GetPivotPosition();
     const Vector3 pivotToCamera = m_tpsCamera->GetPivotToCameraDirection();
 
-    constexpr float kCollisionMargin = 15.0f;
+    constexpr float kCollisionMargin = 25.0f;
     float hitDistance = m_tpsCameraDistance;
-    bool isLimited = m_buildingManager.FindNearestWallHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance);
+    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance);
 
     // マウスを大きく上に振ってPitchが上がると、Pivotから見てカメラがGround
     // より下へ回り込み、Groundメッシュの内側に入って画面が暗転することが
@@ -1311,7 +1638,7 @@ void GameScene::UpdateCameraDistanceAndCollision()
     }
 
     if (isLimited) {
-        m_tpsCamera->SetCollisionLimitedDistance(std::max(10.0f, hitDistance - kCollisionMargin));
+        m_tpsCamera->SetCollisionLimitedDistance(hitDistance - kCollisionMargin);
     }
     else {
         // 制限なし(何にも当たらないので目標距離まで自由に離れられる)。
@@ -1383,7 +1710,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
 // -----------------------------
 void GameScene::UpdateStageTimer(uint64_t deltatime)
 {
-    if (!m_isStageTimerRunning) {
+    if (!DoesCurrentStageUseTimeLimit() || !m_isStageTimerRunning) {
         return;
     }
 
@@ -1413,9 +1740,212 @@ void GameScene::UpdateStageTimer(uint64_t deltatime)
 // -----------------------------
 bool GameScene::IsPlayerProvidingMovementInput() const
 {
+    auto& settings = GameSettings::GetInstance();
+    return settings.IsActionPressed(InputAction::MoveForward)
+        || settings.IsActionPressed(InputAction::MoveBackward)
+        || settings.IsActionPressed(InputAction::MoveLeft)
+        || settings.IsActionPressed(InputAction::MoveRight);
+}
+
+void GameScene::UpdatePauseUiInput()
+{
     auto& input = CDirectInput::GetInstance();
-    return input.CheckKeyBuffer(DIK_W) || input.CheckKeyBuffer(DIK_A)
-        || input.CheckKeyBuffer(DIK_S) || input.CheckKeyBuffer(DIK_D);
+    auto& settings = GameSettings::GetInstance();
+
+    if (m_waitingForInputAction != InputAction::Count) {
+        if (input.CheckKeyBufferTrigger(DIK_ESCAPE)) {
+            m_waitingForInputAction = InputAction::Count;
+            m_waitingForBindingMouseRelease = false;
+            m_ignoreNextMouseLeftBinding = false;
+            m_keyConfigMessage = kUiKeyChangeCanceled;
+            return;
+        }
+
+        if (m_waitingForBindingMouseRelease) {
+            bool anyMouseButtonPressed = false;
+            for (int button = 0; button < 8; ++button) {
+                anyMouseButtonPressed = anyMouseButtonPressed || input.GetMouseButtonCheck(button);
+            }
+            if (anyMouseButtonPressed) {
+                return;
+            }
+
+            m_waitingForBindingMouseRelease = false;
+            return;
+        }
+
+        const auto binding = settings.PollTriggeredBinding(false);
+        if (!binding) {
+            return;
+        }
+
+        if (m_ignoreNextMouseLeftBinding
+            && binding->device == InputBindingDevice::MouseButton
+            && binding->code == 0) {
+            m_ignoreNextMouseLeftBinding = false;
+            return;
+        }
+        m_ignoreNextMouseLeftBinding = false;
+
+        m_pendingBindingAction = m_waitingForInputAction;
+        m_pendingBinding = *binding;
+        m_waitingForInputAction = InputAction::Count;
+
+        for (std::size_t i = 0; i < m_editingSettings.bindings.size(); ++i) {
+            const auto action = static_cast<InputAction>(i);
+            if (action == m_pendingBindingAction) {
+                continue;
+            }
+            if (m_editingSettings.bindings[i] == *binding) {
+                m_conflictingBindingAction = action;
+                m_confirmDialog = PauseConfirmDialog::ReplaceBinding;
+                return;
+            }
+        }
+
+        CommitPendingBinding(false);
+        return;
+    }
+
+    if (m_confirmDialog != PauseConfirmDialog::None) {
+        return;
+    }
+
+    if (m_pauseUiState == PauseUiState::Gameplay) {
+        if (m_gameState == GameState::Playing && settings.IsActionTriggered(InputAction::Pause)) {
+            OpenPauseMenu();
+        }
+        return;
+    }
+
+    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause)) {
+        StepBackPauseUi();
+    }
+}
+
+void GameScene::OpenPauseMenu()
+{
+    m_pauseUiState = PauseUiState::PauseMenu;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    if (m_isWallEditMode) {
+        CancelWallEdit();
+    }
+}
+
+void GameScene::ResumeGameplay()
+{
+    m_pauseUiState = PauseUiState::Gameplay;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    m_hasEditingSettings = false;
+}
+
+void GameScene::OpenSettings()
+{
+    m_editingSettings = GameSettings::GetInstance().CreateSnapshot();
+    m_hasEditingSettings = true;
+    m_settingsTab = SettingsTab::Mouse;
+    m_pauseUiState = PauseUiState::Settings;
+    m_keyConfigMessage.clear();
+}
+
+void GameScene::StepBackPauseUi()
+{
+    if (m_pauseUiState == PauseUiState::Settings) {
+        CancelEditedSettings();
+        m_pauseUiState = PauseUiState::PauseMenu;
+        return;
+    }
+
+    if (m_pauseUiState == PauseUiState::PauseMenu) {
+        ResumeGameplay();
+    }
+}
+
+void GameScene::ApplyEditedSettings()
+{
+    if (!m_hasEditingSettings) {
+        return;
+    }
+    GameSettings::GetInstance().ApplySnapshot(m_editingSettings);
+    GameSettings::GetInstance().Save();
+    ApplyDebugSettings();
+    m_keyConfigMessage = kUiSettingsApplied;
+}
+
+void GameScene::CancelEditedSettings()
+{
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_pendingBindingAction = InputAction::Count;
+    m_conflictingBindingAction = InputAction::Count;
+    m_keyConfigMessage.clear();
+}
+
+void GameScene::BeginBindingWait(InputAction action)
+{
+    m_waitingForInputAction = action;
+    m_waitingForBindingMouseRelease = true;
+    m_ignoreNextMouseLeftBinding = true;
+    m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(action)) + kUiPressKeyForBinding;
+}
+
+void GameScene::CommitPendingBinding(bool replaceExisting)
+{
+    if (m_pendingBindingAction == InputAction::Count) {
+        return;
+    }
+
+    const std::size_t targetIndex = static_cast<std::size_t>(m_pendingBindingAction);
+    if (targetIndex >= m_editingSettings.bindings.size()) {
+        return;
+    }
+
+    bool hasConflict = false;
+    for (std::size_t i = 0; i < m_editingSettings.bindings.size(); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        if (action == m_pendingBindingAction) {
+            continue;
+        }
+        if (m_editingSettings.bindings[i] == m_pendingBinding) {
+            hasConflict = true;
+            if (replaceExisting) {
+                m_editingSettings.bindings[i] = InputBinding{};
+            }
+        }
+    }
+
+    if (!hasConflict || replaceExisting) {
+        m_editingSettings.bindings[targetIndex] = m_pendingBinding;
+        m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(m_pendingBindingAction))
+            + " = " + GameSettings::GetBindingDisplayName(m_pendingBinding);
+    }
+    else {
+        m_keyConfigMessage = kUiKeyAlreadyAssigned;
+    }
+
+    m_pendingBindingAction = InputAction::Count;
+    m_conflictingBindingAction = InputAction::Count;
+    m_confirmDialog = PauseConfirmDialog::None;
+}
+
+void GameScene::ActivateBuildPieceMode(BuildPieceMode mode)
+{
+    if (m_isWallEditMode) {
+        CancelWallEdit();
+    }
+
+    m_isCreateStageMode = false;
+    m_isBuildingMode = true;
+    m_buildPieceMode = mode;
+    RefreshWallPreview();
 }
 
 // -----------------------------
@@ -1465,7 +1995,7 @@ void GameScene::RestartStage()
     // 実際に減り始めるのはPlayerが最初にWASDで動き出した瞬間から
     // (UpdateStageTimer側でIsPlayerProvidingMovementInput()を見て制御する)。
     m_stageTimeRemaining = m_stageTimeLimitSeconds;
-    m_isStageTimerRunning = true;
+    m_isStageTimerRunning = DoesCurrentStageUseTimeLimit();
     m_hasPlayerStartedMoving = false;
     m_gameOverSceneRequested = false;
     m_gameClearSceneRequested = false;
@@ -1478,7 +2008,7 @@ void GameScene::RestartStage()
 // -----------------------------
 bool GameScene::IsPlayerNearGoal() const
 {
-    if (!m_playerObject) {
+    if (!DoesCurrentStageUseGoal() || !m_playerObject) {
         return false;
     }
 
@@ -1497,6 +2027,32 @@ bool GameScene::HasPlayerFallen() const
     }
 
     return m_playerObject->GetTransform().GetPosition().y <= m_stageFallDeathY;
+}
+
+bool GameScene::IsFreeBuildStage() const
+{
+    return m_currentStageId == StageId::FreeBuild;
+}
+
+bool GameScene::DoesCurrentStageUseGoal() const
+{
+    return !IsFreeBuildStage();
+}
+
+bool GameScene::DoesCurrentStageUseTimeLimit() const
+{
+    return !IsFreeBuildStage();
+}
+
+const char* GameScene::GetCurrentStageDebugName() const
+{
+    switch (m_currentStageId) {
+    case StageId::FreeBuild:
+        return "FreeBuild";
+    case StageId::Tutorial:
+    default:
+        return "Tutorial";
+    }
 }
 
 // -----------------------------
@@ -1519,6 +2075,18 @@ BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
         forward,
         editReach,
         lateralRange);
+}
+
+BuildingPieceRecord* GameScene::FindEditablePieceUnderCursor()
+{
+    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const float editReach = m_tpsCameraDistance + m_editDistance + m_buildGridSpacing * 0.5f;
+
+    return m_buildingManager.FindEditablePieceAlongRay(
+        cameraPosition,
+        aimDirection,
+        editReach);
 }
 
 // -----------------------------
@@ -1567,9 +2135,9 @@ bool GameScene::TryBeginWallEdit()
         return false;
     }
 
-    BuildingPieceRecord* targetRecord = FindEditableWallUnderCursor();
+    BuildingPieceRecord* targetRecord = FindEditablePieceUnderCursor();
     if (!targetRecord || !targetRecord->component) {
-        m_lastEditMessage = "No Editable Wall";
+        m_lastEditMessage = "No Editable Piece";
         return false;
     }
 
@@ -1590,8 +2158,7 @@ bool GameScene::TryBeginWallEdit()
     // (index 4)になるようにする。実際のマウスカーソルを対象壁の中心の
     // 画面座標へ動かし、次フレーム以降のTryGetEditCellFromAimも自然に
     // 真ん中を指すようにする(Fortnite等の編集開始時の挙動に合わせる)。
-    constexpr int kCenterEditCellIndex = 4;
-    m_hoveredEditCell = kCenterEditCellIndex;
+    m_hoveredEditCell = (targetRecord->placement.type == BuildingType::Floor) ? 0 : 4;
     CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
 
     RefreshEditOverlay();
@@ -1736,6 +2303,52 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     }
     rayDirection.Normalize();
 
+    if (placement.type == BuildingType::Floor) {
+        if (std::abs(rayDirection.y) <= 0.000001f) {
+            return false;
+        }
+
+        const float floorTopY = placement.position.y + placement.size.y * 0.5f;
+        const float t = (floorTopY - nearPoint.y) / rayDirection.y;
+        if (t < 0.0f) {
+            return false;
+        }
+        m_debugEditPlaneHit = true;
+
+        const Vector3 hitPosition = nearPoint + rayDirection * t;
+        const Vector3 floorRight = RightFromForward(DirectionFromYawQuarterTurns(placement.yawQuarterTurns));
+        const Vector3 floorForward = DirectionFromYawQuarterTurns(placement.yawQuarterTurns);
+        const Vector3 toHit = hitPosition - placement.position;
+        const float localX = toHit.Dot(floorRight);
+        const float localZ = toHit.Dot(floorForward);
+        m_debugEditLocalX = localX;
+        m_debugEditLocalY = localZ;
+
+        const float halfSize = placement.gridSize * 0.5f;
+        const float cellSize = placement.gridSize * 0.5f;
+
+        constexpr float kCellHitPadding = 3.0f;
+        if (localX < -halfSize - kCellHitPadding || localX > halfSize + kCellHitPadding
+            || localZ < -halfSize - kCellHitPadding || localZ > halfSize + kCellHitPadding) {
+            return false;
+        }
+        m_debugEditInsideWall = true;
+
+        const float clampedLocalX = std::clamp(localX, -halfSize + 0.001f, halfSize - 0.001f);
+        const float clampedLocalZ = std::clamp(localZ, -halfSize + 0.001f, halfSize - 0.001f);
+        const int column = std::clamp(
+            static_cast<int>((clampedLocalX + halfSize) / cellSize),
+            0,
+            1);
+        const int row = std::clamp(
+            static_cast<int>((halfSize - clampedLocalZ) / cellSize),
+            0,
+            1);
+
+        cellIndex = row * 2 + column;
+        return true;
+    }
+
     const Vector3 wallForward = DirectionFromYawQuarterTurns(placement.yawQuarterTurns);
     const float denominator = rayDirection.Dot(wallForward);
     if (std::abs(denominator) <= 0.000001f) {
@@ -1786,6 +2399,46 @@ bool GameScene::ApplySelectedEditPattern()
         return false;
     }
 
+    BuildingPieceComponent* editedComponent = m_editTargetWallComponent;
+    BuildingPiecePlacement editedPlacement = m_editTargetWallComponent->GetPlacement();
+    if (editedPlacement.type == BuildingType::Floor) {
+        std::array<bool, 4> selectedFloorCells = {
+            m_selectedEditCells[0],
+            m_selectedEditCells[1],
+            m_selectedEditCells[2],
+            m_selectedEditCells[3]
+        };
+
+        const int selectedCount = static_cast<int>(std::count(selectedFloorCells.begin(), selectedFloorCells.end(), true));
+        const bool adjacentTwo =
+            selectedCount == 2
+            && ((selectedFloorCells[0] && selectedFloorCells[1])
+                || (selectedFloorCells[0] && selectedFloorCells[2])
+                || (selectedFloorCells[1] && selectedFloorCells[3])
+                || (selectedFloorCells[2] && selectedFloorCells[3]));
+        const bool validFloorPattern =
+            selectedCount == 1
+            || adjacentTwo
+            || selectedCount == 3;
+
+        if (!validFloorPattern) {
+            return false;
+        }
+
+        for (std::size_t index = 0; index < editedPlacement.floorCells.size(); ++index) {
+            editedPlacement.floorCells[index] = !selectedFloorCells[index];
+        }
+
+        m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
+        m_buildingManager.CollapseUnsupportedPieces();
+        if (!m_buildingManager.FindRecordByComponent(editedComponent)) {
+            m_editTargetWallComponent = nullptr;
+        }
+        m_lastEditMessage = "Floor Edit Applied";
+        SoundManager::PlaySE(SeId::Edit);
+        return true;
+    }
+
     const std::array<bool, 9> centerPattern = {
         false, false, false,
         false, true, false,
@@ -1802,7 +2455,6 @@ bool GameScene::ApplySelectedEditPattern()
         false, true, true
     };
 
-    BuildingPiecePlacement editedPlacement = m_editTargetWallComponent->GetPlacement();
     if (IsSelectedPattern(centerPattern)) {
         editedPlacement.wallCells = {
             true, true, true,
@@ -1828,8 +2480,48 @@ bool GameScene::ApplySelectedEditPattern()
         return false;
     }
 
-    m_buildingManager.UpdatePiecePlacement(m_editTargetWallComponent, editedPlacement);
+    m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
+    m_buildingManager.CollapseUnsupportedPieces();
+    if (!m_buildingManager.FindRecordByComponent(editedComponent)) {
+        m_editTargetWallComponent = nullptr;
+    }
     m_lastEditMessage = "Edit Applied";
+    SoundManager::PlaySE(SeId::Edit);
+    return true;
+}
+
+bool GameScene::ResetCurrentEditTarget()
+{
+    if (!m_editTargetWallComponent) {
+        return false;
+    }
+
+    BuildingPiecePlacement editedPlacement = m_editTargetWallComponent->GetPlacement();
+    if (editedPlacement.type == BuildingType::Floor) {
+        editedPlacement.floorCells = {
+            true, true,
+            true, true
+        };
+        m_lastEditMessage = "Floor Reset";
+    }
+    else if (editedPlacement.type == BuildingType::Wall) {
+        editedPlacement.wallCells = {
+            true, true, true,
+            true, true, true,
+            true, true, true
+        };
+        m_lastEditMessage = "Wall Reset";
+    }
+    else {
+        return false;
+    }
+
+    BuildingPieceComponent* editedComponent = m_editTargetWallComponent;
+    m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
+    m_buildingManager.CollapseUnsupportedPieces();
+    if (!m_buildingManager.FindRecordByComponent(editedComponent)) {
+        m_editTargetWallComponent = nullptr;
+    }
     SoundManager::PlaySE(SeId::Edit);
     return true;
 }
@@ -1870,7 +2562,7 @@ std::string GameScene::BuildSelectedCellsText() const
 // -----------------------------
 bool GameScene::SaveStageLayout() const
 {
-    std::ofstream file(kStageLayoutFileName);
+    std::ofstream file(GetActiveStageLayoutFileName());
     if (!file) {
         return false;
     }
@@ -1895,7 +2587,7 @@ bool GameScene::SaveStageLayout() const
 // -----------------------------
 bool GameScene::LoadStageLayout()
 {
-    std::ifstream file(kStageLayoutFileName);
+    std::ifstream file(GetActiveStageLayoutFileName());
     if (!file) {
         return false;
     }
@@ -1934,8 +2626,14 @@ bool GameScene::LoadStageLayout()
             placement.wallThickness = size.y;
             placement.gridCoord.x = static_cast<int>(std::floor(position.x / placement.gridSize));
             placement.gridCoord.z = static_cast<int>(std::floor(position.z / placement.gridSize));
-            const float topY = position.y + size.y * 0.5f;
-            placement.gridCoord.y = static_cast<int>(std::round(topY / std::max(1.0f, placement.wallThickness)));
+            if (placement.type == BuildingType::Stairs) {
+                placement.gridCoord.y = static_cast<int>(std::round(
+                    (position.y - placement.gridSize * 0.5f) / placement.gridSize));
+            }
+            else {
+                const float topY = position.y + size.y * 0.5f;
+                placement.gridCoord.y = static_cast<int>(std::round(topY / placement.gridSize));
+            }
         }
 
         GameObject* pieceObject = CreateGameObject(m_buildingManager.CreateObjectName(placement.type));
@@ -1960,13 +2658,20 @@ bool GameScene::LoadStageLayout()
         pieceComponent->SetPreview(false);
         pieceComponent->SetPlacement(placement);
         pieceComponent->ResetWallCells();
+        pieceComponent->ResetFloorCells();
         pieceComponent->SetColor(pieceColor);
 
         placement.wallCells = pieceComponent->GetWallCells();
+        placement.floorCells = pieceComponent->GetFloorCells();
         m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
     }
 
     return true;
+}
+
+const std::string& GameScene::GetActiveStageLayoutFileName() const
+{
+    return m_stageLayoutFileName;
 }
 
 #pragma endregion
@@ -1984,20 +2689,36 @@ bool GameScene::LoadStageLayout()
 //    CAMERA_PITCH degrees       TPSCameraのPitchを度数で直接設定する(カーソルの
 //                               縦向き=頭上グリッド候補への切り替えを検証する用)
 //    START_PLAYING               Playing状態を開始する(移動・重力もこれで有効化)
-//    SET_BUILD_MODE mode        EditableWall/PlainWall/PlainFloor/PlainStairs
+//    SET_BUILD_MODE mode        EditableWall/EditableFloor/PlainWall/PlainFloor/PlainStairs
 //    PLACE                      現在のプレビュー位置へ配置する
 //    UNDO                       最後に置いたピースを削除する
 //    DESTROY_AT type x y z      指定した種類(Wall/Floor/Stairs)・グリッド座標の
 //                               ピースを1つ破壊する(根本(Root/Support)の崩壊を
 //                               Undoの順序に関係なく検証するための経路)
+//    PLACE_GRID type x y z yaw editable fixed
+//                               指定グリッドへ検証用ピースを置く
 //    CREATE_STAGE_MODE on|off   CreateStage Mode(Cキー相当)を切り替える
 //    QUICK_PLACE mode           CreateStage Mode中に、指定ピースを即座に配置する
 //                               (PlainWall/PlainFloor/PlainStairs)
+//    JUMP                       Spaceキー相当。接地中なら実際のジャンプ速度を入れる
 //    CLIMB                      Eキー相当。空中でよじ登り条件を満たす時だけ実際に登る
-//    BEGIN_EDIT                  正面のEditable Wallの編集を開始する
-//    SELECT_PATTERN name        center/left_lower/right_lower のいずれかを選択する
+//    BEGIN_EDIT                 画面中央のEditable Wall/Floorの編集を開始する
+//    BEGIN_EDIT_AT type x y z   指定グリッドのEditable Wall/Floorを編集対象にする
+//    SELECT_PATTERN name        壁/床の検証用パターンを選択する
 //    APPLY_EDIT                 選択パターンを適用する
-//    CANCEL_EDIT                  壁編集を終了する
+//    RESET_EDIT                 編集対象を初期形状へ戻す
+//    CANCEL_EDIT                編集を終了する
+//    ASSERT_PIECE_COUNT n       現在の建築ピース数を検証する
+//    ASSERT_FLOOR_CELLS x y z a b c d  床2x2セル状態を検証する
+//    ASSERT_PIECE_EXISTS type x y z / ASSERT_NO_PIECE type x y z
+//    ASSERT_FLOOR_SUPPORT x y z expected  足場判定の有無を検証する
+//    ASSERT_CEILING x y z expected        天井判定の有無を検証する
+//    ASSERT_RAY_HIT ox oy oz dx dy dz expected  レイ判定の有無を検証する
+//    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
+//    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
+//    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
+//    ASSERT_PLACEMENT_ALLOWED type x y z yaw expected  指定グリッドの配置可否を検証する
+//    DUMP_PREVIEW name          現在の建築プレビュー候補をdebug_output/name.txtへ保存する
 //    WAIT ms                    指定ミリ秒待つ(次のPresentまで結果を反映させる用)
 //    SCREENSHOT name             debug_output/name.png へ保存する
 //    # から始まる行、空行は無視する
@@ -2007,6 +2728,7 @@ bool GameScene::LoadStageLayout()
 namespace
 {
 constexpr const char* kDebugScriptFileName = "DebugScript.txt";
+constexpr const char* kDebugStageOverrideFileName = "DebugStage.txt";
 constexpr const char* kDebugScreenshotDirectory = "debug_output";
 // DebugScript.txtが存在するだけで実行されないよう、環境変数による明示的な
 // 有効化を必須にする(通常のダブルクリック/Visual StudioのF5起動では絶対に
@@ -2024,6 +2746,29 @@ bool IsDebugScriptEnabledByEnvironment()
     std::free(value);
     return enabled;
 }
+}
+
+void GameScene::ApplyDebugStageOverrideIfPresent()
+{
+    if (!IsDebugScriptEnabledByEnvironment()) {
+        return;
+    }
+
+    std::ifstream file(kDebugStageOverrideFileName);
+    std::string stageName;
+    if (!file || !(file >> stageName)) {
+        return;
+    }
+
+    if (stageName == "Tutorial") {
+        m_currentStageId = StageId::Tutorial;
+    }
+    else if (stageName == "FreeBuild") {
+        m_currentStageId = StageId::FreeBuild;
+    }
+    else {
+        m_debugScriptStatus = "DebugStage: unknown stage " + stageName;
+    }
 }
 
 void GameScene::LoadDebugScriptIfPresent()
@@ -2069,6 +2814,20 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         const std::string line = m_debugScriptLines[m_debugScriptIndex];
         ++m_debugScriptIndex;
         ExecuteDebugScriptLine(line);
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+            std::ofstream file(std::string(kDebugScreenshotDirectory) + "/debug_script_status.txt");
+            if (file) {
+                file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
+                    << "Status " << m_debugScriptStatus << '\n'
+                    << "Active " << (m_debugScriptActive ? 1 : 0) << '\n'
+                    << "Command " << line << '\n';
+            }
+        }
+        if (!m_debugScriptActive) {
+            break;
+        }
         if (m_debugScriptWaitRemainingMicroseconds > 0 || !m_pendingScreenshotName.empty()) {
             break;
         }
@@ -2077,6 +2836,15 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
     if (m_debugScriptIndex >= m_debugScriptLines.size()) {
         m_debugScriptActive = false;
         m_debugScriptStatus = "Finished";
+        std::error_code ec;
+        std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+        std::ofstream file(std::string(kDebugScreenshotDirectory) + "/debug_script_status.txt");
+        if (file) {
+            file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
+                << "Status " << m_debugScriptStatus << '\n'
+                << "Active 0\n"
+                << "Command <finished>\n";
+        }
     }
 }
 
@@ -2123,6 +2891,12 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "QUICK_PLACE") {
         ExecuteDebugScriptQuickPlace(stream);
     }
+    else if (command == "PLACE_GRID") {
+        ExecuteDebugScriptPlaceGrid(stream);
+    }
+    else if (command == "JUMP") {
+        ExecuteDebugScriptJump();
+    }
     else if (command == "CLIMB") {
         ExecuteDebugScriptClimb();
     }
@@ -2134,17 +2908,59 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "BEGIN_EDIT") {
         TryBeginWallEdit();
     }
+    else if (command == "BEGIN_EDIT_AT") {
+        ExecuteDebugScriptBeginEditAt(stream);
+    }
     else if (command == "SELECT_PATTERN") {
         ExecuteDebugScriptSelectPattern(stream);
     }
     else if (command == "APPLY_EDIT") {
         ApplySelectedEditPattern();
     }
+    else if (command == "RESET_EDIT") {
+        ResetCurrentEditTarget();
+    }
     else if (command == "CANCEL_EDIT") {
         CancelWallEdit();
     }
+    else if (command == "ASSERT_PIECE_COUNT") {
+        ExecuteDebugScriptAssertPieceCount(stream);
+    }
+    else if (command == "ASSERT_FLOOR_CELLS") {
+        ExecuteDebugScriptAssertFloorCells(stream);
+    }
+    else if (command == "ASSERT_PIECE_EXISTS") {
+        ExecuteDebugScriptAssertPiecePresence(stream, true);
+    }
+    else if (command == "ASSERT_NO_PIECE") {
+        ExecuteDebugScriptAssertPiecePresence(stream, false);
+    }
+    else if (command == "ASSERT_FLOOR_SUPPORT") {
+        ExecuteDebugScriptAssertFloorSupport(stream);
+    }
+    else if (command == "ASSERT_CEILING") {
+        ExecuteDebugScriptAssertCeiling(stream);
+    }
+    else if (command == "ASSERT_RAY_HIT") {
+        ExecuteDebugScriptAssertRayHit(stream);
+    }
+    else if (command == "ASSERT_STAGE") {
+        ExecuteDebugScriptAssertStage(stream);
+    }
+    else if (command == "ASSERT_TIME_LIMIT") {
+        ExecuteDebugScriptAssertTimeLimit(stream);
+    }
+    else if (command == "ASSERT_PREVIEW") {
+        ExecuteDebugScriptAssertPreview(stream);
+    }
+    else if (command == "ASSERT_PLACEMENT_ALLOWED") {
+        ExecuteDebugScriptAssertPlacementAllowed(stream);
+    }
     else if (command == "WAIT") {
         ExecuteDebugScriptWait(stream);
+    }
+    else if (command == "DUMP_PREVIEW") {
+        ExecuteDebugScriptDumpPreview(stream);
     }
     else if (command == "SCREENSHOT") {
         ExecuteDebugScriptScreenshot(stream);
@@ -2236,6 +3052,9 @@ void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
     if (modeName == "EditableWall") {
         m_buildPieceMode = BuildPieceMode::EditableWall;
     }
+    else if (modeName == "EditableFloor") {
+        m_buildPieceMode = BuildPieceMode::EditableFloor;
+    }
     else if (modeName == "PlainWall") {
         m_buildPieceMode = BuildPieceMode::PlainWall;
     }
@@ -2298,6 +3117,149 @@ void GameScene::ExecuteDebugScriptQuickPlace(std::istringstream& args)
 
     if (!QuickPlaceStagePiece(mode)) {
         m_debugScriptStatus = "QUICK_PLACE: failed (" + modeName + ")";
+    }
+}
+
+void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    int yawQuarterTurns = 0;
+    int editableValue = 1;
+    int fixedValue = 0;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z >> yawQuarterTurns >> editableValue >> fixedValue)) {
+        m_debugScriptStatus = "PLACE_GRID: bad args";
+        return;
+    }
+
+    BuildingType type;
+    Color pieceColor = kWallPlacedColor;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+        pieceColor = kWallPlacedColor;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+        pieceColor = kFloorPlacedColor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+        pieceColor = kPlainStairsColor;
+    }
+    else {
+        m_debugScriptStatus = "PLACE_GRID: unknown type " + typeName;
+        return;
+    }
+
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float thickness = (type == BuildingType::Stairs) ? m_stairsThickness : m_floorThickness;
+    BuildingPiecePlacement placement;
+    placement.type = type;
+    placement.gridCoord = gridCoord;
+    placement.gridSize = gridSize;
+    placement.yawQuarterTurns = yawQuarterTurns;
+    placement.isEditable = editableValue != 0;
+    placement.isFixedGeometry = fixedValue != 0;
+
+    if (type == BuildingType::Wall) {
+        placement.size = m_wallSize;
+        placement.wallThickness = m_wallThickness;
+        placement.position = GridCoordToWallWorldPosition(gridCoord, yawQuarterTurns);
+    }
+    else {
+        placement.size = Vector3(gridSize, thickness, gridSize);
+        placement.wallThickness = thickness;
+        const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
+        const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
+        if (type == BuildingType::Stairs) {
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+        }
+        else {
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+        }
+    }
+
+    if (!m_buildingManager.CanPlace(placement)) {
+        m_debugScriptStatus = "PLACE_GRID: occupied";
+        return;
+    }
+
+    GameObject* pieceObject = CreateGameObject(m_buildingManager.CreateObjectName(type));
+    if (!pieceObject) {
+        m_debugScriptStatus = "PLACE_GRID: object failed";
+        return;
+    }
+
+    auto* pieceComponent = pieceObject->AddComponent<BuildingPieceComponent>();
+    if (!pieceComponent) {
+        pieceObject->Destroy();
+        m_debugScriptStatus = "PLACE_GRID: component failed";
+        return;
+    }
+
+    pieceComponent->SetPreview(false);
+    pieceComponent->SetPlacement(placement);
+    pieceComponent->ResetWallCells();
+    pieceComponent->ResetFloorCells();
+    pieceComponent->SetColor(pieceColor);
+    placement.wallCells = pieceComponent->GetWallCells();
+    placement.floorCells = pieceComponent->GetFloorCells();
+    m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
+    m_debugScriptStatus = "PLACE_GRID: OK";
+}
+
+void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: bad args";
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: unsupported type " + typeName;
+        return;
+    }
+
+    const BuildingPieceRecord* constRecord = m_buildingManager.FindPieceAtGrid(type, gridCoord);
+    if (!constRecord || !constRecord->placement.isEditable || !constRecord->component) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: target not editable";
+        return;
+    }
+
+    BuildingPieceRecord* targetRecord = m_buildingManager.FindRecordByComponent(constRecord->component);
+    if (!targetRecord || !targetRecord->component) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: target missing";
+        return;
+    }
+
+    m_isBuildingMode = false;
+    if (m_wallPreviewObject) {
+        m_wallPreviewObject->SetActive(false);
+    }
+    m_isWallEditMode = true;
+    m_isSelectingEditCells = false;
+    m_editTargetWallComponent = targetRecord->component;
+    if (m_tpsCamera) {
+        m_tpsCamera->SetMouseLookEnabled(false);
+    }
+    ResetEditSelection();
+    RefreshEditOverlay();
+    m_debugScriptStatus = "BEGIN_EDIT_AT: OK";
+}
+
+void GameScene::ExecuteDebugScriptJump()
+{
+    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestJump(m_playerJumpPower)) {
+        m_debugScriptStatus = "JUMP: failed (not grounded)";
     }
 }
 
@@ -2376,12 +3338,417 @@ void GameScene::ExecuteDebugScriptSelectPattern(std::istringstream& args)
             false, true, true
         };
     }
+    else if (patternName == "floor_one_1") {
+        m_selectedEditCells = {
+            true, false, false,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_one_4") {
+        m_selectedEditCells = {
+            false, false, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_front") {
+        m_selectedEditCells = {
+            false, false, true,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_back") {
+        m_selectedEditCells = {
+            true, true, false,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_left") {
+        m_selectedEditCells = {
+            true, false, true,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_right") {
+        m_selectedEditCells = {
+            false, true, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_diag_14") {
+        m_selectedEditCells = {
+            true, false, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_three_except_4") {
+        m_selectedEditCells = {
+            true, true, true,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_all") {
+        m_selectedEditCells = {
+            true, true, true,
+            true, false, false,
+            false, false, false
+        };
+    }
     else {
         m_debugScriptStatus = "SELECT_PATTERN: unknown pattern " + patternName;
         return;
     }
 
     RefreshEditOverlay();
+}
+
+void GameScene::ExecuteDebugScriptAssertPieceCount(std::istringstream& args)
+{
+    std::size_t expectedCount = 0;
+    if (!(args >> expectedCount)) {
+        m_debugScriptStatus = "ASSERT_PIECE_COUNT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const std::size_t actualCount = m_buildingManager.GetPlacedCount();
+    if (actualCount != expectedCount) {
+        m_debugScriptStatus = "ASSERT_PIECE_COUNT: expected "
+            + std::to_string(expectedCount) + " actual " + std::to_string(actualCount);
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PIECE_COUNT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertFloorCells(std::istringstream& args)
+{
+    BuildingGridCoord gridCoord;
+    int expectedValues[4] = {};
+    if (!(args >> gridCoord.x >> gridCoord.y >> gridCoord.z
+        >> expectedValues[0] >> expectedValues[1] >> expectedValues[2] >> expectedValues[3])) {
+        m_debugScriptStatus = "ASSERT_FLOOR_CELLS: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const BuildingPieceRecord* record = m_buildingManager.FindPieceAtGrid(BuildingType::Floor, gridCoord);
+    if (!record) {
+        m_debugScriptStatus = "ASSERT_FLOOR_CELLS: floor not found";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    for (int index = 0; index < 4; ++index) {
+        const bool expected = expectedValues[index] != 0;
+        if (record->placement.floorCells[index] != expected) {
+            m_debugScriptStatus = "ASSERT_FLOOR_CELLS: mismatch at "
+                + std::to_string(index + 1);
+            m_debugScriptActive = false;
+            return;
+        }
+    }
+
+    m_debugScriptStatus = "ASSERT_FLOOR_CELLS: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPiecePresence(std::istringstream& args, bool expectedPresent)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "ASSERT_PIECE: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PIECE: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actualPresent = m_buildingManager.FindPieceAtGrid(type, gridCoord) != nullptr;
+    if (actualPresent != expectedPresent) {
+        m_debugScriptStatus = std::string(expectedPresent ? "ASSERT_PIECE_EXISTS" : "ASSERT_NO_PIECE")
+            + ": failed";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = std::string(expectedPresent ? "ASSERT_PIECE_EXISTS" : "ASSERT_NO_PIECE")
+        + ": OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertFloorSupport(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_FLOOR_SUPPORT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    float supportTopY = 0.0f;
+    const bool actual = m_buildingManager.TryGetFloorSupportTopY(
+        position,
+        m_playerCollisionRadius,
+        position.y,
+        true,
+        supportTopY);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_FLOOR_SUPPORT: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_FLOOR_SUPPORT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertCeiling(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_CEILING: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    float ceilingBottomY = 0.0f;
+    const bool actual = m_buildingManager.TryGetNearestCeilingBottomY(
+        position,
+        m_playerCollisionRadius,
+        position.y,
+        ceilingBottomY);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_CEILING: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_CEILING: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertRayHit(std::istringstream& args)
+{
+    Vector3 origin;
+    Vector3 direction;
+    int expectedValue = 0;
+    if (!(args >> origin.x >> origin.y >> origin.z >> direction.x >> direction.y >> direction.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_RAY_HIT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    if (direction.LengthSquared() <= 0.000001f) {
+        m_debugScriptStatus = "ASSERT_RAY_HIT: zero direction";
+        m_debugScriptActive = false;
+        return;
+    }
+    direction.Normalize();
+
+    float hitDistance = 0.0f;
+    const bool actual = m_buildingManager.FindNearestPieceHitDistance(origin, direction, m_buildMaxDistance, hitDistance);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_RAY_HIT: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_RAY_HIT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertStage(std::istringstream& args)
+{
+    std::string expectedName;
+    if (!(args >> expectedName)) {
+        m_debugScriptStatus = "ASSERT_STAGE: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const std::string actualName = GetCurrentStageDebugName();
+    if (actualName != expectedName) {
+        m_debugScriptStatus = "ASSERT_STAGE: expected " + expectedName + " actual " + actualName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_STAGE: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertTimeLimit(std::istringstream& args)
+{
+    std::string expectedName;
+    if (!(args >> expectedName)) {
+        m_debugScriptStatus = "ASSERT_TIME_LIMIT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool expected = (expectedName == "on");
+    if (!expected && expectedName != "off") {
+        m_debugScriptStatus = "ASSERT_TIME_LIMIT: expected on/off";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actual = DoesCurrentStageUseTimeLimit();
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_TIME_LIMIT: expected ")
+            + (expected ? "on" : "off")
+            + " actual "
+            + (actual ? "on" : "off");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_TIME_LIMIT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPreview(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord expectedCoord;
+    int expectedYaw = 0;
+    int expectedPlaceableValue = 0;
+    if (!(args >> typeName >> expectedCoord.x >> expectedCoord.y >> expectedCoord.z >> expectedYaw >> expectedPlaceableValue)) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType expectedType;
+    if (typeName == "Wall") {
+        expectedType = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        expectedType = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        expectedType = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PREVIEW: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    RefreshWallPreview();
+
+    const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
+    const int normalizedExpectedYaw = (expectedYaw % 4 + 4) % 4;
+    const int normalizedActualYaw = (actual.yawQuarterTurns % 4 + 4) % 4;
+    const bool expectedPlaceable = expectedPlaceableValue != 0;
+    if (actual.type != expectedType
+        || !(actual.gridCoord == expectedCoord)
+        || normalizedActualYaw != normalizedExpectedYaw
+        || m_isWallPreviewPlaceable != expectedPlaceable) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: expected "
+            + typeName
+            + " ("
+            + std::to_string(expectedCoord.x) + ","
+            + std::to_string(expectedCoord.y) + ","
+            + std::to_string(expectedCoord.z) + ") yaw "
+            + std::to_string(normalizedExpectedYaw)
+            + (expectedPlaceable ? " OK" : " NG")
+            + " actual ("
+            + std::to_string(actual.gridCoord.x) + ","
+            + std::to_string(actual.gridCoord.y) + ","
+            + std::to_string(actual.gridCoord.z) + ") yaw "
+            + std::to_string(normalizedActualYaw)
+            + (m_isWallPreviewPlaceable ? " OK" : " NG");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PREVIEW: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    int yawQuarterTurns = 0;
+    int expectedValue = 0;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z >> yawQuarterTurns >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingPiecePlacement placement;
+    if (type == BuildingType::Wall) {
+        placement = CreateWallPlacementAtGrid(gridCoord, yawQuarterTurns);
+    }
+    else {
+        placement = CreateFloorOrStairsPlacementAtGrid(type, gridCoord, yawQuarterTurns);
+    }
+
+    const bool actual = IsWallPlacementAllowed(placement);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_PLACEMENT_ALLOWED: expected ")
+            + (expected ? "OK" : "NG")
+            + " actual "
+            + (actual ? "OK" : "NG")
+            + " at ("
+            + std::to_string(gridCoord.x) + ","
+            + std::to_string(gridCoord.y) + ","
+            + std::to_string(gridCoord.z) + ")";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: OK";
 }
 
 void GameScene::ExecuteDebugScriptWait(std::istringstream& args)
@@ -2393,6 +3760,63 @@ void GameScene::ExecuteDebugScriptWait(std::istringstream& args)
     }
 
     m_debugScriptWaitRemainingMicroseconds = static_cast<uint64_t>(std::max(0.0f, milliseconds) * 1000.0f);
+}
+
+void GameScene::ExecuteDebugScriptDumpPreview(std::istringstream& args)
+{
+    std::string name;
+    if (!(args >> name)) {
+        name = "preview_dump";
+    }
+
+    RefreshWallPreview();
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+
+    const std::string path = std::string(kDebugScreenshotDirectory) + "/" + name + ".txt";
+    std::ofstream file(path);
+    if (!file) {
+        m_debugScriptStatus = "DUMP_PREVIEW: failed";
+        return;
+    }
+
+    const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
+    const char* typeName = "Unknown";
+    switch (actual.type) {
+    case BuildingType::Wall:
+        typeName = "Wall";
+        break;
+    case BuildingType::Floor:
+        typeName = "Floor";
+        break;
+    case BuildingType::Stairs:
+        typeName = "Stairs";
+        break;
+    default:
+        break;
+    }
+
+    file << "Type " << typeName << '\n'
+        << "Grid " << actual.gridCoord.x << ' ' << actual.gridCoord.y << ' ' << actual.gridCoord.z << '\n'
+        << "Yaw " << ((actual.yawQuarterTurns % 4 + 4) % 4) << '\n'
+        << "Placeable " << (m_isWallPreviewPlaceable ? 1 : 0) << '\n'
+        << "Position " << actual.position.x << ' ' << actual.position.y << ' ' << actual.position.z << '\n';
+    if (m_playerObject) {
+        const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        const Vector3 playerRotation = m_playerObject->GetTransform().GetRotation();
+        const Vector3 playerForward = CalculatePlayerFacingForward();
+        file << "PlayerPosition " << playerPosition.x << ' ' << playerPosition.y << ' ' << playerPosition.z << '\n'
+            << "PlayerRotationRad " << playerRotation.x << ' ' << playerRotation.y << ' ' << playerRotation.z << '\n'
+            << "PlayerForward " << playerForward.x << ' ' << playerForward.y << ' ' << playerForward.z << '\n';
+    }
+    {
+        const Vector3 cameraForward = CalculateCameraForward();
+        const Vector3 aimDirection = CalculateCursorAimDirection();
+        file << "CameraForward " << cameraForward.x << ' ' << cameraForward.y << ' ' << cameraForward.z << '\n'
+            << "AimDirection " << aimDirection.x << ' ' << aimDirection.y << ' ' << aimDirection.z << '\n';
+    }
+    m_debugScriptStatus = "DUMP_PREVIEW: " + path;
 }
 
 void GameScene::ExecuteDebugScriptScreenshot(std::istringstream& args)
@@ -2444,6 +3868,13 @@ void GameScene::CaptureDebugScreenshotIfPending()
 // -----------------------------
 void GameScene::OnDraw(uint64_t deltatime)
 {
+    // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、通常のフルスクリーン
+    // world 描画・ゲームUIは行わず、m_editor が2つのRenderTargetへ描き分けて ImGui パネルへ出す。
+    if (m_isStageEditorEditor && m_editor) {
+        m_editor->Draw(deltatime);
+        return;
+    }
+
     // Active CameraのView/ProjectionをRendererへ反映する。
     CameraManager::Draw();
     if (m_showPlayerCollision && m_playerObject) {
@@ -2475,12 +3906,32 @@ void GameScene::DrawGameUI()
         | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
 
     if (m_gameState == GameState::Playing) {
+        if (m_pauseUiState != PauseUiState::Gameplay) {
+            DrawPauseAndSettingsUI();
+            return;
+        }
+
+        auto& settings = GameSettings::GetInstance();
         ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
         ImGui::Begin("##PlayHud", nullptr, kOverlayFlags);
         ImGui::SetWindowFontScale(1.15f);
-        ImGui::Text("OBJECTIVE: Reach the GOAL ahead");
-        ImGui::Text("WASD Move / Shift Dash / Space Jump");
-        ImGui::Text("B Build / LClick or Enter Place / F Edit / X Destroy / Backspace Undo");
+        if (IsFreeBuildStage()) {
+            ImGui::Text("FREE BUILD: Build/Edit Check");
+            ImGui::Text("TIME LIMIT: NONE");
+        }
+        else {
+            ImGui::Text("OBJECTIVE: Reach the GOAL ahead");
+        }
+        ImGui::Text("%s Move / %s Dash / %s Jump",
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::MoveForward)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Sprint)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Jump)));
+        ImGui::Text("%s Build / %s Place / %s Edit / %s Destroy / %s Undo",
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildWall)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::ConfirmEdit)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Edit)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Destroy)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::UndoBuild)));
         if (m_isWallEditMode) {
             ImGui::Text("EDIT MODE: ON");
         }
@@ -2489,10 +3940,15 @@ void GameScene::DrawGameUI()
         }
         ImGui::End();
 
-        DrawTimerUI();
+        if (DoesCurrentStageUseTimeLimit()) {
+            DrawTimerUI();
+        }
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
+        if (m_isStageEditerRuntime) {
+            DrawStageEditerRuntimeUI();
+        }
         return;
     }
 
@@ -2520,12 +3976,456 @@ void GameScene::DrawGameUI()
     ImGui::End();
 }
 
+void GameScene::DrawStageEditerRuntimeUI()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    ImGui::SetNextWindowPos(ImVec2(screenWidth * 0.5f - 195.0f, 64.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(390.0f, 210.0f), ImGuiCond_Always);
+    ImGui::Begin("StageEditer Runtime", nullptr, ImGuiWindowFlags_NoCollapse);
+
+    ImGui::Text("Runtime Scene: %s", GetCurrentStageDebugName());
+    ImGui::TextWrapped("Edit StageLayout is protected. Save/Load targets the Runtime copy until Apply is confirmed.");
+    ImGui::Text("Runtime File: %s", GetActiveStageLayoutFileName().c_str());
+
+    if (ImGui::Button("Apply To Stage", ImVec2(150.0f, 0.0f))) {
+        m_applyToStageConfirmOpen = true;
+        m_applyStageLayoutSelected = true;
+        ImGui::OpenPopup("Apply To Stage - Confirm");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Stop", ImVec2(100.0f, 0.0f))) {
+        StopStageEditerRuntime();
+    }
+
+    if (!m_stageEditerRuntimeMessage.empty()) {
+        ImGui::TextWrapped("%s", m_stageEditerRuntimeMessage.c_str());
+    }
+
+    if (m_applyToStageConfirmOpen) {
+        ImGui::OpenPopup("Apply To Stage - Confirm");
+    }
+
+    if (ImGui::BeginPopupModal("Apply To Stage - Confirm", &m_applyToStageConfirmOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Apply selected Runtime changes to the Edit Scene.");
+        ImGui::Separator();
+        ImGui::Text("Target Edit Scene : %s", GetCurrentStageDebugName());
+        ImGui::Text("Runtime Scene     : %s_Runtime", GetCurrentStageDebugName());
+        ImGui::Text("Change Count      : 1");
+        ImGui::Separator();
+        ImGui::Checkbox("Apply this change", &m_applyStageLayoutSelected);
+        ImGui::Text("[Modified] StageLayout.txt");
+        ImGui::BulletText("Before : %s", kStageLayoutFileName);
+        ImGui::BulletText("After  : %s", GetActiveStageLayoutFileName().c_str());
+        ImGui::BulletText("Delta  : Runtime StageLayout file content");
+        ImGui::BulletText("Source : StageEditer Runtime");
+        ImGui::BulletText("Reason : Apply To Stage was explicitly confirmed");
+        ImGui::Separator();
+
+        if (ImGui::Button("Apply To Stage", ImVec2(160.0f, 0.0f))) {
+            if (m_applyStageLayoutSelected) {
+                std::error_code ec;
+                std::filesystem::copy_file(
+                    GetActiveStageLayoutFileName(),
+                    kStageLayoutFileName,
+                    std::filesystem::copy_options::overwrite_existing,
+                    ec);
+                m_stageEditerRuntimeMessage = ec
+                    ? "Apply failed: StageLayout.txt was not changed."
+                    : "Apply completed: selected change was written to StageLayout.txt.";
+            }
+            else {
+                m_stageEditerRuntimeMessage = "Apply completed: no changes were selected.";
+            }
+            m_applyToStageConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f))) {
+            m_stageEditerRuntimeMessage = "Apply canceled: Edit Scene was not changed.";
+            m_applyToStageConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::End();
+}
+
+void GameScene::StopStageEditerRuntime()
+{
+    if (!m_isStageEditerRuntime) {
+        return;
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(GetActiveStageLayoutFileName(), ec);
+    StageSelection::ClearStageEditerRuntime();
+    LoadingScene::RequestSceneChangeWithLoading("StageEditerScene");
+}
+
+// -----------------------------
+//  StageEditer エディタモードの Play / Stop。
+//  Play: GameObject 更新の凍結を解除し、Player を spawn へ戻してゲーム進行を開始する。
+//  Stop: Player を spawn へスナップして再凍結する。ピース編集(BuildingManager)は保持される。
+// -----------------------------
+void GameScene::EnterEditorPlay()
+{
+    SetGameObjectUpdateEnabled(true);
+    m_pauseUiState = PauseUiState::Gameplay;
+    RestartStage();
+}
+
+void GameScene::ExitEditorPlay()
+{
+    RestartStage();
+    SetGameObjectUpdateEnabled(false);
+}
+
+void GameScene::DrawPauseAndSettingsUI()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    constexpr ImGuiWindowFlags shellFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(screenWidth, screenHeight), ImGuiCond_Always);
+    ImGui::Begin("##PauseSettingsShell", nullptr, shellFlags);
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetWindowPos();
+    const ImVec2 max(min.x + screenWidth, min.y + screenHeight);
+    drawList->AddRectFilledMultiColor(
+        min,
+        max,
+        IM_COL32(9, 42, 62, 244),
+        IM_COL32(10, 12, 31, 244),
+        IM_COL32(13, 62, 110, 244),
+        IM_COL32(9, 9, 24, 244));
+
+    if (m_pauseUiState == PauseUiState::PauseMenu) {
+        DrawPauseMenuUI();
+    }
+    else {
+        DrawSettingsUI();
+    }
+
+    DrawConfirmDialogUI();
+    ImGui::End();
+}
+
+void GameScene::DrawPauseMenuUI()
+{
+    ImGui::SetCursorPos(ImVec2(96.0f, 92.0f));
+    ImGui::SetWindowFontScale(2.2f);
+    ImGui::Text("PAUSE");
+    ImGui::SetWindowFontScale(1.0f);
+
+    ImGui::SetCursorPos(ImVec2(96.0f, 170.0f));
+    ImGui::BeginGroup();
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(24.0f, 14.0f));
+
+    if (ImGui::Button("CONTINUE", ImVec2(330.0f, 52.0f))) {
+        ResumeGameplay();
+    }
+    if (ImGui::Button("SETTINGS", ImVec2(330.0f, 52.0f))) {
+        OpenSettings();
+    }
+    if (ImGui::Button("RESTART", ImVec2(330.0f, 52.0f))) {
+        m_confirmDialog = PauseConfirmDialog::Restart;
+    }
+    if (ImGui::Button("RETURN TO TITLE", ImVec2(330.0f, 52.0f))) {
+        m_confirmDialog = PauseConfirmDialog::ReturnToTitle;
+    }
+
+    ImGui::PopStyleVar(2);
+    ImGui::EndGroup();
+}
+
+void GameScene::DrawSettingsUI()
+{
+    if (!m_hasEditingSettings) {
+        OpenSettings();
+    }
+
+    ImGui::SetCursorPos(ImVec2(72.0f, 28.0f));
+    ImGui::BeginGroup();
+    const struct TabDef {
+        SettingsTab tab;
+        const char* label;
+    } tabs[] = {
+        { SettingsTab::Game, "GAME" },
+        { SettingsTab::Audio, "AUDIO" },
+        { SettingsTab::Mouse, "MOUSE" },
+        { SettingsTab::KeyboardControls, "KEYBOARD CONTROLS" },
+    };
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    for (const TabDef& tab : tabs) {
+        if (tab.tab != SettingsTab::Game) {
+            ImGui::SameLine();
+        }
+        const bool selected = (m_settingsTab == tab.tab);
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+        }
+        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::KeyboardControls ? 230.0f : 110.0f, 42.0f))) {
+            m_settingsTab = tab.tab;
+        }
+        if (selected) {
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndGroup();
+
+    ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
+    ImGui::SetWindowFontScale(1.45f);
+    ImGui::Text("%s", m_settingsTab == SettingsTab::KeyboardControls ? "KEYBOARD CONTROLS" :
+        (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME")));
+    ImGui::SetWindowFontScale(1.0f);
+
+    if (m_settingsTab == SettingsTab::Mouse) {
+        DrawMouseSettingsUI();
+    }
+    else if (m_settingsTab == SettingsTab::KeyboardControls) {
+        DrawKeyboardControlsUI();
+    }
+    else {
+        ImGui::SetCursorPos(ImVec2(120.0f, 180.0f));
+        ImGui::TextDisabled("%s", kUiNoSettingsInTab);
+    }
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    ImGui::SetCursorPos(ImVec2(screenWidth - 470.0f, screenHeight - 72.0f));
+    if (ImGui::Button("APPLY", ImVec2(130.0f, 44.0f))) {
+        ApplyEditedSettings();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("CANCEL", ImVec2(130.0f, 44.0f))) {
+        CancelEditedSettings();
+        m_pauseUiState = PauseUiState::PauseMenu;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("BACK", ImVec2(130.0f, 44.0f))) {
+        StepBackPauseUi();
+    }
+}
+
+void GameScene::DrawMouseSettingsUI()
+{
+    ImGui::SetCursorPos(ImVec2(120.0f, 178.0f));
+    ImGui::BeginChild("##MouseSettingsList", ImVec2(640.0f, 380.0f), false);
+
+    int sensitivityX = m_editingSettings.mouseSensitivityXPercent;
+    int sensitivityY = m_editingSettings.mouseSensitivityYPercent;
+
+    ImGui::Text("Camera Sensitivity X");
+    ImGui::PushItemWidth(420.0f);
+    if (ImGui::SliderInt("##CameraSensitivityX", &sensitivityX, 0, 100, "%d%%")) {
+        m_editingSettings.mouseSensitivityXPercent = std::clamp(sensitivityX, 0, 100);
+    }
+    if (ImGui::IsItemActive() || ImGui::IsItemFocused() || ImGui::IsItemHovered()) {
+        m_selectedMouseSensitivityAxis = MouseSensitivityAxis::X;
+    }
+
+    ImGui::Spacing();
+    ImGui::Text("Camera Sensitivity Y");
+    if (ImGui::SliderInt("##CameraSensitivityY", &sensitivityY, 0, 100, "%d%%")) {
+        m_editingSettings.mouseSensitivityYPercent = std::clamp(sensitivityY, 0, 100);
+    }
+    if (ImGui::IsItemActive() || ImGui::IsItemFocused() || ImGui::IsItemHovered()) {
+        m_selectedMouseSensitivityAxis = MouseSensitivityAxis::Y;
+    }
+
+    const int sensitivityStep =
+        (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ? 1 : 0)
+        - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ? 1 : 0);
+    if (sensitivityStep != 0) {
+        int& selectedSensitivity = (m_selectedMouseSensitivityAxis == MouseSensitivityAxis::X)
+            ? m_editingSettings.mouseSensitivityXPercent
+            : m_editingSettings.mouseSensitivityYPercent;
+        selectedSensitivity = std::clamp(selectedSensitivity + sensitivityStep, 0, 100);
+    }
+
+    ImGui::PopItemWidth();
+    ImGui::EndChild();
+
+    ImGui::SetCursorPos(ImVec2(850.0f, 178.0f));
+    ImGui::BeginChild("##MouseSettingsHelp", ImVec2(420.0f, 260.0f), false);
+    ImGui::TextWrapped("%s", kUiMouseSensitivityHelp);
+    ImGui::EndChild();
+}
+
+void GameScene::DrawKeyboardControlsUI()
+{
+    ImGui::SetCursorPos(ImVec2(110.0f, 152.0f));
+    ImGui::BeginChild("##KeyboardBindings", ImVec2(760.0f, 520.0f), false);
+
+    const InputAction actions[] = {
+        InputAction::MoveForward,
+        InputAction::MoveBackward,
+        InputAction::MoveLeft,
+        InputAction::MoveRight,
+        InputAction::Jump,
+        InputAction::Sprint,
+        InputAction::Crouch,
+        InputAction::Climb,
+        InputAction::BuildWall,
+        InputAction::BuildFloor,
+        InputAction::BuildStair,
+        InputAction::Edit,
+        InputAction::ConfirmEdit,
+        InputAction::ResetEdit,
+        InputAction::Destroy,
+        InputAction::UndoBuild,
+        InputAction::Pause,
+    };
+
+    const char* lastCategory = "";
+    for (InputAction action : actions) {
+        const char* category = GameSettings::GetActionCategoryName(action);
+        if (std::string(lastCategory) != category) {
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(1.35f);
+            ImGui::Text("%s", category);
+            ImGui::SetWindowFontScale(1.0f);
+            lastCategory = category;
+        }
+        DrawKeyboardBindingRow(action);
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("RESET TO DEFAULT", ImVec2(220.0f, 42.0f))) {
+        m_confirmDialog = PauseConfirmDialog::ResetBindings;
+    }
+    ImGui::EndChild();
+
+    ImGui::SetCursorPos(ImVec2(930.0f, 180.0f));
+    ImGui::BeginChild("##KeyboardHelp", ImVec2(420.0f, 300.0f), false);
+    if (m_waitingForInputAction != InputAction::Count) {
+        ImGui::SetWindowFontScale(1.3f);
+        ImGui::Text("%s", kUiWaitingForKeyEllipsis);
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextWrapped("%s", kUiEscCancelsKeyChange);
+    }
+    else {
+        ImGui::TextWrapped("%s", kUiKeyboardHelp);
+    }
+    if (!m_keyConfigMessage.empty()) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", m_keyConfigMessage.c_str());
+    }
+    ImGui::EndChild();
+}
+
+void GameScene::DrawKeyboardBindingRow(InputAction action)
+{
+    const std::size_t index = static_cast<std::size_t>(action);
+    if (index >= m_editingSettings.bindings.size()) {
+        return;
+    }
+
+    ImGui::PushID(static_cast<int>(index));
+    ImGui::Text("%s", GameSettings::GetActionDisplayName(action));
+    ImGui::SameLine(300.0f);
+
+    const char* label = (m_waitingForInputAction == action)
+        ? kUiWaitingForKey
+        : GameSettings::GetBindingDisplayName(m_editingSettings.bindings[index]);
+    if (ImGui::Button(label, ImVec2(210.0f, 36.0f))) {
+        BeginBindingWait(action);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("X", ImVec2(44.0f, 36.0f))) {
+        m_editingSettings.bindings[index] = InputBinding{};
+        m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(action)) + kUiBindingCleared;
+    }
+    ImGui::PopID();
+}
+
+void GameScene::DrawConfirmDialogUI()
+{
+    if (m_confirmDialog == PauseConfirmDialog::None) {
+        return;
+    }
+
+    ImGui::OpenPopup("CONFIRM");
+    if (!ImGui::BeginPopupModal("CONFIRM", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+
+    if (m_confirmDialog == PauseConfirmDialog::Restart) {
+        ImGui::Text("%s", kUiRestartConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+            ResumeGameplay();
+            RestartStage();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ReturnToTitle) {
+        ImGui::Text("%s", kUiReturnToTitleConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+            LoadingScene::RequestSceneChangeWithLoading("TitleScene");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ResetBindings) {
+        ImGui::Text("%s", kUiResetBindingsConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_editingSettings = GameSettings::CreateDefaultSnapshot();
+            m_keyConfigMessage = kUiBindingsReset;
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ReplaceBinding) {
+        ImGui::Text("%s", kUiBindingConflictTitle);
+        ImGui::Text(kUiBindingConflictFormat,
+            GameSettings::GetBindingDisplayName(m_pendingBinding),
+            GameSettings::GetActionDisplayName(m_conflictingBindingAction));
+        if (ImGui::Button("REPLACE", ImVec2(120.0f, 38.0f))) {
+            CommitPendingBinding(true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CANCEL", ImVec2(120.0f, 38.0f))) {
+            m_pendingBindingAction = InputAction::Count;
+            m_conflictingBindingAction = InputAction::Count;
+            m_confirmDialog = PauseConfirmDialog::None;
+            m_keyConfigMessage = kUiKeyChangeCanceled;
+        }
+    }
+
+    ImGui::EndPopup();
+}
+
 // -----------------------------
 //  残り時間タイマーUI(画面上部中央、横約50%・縦約13%)を描画する。ゲーム本編の
 //  正式UIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
 // -----------------------------
 void GameScene::DrawTimerUI()
 {
+    if (!DoesCurrentStageUseTimeLimit()) {
+        return;
+    }
+
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
@@ -2605,9 +4505,9 @@ void GameScene::DrawBuildCursor()
 }
 
 // -----------------------------
-//  カーソルが編集可能な壁を指している間、Fキー案内(□にF)を画面中央に表示する。
+//  カーソルが編集可能なピースを指している間、Fキー案内(□にF)を画面中央に表示する。
 //  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
-//  対象の探索はTryBeginWallEditと同じFindEditableWallUnderCursor()を使うため、
+//  対象の探索はTryBeginWallEditと同じFindEditablePieceUnderCursor()を使うため、
 //  この案内が出ている時は必ずFキーで実際に編集を開始できる。
 // -----------------------------
 void GameScene::DrawEditPrompt()
@@ -2617,7 +4517,7 @@ void GameScene::DrawEditPrompt()
         return;
     }
 
-    if (!FindEditableWallUnderCursor()) {
+    if (!FindEditablePieceUnderCursor()) {
         return;
     }
 
@@ -2712,6 +4612,10 @@ void GameScene::DrawDebugWindow()
     ImGui::Text("Building Collision: %s",
         (m_playerBuildingCollisionComponent && m_playerBuildingCollisionComponent->WasResolvedLastFrame()) ? "ON" : "OFF");
     const char* gameStateNames[] = { "Title", "Playing", "Clear", "GameOver" };
+    ImGui::Text("Stage: %s", GetCurrentStageDebugName());
+    ImGui::Text("Goal: %s / Time Limit: %s",
+        DoesCurrentStageUseGoal() ? "ON" : "OFF",
+        DoesCurrentStageUseTimeLimit() ? "ON" : "OFF");
     ImGui::Text("Game State: %s", gameStateNames[static_cast<int>(m_gameState)]);
     ImGui::Text("Live Grid Size: %.1f / Wall Thickness: %.1f", m_buildGridSpacing, m_wallThickness);
     ImGui::Text("Player Collision Height: %.1f / Doorway(Live): %.1f",
@@ -2888,105 +4792,145 @@ void GameScene::DrawBuildingDebugWindow()
 {
     ImGui::Begin("\xE5\xBB\xBA\xE7\xAF\x89");
 
-    if (ImGui::Checkbox("Build Mode (B)", &m_isBuildingMode)) {
+    if (ImGui::Checkbox("\xE5\xBB\xBA\xE7\xAF\x89\xE3\x83\xA2\xE3\x83\xBC\xE3\x83\x89 (B)", &m_isBuildingMode)) {
         ResetToEditableWallIfLeavingCreateStageMode();
         RefreshWallPreview();
     }
 
-    ImGui::Text("Placing:");
+    ImGui::Text("\xE9\x85\x8D\xE7\xBD\xAE:");
     int pieceModeValue = static_cast<int>(m_buildPieceMode);
     bool pieceModeChanged = false;
     ImGui::SameLine();
-    pieceModeChanged |= ImGui::RadioButton("Editable Wall", &pieceModeValue, static_cast<int>(BuildPieceMode::EditableWall));
+    pieceModeChanged |= ImGui::RadioButton("\xE7\xB7\xA8\xE9\x9B\x86\xE5\xA3\x81", &pieceModeValue, static_cast<int>(BuildPieceMode::EditableWall));
     ImGui::SameLine();
-    pieceModeChanged |= ImGui::RadioButton("Plain Wall", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainWall));
+    pieceModeChanged |= ImGui::RadioButton("\xE7\xB7\xA8\xE9\x9B\x86\xE5\xBA\x8A", &pieceModeValue, static_cast<int>(BuildPieceMode::EditableFloor));
     ImGui::SameLine();
-    pieceModeChanged |= ImGui::RadioButton("Plain Floor", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainFloor));
+    pieceModeChanged |= ImGui::RadioButton("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE5\xA3\x81", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainWall));
     ImGui::SameLine();
-    pieceModeChanged |= ImGui::RadioButton("Plain Stairs", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainStairs));
+    pieceModeChanged |= ImGui::RadioButton("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE5\xBA\x8A", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainFloor));
+    ImGui::SameLine();
+    pieceModeChanged |= ImGui::RadioButton("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE9\x9A\x8E\xE6\xAE\xB5", &pieceModeValue, static_cast<int>(BuildPieceMode::PlainStairs));
     if (pieceModeChanged) {
         m_buildPieceMode = static_cast<BuildPieceMode>(pieceModeValue);
         RefreshWallPreview();
     }
 
-    ImGui::Checkbox("Grid Visible", &m_isBuildGridVisible);
+    ImGui::Checkbox("\xE3\x82\xB0\xE3\x83\xAA\xE3\x83\x83\xE3\x83\x89\xE8\xA1\xA8\xE7\xA4\xBA", &m_isBuildGridVisible);
 
     bool settingsChanged = false;
+    bool settingsCommitted = false;
     int gridSizeValue = static_cast<int>(m_buildGridSpacing);
-    if (ImGui::SliderInt("Grid Size", &gridSizeValue, static_cast<int>(kMinimumGridSize), static_cast<int>(kMaximumGridSize))) {
+    ImGui::PushItemWidth(220.0f);
+    ImGui::Text("\xE3\x82\xB0\xE3\x83\xAA\xE3\x83\x83\xE3\x83\x89\xE3\x82\xB5\xE3\x82\xA4\xE3\x82\xBA");
+    ImGui::SameLine(160.0f);
+    if (ImGui::SliderInt("##BuildGridSize", &gridSizeValue, static_cast<int>(kMinimumGridSize), static_cast<int>(kMaximumGridSize))) {
         m_buildGridSpacing = static_cast<float>(gridSizeValue);
         settingsChanged = true;
     }
-    settingsChanged |= ImGui::SliderFloat("Wall Thickness", &m_wallThickness, 1.0f, 80.0f);
-    settingsChanged |= ImGui::SliderFloat("Build Distance", &m_buildDistance, 40.0f, 900.0f);
-    settingsChanged |= ImGui::SliderFloat("Max Distance", &m_buildMaxDistance, 80.0f, 1200.0f);
-    settingsChanged |= ImGui::SliderFloat("Edit Distance", &m_editDistance, 1.0f, 900.0f);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE5\xA3\x81\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##WallThickness", &m_wallThickness, kMinimumPieceThickness, kMaximumPieceThickness);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE5\xBA\x8A\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##FloorThickness", &m_floorThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE9\x9A\x8E\xE6\xAE\xB5\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##StairsThickness", &m_stairsThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE5\xBB\xBA\xE7\xAF\x89\xE8\xB7\x9D\xE9\x9B\xA2");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##BuildDistance", &m_buildDistance, 40.0f, 900.0f);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE6\x9C\x80\xE5\xA4\xA7\xE8\xB7\x9D\xE9\x9B\xA2");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##BuildMaxDistance", &m_buildMaxDistance, 80.0f, 1200.0f);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    ImGui::Text("\xE7\xB7\xA8\xE9\x9B\x86\xE8\xB7\x9D\xE9\x9B\xA2");
+    ImGui::SameLine(160.0f);
+    settingsChanged |= ImGui::SliderFloat("##EditDistance", &m_editDistance, 1.0f, 900.0f);
+    settingsCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::PopItemWidth();
 
     if (settingsChanged) {
         ApplyDebugSettings();
     }
+    if (settingsCommitted) {
+        SaveDebugSettings();
+    }
 
-    ImGui::Text("Wall Count: %d / %d", static_cast<int>(m_buildingManager.GetPlacedCount()), static_cast<int>(kMaxWallCount));
-    ImGui::Text("Placeable: %s", m_isWallPreviewPlaceable ? "OK" : "NG");
-    ImGui::Text("Edit Mode: %s", m_isWallEditMode ? "ON" : "OFF");
-    ImGui::Text("Cursor Vertical Layer Offset: %d", CalculateCursorVerticalLayerOffset());
-    ImGui::Text("Cursor Placement Valid (UI color): %s", IsCurrentCursorPlacementValid() ? "White (OK)" : "Red (NG)");
+    ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x82\xA4\xE3\x83\xA4\xE3\x83\xBC\xE5\xBB\xBA\xE7\xAF\x89: %d / %d",
+        static_cast<int>(m_buildingManager.GetPlayerPlacedCount()),
+        static_cast<int>(kMaxWallCount));
+    ImGui::Text("\xE7\xB7\x8F\xE5\xBB\xBA\xE7\xAF\x89\xE6\x95\xB0: %d", static_cast<int>(m_buildingManager.GetPlacedCount()));
+    ImGui::Text("\xE9\x85\x8D\xE7\xBD\xAE\xE5\x8F\xAF\xE8\x83\xBD: %s", m_isWallPreviewPlaceable ? "OK" : "NG");
+    ImGui::Text("\xE7\xB7\xA8\xE9\x9B\x86\xE3\x83\xA2\xE3\x83\xBC\xE3\x83\x89: %s", m_isWallEditMode ? "\xE3\x82\xAA\xE3\x83\xB3" : "\xE3\x82\xAA\xE3\x83\x95");
+    ImGui::Text("\xE3\x82\xAB\xE3\x83\xBC\xE3\x82\xBD\xE3\x83\xAB\xE9\xAB\x98\xE3\x81\x95\xE8\xA3\x9C\xE6\xAD\xA3: %d", CalculateCursorVerticalLayerOffset());
+    ImGui::Text("\xE3\x82\xAB\xE3\x83\xBC\xE3\x82\xBD\xE3\x83\xAB\xE9\x85\x8D\xE7\xBD\xAE\xE5\x88\xA4\xE5\xAE\x9A\x28\x55\x49\xE8\x89\xB2\x29: %s", IsCurrentCursorPlacementValid() ? "\xE7\x99\xBD\x28\x4F\x4B\x29" : "\xE8\xB5\xA4\x28\x4E\x47\x29");
     const auto& placedPieces = m_buildingManager.GetPieces();
     if (!placedPieces.empty()) {
         const auto& cells = placedPieces.back().placement.wallCells;
-        ImGui::Text("Last Wall Collision Cells");
-        ImGui::Text("Top: %s/%s/%s", cells[0] ? "ON" : "OFF", cells[1] ? "ON" : "OFF", cells[2] ? "ON" : "OFF");
-        ImGui::Text("Mid: %s/%s/%s", cells[3] ? "ON" : "OFF", cells[4] ? "ON" : "OFF", cells[5] ? "ON" : "OFF");
-        ImGui::Text("Bot: %s/%s/%s", cells[6] ? "ON" : "OFF", cells[7] ? "ON" : "OFF", cells[8] ? "ON" : "OFF");
+        ImGui::Text("\xE6\x9C\x80\xE5\xBE\x8C\xE3\x81\xAE\xE5\xA3\x81\xE3\x81\xAE\xE5\x88\xA4\xE5\xAE\x9A\xE3\x82\xBB\xE3\x83\xAB");
+        ImGui::Text("\xE4\xB8\x8A\xE6\xAE\xB5: %s/%s/%s", cells[0] ? "ON" : "OFF", cells[1] ? "ON" : "OFF", cells[2] ? "ON" : "OFF");
+        ImGui::Text("\xE4\xB8\xAD\xE6\xAE\xB5: %s/%s/%s", cells[3] ? "ON" : "OFF", cells[4] ? "ON" : "OFF", cells[5] ? "ON" : "OFF");
+        ImGui::Text("\xE4\xB8\x8B\xE6\xAE\xB5: %s/%s/%s", cells[6] ? "ON" : "OFF", cells[7] ? "ON" : "OFF", cells[8] ? "ON" : "OFF");
     }
-    ImGui::Text("Preview Pos: %.1f, %.1f, %.1f",
+    ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x83\x93\xE3\x83\xA5\xE3\x83\xBC\xE5\xBA\xA7\xE6\xA8\x99: %.1f, %.1f, %.1f",
         m_wallPreviewPlacement.position.x,
         m_wallPreviewPlacement.position.y,
         m_wallPreviewPlacement.position.z);
-    ImGui::Text("Preview Grid: %d, %d, %d",
+    ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x83\x93\xE3\x83\xA5\xE3\x83\xBC\xE3\x82\xB0\xE3\x83\xAA\xE3\x83\x83\xE3\x83\x89: %d, %d, %d",
         m_wallPreviewPlacement.gridCoord.x,
         m_wallPreviewPlacement.gridCoord.y,
         m_wallPreviewPlacement.gridCoord.z);
-    ImGui::Text("Yaw Quarter: %d", m_wallYawQuarterTurns);
+    ImGui::Text("\xE5\x90\x91\xE3\x81\x8D: %d", m_wallYawQuarterTurns);
 
-    if (ImGui::Button("Place Wall")) {
+    if (ImGui::Button("\xE9\x85\x8D\xE7\xBD\xAE")) {
         TryPlacePreviewWall();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Undo Last Wall")) {
+    if (ImGui::Button("\xE5\x85\x83\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x99")) {
         DeleteLastWall();
     }
 
-    if (ImGui::Button("Clear Walls")) {
+    if (ImGui::Button("\xE5\x85\xA8\xE5\xBB\xBA\xE7\xAF\x89\xE3\x82\x92\xE5\x89\x8A\xE9\x99\xA4")) {
         m_buildingManager.DestroyAllPlacedPieces();
         RefreshWallPreview();
     }
 
-    if (ImGui::Button("Save Stage Layout")) {
+    if (ImGui::Button("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE4\xBF\x9D\xE5\xAD\x98")) {
         SaveStageLayout();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reload Stage Layout")) {
+    if (ImGui::Button("\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE5\x86\x8D\xE8\xAA\xAD\xE8\xBE\xBC")) {
         m_buildingManager.DestroyAllPlacedPieces();
         LoadStageLayout();
         RefreshWallPreview();
     }
 
     if (!m_lastEditMessage.empty()) {
-        ImGui::Text("Edit Message: %s", m_lastEditMessage.c_str());
+        ImGui::Text("\xE7\xB7\xA8\xE9\x9B\x86\xE3\x83\xA1\xE3\x83\x83\xE3\x82\xBB\xE3\x83\xBC\xE3\x82\xB8: %s", m_lastEditMessage.c_str());
     }
-    ImGui::Text("Keys: B Build / LClick or Enter Place / F Edit / Backspace Undo");
-    ImGui::Text("Keys: C CreateStage Mode / 1 Wall / 2 Floor / 3 Stairs");
+    ImGui::Text("\xE6\x93\x8D\xE4\xBD\x9C: B / \xE5\xB7\xA6\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF\xE3\x81\xBE\xE3\x81\x9F\xE3\x81\xAF\x45\x6E\x74\x65\x72\xE3\x81\xA7\xE9\x85\x8D\xE7\xBD\xAE / F / Backspace");
+    ImGui::Text("\xE6\x93\x8D\xE4\xBD\x9C: C / 1:\xE5\xA3\x81 / 2:\xE5\xBA\x8A / 3:\xE9\x9A\x8E\xE6\xAE\xB5");
 
     ImGui::Separator();
-    ImGui::Text("AI Debug Script: %s", m_debugScriptActive ? "RUNNING" : "IDLE");
-    ImGui::Text("Script Line: %d / %d",
+    ImGui::Text("\x41\x49\xE3\x83\x87\xE3\x83\x90\xE3\x83\x83\xE3\x82\xB0\xE3\x82\xB9\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x97\xE3\x83\x88: %s", m_debugScriptActive ? "\xE5\xAE\x9F\xE8\xA1\x8C\xE4\xB8\xAD" : "\xE5\xBE\x85\xE6\xA9\x9F\xE4\xB8\xAD");
+    ImGui::Text("\xE3\x82\xB9\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x97\xE3\x83\x88\xE8\xA1\x8C: %d / %d",
         static_cast<int>(m_debugScriptIndex),
         static_cast<int>(m_debugScriptLines.size()));
     if (!m_debugScriptStatus.empty()) {
-        ImGui::Text("Status: %s", m_debugScriptStatus.c_str());
+        ImGui::Text("\xE7\x8A\xB6\xE6\x85\x8B: %s", m_debugScriptStatus.c_str());
     }
-    if (ImGui::Button("Reload DebugScript.txt")) {
+    if (ImGui::Button("\x44\x65\x62\x75\x67\x53\x63\x72\x69\x70\x74\x2E\x74\x78\x74\xE3\x82\x92\xE5\x86\x8D\xE8\xAA\xAD\xE8\xBE\xBC")) {
         LoadDebugScriptIfPresent();
     }
 
@@ -3051,17 +4995,17 @@ void GameScene::DrawCreateStageDebugWindow()
 
     ImGui::Separator();
 
-    // 厚み調整: 壁はm_wallThickness、床/階段はm_plainThicknessを共有する
-    // (建築ウィンドウのWall Thicknessスライダーと同じ値を指す)。
+    // 厚み調整: 建築ウィンドウと同じ値をここからも触れるようにする。
     bool thicknessChanged = false;
     bool thicknessCommitted = false;
 
-    thicknessChanged |= ImGui::SliderFloat("\xE5\xA3\x81\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\xBF", &m_wallThickness, 1.0f, 80.0f);
+    thicknessChanged |= ImGui::SliderFloat("\xE5\xA3\x81\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95", &m_wallThickness, kMinimumPieceThickness, kMaximumPieceThickness);
     thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
 
-    thicknessChanged |= ImGui::SliderFloat(
-        "\xE5\xBA\x8A\xE3\x83\xBB\xE9\x9A\x8E\xE6\xAE\xB5\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\xBF",
-        &m_plainThickness, kMinimumPlainThickness, kMaximumPlainThickness);
+    thicknessChanged |= ImGui::SliderFloat("\xE5\xBA\x8A\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95", &m_floorThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+    thicknessChanged |= ImGui::SliderFloat("\xE9\x9A\x8E\xE6\xAE\xB5\xE3\x81\xAE\xE5\x8E\x9A\xE3\x81\x95", &m_stairsThickness, kMinimumFloorThickness, kMaximumPieceThickness);
     thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
 
     if (thicknessChanged) {
@@ -3073,12 +5017,18 @@ void GameScene::DrawCreateStageDebugWindow()
         SaveDebugSettings();
     }
 
-    ImGui::Text("Piece Count: %d / %d", static_cast<int>(m_buildingManager.GetPlacedCount()), static_cast<int>(kMaxWallCount));
+    ImGui::Text("Player Pieces: %d / %d",
+        static_cast<int>(m_buildingManager.GetPlayerPlacedCount()),
+        static_cast<int>(kMaxWallCount));
+    ImGui::Text("Total Pieces: %d", static_cast<int>(m_buildingManager.GetPlacedCount()));
 
     const char* currentModeName = "PlainWall";
     switch (m_buildPieceMode) {
     case BuildPieceMode::EditableWall:
         currentModeName = "EditableWall";
+        break;
+    case BuildPieceMode::EditableFloor:
+        currentModeName = "EditableFloor";
         break;
     case BuildPieceMode::PlainFloor:
         currentModeName = "PlainFloor";
@@ -3123,9 +5073,14 @@ void GameScene::DrawWallEditDebugWindow()
         return;
     }
 
-    ImGui::Begin("\xE5\xA3\x81\xE7\xB7\xA8\xE9\x9B\x86");
+    ImGui::Begin("Building Edit Debug");
     ImGui::Text("Edit Mode: ON");
-    ImGui::Text("Target Wall: %s", m_editTargetWallComponent ? "OK" : "None");
+    const char* targetTypeName = "None";
+    if (m_editTargetWallComponent) {
+        const BuildingType targetType = m_editTargetWallComponent->GetPlacement().type;
+        targetTypeName = (targetType == BuildingType::Floor) ? "Floor" : "Wall";
+    }
+    ImGui::Text("Target Type: %s", targetTypeName);
     ImGui::Text("Edit Distance: %.1f", m_editDistance);
     ImGui::Text("Mouse: %.1f, %.1f", m_debugEditMouseX, m_debugEditMouseY);
     ImGui::Text("Hit: %s / Inside: %s", m_debugEditPlaneHit ? "ON" : "OFF", m_debugEditInsideWall ? "ON" : "OFF");
@@ -3134,12 +5089,22 @@ void GameScene::DrawWallEditDebugWindow()
     const std::string selectedCellsText = BuildSelectedCellsText();
     ImGui::Text("Selected Cells: %s", selectedCellsText.c_str());
     if (m_editTargetWallComponent) {
-        const std::array<bool, 9>& wallCells = m_editTargetWallComponent->GetWallCells();
-        std::string wallCellsText;
-        for (bool cell : wallCells) {
-            wallCellsText += cell ? '1' : '0';
+        if (m_editTargetWallComponent->GetPlacement().type == BuildingType::Floor) {
+            const std::array<bool, 4>& floorCells = m_editTargetWallComponent->GetFloorCells();
+            std::string floorCellsText;
+            for (bool cell : floorCells) {
+                floorCellsText += cell ? '1' : '0';
+            }
+            ImGui::Text("Floor Cells: %s", floorCellsText.c_str());
         }
-        ImGui::Text("Wall Cells: %s", wallCellsText.c_str());
+        else {
+            const std::array<bool, 9>& wallCells = m_editTargetWallComponent->GetWallCells();
+            std::string wallCellsText;
+            for (bool cell : wallCells) {
+                wallCellsText += cell ? '1' : '0';
+            }
+            ImGui::Text("Wall Cells: %s", wallCellsText.c_str());
+        }
         ImGui::Text("IsSelecting: %s", m_isSelectingEditCells ? "true" : "false");
     }
     if (!m_lastEditMessage.empty()) {

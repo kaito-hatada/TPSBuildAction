@@ -183,6 +183,9 @@
     <ClInclude Include="system\BuildConfig.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\GameSettings.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\DebugUI.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -300,6 +303,15 @@
     <ClInclude Include="scene\StageSelectScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
+    <ClInclude Include="scene\StageEditerScene.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\StageEditorController.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="scene\StageSelection.h">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClInclude>
     <ClInclude Include="scene\StageClearScene.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
@@ -328,6 +340,9 @@
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClInclude>
     <ClInclude Include="GameObject\Building\BuildingManager.h">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClInclude>
+    <ClInclude Include="GameObject\Building\BuildingPlacementResolver.h">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
     <ClInclude Include="GameObject\Building\BuildingTypes.h">
@@ -443,6 +458,9 @@
     <ClCompile Include="system\DebugFreeCamera.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
+    <ClCompile Include="system\GameSettings.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClCompile Include="system\dx11helper.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -533,6 +551,12 @@
     <ClCompile Include="scene\StageSelectScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
+    <ClCompile Include="scene\StageEditerScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\StageEditorController.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
     <ClCompile Include="scene\StageClearScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
@@ -555,6 +579,9 @@
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Building\BuildingManager.cpp">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Building\BuildingPlacementResolver.cpp">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Core\GameObject.cpp">

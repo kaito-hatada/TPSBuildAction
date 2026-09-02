@@ -49,6 +49,10 @@ struct BuildingPiecePlacement
         true, true, true,
         true, true, true
     };
+    std::array<bool, 4> floorCells = {
+        true, true,
+        true, true
+    };
 
     // trueの場合、Sceneの建築ツールで調整するライブなGrid Size/Wall Thickness設定を
     // 反映しない(ステージ側で固定配置した障害物など、生成時のサイズを保つ必要がある壁に使う)。
@@ -60,4 +64,3 @@ struct BuildingPiecePlacement
 };
 
 #pragma endregion
-

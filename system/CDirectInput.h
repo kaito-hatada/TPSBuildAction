@@ -218,6 +218,13 @@ public:
 		}
 	}
 
+	bool GetMouseButtonCheck(int buttonIndex) const {
+		if (buttonIndex < 0 || buttonIndex >= 8) {
+			return false;
+		}
+		return (m_MouseState.rgbButtons[buttonIndex] & 0x80) != 0;
+	}
+
 	//----------------------------------
 	// �}�E�X���{�^���`�F�b�N(�g���K�[)
 	//----------------------------------
@@ -252,6 +259,13 @@ public:
 		else {
 			return false;
 		}
+	}
+
+	bool GetMouseButtonTrigger(int buttonIndex) const {
+		if (buttonIndex < 0 || buttonIndex >= 8) {
+			return false;
+		}
+		return (m_MouseStateTrigger.rgbButtons[buttonIndex] & 0x80) != 0;
 	}
 
 	//----------------------------------

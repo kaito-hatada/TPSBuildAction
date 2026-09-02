@@ -58,6 +58,8 @@ public:
     void SetPreview(bool preview);
     void SetWallCells(const std::array<bool, 9>& wallCells);
     void ResetWallCells();
+    void SetFloorCells(const std::array<bool, 4>& floorCells);
+    void ResetFloorCells();
     void SetEditOverlayVisible(bool visible);
     void SetSelectedEditCells(const std::array<bool, 9>& selectedCells);
 
@@ -73,6 +75,7 @@ public:
     const Color& GetColor() const { return m_color; }
     const BuildingPiecePlacement& GetPlacement() const { return m_placement; }
     const std::array<bool, 9>& GetWallCells() const { return m_placement.wallCells; }
+    const std::array<bool, 4>& GetFloorCells() const { return m_placement.floorCells; }
     bool IsPreview() const { return m_isPreview; }
 
 #pragma endregion
@@ -120,4 +123,3 @@ private:
 
 #pragma endregion
 };
-

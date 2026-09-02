@@ -46,8 +46,7 @@ void TPSCamera::SetTarget(const TransformComponent* targetTransform)
 
 void TPSCamera::SetDistance(float distance)
 {
-    // 瞬間的に切り替えず、Updateの度にUpdateDistanceLerpで滑らかに近づける
-    // (Normal Mode <-> Build Modeの距離切り替えを補間するため)。
+    // Smoothly approach distance changes through UpdateDistanceLerp.
     m_desiredDistance = std::max(10.0f, distance);
 }
 
@@ -58,7 +57,9 @@ void TPSCamera::SetDistanceLerpSpeed(float unitsPerSecond)
 
 void TPSCamera::SetCollisionLimitedDistance(float maxDistance)
 {
-    m_collisionLimitedDistance = std::max(10.0f, maxDistance);
+    // SetDistance owns the normal minimum. Collision can push the camera closer
+    // in narrow corridors or under low ceilings.
+    m_collisionLimitedDistance = std::max(3.0f, maxDistance);
 }
 
 void TPSCamera::SetTargetOffset(const Vector3& offset)
@@ -69,7 +70,13 @@ void TPSCamera::SetTargetOffset(const Vector3& offset)
 
 void TPSCamera::SetMouseSensitivity(float sensitivity)
 {
-    m_mouseSensitivity = std::max(0.0001f, sensitivity);
+    SetMouseSensitivity(sensitivity, sensitivity);
+}
+
+void TPSCamera::SetMouseSensitivity(float sensitivityX, float sensitivityY)
+{
+    m_mouseSensitivityX = std::max(0.0f, sensitivityX);
+    m_mouseSensitivityY = std::max(0.0f, sensitivityY);
 }
 
 void TPSCamera::SetRequiresRightMouseButton(bool required)
@@ -114,8 +121,8 @@ void TPSCamera::UpdateRotationByMouse()
         return;
     }
 
-    m_yaw += static_cast<float>(input.GetMouseMoveX()) * m_mouseSensitivity;
-    m_pitch -= static_cast<float>(input.GetMouseMoveY()) * m_mouseSensitivity;
+    m_yaw += static_cast<float>(input.GetMouseMoveX()) * m_mouseSensitivityX;
+    m_pitch -= static_cast<float>(input.GetMouseMoveY()) * m_mouseSensitivityY;
     m_pitch = std::clamp(m_pitch, kPitchMin, kPitchMax);
 
     if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
@@ -125,8 +132,7 @@ void TPSCamera::UpdateRotationByMouse()
 
 Vector3 TPSCamera::GetPivotToCameraDirection() const
 {
-    // RefreshCameraTransformと同じ計算でCamera Forward(Pivot→カメラの逆方向)
-    // を求める。カメラ衝突判定のRay方向としてScene側から使う。
+    // Match RefreshCameraTransform's forward calculation for scene-side camera rays.
     const Vector3 forward(
         std::sin(m_yaw) * std::cos(m_pitch),
         std::sin(m_pitch),
@@ -136,7 +142,7 @@ Vector3 TPSCamera::GetPivotToCameraDirection() const
 
 void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
 {
-    // 目標距離(Normal/Build Mode等)へ、一定速度で近づける。
+    // Approach the target distance at a fixed speed.
     const float maxStep = m_distanceLerpSpeed * deltaSeconds;
     if (m_distance < m_desiredDistance) {
         m_distance = std::min(m_desiredDistance, m_distance + maxStep);
@@ -145,8 +151,7 @@ void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
         m_distance = std::max(m_desiredDistance, m_distance - maxStep);
     }
 
-    // 壁等への衝突制限は、近づく時は瞬時に、制限が緩んだ時は上のLerpの
-    // 結果に任せて滑らかに戻す。
+    // Apply closer collision limits immediately; let the distance lerp recover smoothly.
     m_distance = std::min(m_distance, m_collisionLimitedDistance);
 }
 

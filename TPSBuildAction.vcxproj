@@ -186,6 +186,9 @@
     <ClInclude Include="scene\TitleScene.h" />
     <ClInclude Include="scene\GameOverScene.h" />
     <ClInclude Include="scene\StageSelectScene.h" />
+    <ClInclude Include="scene\StageEditerScene.h" />
+    <ClInclude Include="scene\StageEditorController.h" />
+    <ClInclude Include="scene\StageSelection.h" />
     <ClInclude Include="scene\StageClearScene.h" />
     <ClInclude Include="Component\Building\BuildingGridRenderComponent.h" />
     <ClInclude Include="Component\Building\BuildingPieceComponent.h" />
@@ -198,6 +201,7 @@
     <ClInclude Include="Component\Player\PlayerControllerComponent.h" />
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h" />
     <ClInclude Include="GameObject\Building\BuildingManager.h" />
+    <ClInclude Include="GameObject\Building\BuildingPlacementResolver.h" />
     <ClInclude Include="GameObject\Building\BuildingTypes.h" />
     <ClInclude Include="GameObject\Core\GameObject.h" />
     <ClInclude Include="GameObject\Player\PlayerFactory.h" />
@@ -242,6 +246,7 @@
     <ClInclude Include="system\BuildConfig.h" />
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
+    <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\Camera\TPSCamera.h" />
     <ClInclude Include="system\Sound\SoundManager.h" />
     <ClInclude Include="system\Sound\SoundTypes.h" />
@@ -284,6 +289,8 @@
     <ClCompile Include="scene\TitleScene.cpp" />
     <ClCompile Include="scene\GameOverScene.cpp" />
     <ClCompile Include="scene\StageSelectScene.cpp" />
+    <ClCompile Include="scene\StageEditerScene.cpp" />
+    <ClCompile Include="scene\StageEditorController.cpp" />
     <ClCompile Include="scene\StageClearScene.cpp" />
     <ClCompile Include="Component\Building\BuildingGridRenderComponent.cpp" />
     <ClCompile Include="Component\Building\BuildingPieceComponent.cpp" />
@@ -296,6 +303,7 @@
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp" />
     <ClCompile Include="GameObject\Building\BuildingManager.cpp" />
+    <ClCompile Include="GameObject\Building\BuildingPlacementResolver.cpp" />
     <ClCompile Include="GameObject\Core\GameObject.cpp" />
     <ClCompile Include="GameObject\Player\PlayerFactory.cpp" />
     <ClCompile Include="Component\Core\Component.cpp" />
@@ -326,6 +334,7 @@
     <ClCompile Include="system\DebugFreeCamera.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="system\GameSettings.cpp" />
     <ClCompile Include="system\Camera\TPSCamera.cpp" />
     <ClCompile Include="system\Sound\SoundManager.cpp" />
     <ClCompile Include="system\DebugUI.cpp">

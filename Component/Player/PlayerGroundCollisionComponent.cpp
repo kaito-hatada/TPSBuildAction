@@ -64,6 +64,14 @@ void PlayerGroundCollisionComponent::SetPlayerRadius(float radius)
 }
 
 // -----------------------------
+//  Floor/Stairsの下面判定に使うPlayerの高さを設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetPlayerHeight(float height)
+{
+    m_playerHeight = std::max(1.0f, height);
+}
+
+// -----------------------------
 //  接地中ならジャンプ用の上方向速度を設定する。
 // -----------------------------
 bool PlayerGroundCollisionComponent::RequestJump(float jumpVelocity)
@@ -99,12 +107,19 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     TransformComponent& playerTransform = owner->GetTransform();
-    Vector3 playerPosition = playerTransform.GetPosition();
+    const Vector3 previousPlayerPosition = playerTransform.GetPosition();
+    Vector3 playerPosition = previousPlayerPosition;
 
     // 重力でPlayerを下へ動かし、地面判定で止める。
     m_verticalVelocity -= m_gravity * deltaSeconds;
     playerPosition.y += m_verticalVelocity * deltaSeconds;
     playerTransform.SetPosition(playerPosition);
+
+    if (m_buildingManager && m_verticalVelocity > 0.0f
+        && m_buildingManager->ResolvePlayerCeilingCollision(playerPosition, previousPlayerPosition, m_playerRadius, m_playerHeight)) {
+        playerTransform.SetPosition(playerPosition);
+        m_verticalVelocity = 0.0f;
+    }
 
     // 素の地面と、Floor/Stairsの上面のうち高い方を支持面として扱う。
     bool hasSupport = false;
@@ -117,7 +132,7 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 
     if (m_buildingManager) {
         float floorTopY = 0.0f;
-        if (m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, m_lastGroundedY, false, floorTopY)) {
+        if (m_buildingManager->TryGetFloorSupportTopYAlongMovement(previousPlayerPosition, playerPosition, m_playerRadius, m_lastGroundedY, false, floorTopY)) {
             if (!hasSupport || floorTopY > supportTopY) {
                 supportTopY = floorTopY;
                 hasSupport = true;

@@ -1,0 +1,554 @@
+﻿#include "system/GameSettings.h"
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+#include "system/CDirectInput.h"
+
+namespace
+{
+constexpr const char* kSettingsFileName = "GameSettings.txt";
+constexpr float kSensitivityUnit = 0.0001f;
+
+int ClampPercent(int value)
+{
+    return std::clamp(value, 0, 100);
+}
+
+const char* KeyNameFromCode(int code)
+{
+    switch (code) {
+    case DIK_ESCAPE: return "ESC";
+    case DIK_1: return "1";
+    case DIK_2: return "2";
+    case DIK_3: return "3";
+    case DIK_4: return "4";
+    case DIK_5: return "5";
+    case DIK_6: return "6";
+    case DIK_7: return "7";
+    case DIK_8: return "8";
+    case DIK_9: return "9";
+    case DIK_0: return "0";
+    case DIK_MINUS: return "-";
+    case DIK_EQUALS: return "=";
+    case DIK_BACK: return "BACKSPACE";
+    case DIK_TAB: return "TAB";
+    case DIK_Q: return "Q";
+    case DIK_W: return "W";
+    case DIK_E: return "E";
+    case DIK_R: return "R";
+    case DIK_T: return "T";
+    case DIK_Y: return "Y";
+    case DIK_U: return "U";
+    case DIK_I: return "I";
+    case DIK_O: return "O";
+    case DIK_P: return "P";
+    case DIK_LBRACKET: return "[";
+    case DIK_RBRACKET: return "]";
+    case DIK_RETURN: return "ENTER";
+    case DIK_LCONTROL: return "LEFT CTRL";
+    case DIK_A: return "A";
+    case DIK_S: return "S";
+    case DIK_D: return "D";
+    case DIK_F: return "F";
+    case DIK_G: return "G";
+    case DIK_H: return "H";
+    case DIK_J: return "J";
+    case DIK_K: return "K";
+    case DIK_L: return "L";
+    case DIK_SEMICOLON: return ";";
+    case DIK_APOSTROPHE: return "'";
+    case DIK_GRAVE: return "`";
+    case DIK_LSHIFT: return "LEFT SHIFT";
+    case DIK_BACKSLASH: return "\\";
+    case DIK_Z: return "Z";
+    case DIK_X: return "X";
+    case DIK_C: return "C";
+    case DIK_V: return "V";
+    case DIK_B: return "B";
+    case DIK_N: return "N";
+    case DIK_M: return "M";
+    case DIK_COMMA: return ",";
+    case DIK_PERIOD: return ".";
+    case DIK_SLASH: return "/";
+    case DIK_RSHIFT: return "RIGHT SHIFT";
+    case DIK_MULTIPLY: return "NUM *";
+    case DIK_LMENU: return "LEFT ALT";
+    case DIK_SPACE: return "SPACE";
+    case DIK_CAPITAL: return "CAPS LOCK";
+    case DIK_F1: return "F1";
+    case DIK_F2: return "F2";
+    case DIK_F3: return "F3";
+    case DIK_F4: return "F4";
+    case DIK_F5: return "F5";
+    case DIK_F6: return "F6";
+    case DIK_F7: return "F7";
+    case DIK_F8: return "F8";
+    case DIK_F9: return "F9";
+    case DIK_F10: return "F10";
+    case DIK_NUMLOCK: return "NUM LOCK";
+    case DIK_SCROLL: return "SCROLL LOCK";
+    case DIK_NUMPAD7: return "NUM 7";
+    case DIK_NUMPAD8: return "NUM 8";
+    case DIK_NUMPAD9: return "NUM 9";
+    case DIK_SUBTRACT: return "NUM -";
+    case DIK_NUMPAD4: return "NUM 4";
+    case DIK_NUMPAD5: return "NUM 5";
+    case DIK_NUMPAD6: return "NUM 6";
+    case DIK_ADD: return "NUM +";
+    case DIK_NUMPAD1: return "NUM 1";
+    case DIK_NUMPAD2: return "NUM 2";
+    case DIK_NUMPAD3: return "NUM 3";
+    case DIK_NUMPAD0: return "NUM 0";
+    case DIK_DECIMAL: return "NUM .";
+    case DIK_F11: return "F11";
+    case DIK_F12: return "F12";
+    case DIK_RCONTROL: return "RIGHT CTRL";
+    case DIK_RMENU: return "RIGHT ALT";
+    case DIK_HOME: return "HOME";
+    case DIK_UP: return "UP";
+    case DIK_PRIOR: return "PAGE UP";
+    case DIK_LEFT: return "LEFT";
+    case DIK_RIGHT: return "RIGHT";
+    case DIK_END: return "END";
+    case DIK_DOWN: return "DOWN";
+    case DIK_NEXT: return "PAGE DOWN";
+    case DIK_INSERT: return "INSERT";
+    case DIK_DELETE: return "DELETE";
+    default: break;
+    }
+
+    thread_local std::string name;
+    name = "KEY " + std::to_string(code);
+    return name.c_str();
+}
+
+const char* MouseNameFromCode(int code)
+{
+    switch (code) {
+    case 0: return "MOUSE LEFT";
+    case 1: return "MOUSE RIGHT";
+    case 2: return "MOUSE MIDDLE";
+    case 3: return "MOUSE 4";
+    case 4: return "MOUSE 5";
+    default: break;
+    }
+
+    thread_local std::string name;
+    name = "MOUSE " + std::to_string(code + 1);
+    return name.c_str();
+}
+}
+
+GameSettings& GameSettings::GetInstance()
+{
+    static GameSettings instance;
+    return instance;
+}
+
+GameSettings::GameSettings()
+{
+    ResetToDefault();
+}
+
+void GameSettings::Load()
+{
+    ResetToDefault();
+
+    std::ifstream file(kSettingsFileName);
+    if (!file) {
+        return;
+    }
+
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream stream(line);
+        std::string key;
+        stream >> key;
+        if (key.empty() || key[0] == '#') {
+            continue;
+        }
+
+        if (key == "MouseSensitivityX") {
+            int value = 0;
+            if (stream >> value) {
+                SetMouseSensitivityXPercent(value);
+            }
+            continue;
+        }
+
+        if (key == "MouseSensitivityY") {
+            int value = 0;
+            if (stream >> value) {
+                SetMouseSensitivityYPercent(value);
+            }
+            continue;
+        }
+
+        if (key == "Bind") {
+            std::string actionName;
+            std::string deviceName;
+            int code = 0;
+            if (!(stream >> actionName >> deviceName >> code)) {
+                continue;
+            }
+
+            const auto action = ActionFromName(actionName);
+            const auto device = BindingDeviceFromName(deviceName);
+            if (!action || !device) {
+                continue;
+            }
+
+            const InputBinding binding{ *device, code };
+            if (IsValidBinding(binding)) {
+                SetBinding(*action, binding, true);
+            }
+        }
+    }
+}
+
+bool GameSettings::Save() const
+{
+    std::ofstream file(kSettingsFileName);
+    if (!file) {
+        return false;
+    }
+
+    file << "Version 1\n";
+    file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
+    file << "MouseSensitivityY " << m_mouseSensitivityYPercent << '\n';
+    for (std::size_t i = 0; i < m_bindings.size(); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        const InputBinding& binding = m_bindings[i];
+        file << "Bind " << GetActionName(action) << ' '
+            << BindingDeviceName(binding.device) << ' ' << binding.code << '\n';
+    }
+    return true;
+}
+
+void GameSettings::ResetToDefault()
+{
+    for (std::size_t i = 0; i < m_bindings.size(); ++i) {
+        m_bindings[i] = DefaultBinding(static_cast<InputAction>(i));
+    }
+    m_mouseSensitivityXPercent = 35;
+    m_mouseSensitivityYPercent = 35;
+}
+
+GameSettingsSnapshot GameSettings::CreateSnapshot() const
+{
+    GameSettingsSnapshot snapshot;
+    snapshot.bindings = m_bindings;
+    snapshot.mouseSensitivityXPercent = m_mouseSensitivityXPercent;
+    snapshot.mouseSensitivityYPercent = m_mouseSensitivityYPercent;
+    return snapshot;
+}
+
+GameSettingsSnapshot GameSettings::CreateDefaultSnapshot()
+{
+    GameSettingsSnapshot snapshot;
+    for (std::size_t i = 0; i < snapshot.bindings.size(); ++i) {
+        snapshot.bindings[i] = DefaultBinding(static_cast<InputAction>(i));
+    }
+    snapshot.mouseSensitivityXPercent = 35;
+    snapshot.mouseSensitivityYPercent = 35;
+    return snapshot;
+}
+
+void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
+{
+    m_bindings = snapshot.bindings;
+    m_mouseSensitivityXPercent = ClampPercent(snapshot.mouseSensitivityXPercent);
+    m_mouseSensitivityYPercent = ClampPercent(snapshot.mouseSensitivityYPercent);
+}
+
+bool GameSettings::IsActionPressed(InputAction action) const
+{
+    if (m_inputSuppressed || !IsValidAction(action)) {
+        return false;
+    }
+    return IsBindingPressed(m_bindings[ToIndex(action)]);
+}
+
+bool GameSettings::IsActionTriggered(InputAction action) const
+{
+    if (m_inputSuppressed || !IsValidAction(action)) {
+        return false;
+    }
+    return IsBindingTriggered(m_bindings[ToIndex(action)]);
+}
+
+const InputBinding& GameSettings::GetBinding(InputAction action) const
+{
+    return m_bindings[ToIndex(action)];
+}
+
+bool GameSettings::SetBinding(InputAction action, const InputBinding& binding, bool replaceExisting)
+{
+    if (!IsValidAction(action) || !IsValidBinding(binding)) {
+        return false;
+    }
+
+    const auto existingAction = FindActionByBinding(binding, action);
+    if (existingAction) {
+        if (!replaceExisting) {
+            return false;
+        }
+        m_bindings[ToIndex(*existingAction)] = InputBinding{};
+    }
+
+    m_bindings[ToIndex(action)] = binding;
+    return true;
+}
+
+std::optional<InputAction> GameSettings::FindActionByBinding(const InputBinding& binding, InputAction ignoredAction) const
+{
+    if (!IsValidBinding(binding) || binding.device == InputBindingDevice::None) {
+        return std::nullopt;
+    }
+
+    for (std::size_t i = 0; i < m_bindings.size(); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        if (action == ignoredAction) {
+            continue;
+        }
+        if (m_bindings[i] == binding) {
+            return action;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<InputBinding> GameSettings::PollTriggeredBinding(bool includeEscape) const
+{
+    auto& input = CDirectInput::GetInstance();
+    for (int key = 0; key < 256; ++key) {
+        if (!includeEscape && key == DIK_ESCAPE) {
+            continue;
+        }
+        if (input.CheckKeyBufferTrigger(key)) {
+            return InputBinding{ InputBindingDevice::Keyboard, key };
+        }
+    }
+
+    for (int button = 0; button < 8; ++button) {
+        if (input.GetMouseButtonTrigger(button)) {
+            return InputBinding{ InputBindingDevice::MouseButton, button };
+        }
+    }
+    return std::nullopt;
+}
+
+void GameSettings::SetMouseSensitivityXPercent(int value)
+{
+    m_mouseSensitivityXPercent = ClampPercent(value);
+}
+
+void GameSettings::SetMouseSensitivityYPercent(int value)
+{
+    m_mouseSensitivityYPercent = ClampPercent(value);
+}
+
+float GameSettings::GetMouseSensitivityXScale() const
+{
+    return static_cast<float>(m_mouseSensitivityXPercent) * kSensitivityUnit;
+}
+
+float GameSettings::GetMouseSensitivityYScale() const
+{
+    return static_cast<float>(m_mouseSensitivityYPercent) * kSensitivityUnit;
+}
+
+const char* GameSettings::GetActionName(InputAction action)
+{
+    switch (action) {
+    case InputAction::MoveForward: return "MoveForward";
+    case InputAction::MoveBackward: return "MoveBackward";
+    case InputAction::MoveLeft: return "MoveLeft";
+    case InputAction::MoveRight: return "MoveRight";
+    case InputAction::Jump: return "Jump";
+    case InputAction::Sprint: return "Sprint";
+    case InputAction::Crouch: return "Crouch";
+    case InputAction::Climb: return "Climb";
+    case InputAction::BuildWall: return "BuildWall";
+    case InputAction::BuildFloor: return "BuildFloor";
+    case InputAction::BuildStair: return "BuildStair";
+    case InputAction::Edit: return "Edit";
+    case InputAction::ConfirmEdit: return "ConfirmEdit";
+    case InputAction::ResetEdit: return "ResetEdit";
+    case InputAction::Destroy: return "Destroy";
+    case InputAction::UndoBuild: return "UndoBuild";
+    case InputAction::Pause: return "Pause";
+    default: return "Unknown";
+    }
+}
+
+const char* GameSettings::GetActionDisplayName(InputAction action)
+{
+    switch (action) {
+    case InputAction::MoveForward: return "Move Forward";
+    case InputAction::MoveBackward: return "Move Backward";
+    case InputAction::MoveLeft: return "Move Left";
+    case InputAction::MoveRight: return "Move Right";
+    case InputAction::Jump: return "Jump";
+    case InputAction::Sprint: return "Sprint";
+    case InputAction::Crouch: return "Crouch";
+    case InputAction::Climb: return "Climb";
+    case InputAction::BuildWall: return "Build Wall";
+    case InputAction::BuildFloor: return "Build Floor";
+    case InputAction::BuildStair: return "Build Stair";
+    case InputAction::Edit: return "Edit";
+    case InputAction::ConfirmEdit: return "Confirm Edit";
+    case InputAction::ResetEdit: return "Reset Edit";
+    case InputAction::Destroy: return "Destroy";
+    case InputAction::UndoBuild: return "Undo Build";
+    case InputAction::Pause: return "Pause";
+    default: return "Unknown";
+    }
+}
+
+const char* GameSettings::GetActionCategoryName(InputAction action)
+{
+    switch (action) {
+    case InputAction::MoveForward:
+    case InputAction::MoveBackward:
+    case InputAction::MoveLeft:
+    case InputAction::MoveRight:
+    case InputAction::Jump:
+    case InputAction::Sprint:
+    case InputAction::Crouch:
+    case InputAction::Climb:
+        return "MOVEMENT";
+    case InputAction::BuildWall:
+    case InputAction::BuildFloor:
+    case InputAction::BuildStair:
+    case InputAction::Edit:
+    case InputAction::ConfirmEdit:
+    case InputAction::ResetEdit:
+    case InputAction::Destroy:
+    case InputAction::UndoBuild:
+        return "BUILDING";
+    case InputAction::Pause:
+        return "SYSTEM";
+    default:
+        return "OTHER";
+    }
+}
+
+const char* GameSettings::GetBindingDisplayName(const InputBinding& binding)
+{
+    if (binding.device == InputBindingDevice::Keyboard) {
+        return KeyNameFromCode(binding.code);
+    }
+    if (binding.device == InputBindingDevice::MouseButton) {
+        return MouseNameFromCode(binding.code);
+    }
+    return "-";
+}
+
+std::size_t GameSettings::ToIndex(InputAction action)
+{
+    return static_cast<std::size_t>(action);
+}
+
+bool GameSettings::IsValidAction(InputAction action)
+{
+    return ToIndex(action) < ToIndex(InputAction::Count);
+}
+
+bool GameSettings::IsValidBinding(const InputBinding& binding)
+{
+    if (binding.device == InputBindingDevice::None) {
+        return true;
+    }
+    if (binding.device == InputBindingDevice::Keyboard) {
+        return binding.code >= 0 && binding.code < 256;
+    }
+    if (binding.device == InputBindingDevice::MouseButton) {
+        return binding.code >= 0 && binding.code < 8;
+    }
+    return false;
+}
+
+InputBinding GameSettings::DefaultBinding(InputAction action)
+{
+    switch (action) {
+    case InputAction::MoveForward: return { InputBindingDevice::Keyboard, DIK_W };
+    case InputAction::MoveBackward: return { InputBindingDevice::Keyboard, DIK_S };
+    case InputAction::MoveLeft: return { InputBindingDevice::Keyboard, DIK_A };
+    case InputAction::MoveRight: return { InputBindingDevice::Keyboard, DIK_D };
+    case InputAction::Jump: return { InputBindingDevice::Keyboard, DIK_SPACE };
+    case InputAction::Sprint: return { InputBindingDevice::Keyboard, DIK_LSHIFT };
+    case InputAction::Crouch: return { InputBindingDevice::Keyboard, DIK_LCONTROL };
+    case InputAction::Climb: return { InputBindingDevice::Keyboard, DIK_E };
+    case InputAction::BuildWall: return { InputBindingDevice::Keyboard, DIK_B };
+    case InputAction::BuildFloor: return { InputBindingDevice::Keyboard, DIK_C };
+    case InputAction::BuildStair: return { InputBindingDevice::Keyboard, DIK_3 };
+    case InputAction::Edit: return { InputBindingDevice::Keyboard, DIK_F };
+    case InputAction::ConfirmEdit: return { InputBindingDevice::MouseButton, 0 };
+    case InputAction::ResetEdit: return { InputBindingDevice::MouseButton, 1 };
+    case InputAction::Destroy: return { InputBindingDevice::Keyboard, DIK_X };
+    case InputAction::UndoBuild: return { InputBindingDevice::Keyboard, DIK_BACK };
+    case InputAction::Pause: return { InputBindingDevice::Keyboard, DIK_ESCAPE };
+    default: return {};
+    }
+}
+
+std::optional<InputAction> GameSettings::ActionFromName(const std::string& name)
+{
+    for (std::size_t i = 0; i < ToIndex(InputAction::Count); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        if (name == GetActionName(action)) {
+            return action;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* GameSettings::BindingDeviceName(InputBindingDevice device)
+{
+    switch (device) {
+    case InputBindingDevice::Keyboard: return "Keyboard";
+    case InputBindingDevice::MouseButton: return "Mouse";
+    default: return "None";
+    }
+}
+
+std::optional<InputBindingDevice> GameSettings::BindingDeviceFromName(const std::string& name)
+{
+    if (name == "Keyboard") {
+        return InputBindingDevice::Keyboard;
+    }
+    if (name == "Mouse") {
+        return InputBindingDevice::MouseButton;
+    }
+    if (name == "None") {
+        return InputBindingDevice::None;
+    }
+    return std::nullopt;
+}
+
+bool GameSettings::IsBindingPressed(const InputBinding& binding) const
+{
+    auto& input = CDirectInput::GetInstance();
+    if (binding.device == InputBindingDevice::Keyboard) {
+        return input.CheckKeyBuffer(binding.code);
+    }
+    if (binding.device == InputBindingDevice::MouseButton) {
+        return input.GetMouseButtonCheck(binding.code);
+    }
+    return false;
+}
+
+bool GameSettings::IsBindingTriggered(const InputBinding& binding) const
+{
+    auto& input = CDirectInput::GetInstance();
+    if (binding.device == InputBindingDevice::Keyboard) {
+        return input.CheckKeyBufferTrigger(binding.code);
+    }
+    if (binding.device == InputBindingDevice::MouseButton) {
+        return input.GetMouseButtonTrigger(binding.code);
+    }
+    return false;
+}

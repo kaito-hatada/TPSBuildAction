@@ -1,107 +1,248 @@
-# HANDOFF.md
+# HANDOFF
 
-現在の開発状況の記録。恒久ルールは [CLAUDE.md](CLAUDE.md) を参照。
-このファイルは現在地のスナップショットであり、記録集ではない。機能完成・チャット切替時に更新し、不要になった古い情報は削除・要約する。
+更新日: 2026-09-03
 
-## 現在の目的
+## 最新作業: StageEditer を SceneView / GameView 同時表示 + 実プレイ方式へ刷新
 
-就職作品として「最後まで遊べる」TPS建築アクションゲームに仕上げる。提出期限: 2026-08-24。
-「Claude向け ステージ設計・実装仕様書【完成版】.pdf」に基づき、Grid単位でのステージ(スタート部屋→
-直線通路(編集壁1・2)→曲がり角(編集壁3・4)→ゴール)を実装済み。
+依頼: 「Unity の SceneView / GameView のように、同じ実行中シーンを 2 つの窓で同時に見て、
+SceneView でオブジェクトを動かしながら GameView で実際にプレイ確認する」。
+資料: `STAGE_EDITER_SPEC.md` / `STAGE_EDITER_IMPLEMENTATION_STATUS.md`、Unity 操作動画。
+方針転換: STATUS 資料の「二重起動しないでプレビューに留める」をやめ、実シーンをエディタ内で走らせる。
+承認済みプラン: `C:\Users\kaito\.claude\plans\idempotent-jingling-gosling.md`
 
-## 現在の状態(未コミット)
+### 実装した内容(v1)
 
-- **GridSize=90が正式値**(`GameSceneDebugSettings.txt`はコミット済みの90基準値: GridSize 90 /
-  WallThickness 1 / PlainThickness 2 / PlayerCollisionHeight 40 / BuildDistance 160 /
-  BuildMaxDistance 240 / EditDistance 150 / TPSCameraDistance 128.671 / TPSCameraTargetHeight
-  36.879)。`StageLayout.txt`(114行 = 床36+壁42+天井36)・Player初期位置(225,225)・
-  Goal位置(585,1035)・ReachRadius(42)・MarkerSize(48)は全てこの基準で作成済み。
-  パスセル36マス・壁境界42か所とも、仕様書から機械的に導出した期待値と完全一致(過不足0)を
-  確認済み(壁は全て1層=90ユニット、通路と部屋で高さ統一)。
-- **ステージ全面に天井を追加済み**(パス36マス全てにY=91の天井ピース)。Start/部屋出口/通路/
-  曲がり角/Goalの5地点全てで見上げても背景の青が見えないことを確認済み。
-- **地面のZファイティングを解消済み**。装飾用`Ground`(`kGroundInitialPosition`)をY=-2→-5へ
-  下げ、Plain Floor(Y=-2〜0)と上面が重ならないようにした。
-- **StageClearScene(新規)を追加し、Goal到達時に自動遷移するようにした**。「StageClear！！」
-  見出し(画面中央よりやや上)+クリアタイム(`m_stageTimeLimitSeconds - m_stageTimeRemaining`、
-  WASD入力開始からの経過秒数)を表示し、その下に「ステージセレクトへ」「タイトルへ」の
-  カーソル選択メニュー(W/S移動・Enter/Space決定、TitleScene/StageSelectSceneと同じ操作性)を
-  表示する。`GameScene::EnterGameState`でGameOverSceneと同じパターン(1回だけ遷移する印+
-  `LoadingScene::RequestSceneChangeWithLoading`)で実装。外部Win32スクリーンショット
-  (`System.Drawing.Graphics.CopyFromScreen`、DebugScriptはGameScene専用のためStageClearScene
-  自体は検証できないためこの方法を使用)で見た目を確認済み。
-- **タイマー**: WASD入力があるまで15.0で停止、入力後はDeltaTimeで減少、Goal到達で停止して
-  StageClearSceneへ、0秒でGameOverSceneへ。CreateStageウィンドウの`-`/`+`/`ReStart`/`Save`で
-  秒数調整・`GameSceneDebugSettings.txt`の`TimeLimit`キーへの保存・再起動が可能。
-- PlainWall/PlainFloorは実テクスチャ描画(`CTexturedBoxMesh`/`TexturedBoxDrawer`)。
-- Title→StageSelect→Loading→GameScene→(Clear:StageClearScene / 0秒 or 落下:GameOverScene)
-  という一連のScene構成が完成。
+- **起動フロー**: `game.cpp` は起動時に `StageSelection::EnterStageEditorEditor(Tutorial)` を立て、
+  遷移先を `GameScene` にする(旧 `StageEditerScene` は起動経路から外した。ファイルは残置)。
+  `TPS_ENABLE_DEBUG_SCRIPT=1` の時だけエディタを挟まず素直に GameScene を起動する
+  (DebugScript 回帰をそのまま流すため)。
+- **エディタは GameScene のサブモード**: `GameScene` は `m_isStageEditorEditor` を見て
+  `StageEditorController`(新規 `scene/StageEditorController.{h,cpp}`)を生成。
+  - `SceneBase::SetGameObjectDrawEnabled(false)` を追加し、エディタ時は SceneBase の一括描画を止める。
+  - `OnDraw` は `m_editor->Draw()` に委譲。SceneView(編集用オービットカメラ)と
+    GameView(実ゲームカメラ)へ world を各 1 回、別 RenderTarget に描いて `ImGui::Image` で表示。
+  - `OnUpdate` は Play 中でない間 `SetGameObjectUpdateEnabled(false)` で GameObject を凍結
+    (重力・タイマー・AI 停止)。Play 中は通常経路。`m_editor->Update()` は常に回す。
+  - 大量の GameScene DebugUI ウィンドウはエディタ時は登録しない。ライブ建築グリッドも隠す。
+- **StageEditorController の機能**:
+  - Toolbar: Scene コンボ(Tutorial/FreeBuild、切替は GameScene リロード)、Play / Stop、Apply To Stage、Grid Snap。
+  - Hierarchy: StageLayout ピース(`!isEditable`)一覧、行クリックで選択。
+  - Inspector: 選択ピースの Position 数値編集(DragFloat3)+ Snap To Grid。
+  - SceneView: LMB 選択 / LMB ドラッグで地面平面移動(グリッドスナップ)、RMB オービット、MMB パン、ホイールズーム。選択ピースは黄枠。
+  - GameView: パネル focus 中のみ TPSCamera マウスルック + プレイヤー入力有効
+    (`GameSettings::SetInputSuppressed` を新設、ImGui 入力欄編集中も抑制)。
+  - Console: ログ表示。
+  - Apply To Stage: 確認モーダル(Moved pieces / Before / After / Delta)。確定時のみ `SaveStageLayout()` で
+    本物の `StageLayout.txt` へ書く。Cancel / 未確定はファイル不変(メモリ内保護)。
+- **ピース移動反映**: `BuildingManager::FindPieceAlongRay`(新規、isEditable/isFixedGeometry を問わない)で選択、
+  `UpdatePiecePlacement` で位置更新 → 同一 BuildingManager を両ビューが描くので即一致。
+- **自走検証フック(通常起動では無効)**: `TPS_EDITOR_AUTO_MOVE` / `TPS_EDITOR_AUTO_PLAY` /
+  `TPS_EDITOR_AUTO_STOP` / `TPS_EDITOR_AUTO_APPLY_OPEN` / `TPS_EDITOR_AUTO_APPLY_CONFIRM` /
+  `TPS_EDITOR_SHOT`(名前)/ `TPS_EDITOR_SHOT_DELAY`(フレーム)。
 
-## 主な変更ファイル
+### 検証済み
 
-```text
-scene/GameScene.h/.cpp          ステージ構築・タイマー・CreateStageウィンドウのTime Limit UI、
-                                 Clear到達時にStageClearSceneへ遷移(m_gameClearSceneRequested)。
-                                 Player初期位置/Goal位置/ReachRadius/MarkerSize/kGroundInitial
-                                 PositionはGridSize=90+Zファイティング対策済みの値
-scene/StageClearScene.h/.cpp    新規: Goal到達時のクリア画面(見出し+クリアタイム+選択メニュー)
-scene/GameOverScene.h/.cpp      0秒/落下によるGame Over画面
-scene/TitleScene.h/.cpp         タイトル画面
-scene/StageSelectScene.h/.cpp   ステージ選択画面
-scene/LoadingScene.h/.cpp       Scene間共通のロード画面
-game.cpp                        DebugBootScene.txt読み込みをTPS_ENABLE_DEBUG_SCRIPT=1でガード
-Component/Building/BuildingPieceComponent.cpp  Plain Wall/FloorをTexturedBoxDrawerで描画
-system/CTexturedBoxMesh.h / system/TexturedBoxDrawer.h/.cpp  新規: テクスチャ付きBox描画
-assets/texture/Stage_PlainWall.png / Stage_PlainFloor.png    新規: 壁/床テクスチャ
-StageLayout.txt                 ステージ形状(GridSize=90基準、床36+壁42+天井36=114行)
-GameSceneDebugSettings.txt      コミット済みの90基準値(未変更差分)
-DebugScript.txt                 現在の回帰確認スクリプト(scale90_*、TPS_ENABLE_DEBUG_SCRIPT=1が必要。
-                                 Goal到達直後にStageClearSceneへ遷移するため、Goal後のSCREENSHOTは
-                                 GameScene側では撮れない点に注意)
-```
+- Debug / Develop / Release x64 ビルド成功(既知 `LNK4075` のみ)。
+- 通常起動で SceneView + GameView + Hierarchy + Inspector + Console が同時表示。GameView に実ゲーム描画。
+- AUTO_MOVE で選択ピースを +300/+300 → Inspector・SceneView・GameView(共有 BuildingManager)へ反映。
+- AUTO_PLAY → PLAYING 表示・GameObject 更新再開、AUTO_STOP → EDIT 復帰、ピース編集は保持。
+- 移動のみ(未 Apply)では `StageLayout.txt` の SHA256 不変。AUTO_APPLY_CONFIRM で 1 行変化(`45→345`)。
+- Apply 確認モーダルに Before/After/Delta 表示。
+- 既存 GameScene DebugScript 回帰: `Line 214 / 214` / `Status Finished` 完走。
+- 検証用一時ファイル削除済み。`StageLayout.txt` は git clean。
 
-## 実施済みのビルド・テスト・検証
+### 既知の制限 / 次段階
 
-- Debug/Develop/Release全構成でフルビルド成功(エラー0、警告はdirectxtk.lib関連の既存無関係警告のみ)。
-- `TPS_ENABLE_DEBUG_SCRIPT=1` + 一時的な`DebugBootScene.txt`(GameScene直行、検証後は毎回削除)で
-  `DebugScript.txt`(`scale90_*`)を実行し、Player Information(Position数値)とスクリーンショットの
-  両方で以下を確認:
-  - Start位置(225,0,225)、GridSize=90等の設定値がImGuiに正しく反映。
-  - WASD入力なしでは3秒待ってもTIME=15.0のまま変化しない。
-  - 編集壁1〜4(グリッド座標(2,7)(2,9)(2,10)(4,11))を`BEGIN_EDIT`→`SELECT_PATTERN
-    right_lower`→`APPLY_EDIT`で開通させ、直後にテレポート先へ位置ズレなく到達(通過可能)。
-  - Start/部屋出口/通路/曲がり角/Goalの5地点で見上げても青が見えない(天井の完全カバー確認)。
-  - 同一地点でCamera Yawを0/15/30/45度と振っても緑(Ground)の混入が無い(Zファイティング解消)。
-- StageClearSceneへの遷移は、外部Win32スクリーンショット(PowerShellの
-  `System.Drawing.Graphics.CopyFromScreen`)で「StageClear！！」+クリアタイム+選択メニューが
-  正しく表示されることを確認済み(**注意**: このテストで一度`DebugBootScene.txt`をPowerShellの
-  `Out-File -Encoding utf8`で作成した際にBOM付きになり、Scene名の文字列比較が一致せず
-  `assert(false)`→`abort()`でクラッシュしたことがあった。原因はテスト手順のミスであり
-  ゲーム本体のバグではない。`DebugBootScene.txt`は必ずWriteツール(BOM無し)で作成すること)。
+- v1 の対象は StageLayout ピース(Plain Wall/Floor/Stairs)の**移動のみ**。回転/拡縮/追加/削除/複製、Undo/Redo は未実装。
+- Apply 差分は「Position の Before/After/Delta」まで。Object 単位の Modified/Added/Deleted 分類、
+  Source/Reason、Scene JSON 保存は未実装(STATUS 資料の残タスク)。
+- GameView パネル内のビルドカーソル(照準)は実スクリーン中央基準のまま(パネル中央とズレる)。
+- SceneView に Unity 風の地面グリッド/カメラ視錐台可視化は未実装。
+- 旧 `StageEditerScene` と `m_isStageEditerRuntime`(ファイルコピー方式)は残置。起動経路からは外れているが
+  `StopStageEditerRuntime()` はまだ `"StageEditerScene"` を指す。整理は次段階。
+- ステージチェック機能、ショートカット、レイアウト保存の復元は未着手。
 
-## 未解決の問題
+---
 
-1. 実際のプレイ感覚・クリアタイムの見え方・StageClearSceneのメニュー操作感(W/S/Enter)は
-   依頼者の実機確認が必要(DirectInput依存のためAI側からキー入力操作を再現できない)。
-2. +α(編集壁④の指定編集+○ガイドUI)は未実装(基本ステージ優先のため後回し)。
-3. 魔王魂の実音源が未導入(継続課題)。
+## 過去ログ(2026-09-02 時点: 旧 StageEditerScene プレビュー版)
+
+更新日: 2026-09-02 22:10
+
+## プロジェクト
+
+- ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
+- 次のCodexチャットでは、まず `CLAUDE.md` とこの `HANDOFF.md` を読むこと。
+- 修正速度より品質を優先する。未確認の操作感や入力挙動を「正常」と断定しないこと。
+
+## 今回実装・修正した内容
+
+- `StageEditerScene` を新規追加した。
+  - ゲーム起動後、`LoadingScene` の次に `TitleScene` ではなく `StageEditerScene` を表示する。
+  - ImGuiの `Current Scene` コンボで `Tutorial` / `FreeBuild` を選択できる。
+  - `Edit` / `Play` / `Stop` ボタンを持つScene選択ウィンドウを表示する。
+  - `SceneView` / `GameScene` / `Hierarchy` / `Inspector` / `Object / Asset Palette` / `Console / Debug` を同時表示する初期レイアウトを作成した。
+  - Move Snap 10、Rotate Snap 15、Grid、Grid Size、Floor Snap、Edge Snap のUIを表示した。
+- `StageSelection` に StageEditer Runtime 起動状態を追加した。
+  - `BeginStageEditerRuntime`
+  - `ClearStageEditerRuntime`
+  - `IsStageEditerRuntime`
+  - `GetRuntimeStageLayoutFileName`
+- `Play` 時に `StageLayout.txt` を `debug_output/stage_editer_runtime_<Stage>.txt` へコピーし、Runtime用の一時StageLayoutとして扱うようにした。
+- `GameScene` 側で、StageEditer Runtime中は `SaveStageLayout()` / `LoadStageLayout()` の対象をRuntimeコピーへ切り替えるようにした。
+  - これにより、Runtime中のステージ保存ボタンで元の `StageLayout.txt` を直接上書きしない。
+- `GameScene` に `StageEditer Runtime` ウィンドウを追加した。
+  - `Apply To Stage`
+  - `Stop`
+  - Runtime中はカーソル固定とTPSCameraマウスルックを解除し、ImGui操作を優先する。
+- StageEditerの配置を画像1寄りのエディタ型レイアウトへ修正した。
+  - 上部にツールバーを配置し、`Edit` / `Play` / `Stop` / `Current Scene` コンボを並べた。
+  - 左に `Hierarchy`、中央に `SceneView` / `GameScene`、右に `Inspector`、下に `Object / Asset Palette` / `Console / Debug` を配置した。
+  - `SceneView` と `GameScene` のウィンドウ内に、DirectX11のRenderTarget Textureへ描いた3Dプレビューを `ImGui::Image` で表示するようにした。
+  - プレビューは `StageLayout.txt` を読み込み、SceneViewは俯瞰寄り、GameSceneはゲームカメラ寄りの別カメラで同じStageLayoutを表示する。
+  - 各ビューのRenderTargetサイズはImGuiウィンドウ内の表示領域に追従する。
+- `Apply To Stage` 押下時に必ず確認モーダルを開く土台を追加した。
+  - 対象Scene
+  - Runtime Scene
+  - Change Count
+  - Apply対象チェック
+  - `[Modified] StageLayout.txt`
+  - Before / After / Delta / Source / Reason
+  - `Apply To Stage` / `Cancel`
+- `StopStageEditerRuntime()` を追加し、Stop時にRuntimeコピーを削除して `StageEditerScene` へ戻るようにした。
+- 自走検証専用の環境変数フックを追加した。通常起動では無効。
+  - `TPS_STAGE_EDITER_AUTO_PLAY=1`: StageEditerからRuntimeへ1回だけ自動遷移する。
+  - `TPS_STAGE_EDITER_AUTO_STOP=1`: Runtime遷移後、同じStop処理を自動実行する。
+  - `TPS_STAGE_EDITER_AUTO_OPEN_APPLY=1`: Runtime遷移後、Apply確認モーダルを自動で開く。
+
+## 現在確認済みの内容
+
+- x64 Debugビルド成功。
+- x64 Developビルド成功。既知の `directxtk.lib(SimpleMath.obj) : warning LNK4075` は残る。
+- x64 Releaseビルド成功。既知の `LNK4075` 警告は残る。
+- 通常起動スクリーンショットで、最初にStageEditer画面が出ることを確認した。
+  - `debug_output/stage_editer_startup_screen_full.png`
+- StageEditer画面で以下が同時表示されることをスクリーンショット確認した。
+  - Scene Select
+  - SceneView
+  - GameScene
+  - Hierarchy
+  - Inspector
+  - Object / Asset Palette
+  - Console / Debug
+- StageEditer新レイアウトで、`SceneView` / `GameScene` 両方のウィンドウ内にStageLayout由来の3Dプレビューが表示されることをスクリーンショット確認した。
+  - `debug_output/stage_editer_layout_render_targets_v3.png`
+- Runtime自走確認で、StageEditerからGameSceneへ遷移し、Runtimeコピーが生成されることを確認した。
+  - `debug_output/stage_editer_runtime_screen.png`
+- 今回のレイアウト変更後も、StageEditerからGameScene Runtimeへ遷移し、Runtimeコピーが生成されることを確認した。
+  - `debug_output/stage_editer_runtime_after_layout_change_v2.png`
+- Runtime画面で `StageEditer Runtime` ウィンドウ、`Apply To Stage`、`Stop` が表示されることをスクリーンショット確認した。
+- 自走Stop確認で、`StopStageEditerRuntime()` 後にStageEditerへ戻り、Runtimeコピーが削除されることを確認した。
+  - `debug_output/stage_editer_after_stop_screen.png`
+- 今回のレイアウト変更後も、Auto StopでStageEditerへ戻り、Runtimeコピーが削除されることを確認した。
+  - `debug_output/stage_editer_after_stop_layout_change.png`
+- Apply確認モーダルが表示され、Before / After / Delta / Source / Reason / Apply対象チェック / Cancel が見えることをスクリーンショット確認した。
+  - `debug_output/stage_editer_apply_confirm_screen.png`
+- Apply確認モーダルを開いただけでは `StageLayout.txt` が変更されないことをSHA256で確認した。
+  - Before: `245FF1F1592048AA08BE6E51C9691154FCF996ABCC3707871733E927A52FA816`
+  - After : `245FF1F1592048AA08BE6E51C9691154FCF996ABCC3707871733E927A52FA816`
+- 既存GameScene DebugScript回帰は最終コードで完走した。
+  - `Line 214 / 214`
+  - `Status Finished`
+  - `Active 0`
+  - `Command <finished>`
+- 今回のレイアウト変更後も、既存GameScene DebugScript回帰は完走した。
+  - `debug_output/debug_script_status.txt`
+  - `Line 214 / 214`
+  - `Status Finished`
+  - `Active 0`
+  - `Command <finished>`
+- 検証用一時ファイルは削除済み。
+  - `DebugBootScene.txt`: なし
+  - `DebugStage.txt`: なし
+  - `DebugScript.codex_tmp_backup.txt`: なし
+  - `debug_output/stage_editer_runtime_Tutorial.txt`: なし
+  - `debug_output/stage_editer_runtime_FreeBuild.txt`: なし
+
+## 今回の主な変更ファイル
+
+- `game.cpp`
+- `scene/StageEditerScene.h`
+- `scene/StageEditerScene.cpp`
+- `scene/StageSelection.h`
+- `scene/GameScene.h`
+- `scene/GameScene.cpp`
+- `TPSBuildAction.vcxproj`
+- `TPSBuildAction.vcxproj.filters`
+- `HANDOFF.md`
+
+補足: 上記以外にも、前回までの建築・床編集・DebugScript関連の未コミット変更が多数残っている。今回の作業ではそれらを巻き戻していない。
+
+## 未解決・未実装の問題
+
+- StageEditer本体はまだ土台段階。
+- SceneView / GameSceneにはStageLayoutを使った実DirectX RenderTargetプレビューを表示するようになった。
+  - ただし、現時点では「本編GameSceneインスタンスをStageEditer内で二重起動している」わけではない。
+  - 物理、Player入力、AI、一時Object生成、GameSceneのScene遷移をStageEditer内で同時実行するとEdit Scene保護を壊すリスクが高いため、まずは安全な3Dプレビューとして実装している。
+  - Objectクリック選択、Gizmo、Hierarchy/Inspectorとの連動は未接続。
+- Hierarchyは固定表示の仮一覧で、実際のScene Object列挙とはまだ接続していない。
+- Inspectorは未選択状態の表示のみ。Object選択、Position/Rotation/Scale編集、Dirty記録は未実装。
+- Object追加・削除・複製は未実装。
+- Move/Rotate SnapのUIはあるが、実際のTransform補正処理には未接続。
+- 床吸着・端吸着はUIのみで、実処理は未実装。
+- Apply確認は現在 `StageLayout.txt` 単位の土台であり、Objectごとの `Modified` / `Added` / `Deleted`、Before / After / Delta の詳細差分までは未実装。
+- Save/Loadは既存 `StageLayout.txt` ベース。仕様書で求めているScene JSON保存は未実装。
+- カメラ位置・向き・視野範囲のSceneView可視化は未実装。
+- ステージチェック機能は未実装。
+- Undo / Redo、コピー/ペースト、ショートカット誤爆防止は未実装。
+- OSレベルの自動クリック/Win32メッセージ注入では、ImGuiの `Play` / `Stop` ボタンクリックを安定再現できなかった。
+  - そのため、ボタンの実機クリック操作感は未確認。
+  - 処理自体は環境変数ゲート付き自走フックで確認済み。
+
+## 前回から残っている確認事項
+
+- Alt長押しカーソル復旧はコード/ビルドでは確認済みだが、実際にゲーム中ImGuiを操作できるかはユーザー実機確認が必要。
+- 動画8秒付近の手前壁優先はロジック修正済みだが、ユーザーと同じ視点・同じ入力での最終確認は未実施。
+- ImGui日本語表示がユーザー環境で文字化けしていないかは最終確認が必要。
 
 ## 次に行う作業
 
-1. 依頼者に実機で今回の変更(天井・地面Zファイティング・StageClearScene)を確認してもらう。
-   特にStageClearSceneのW/S選択とEnter/Space決定でStageSelect/Titleへ正しく飛べるかは
-   AI側で検証できていないため優先的に見てもらう。
-2. 依頼者に実機で一連の流れ(Title→StageSelect→Loading→GameScene→Goal→StageClearScene)を
-   再確認してもらう。
-3. 依頼者確認でOKが出たら、変更をコミットする(現状すべて未コミット)。
+1. StageEditer用のEdit Sceneデータモデルを作る。
+   - Object ID
+   - Object名
+   - Type
+   - Transform
+   - 表示/当たり判定/レイヤー
+   - Dirty状態
+2. `StageLayout.txt` 直結ではなく、Edit SceneとRuntime Sceneを明確に分ける保存形式を設計する。
+   - 仕様書どおりScene JSONへ進めるか、既存 `StageLayout.txt` との互換レイヤーを先に作るか判断する。
+3. Hierarchyを実Object一覧へ接続する。
+4. SceneViewでObject選択・アウトライン・中心・XYZ軸を実装する。
+5. InspectorからTransform編集し、変更項目だけDirtyにする。
+6. Object追加・削除・複製を実装する。
+7. Move Snap / Rotate Snap / Floor Snap / Edge Snapを実処理へ接続し、Apply確認のReasonに出す。
+8. Apply確認をObject単位の `Modified` / `Added` / `Deleted` 差分表示へ拡張する。
+9. Save/Load、Undo/Redo、カメラ可視化、ステージチェック、ショートカットを順に実装する。
+10. 各段階でビルド、DebugScript、スクリーンショット確認、関連機能回帰を行う。
 
 ## Definition of Done
 
-1. ビルドが通る(Debug/Develop/Release全て確認済み)
-2. プレイできる(スタートからゴールまで到達可能、DebugScript経由で確認済み)
-3. GridSize=90を前提とした、依頼者の意図通りのスケールでステージが組まれている(達成)
-4. 壁建築・編集・キャラコンが遊びとして見える(4枚の編集壁機能を90基準で確認済み)
-5. シーン遷移と簡易UIがある(Title/StageSelect/Loading/GameScene/StageClearScene/GameOverScene
-   実装済み)
-6. タイマーがPlayer操作開始まで待機し、CreateStageウィンドウで秒数調整・保存・ReStartできる(達成)
-7. BGMが鳴る(プレースホルダーのみ、実音源への差し替えは継続課題)
+- Debug/Develop/Releaseのx64ビルドが成功する。
+- `DebugScript.txt` が最後まで完走する。
+- 検証用一時ファイルが残っていない。
+- ゲーム起動後、StageEditer画面が最初に表示される。
+- Scene選択コンボから編集対象を選べる。
+- `Play` で選択SceneのRuntime版へ遷移できる。
+- `Stop` でRuntime Sceneを破棄してStageEditerへ戻れる。
+- Runtime中の物理結果や一時ObjectがEdit Sceneへ勝手に残らない。
+- SceneViewとGameSceneを同時に見ながら調整できる。
+- Objectを選択、移動、回転、拡縮、追加、削除、複製できる。
+- スナップ、グリッド、床吸着、端吸着が利用できる。
+- StageEditer操作で変更したObjectだけDirtyとして記録される。
+- `Apply To Stage` 押下時、変更内容確認ウィンドウが必ず出る。
+- 確認ウィンドウでObjectごとのBefore / After / Delta / Reason / Sourceを確認できる。
+- Apply対象チェックで選んだ変更だけEdit Sceneへ反映される。
+- `Cancel` 時はEdit Sceneへ反映されない。
+- Save/Loadで再起動後もApply済み内容だけ復元される。
+- カメラ位置、向き、視野範囲をSceneViewで確認できる。
+- ステージチェック結果をConsole / Debugで確認できる。
+- 未確認項目は未確認として明記され、正常と断定されていない。

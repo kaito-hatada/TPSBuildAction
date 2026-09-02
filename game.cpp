@@ -16,6 +16,7 @@
 #include	"system/CameraManager.h"
 #include	"system/Sound/SoundManager.h"
 #include	"scene/LoadingScene.h"
+#include	"scene/StageSelection.h"
 #include	"fpscontrol.h"
 
 #if GAME_ENABLE_DEBUG_UI
@@ -42,7 +43,13 @@ void gameinit()
 	// 画面が暗転せずLoadingSceneの1フレーム目が表示され続けるよう、ここで先に
 	// 1回だけ明示的にPresentしておく(通常のgameloop()開始はこの後になる)。
 	SceneManager::Init();
-	LoadingScene::SetNextScene("TitleScene");
+	// 起動直後は StageEditer(SceneView/GameView 同時表示エディタ)を立ち上げる。
+	// エディタUIは GameScene のサブモードとして実装しているため、遷移先は GameScene とし、
+	// StageSelection にエディタモードフラグを立てておく(既定編集対象は Tutorial)。
+	// ただし後段の DebugBootScene.txt(AI検証専用フック)が有効な場合は、
+	// DebugScript.txt をそのまま流したいのでエディタモードにはしない。
+	bool startInStageEditor = true;
+	LoadingScene::SetNextScene("GameScene");
 
 #if GAME_ENABLE_DEBUG_UI
 	// DebugBootScene.txtが存在する場合、そこに書かれたScene名から起動する
@@ -61,6 +68,10 @@ void gameinit()
 		std::free(debugScriptEnv);
 
 		if (debugScriptEnabled) {
+			// DebugScript.txt によるAI自走検証時は、StageEditer エディタUIを挟まず
+			// 指定Scene(既定は GameScene)を素直に起動して DebugScript をそのまま流す。
+			startInStageEditor = false;
+
 			std::ifstream bootOverrideFile("DebugBootScene.txt");
 			std::string overrideSceneName;
 			if (bootOverrideFile && std::getline(bootOverrideFile, overrideSceneName) && !overrideSceneName.empty()) {
@@ -69,6 +80,10 @@ void gameinit()
 		}
 	}
 #endif
+
+	if (startInStageEditor) {
+		StageSelection::EnterStageEditorEditor(StageId::Tutorial);
+	}
 
 	SceneManager::SetCurrentScene("LoadingScene");
 	gamedraw(0);

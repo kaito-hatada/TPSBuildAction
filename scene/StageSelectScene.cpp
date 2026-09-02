@@ -21,22 +21,35 @@
 void StageSelectScene::OnInit()
 {
     m_selectedIndex = 0;
+    StageSelection::SetSelectedStageId(StageId::Tutorial);
 
-    // SELECT1: 現状唯一実体があるステージ。ハイスコア/クリアタイムはまだ
+    // SELECT1: チュートリアルステージ。ハイスコア/クリアタイムはまだ
     // スコア計算を実装していないため、値は空のまま(隣に表示するための空間だけ確保)。
     m_stages[0] = StageEntry{
         "\xE3\x83\x81\xE3\x83\xA5\xE3\x83\xBC\xE3\x83\x88\xE3\x83\xAA\xE3\x82\xA2\xE3\x83\xAB\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8",  // チュートリアルステージ
         true,
+        StageId::Tutorial,
         "\xE5\xA3\x81\xE5\xBB\xBA\xE7\xAF\x89\xE3\x82\x92\xE4\xBD\xBF\xE3\x81\xA3\xE3\x81\x9F\xE3\x83\x81\xE3\x83\xA5\xE3\x83\xBC\xE3\x83\x88\xE3\x83\xAA\xE3\x82\xA2\xE3\x83\xAB\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xA7\xE3\x81\x99\xE3\x80\x82",  // 壁建築を使ったチュートリアルステージです。
         "",
         ""
     };
 
-    // SELECT2~5: 未実装枠。一覧・情報ともに"None"を表示するだけにする。
-    for (int i = 1; i < kStageCount; ++i) {
+    // SELECT2: 建築・編集確認用。制限時間とGoalを持たず、地面だけで自由に検証する。
+    m_stages[1] = StageEntry{
+        "\xE3\x83\x95\xE3\x83\xAA\xE3\x83\xBC\xE3\x83\x93\xE3\x83\xAB\xE3\x83\x89\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8",  // フリービルドステージ
+        true,
+        StageId::FreeBuild,
+        "No time limit. Ground-only stage for build/edit checks.",
+        "None",
+        "No Limit"
+    };
+
+    // SELECT3~5: 未実装枠。一覧・情報ともに"None"を表示するだけにする。
+    for (int i = 2; i < kStageCount; ++i) {
         m_stages[i] = StageEntry{
             "NONE",
             false,
+            StageId::Tutorial,
             "None",
             "None",
             "None"
@@ -120,6 +133,7 @@ void StageSelectScene::UpdateSelectionInput()
     }
 
     SoundManager::PlaySE(SeId::UiSelect);
+    StageSelection::SetSelectedStageId(m_stages[m_selectedIndex].stageId);
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
 }
 

@@ -26,8 +26,10 @@ void SceneBase::update(uint64_t deltatime)
     // Scene固有の更新を先に行う。ここでGameObject生成やDestroy予約を出せる。
     OnUpdate(deltatime);
 
-    // SceneBaseが所有しているGameObjectをまとめて更新する。
-    UpdateGameObjects(deltatime);
+    if (m_gameObjectUpdateEnabled) {
+        // SceneBaseが所有しているGameObjectをまとめて更新する。
+        UpdateGameObjects(deltatime);
+    }
 
     // Update中にDestroy予約されたGameObjectは、Update完了後にまとめて削除する。
     DestroyRequestedGameObjects();
@@ -42,7 +44,9 @@ void SceneBase::draw(uint64_t deltatime)
 
     // Scene固有の描画を先に行い、その後でGameObjectの描画処理を流す。
     OnDraw(deltatime);
-    DrawGameObjects(deltatime);
+    if (m_gameObjectDrawEnabled) {
+        DrawGameObjects(deltatime);
+    }
 }
 
 void SceneBase::dispose()

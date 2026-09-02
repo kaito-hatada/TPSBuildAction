@@ -84,7 +84,7 @@ private:
 
     const BuildingManager* m_buildingManager = nullptr;
     float m_playerRadius = 18.0f;
-    float m_playerHeight = 120.0f;
+    float m_playerHeight = 40.0f;
     bool m_resolvedLastFrame = false;
 
 #pragma endregion

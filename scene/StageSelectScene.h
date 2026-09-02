@@ -12,6 +12,7 @@
 #include "system/BuildConfig.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
+#include "scene/StageSelection.h"
 
 #pragma endregion
 
@@ -19,8 +20,8 @@
 //  タイトル画面の「ゲーム開始」から遷移するステージ選択画面。
 //  左側にステージ一覧(フレーム枠)、右側にカーソルが指しているステージの
 //  情報(ハイスコア/クリアタイム/説明、フレーム枠)を表示する。
-//  現状は「チュートリアルステージ」のみ実体があり、残り4枠は「NONE」の
-//  未実装プレースホルダとして表示専用(選択しても遷移しない)。
+//  実体ステージは「チュートリアルステージ」と「フリービルドステージ」。
+//  残り枠は「NONE」の未実装プレースホルダとして表示専用(選択しても遷移しない)。
 // -----------------------------
 class StageSelectScene final : public SceneBase
 {
@@ -58,6 +59,7 @@ private:
     {
         std::string listLabel;
         bool hasStage = false;
+        StageId stageId = StageId::Tutorial;
         std::string description;
         std::string highScoreValueText;
         std::string clearTimeValueText;
