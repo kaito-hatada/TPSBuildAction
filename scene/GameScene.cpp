@@ -73,7 +73,7 @@ namespace
 const Vector3 kGroundInitialPosition(0.0f, -5.0f, 0.0f);
 const Vector3 kGroundInitialSize(1200.0f, 4.0f, 1200.0f);
 const Vector3 kFreeBuildGroundSize(3600.0f, 4.0f, 3600.0f);
-const Color kGroundInitialColor(0.22f, 0.30f, 0.24f, 1.0f);
+const Color kGroundInitialColor(0.22f, 0.30f, 0.24f,    1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;
 // スタート部屋(5x5Grid, X/Z=0..4)の中央セル(2,2)。仕様書のGrid座標系(1マス=1Grid=
@@ -286,6 +286,11 @@ void GameScene::OnInit()
             m_buildGridRenderComponent->SetVisible(false);
         }
     }
+
+#if GAME_ENABLE_DEBUG_UI
+    // F13: エディタ自走検証スクリプト(TPS_ENABLE_EDITOR_SCRIPT=1 の時だけ)。
+    LoadEditorScriptIfPresent();
+#endif
 }
 
 // -----------------------------
@@ -698,13 +703,30 @@ void GameScene::OnUpdate(uint64_t deltatime)
         CaptureDebugScreenshotIfPending();
 #endif
         m_editor->Update(deltatime);
+#if GAME_ENABLE_DEBUG_UI
+        // F13: EditorScript.txt を 1 フレーム進める(Play 中でも Edit 中でも)。
+        UpdateDebugScript(deltatime);
+#endif
         GameSettings::GetInstance().SetInputSuppressed(m_editor->IsGameInputSuppressed());
         if (!m_editor->IsPlaying()) {
+            SetGameObjectUpdateEnabled(false);
+            // Edit(frozen)中はゲーム内 TPS カメラのマウス操作を必ず切る。
+            //  これをしないと SceneView の右ドラッグ(オービット)で GameView のカメラも一緒に回る。
+            if (m_tpsCamera) {
+                m_tpsCamera->SetMouseLookEnabled(false);
+            }
+            CameraManager::Update(deltatime);
+            UpdateCursorCaptureState();
+            return;
+        }
+        // F3: Play 中 Pause / 1 Step。フリーズ中はゲーム進行を止め、SceneView 編集だけ生かす。
+        if (m_editor->IsEditorFrozenByPause()) {
             SetGameObjectUpdateEnabled(false);
             CameraManager::Update(deltatime);
             UpdateCursorCaptureState();
             return;
         }
+        m_editor->ConsumeStepFrameIfAny();
     }
 
     UpdatePauseUiInput();
@@ -727,9 +749,10 @@ void GameScene::OnUpdate(uint64_t deltatime)
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("GameDebugFreeCamera");
 #endif
 
-    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || m_isStageEditorEditor;
+    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
     if (m_tpsCamera) {
-        // エディタモードでは GameView パネルにフォーカスがある時だけカメラ操作を許可する。
+        // エディタモードでは Play 中 かつ GameView パネルにフォーカスがある時だけカメラ操作を許可する
+        // (Edit 中は上の非 Play 分岐で false 済み。ここへ来るのは Play 中のみ)。
         const bool editorAllowsMouseLook = !m_isStageEditorEditor || (m_editor && m_editor->IsGameViewFocused());
         m_tpsCamera->SetMouseLookEnabled(
             m_pauseUiState == PauseUiState::Gameplay && !m_isWallEditMode && !altCursorReleaseHeld && editorAllowsMouseLook);
@@ -771,7 +794,10 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
 #if GAME_ENABLE_DEBUG_UI
     // AIが手動操作なしで検証するためのデバッグスクリプトを1フレーム分進める。
-    UpdateDebugScript(deltatime);
+    // エディタモードでは上の分岐で既に進めているため、ここでは二重に進めない。
+    if (!m_isStageEditorEditor) {
+        UpdateDebugScript(deltatime);
+    }
 #endif
 }
 
@@ -907,6 +933,18 @@ void GameScene::UpdateWallEditSystem()
 void GameScene::UpdateCursorCaptureState()
 {
     auto& input = CDirectInput::GetInstance();
+
+    // StageEditer エディタモードはゲーム進行状態(m_gameState)ではなく
+    // エディタ自身の状態でカーソルを決める。
+    //  隠す(+ウィンドウ内固定)のは「Play 中 かつ GameView パネルを操作中 かつ Alt 非押下」の時だけ。
+    //  Edit(frozen)中・他パネル操作中・Alt 長押し中は常にカーソル表示。
+    if (m_isStageEditorEditor && m_editor) {
+        const bool altHeld = IsAltCursorReleaseHeld();
+        const bool controllingGameView = m_editor->IsPlaying() && m_editor->IsGameViewFocused();
+        const bool hide = controllingGameView && !altHeld;
+        input.UpdateCursorCapture(hide, hide);
+        return;
+    }
 
     const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
     const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
@@ -2560,19 +2598,14 @@ std::string GameScene::BuildSelectedCellsText() const
 //  ステージ配置(Plain Wall/Floor/Stairs)をファイルへ保存する。
 //  Playerが自由に建築する編集可能な壁(isEditable=true)は保存対象外。
 // -----------------------------
-bool GameScene::SaveStageLayout() const
+bool GameScene::WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacement>& placements) const
 {
     std::ofstream file(GetActiveStageLayoutFileName());
     if (!file) {
         return false;
     }
 
-    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
-        if (record.placement.isEditable) {
-            continue;
-        }
-
-        const BuildingPiecePlacement& placement = record.placement;
+    for (const BuildingPiecePlacement& placement : placements) {
         file << static_cast<int>(placement.type) << ' '
             << placement.position.x << ' ' << placement.position.y << ' ' << placement.position.z << ' '
             << placement.size.x << ' ' << placement.size.y << ' ' << placement.size.z << ' '
@@ -2580,6 +2613,93 @@ bool GameScene::SaveStageLayout() const
     }
 
     return true;
+}
+
+bool GameScene::SaveStageLayout() const
+{
+    std::vector<BuildingPiecePlacement> placements;
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.placement.isEditable) {
+            placements.push_back(record.placement);
+        }
+    }
+    return WriteStageLayoutPlacements(placements);
+}
+
+// -----------------------------
+//  placement からステージ形状ピースを1つ生成する。gridCoord / gridSize / wallThickness は
+//  position・size から導出する(LoadStageLayout の生成手順と共通化した本体)。
+// -----------------------------
+BuildingPieceComponent* GameScene::CreateStagePiece(const BuildingPiecePlacement& placementIn)
+{
+    BuildingPiecePlacement placement = placementIn;
+    placement.isEditable = false;
+    placement.isFixedGeometry = true;
+    placement.type = static_cast<BuildingType>(std::clamp(static_cast<int>(placement.type), 0, 2));
+
+    const Vector3 position = placement.position;
+    const Vector3 size = placement.size;
+
+    if (placement.type == BuildingType::Wall) {
+        placement.gridSize = std::max(size.x, size.y);
+        placement.wallThickness = size.z;
+        const bool wallRunsAlongZ = (std::abs(placement.yawQuarterTurns) % 2) != 0;
+        if (wallRunsAlongZ) {
+            placement.gridCoord.x = static_cast<int>(std::round(position.x / placement.gridSize));
+            placement.gridCoord.z = static_cast<int>(std::floor(position.z / placement.gridSize));
+        }
+        else {
+            placement.gridCoord.x = static_cast<int>(std::floor(position.x / placement.gridSize));
+            placement.gridCoord.z = static_cast<int>(std::round(position.z / placement.gridSize));
+        }
+        placement.gridCoord.y = static_cast<int>(std::round((position.y - kBuildingGroundY) / placement.gridSize - 0.5f));
+    }
+    else {
+        placement.gridSize = std::max(size.x, size.z);
+        placement.wallThickness = size.y;
+        placement.gridCoord.x = static_cast<int>(std::floor(position.x / placement.gridSize));
+        placement.gridCoord.z = static_cast<int>(std::floor(position.z / placement.gridSize));
+        if (placement.type == BuildingType::Stairs) {
+            placement.gridCoord.y = static_cast<int>(std::round((position.y - placement.gridSize * 0.5f) / placement.gridSize));
+        }
+        else {
+            placement.gridCoord.y = static_cast<int>(std::round((position.y + size.y * 0.5f) / placement.gridSize));
+        }
+    }
+
+    GameObject* pieceObject = CreateGameObject(m_buildingManager.CreateObjectName(placement.type));
+    if (!pieceObject) {
+        return nullptr;
+    }
+    auto* pieceComponent = pieceObject->AddComponent<BuildingPieceComponent>();
+    if (!pieceComponent) {
+        pieceObject->Destroy();
+        return nullptr;
+    }
+
+    Color pieceColor = kPlainWallColor;
+    if (placement.type == BuildingType::Floor) {
+        pieceColor = kPlainFloorColor;
+    }
+    else if (placement.type == BuildingType::Stairs) {
+        pieceColor = kPlainStairsColor;
+    }
+
+    pieceComponent->SetPreview(false);
+    pieceComponent->SetPlacement(placement);
+    pieceComponent->ResetWallCells();
+    pieceComponent->ResetFloorCells();
+    pieceComponent->SetColor(pieceColor);
+
+    placement.wallCells = pieceComponent->GetWallCells();
+    placement.floorCells = pieceComponent->GetFloorCells();
+    m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
+    return pieceComponent;
+}
+
+bool GameScene::RemoveStagePiece(BuildingPieceComponent* component)
+{
+    return m_buildingManager.RemovePiece(component);
 }
 
 // -----------------------------
@@ -2604,66 +2724,7 @@ bool GameScene::LoadStageLayout()
         placement.position = position;
         placement.size = size;
         placement.yawQuarterTurns = yawQuarterTurns;
-        placement.isEditable = false;
-        placement.isFixedGeometry = true;
-
-        if (placement.type == BuildingType::Wall) {
-            placement.gridSize = std::max(size.x, size.y);
-            placement.wallThickness = size.z;
-            const bool wallRunsAlongZ = (std::abs(placement.yawQuarterTurns) % 2) != 0;
-            if (wallRunsAlongZ) {
-                placement.gridCoord.x = static_cast<int>(std::round(position.x / placement.gridSize));
-                placement.gridCoord.z = static_cast<int>(std::floor(position.z / placement.gridSize));
-            }
-            else {
-                placement.gridCoord.x = static_cast<int>(std::floor(position.x / placement.gridSize));
-                placement.gridCoord.z = static_cast<int>(std::round(position.z / placement.gridSize));
-            }
-            placement.gridCoord.y = static_cast<int>(std::round((position.y - kBuildingGroundY) / placement.gridSize - 0.5f));
-        }
-        else {
-            placement.gridSize = std::max(size.x, size.z);
-            placement.wallThickness = size.y;
-            placement.gridCoord.x = static_cast<int>(std::floor(position.x / placement.gridSize));
-            placement.gridCoord.z = static_cast<int>(std::floor(position.z / placement.gridSize));
-            if (placement.type == BuildingType::Stairs) {
-                placement.gridCoord.y = static_cast<int>(std::round(
-                    (position.y - placement.gridSize * 0.5f) / placement.gridSize));
-            }
-            else {
-                const float topY = position.y + size.y * 0.5f;
-                placement.gridCoord.y = static_cast<int>(std::round(topY / placement.gridSize));
-            }
-        }
-
-        GameObject* pieceObject = CreateGameObject(m_buildingManager.CreateObjectName(placement.type));
-        if (!pieceObject) {
-            continue;
-        }
-
-        auto* pieceComponent = pieceObject->AddComponent<BuildingPieceComponent>();
-        if (!pieceComponent) {
-            pieceObject->Destroy();
-            continue;
-        }
-
-        Color pieceColor = kPlainWallColor;
-        if (placement.type == BuildingType::Floor) {
-            pieceColor = kPlainFloorColor;
-        }
-        else if (placement.type == BuildingType::Stairs) {
-            pieceColor = kPlainStairsColor;
-        }
-
-        pieceComponent->SetPreview(false);
-        pieceComponent->SetPlacement(placement);
-        pieceComponent->ResetWallCells();
-        pieceComponent->ResetFloorCells();
-        pieceComponent->SetColor(pieceColor);
-
-        placement.wallCells = pieceComponent->GetWallCells();
-        placement.floorCells = pieceComponent->GetFloorCells();
-        m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
+        CreateStagePiece(placement);
     }
 
     return true;
@@ -2735,6 +2796,9 @@ constexpr const char* kDebugScreenshotDirectory = "debug_output";
 // 有効にならない)。AIが自動検証でexeを起動する時だけこの環境変数を立てて
 // 使う。DebugScript.txtの中身を消し忘れても、依頼者の通常起動には一切影響しない。
 constexpr const char* kDebugScriptEnableEnvVar = "TPS_ENABLE_DEBUG_SCRIPT";
+// F13: エディタ自動検証。DebugScript とは別ゲート・別ファイル・別結果ファイル。
+constexpr const char* kEditorScriptFileName = "EditorScript.txt";
+constexpr const char* kEditorScriptEnableEnvVar = "TPS_ENABLE_EDITOR_SCRIPT";
 
 bool IsDebugScriptEnabledByEnvironment()
 {
@@ -2742,6 +2806,16 @@ bool IsDebugScriptEnabledByEnvironment()
     std::size_t valueLength = 0;
     // MSVCではgetenvがC4996(非推奨)のため、_dupenv_sを使う。
     const errno_t err = _dupenv_s(&value, &valueLength, kDebugScriptEnableEnvVar);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
+
+bool IsEditorScriptEnabledByEnvironment()
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, kEditorScriptEnableEnvVar);
     const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
     std::free(value);
     return enabled;
@@ -2795,6 +2869,82 @@ void GameScene::LoadDebugScriptIfPresent()
     m_debugScriptStatus = m_debugScriptActive ? "Running" : "Empty Script";
 }
 
+// -----------------------------
+//  F13: エディタ自走検証。TPS_ENABLE_EDITOR_SCRIPT=1 かつエディタモードの時だけ、
+//  EditorScript.txt を DebugScript と同じ実行系へ読み込む。ゲートが無ければ中身が
+//  何でも通常起動に一切影響しない(DebugScript と同じ安全設計)。
+// -----------------------------
+void GameScene::LoadEditorScriptIfPresent()
+{
+    if (!IsEditorScriptEnabledByEnvironment() || !m_isStageEditorEditor) {
+        return;
+    }
+    if (IsDebugScriptEnabledByEnvironment()) {
+        // 両方立っている場合は DebugScript を優先する。
+        m_debugScriptStatus = "EditorScript skipped (TPS_ENABLE_DEBUG_SCRIPT also set)";
+        return;
+    }
+
+    std::ifstream file(kEditorScriptFileName);
+    if (!file) {
+        return;
+    }
+
+    m_debugScriptLines.clear();
+    std::string line;
+    while (std::getline(file, line)) {
+        m_debugScriptLines.push_back(line);
+    }
+
+    m_debugScriptIndex = 0;
+    m_debugScriptWaitRemainingMicroseconds = 0;
+    m_pendingScreenshotName.clear();
+    m_debugScriptActive = !m_debugScriptLines.empty();
+    m_debugScriptStatus = m_debugScriptActive ? "Running" : "Empty Script";
+    m_editorScriptMode = true;
+    m_selftestResults.clear();
+    m_selftestWritten = false;
+    if (m_editor) {
+        m_editor->ScriptCaptureBaseline();
+    }
+}
+
+void GameScene::WriteEditorSelfTest()
+{
+    if (m_selftestWritten) {
+        return;
+    }
+    m_selftestWritten = true;
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+    std::ofstream f(std::string(kDebugScreenshotDirectory) + "/stage_editor_selftest.txt");
+    if (!f) {
+        return;
+    }
+    int pass = 0;
+    int fail = 0;
+    f << "StageEditer SelfTest\n";
+    f << "------------------------------------\n";
+    for (const auto& r : m_selftestResults) {
+        std::string st = r.second;
+        if (st == "?") {
+            st = "NOT RUN";
+        }
+        if (st.rfind("PASS", 0) == 0) {
+            ++pass;
+        }
+        else if (st.rfind("FAIL", 0) == 0) {
+            ++fail;
+        }
+        f << r.first << "  " << st << "\n";
+    }
+    f << "------------------------------------\n";
+    f << "TOTAL: " << pass << " PASS / " << fail << " FAIL\n";
+    f << "Script: Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size()
+      << "  Status " << m_debugScriptStatus << "\n";
+}
+
 void GameScene::UpdateDebugScript(uint64_t deltatime)
 {
     if (!m_debugScriptActive) {
@@ -2809,15 +2959,25 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         return;
     }
 
+    const char* statusFileName = m_editorScriptMode
+        ? "/editor_script_status.txt" : "/debug_script_status.txt";
+
     // WAIT/SCREENSHOTに当たるまで、1フレームで複数コマンドをまとめて処理する。
     while (m_debugScriptIndex < m_debugScriptLines.size()) {
         const std::string line = m_debugScriptLines[m_debugScriptIndex];
         ++m_debugScriptIndex;
         ExecuteDebugScriptLine(line);
+
+        // F13: ASSERT 失敗等でスクリプトが止まったら、進行中の SELFTEST 区間を FAIL 扱いに。
+        if (m_editorScriptMode && !m_debugScriptActive && m_debugScriptStatus != "Finished"
+            && !m_selftestResults.empty() && m_selftestResults.back().second == "?") {
+            m_selftestResults.back().second = "FAIL (" + line + " -> " + m_debugScriptStatus + ")";
+        }
+
         {
             std::error_code ec;
             std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
-            std::ofstream file(std::string(kDebugScreenshotDirectory) + "/debug_script_status.txt");
+            std::ofstream file(std::string(kDebugScreenshotDirectory) + statusFileName);
             if (file) {
                 file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
                     << "Status " << m_debugScriptStatus << '\n'
@@ -2838,13 +2998,17 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         m_debugScriptStatus = "Finished";
         std::error_code ec;
         std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
-        std::ofstream file(std::string(kDebugScreenshotDirectory) + "/debug_script_status.txt");
+        std::ofstream file(std::string(kDebugScreenshotDirectory) + statusFileName);
         if (file) {
             file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
                 << "Status " << m_debugScriptStatus << '\n'
                 << "Active 0\n"
                 << "Command <finished>\n";
         }
+    }
+
+    if (m_editorScriptMode && !m_debugScriptActive) {
+        WriteEditorSelfTest();
     }
 }
 
@@ -2964,6 +3128,42 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "SCREENSHOT") {
         ExecuteDebugScriptScreenshot(stream);
+    }
+    else if (command == "SELFTEST_BEGIN") {
+        std::string name;
+        stream >> name;
+        m_selftestResults.emplace_back(name, "?");
+    }
+    else if (command == "SELFTEST_END") {
+        if (!m_selftestResults.empty() && m_selftestResults.back().second == "?") {
+            m_selftestResults.back().second = "PASS";
+        }
+    }
+    else if (command.rfind("EDITOR_", 0) == 0
+        || command == "ASSERT_EDITOR_PHASE" || command == "ASSERT_EDITOR_SELECTED"
+        || command == "ASSERT_EDITOR_PAUSED" || command == "ASSERT_PIECE_TRANSFORM"
+        || command == "ASSERT_UNDO_DEPTH" || command == "ASSERT_REDO_DEPTH"
+        || command == "ASSERT_DIRTY_COUNT" || command == "ASSERT_APPLY_ROW"
+        || command == "ASSERT_LAYOUT_UNCHANGED" || command == "ASSERT_LAYOUT_CHANGED"
+        || command == "ASSERT_PANEL_MAXIMIZED" || command == "ASSERT_OBJECT_STILL"
+        || command == "ASSERT_OBJECT_MOVED" || command == "ASSERT_CAMERA_GIZMO_VISIBLE"
+        || command == "ASSERT_CAMERA_GIZMO_MOVED" || command == "ASSERT_STAGE_CHECK"
+        || command == "ASSERT_CONSOLE_CONTAINS" || command == "ASSERT_PIECE_EDGE_GAP"
+        || command == "ASSERT_MARKER_EXISTS") {
+        if (!m_editor) {
+            m_debugScriptStatus = command + ": no editor";
+            m_debugScriptActive = false;
+        }
+        else {
+            const std::string err = m_editor->ExecuteScriptCommand(command, stream);
+            if (!err.empty()) {
+                m_debugScriptStatus = err;
+                m_debugScriptActive = false;
+            }
+            else {
+                m_debugScriptStatus = command + ": OK";
+            }
+        }
     }
     else {
         m_debugScriptStatus = "Unknown Command: " + command;

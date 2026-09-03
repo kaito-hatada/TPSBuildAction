@@ -8,20 +8,26 @@
 //  受け持つ。SceneView と GameView は同じ GameObject / BuildingManager を別カメラで
 //  描いているだけなので、ピースを動かすと両方へ即反映される。
 //
-//  - SceneView : 編集用オービットカメラ。ピースの選択・移動を行う。
+//  - SceneView : 編集用オービットカメラ。ピースの選択・移動・回転・拡縮・追加・削除。
 //  - GameView  : ゲーム用カメラ(TPSCamera)。Play 中は実際にプレイできる。
 //  - Play/Stop : GameScene の GameObject 更新凍結/解除で切り替える。
-//  - Apply To Stage: 明示確認後だけ StageLayout.txt へ保存する。
+//  - Apply To Stage: Object 単位の差分確認後、チェックした変更だけ StageLayout.txt へ保存。
 // -----------------------------
 
 #include <cstdint>
+#include <sstream>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <d3d11.h>
 
 #include "scene/StageSelection.h"
 #include "system/CommonTypes.h"
+#include "GameObject/Building/BuildingTypes.h"
+
+struct ImVec2;
 
 class GameScene;
 class BuildingPieceComponent;
@@ -35,18 +41,30 @@ public:
     StageEditorController(const StageEditorController&) = delete;
     StageEditorController& operator=(const StageEditorController&) = delete;
 
-    // GameScene::OnUpdate / OnDraw のエディタモード分岐から呼ぶ。
     void Update(uint64_t deltatime);
     void Draw(uint64_t deltatime);
 
     bool IsPlaying() const { return m_playing; }
-
-    // ImGui 入力欄編集中や GameView 非フォーカス時に、ゲーム側のアクション入力を
-    // 無効化すべきか。GameScene が毎フレーム GameSettings へ渡す。
     bool IsGameInputSuppressed() const { return m_suppressGameInput; }
-
-    // GameView パネルがフォーカスされているか。TPSCamera マウスルックのゲートに使う。
     bool IsGameViewFocused() const { return m_gameViewFocused; }
+
+    // -----------------------------
+    //  スクリプト駆動フック(EditorScript.txt / TPS_ENABLE_EDITOR_SCRIPT=1 の時のみ使用)。
+    //  command は "EDITOR_*"(操作) または対応する "ASSERT_*"(検証)。
+    //  成功 / PASS は空文字列を、失敗は理由文字列を返す(呼び出し側がスクリプトを停止する)。
+    //  UI から呼ぶ既存 private ロジックを薄くラップするだけで、AI 検証用の別実装は持たない。
+    // -----------------------------
+    std::string ExecuteScriptCommand(const std::string& command, std::istringstream& args);
+    // EditorScript ロード直後に呼ぶ。ASSERT_LAYOUT_UNCHANGED 等の基準を取る。
+    void ScriptCaptureBaseline();
+
+    // Undo / Redo(F4)。ツールバー / ショートカット / スクリプトから共用。
+    void Undo();
+    void Redo();
+    bool CanUndo() const { return !m_undoStack.empty(); }
+    bool CanRedo() const { return !m_redoStack.empty(); }
+    int UndoDepth() const { return static_cast<int>(m_undoStack.size()); }
+    int RedoDepth() const { return static_cast<int>(m_redoStack.size()); }
 
 private:
     // オフスクリーン描画先(color + depth)。
@@ -61,7 +79,6 @@ private:
         int height = 0;
     };
 
-    // SceneView 用の編集カメラ。GameScene のカメラ系とは独立したローカル状態。
     struct OrbitCamera
     {
         Vector3 target = Vector3(0.0f, 0.0f, 0.0f);
@@ -70,52 +87,187 @@ private:
         float distance = 1400.0f;
     };
 
-    // Apply 差分表示用: エディタ操作で位置を変えたピースの記録。
-    struct MovedPieceRecord
+    enum class GizmoMode { Translate, Rotate, Scale };
+    enum class MaxPanel { None, SceneView, GameView };
+    enum class MarkerKind { None, PlayerSpawn, Goal };
+
+    // Undo/Redo 用のシーン全体スナップショット(現存ピース + 削除済み + 選択)。
+    struct EditorSnapshot
     {
-        BuildingPieceComponent* piece = nullptr;
-        Vector3 before = Vector3(0.0f, 0.0f, 0.0f);
-        Vector3 after = Vector3(0.0f, 0.0f, 0.0f);
+        std::vector<std::pair<int, BuildingPiecePlacement>> pieces;   // id -> placement(現存)
+        std::vector<std::pair<int, BuildingPiecePlacement>> deleted;  // id -> baseline placement(削除済み)
+        int selectedId = 0;
     };
+
+    // ステージチェック(F11)の 1 件。code は英数字固定(ASSERT はこれで判定)。
+    struct StageIssue
+    {
+        enum class Level { Info, Warning, Error };
+        Level level = Level::Warning;
+        std::string code;
+        std::string message;
+        int pieceId = 0;
+        Vector3 focus;
+        std::string suggestedFix;
+    };
+
+    // ギズモのドラッグ状態。startPlacement / startMouse を基点に絶対値で計算する(累積しない)。
+    struct GizmoDrag
+    {
+        bool active = false;
+        // Move: 0-2=軸(X/Y/Z) 3-5=プレーン(XY/XZ/YZ) 6=スクリーン / Rotate: 0 / Scale: 0-2=軸
+        int axis = -1;
+        float startMouseX = 0.0f;
+        float startMouseY = 0.0f;
+        BuildingPiecePlacement startPlacement;
+        Vector3 startHit;            // プレーン/スクリーンドラッグ: 掴んだ瞬間のレイ交点
+        // 回転リング: 開始 yaw と、掴んでからの累積マウス角。
+        int startYaw = 0;
+        float prevAngle = 0.0f;
+        float accumAngle = 0.0f;
+    };
+
+    // Apply 差分の 1 行。
+    enum class ChangeType { Modified, Added, Deleted };
+    struct ApplyRow
+    {
+        int id = 0;
+        ChangeType type = ChangeType::Modified;
+        std::string label;
+        BuildingPiecePlacement before;   // Modified/Deleted: baseline。Added: 未使用。
+        BuildingPiecePlacement after;    // Modified/Added: 現在値。Deleted: 未使用。
+        bool posChanged = false;
+        bool yawChanged = false;
+        bool sizeChanged = false;
+        std::string source;
+        std::string reason;
+        bool checked = true;
+    };
+
+    void DrawSceneGrid() const;
+    void ResetToBaseline();
 
     void DrawToolbar();
     void DrawSceneViewPanel();
     void DrawGameViewPanel();
     void DrawHierarchyPanel();
     void DrawInspectorPanel();
+    void DrawPalettePanel();
     void DrawConsolePanel();
+    void DrawDebugInfoPanel();
     void DrawApplyModal();
+
+    // レイアウト(比率ベースの固定グリッド + スプリッター)。
+    void ComputeLayout();
+    void DrawBackdrop();
+    void DrawSplitters();
 
     bool EnsureTarget(RenderTarget& target, int width, int height);
     void RenderWorldInto(RenderTarget& target, const Matrix4x4& view, const Matrix4x4& projection, uint64_t deltatime);
-    void DrawSelectionGizmo(const BuildingPieceComponent* piece) const;
+    void DrawSelectionOutline(const BuildingPieceComponent* piece) const;
 
     Matrix4x4 BuildSceneViewMatrix() const;
     Matrix4x4 BuildProjectionLH(float aspect, float fovRadians) const;
     void FrameCameraToStage();
+    void FocusCameraOn(const Vector3& worldPos);
 
-    void PickPieceAt(
-        float localX, float localY,
-        float imageWidth, float imageHeight,
-        const Matrix4x4& view,
-        const Matrix4x4& projection);
+    // world 座標を SceneView パネルの画面座標へ。戻り値 false ならカメラ後方等で無効。
+    bool WorldToPanel(
+        const Vector3& world,
+        const Matrix4x4& view, const Matrix4x4& projection,
+        float imageW, float imageH, const ImVec2& imageMin,
+        ImVec2& out) const;
 
-    bool RayToGroundPlane(
-        float localX, float localY,
-        float imageWidth, float imageHeight,
-        const Matrix4x4& view,
-        const Matrix4x4& projection,
-        float planeY,
-        Vector3& outHit) const;
+    // SceneView 上のギズモ描画 + 当たり判定 + ドラッグ処理。
+    void DrawAndHandleGizmo(
+        const Matrix4x4& view, const Matrix4x4& projection,
+        const ImVec2& imageMin, float imageW, float imageH,
+        float localMouseX, float localMouseY, bool panelHovered);
 
-    void MoveSelectedTo(const Vector3& worldPosition, bool snap);
-    float GridSnapValue() const;
+    void PickPieceAt(float localX, float localY, float imageW, float imageH,
+        const Matrix4x4& view, const Matrix4x4& projection);
+    bool RayToGroundPlane(float localX, float localY, float imageW, float imageH,
+        const Matrix4x4& view, const Matrix4x4& projection, float planeY, Vector3& outHit) const;
+    bool RayToPlane(float localX, float localY, float imageW, float imageH,
+        const Matrix4x4& view, const Matrix4x4& projection,
+        const Vector3& planePoint, const Vector3& planeNormal, Vector3& outHit) const;
+
+    // ピース編集(全て BuildingManager::UpdatePiecePlacement 経由 → 両ビュー即反映)。
+    void ApplyPlacement(BuildingPieceComponent* piece, BuildingPiecePlacement placement,
+        const char* source, bool moveSnap, bool floorSnap);
+    void MoveSelectedBodyTo(const Vector3& worldXZ);
+    void RotateSelected(int quarterTurnDelta);
+    void NudgeSelectedGrid(int dx, int dz);
+
+    float MoveSnapStep() const;
+    Vector3 ApplyMoveSnap(const Vector3& p) const;
+    // 戻り値: 1=吸着した / 0=変化なし(既に接地/無効) / -1=直下に床が無い(呼び出し側で警告)
+    int TrySnapToFloor(BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const;
+
+    // 追加 / 削除 / 複製。
+    void PaletteAdd(BuildingType type);
+    void DeleteSelected();
+    void DuplicateSelected();
+    void CopySelected();
+    void PasteClipboard();
+
+    // Dirty モデル。
+    void EnsurePieceIdsAndBaseline();
+    int PieceId(BuildingPieceComponent* piece) const;
+    void MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason);
+    void BuildApplyRows();
+    void ConfirmApply();
 
     void RequestPlay();
     void RequestStop();
     void RequestReloadStage(StageId stageId);
     void AddLog(const std::string& line);
-    void RecordMove(BuildingPieceComponent* piece, const Vector3& before, const Vector3& after);
+    void AddLog(StageIssue::Level level, const std::string& line, int pieceId = 0, const Vector3& focus = Vector3(0.0f, 0.0f, 0.0f));
+    void HandleShortcuts(bool sceneViewHovered);
+    void RunAutoHooks();
+
+    // ---- F4: Undo / Redo ----
+    EditorSnapshot CaptureSnapshot() const;
+    void RestoreSnapshot(const EditorSnapshot& snapshot);
+    void PushUndo();                 // 操作の直前に呼ぶ(redo スタックはクリア)
+
+    // ---- F3: Play 操作 ----
+    void SetEditorPaused(bool paused);
+    void RequestStep(int frames);
+    void ToggleMaximize(MaxPanel panel);
+    void RevertRuntimeEdit();
+public:
+    // GameScene の更新ループが参照する(Pause 中はゲーム更新を止める)。
+    bool IsEditorFrozenByPause() const;
+    void ConsumeStepFrameIfAny();
+    bool IsMaximized() const { return m_maxPanel != MaxPanel::None; }
+private:
+
+    // ---- F9: Edge Snap ----
+    // 選択ピースを他の Stage ピース面へ寄せる。寄せたら reason に追記して true。
+    bool TryEdgeSnap(BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const;
+
+    // ---- F10: カメラ可視化 ----
+    void DrawCameraGizmo() const;
+    bool GetGameCameraPose(Vector3& eye, Vector3& forward, float& fovY, float& aspect) const;
+
+    // ---- F11: ステージチェック ----
+    std::vector<StageIssue> RunStageCheck() const;
+    void ExecuteStageCheck();
+    void ApplyStageCheckFix(int issueIndex);
+    void SelectAndFocusIssue(int issueIndex);
+
+    // ---- Palette: マーカー ----
+    void PaletteAddMarker(MarkerKind kind);
+    static const char* MarkerName(MarkerKind kind);
+
+    // ---- スクリプト補助 ----
+    void ScriptBuildPieceList(std::vector<BuildingPieceComponent*>& out) const; // 非 editable を順に
+    BuildingPieceComponent* ScriptResolvePiece(const std::string& token) const; // "0" / "id:N" / "name:S"
+    std::string ScriptPieceName(int id) const;
+
+    static bool PlacementDiffers(const BuildingPiecePlacement& a, const BuildingPiecePlacement& b,
+        bool& pos, bool& yaw, bool& size);
 
     GameScene& m_owner;
 
@@ -124,23 +276,101 @@ private:
     OrbitCamera m_camera;
     bool m_cameraFramed = false;
 
+    // SceneView グリッド表示
+    bool m_showSceneGrid = true;
+    bool m_showFullGrid = false;   // true: 全域グリッド / false: 設置ピース周辺のみ(既定)
+    float m_gridPlaneY = 0.0f;     // FrameCameraToStage でステージ最下部へ合わせる
+    bool m_resetConfirmOpen = false;
+
+    void DrawFullSceneGrid() const;
+    void DrawRelevantSceneGrid() const;
+
     bool m_playing = false;
     bool m_suppressGameInput = true;
     bool m_gameViewFocused = false;
 
+    // 画面上のパネル矩形(ComputeLayout が毎フレーム更新)。
+    struct PanelRect { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };
+    struct EditorLayout {
+        PanelRect sceneView, gameView, palette, hierarchy, console, inspector, debugInfo;
+    };
+    EditorLayout m_layout;
+    // スプリッターで動かせる分割比(1回目の launch は既定値 = 画像1相当)。
+    float m_colFrac0 = 0.49f;        // SceneView/GameView 列
+    float m_colFrac1 = 0.13f;        // Palette 列
+    float m_colFrac2 = 0.16f;        // Hierarchy/Console 列 (Inspector 列 = 残り)
+    float m_splitSceneGame = 0.55f;  // SceneView : GameView
+    float m_splitHierConsole = 0.5f; // Hierarchy : Console
+
     BuildingPieceComponent* m_selected = nullptr;
-    bool m_draggingInSceneView = false;
+    GizmoMode m_gizmoMode = GizmoMode::Translate;
+    GizmoDrag m_gizmoDrag;
+    int m_gizmoHoverHandle = -1;      // ホバー中のハンドル(描画ハイライト用)
+    bool m_bodyDragging = false;
+    bool m_bodyDragUndoPushed = false;
+    bool m_handToolActive = false;    // Q: View/Hand ツール(LMB ドラッグでパン、ギズモ非表示)
 
-    bool m_gridSnapEnabled = true;
+    bool m_moveSnapEnabled = true;
+    float m_moveSnap = 10.0f;
+    bool m_floorSnapEnabled = false;
+    bool m_gridSnapEnabled = false;   // ピース(グリッド)単位スナップ(ハード)
+    bool m_softGridSnap = true;        // グリッド線への弱い吸着(近づくと少し止まる)
+    bool m_edgeSnapEnabled = true;     // F9: Object 同士の端吸着
+    float m_edgeSnapDist = 24.0f;      // F9: この距離以内で面を揃える
+    bool m_showCameraGizmo = true;     // F10: GameView カメラの錐台を SceneView に表示
+
+    BuildingPiecePlacement m_clipboard;
+    bool m_hasClipboard = false;
+
+    // Dirty モデル
+    std::unordered_map<const BuildingPieceComponent*, int> m_pieceIds;
+    std::unordered_map<int, BuildingPiecePlacement> m_baseline;
+    std::unordered_map<int, std::pair<std::string, std::string>> m_changeMeta; // id -> (source, reason)
+    std::vector<std::pair<int, BuildingPiecePlacement>> m_deletedPieces;
+    int m_nextPieceId = 1;
+    bool m_baselineCaptured = false;
+
     bool m_applyModalOpen = false;
+    bool m_applyRowsBuilt = false;
+    std::vector<ApplyRow> m_applyRows;
 
+    // ---- F4: Undo / Redo ----
+    std::vector<EditorSnapshot> m_undoStack;
+    std::vector<EditorSnapshot> m_redoStack;
+    static constexpr int kUndoLimit = 64;
+    bool m_restoringSnapshot = false;   // Restore 中の再 push を防ぐ
+
+    // ---- F3: Play 操作 ----
+    bool m_editorPaused = false;
+    int m_stepFrames = 0;
+    MaxPanel m_maxPanel = MaxPanel::None;
+    EditorSnapshot m_playStartSnapshot;
+    bool m_hasPlayStartSnapshot = false;
+
+    // ---- F11: ステージチェック ----
+    std::vector<StageIssue> m_lastIssues;
+    bool m_stageCheckRun = false;
+
+    // ---- Console(Level 付き) ----
+    struct ConsoleLine { StageIssue::Level level = StageIssue::Level::Info; std::string text; int pieceId = 0; Vector3 focus; };
+    std::vector<ConsoleLine> m_console;
+
+    // ---- スクリプト基準値 ----
+    std::string m_scriptLayoutBaseline;   // ASSERT_LAYOUT_UNCHANGED 用
+    Vector3 m_scriptCamSample = Vector3(0.0f, 0.0f, 0.0f);
+    bool m_hasCamSample = false;
+    std::unordered_map<int, std::string> m_pieceNames;      // id -> 表示名(F11 name 重複チェック用/将来)
+    std::unordered_map<int, MarkerKind> m_pieceMarkers;     // id -> マーカー種別
+
+    // 自走検証フック
     int m_frameCounter = 0;
     bool m_screenshotRequested = false;
     bool m_autoMoveDone = false;
+    bool m_autoRotateDone = false;
+    bool m_autoScaleDone = false;
+    bool m_autoAddDone = false;
+    bool m_autoDeleteDone = false;
     bool m_autoPlayDone = false;
     bool m_autoStopDone = false;
     bool m_autoApplyDone = false;
-
-    std::vector<std::string> m_console;
-    std::vector<MovedPieceRecord> m_movedPieces;
 };

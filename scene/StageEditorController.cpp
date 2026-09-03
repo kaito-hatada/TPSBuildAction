@@ -1,9 +1,14 @@
 ﻿#include "scene/StageEditorController.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <unordered_set>
 
 #include <DirectXMath.h>
 
@@ -16,27 +21,73 @@
 #include "scene/LoadingScene.h"
 #include "system/BuildConfig.h"
 #include "system/C3DShape.h"
+#include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
+#include "system/DebugUI.h"
 #include "system/renderer.h"
 #include "system/utility.h"
 #include "system/imgui/imgui.h"
 
 namespace
 {
-// SceneView / GameView パネルの下部に確保する操作UI用の高さ。
-constexpr float kSceneViewReservedHeight = 96.0f;
+constexpr float kSceneViewReservedHeight = 136.0f;
 constexpr float kGameViewReservedHeight = 44.0f;
+constexpr float kToolbarHeight = 52.0f;
+constexpr float kDebugInfoHeight = 56.0f;
+constexpr float kSplitterThickness = 6.0f;
 
-// LH パースペクティブの共通パラメータ(engine の Camera::Draw に合わせる)。
+// エディタの各パネル共通フラグ。位置/サイズは ComputeLayout が毎フレーム決めるので
+// ユーザーによる移動/リサイズ/畳み込み/ini 保存を禁止し、フォーカスで前面へ来ないようにする。
+constexpr ImGuiWindowFlags kPanelFlags =
+    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
+    | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
 constexpr float kNearPlane = 1.0f;
-constexpr float kFarPlane = 12000.0f;
+constexpr float kFarPlane = 60000.0f;
+constexpr float kCameraDistanceMin = 10.0f;      // これ以上寄れない下限(コリジョンではなく単純クランプ)
+constexpr float kCameraDistanceMax = 30000.0f;
+constexpr float kPositionEpsilon = 0.5f;
+constexpr float kHandlePickPixels = 12.0f;
+constexpr float kSceneFovYRadians = 0.733038f;   // 42 度
+constexpr float kGizmoScreenPixels = 90.0f;       // ギズモ軸長(画面ピクセル一定)
+constexpr float kScreenHandlePixels = 7.0f;        // スクリーン移動ハンドルの半径
+
+// 凸四角形(画面座標)内に点があるか。
+bool PointInQuad(const ImVec2& p, const ImVec2 q[4])
+{
+    float sign = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const ImVec2& a = q[i];
+        const ImVec2& b = q[(i + 1) % 4];
+        const float cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if (std::abs(cross) < 1e-4f) {
+            continue;
+        }
+        const float s = (cross > 0.0f) ? 1.0f : -1.0f;
+        if (sign == 0.0f) {
+            sign = s;
+        }
+        else if (s != sign) {
+            return false;
+        }
+    }
+    return true;
+}
 
 const char* StageDisplayName(StageId stageId)
 {
     return (stageId == StageId::FreeBuild) ? "FreeBuild" : "Tutorial";
 }
 
-// 通常起動には一切影響しない、自走検証専用の環境変数フック。
+const char* TypeName(BuildingType type)
+{
+    switch (type) {
+    case BuildingType::Wall:   return "Wall";
+    case BuildingType::Floor:  return "Floor";
+    case BuildingType::Stairs: return "Stairs";
+    default:                   return "Piece";
+    }
+}
+
 bool EnvFlagEnabled(const char* name)
 {
     char* value = nullptr;
@@ -59,7 +110,7 @@ std::string EnvValue(const char* name)
     return result;
 }
 
-// 壁は yaw で footprint の X/Z が入れ替わる。選択枠用の軸平行半径を返す。
+// 壁は yaw で footprint の X/Z が入れ替わる。軸平行の外接半径を返す。
 void PieceHalfExtent(const BuildingPiecePlacement& placement, float& halfX, float& halfY, float& halfZ)
 {
     const bool rotateRightAngle = (std::abs(placement.yawQuarterTurns) % 2) != 0;
@@ -67,106 +118,108 @@ void PieceHalfExtent(const BuildingPiecePlacement& placement, float& halfX, floa
     halfY = placement.size.y * 0.5f;
     halfZ = (rotateRightAngle ? placement.size.x : placement.size.z) * 0.5f;
 }
+
+// ローカル軸(yaw 回転後)をワールドベクトルで返す。
+Vector3 LocalAxisWorld(int axis, int yawQuarterTurns)
+{
+    const int y = ((yawQuarterTurns % 4) + 4) % 4;
+    if (axis == 1) {
+        return Vector3(0.0f, 1.0f, 0.0f);
+    }
+    // axis 0 = local X, axis 2 = local Z
+    Vector3 base = (axis == 0) ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 0.0f, 1.0f);
+    switch (y) {
+    case 1: return Vector3(-base.z, 0.0f, base.x);
+    case 2: return Vector3(-base.x, 0.0f, -base.z);
+    case 3: return Vector3(base.z, 0.0f, -base.x);
+    default: return base;
+    }
+}
+
+float PointSegmentDistance(const ImVec2& p, const ImVec2& a, const ImVec2& b)
+{
+    const float abx = b.x - a.x;
+    const float aby = b.y - a.y;
+    const float lenSq = abx * abx + aby * aby;
+    float t = 0.0f;
+    if (lenSq > 1e-6f) {
+        t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq;
+        t = std::clamp(t, 0.0f, 1.0f);
+    }
+    const float cx = a.x + abx * t;
+    const float cy = a.y + aby * t;
+    const float dx = p.x - cx;
+    const float dy = p.y - cy;
+    return std::sqrt(dx * dx + dy * dy);
+}
 }
 
 StageEditorController::StageEditorController(GameScene& owner)
     : m_owner(owner)
 {
     AddLog("[StageEditer] Ready. SceneView / GameView are two windows onto the same scene.");
+    AddLog("[StageEditer] W move / E rotate / R scale. Delete, Ctrl+D, Ctrl+C/V.");
     AddLog("[StageEditer] Edit Scene is protected until Apply To Stage is confirmed.");
+
+    // エディタ中はグローバルの "Debug Information" 浮遊ウィンドウを抑止し、
+    // 自前レイアウト内の Debug Information パネルへ FPS を表示する。
+    // (DebugUI は Debug/Develop 限定。Release ではそもそも存在しない)
+#if GAME_ENABLE_DEBUG_UI
+    DebugUI::SetInfoWindowVisible(false);
+#endif
 }
 
-StageEditorController::~StageEditorController() = default;
+StageEditorController::~StageEditorController()
+{
+#if GAME_ENABLE_DEBUG_UI
+    DebugUI::SetInfoWindowVisible(true);
+#endif
+}
 
-// -----------------------------
-//  更新: エディタ操作の状態だけを進める(GameObject の更新凍結は GameScene 側が制御)。
-// -----------------------------
 void StageEditorController::Update(uint64_t deltatime)
 {
     (void)deltatime;
 
     const ImGuiIO& io = ImGui::GetIO();
-    // Play 中で GameView にフォーカスがあり、かつ ImGui がキーボードを奪っていない時だけ
-    // ゲーム側の入力を通す。それ以外(エディタ編集中/入力欄編集中)は抑制する。
     m_suppressGameInput = !m_playing || !m_gameViewFocused || io.WantCaptureKeyboard;
 
     ++m_frameCounter;
-
-    // 通常起動では無効な自走検証フック(環境変数を明示的に立てた時だけ動く)。
-    if (m_frameCounter >= 40 && !m_autoMoveDone && EnvFlagEnabled("TPS_EDITOR_AUTO_MOVE")) {
-        m_autoMoveDone = true;
-        for (const BuildingPieceRecord& record : m_owner.m_buildingManager.GetPieces()) {
-            if (!record.placement.isEditable) {
-                m_selected = record.component;
-                break;
-            }
-        }
-        if (m_selected) {
-            const Vector3 p = m_selected->GetPlacement().position;
-            MoveSelectedTo(Vector3(p.x + 300.0f, p.y, p.z + 300.0f), false);
-            AddLog("[StageEditer] AUTO_MOVE: nudged first stage piece by (+300, 0, +300).");
-        }
-    }
-    if (m_frameCounter >= 60 && !m_autoPlayDone && EnvFlagEnabled("TPS_EDITOR_AUTO_PLAY")) {
-        m_autoPlayDone = true;
-        if (!m_playing) {
-            RequestPlay();
-        }
-    }
-    if (m_frameCounter >= 150 && !m_autoStopDone && EnvFlagEnabled("TPS_EDITOR_AUTO_STOP")) {
-        m_autoStopDone = true;
-        if (m_playing) {
-            RequestStop();
-        }
-    }
-    if (m_frameCounter >= 80 && !m_autoApplyDone && EnvFlagEnabled("TPS_EDITOR_AUTO_APPLY_OPEN")) {
-        m_autoApplyDone = true;
-        m_applyModalOpen = true;
-    }
-    if (m_frameCounter >= 80 && !m_autoApplyDone && EnvFlagEnabled("TPS_EDITOR_AUTO_APPLY_CONFIRM")) {
-        m_autoApplyDone = true;
-        const bool ok = m_owner.SaveStageLayout();
-        AddLog(ok ? "[StageEditer] AUTO_APPLY_CONFIRM: StageLayout.txt written."
-                  : "[StageEditer] AUTO_APPLY_CONFIRM: save failed.");
-        m_movedPieces.clear();
-    }
-#if GAME_ENABLE_DEBUG_UI
-    if (!m_screenshotRequested) {
-        const std::string shotName = EnvValue("TPS_EDITOR_SHOT");
-        const std::string delayText = EnvValue("TPS_EDITOR_SHOT_DELAY");
-        const int shotDelay = delayText.empty() ? 90 : std::max(1, std::atoi(delayText.c_str()));
-        if (!shotName.empty() && m_frameCounter >= shotDelay) {
-            m_owner.RequestEditorScreenshot(shotName);
-            m_screenshotRequested = true;
-            AddLog(std::string("[StageEditer] Screenshot requested: ") + shotName);
-        }
-    }
-#endif
+    RunAutoHooks();
 }
 
-// -----------------------------
-//  描画: SceneView / GameView を各 RenderTarget へ描き、ImGui パネルへ出す。
-// -----------------------------
 void StageEditorController::Draw(uint64_t deltatime)
 {
+    EnsurePieceIdsAndBaseline();
+
     if (!m_cameraFramed) {
         FrameCameraToStage();
     }
 
+    // 選択ピースが削除等で消えていたら選択解除。
+    if (m_selected && !m_owner.m_buildingManager.FindRecordByComponent(m_selected)) {
+        m_selected = nullptr;
+    }
+
+    ComputeLayout();
+
+    DrawBackdrop();          // 最背面: 下地(隙間から青が見えないように)
     DrawToolbar();
     DrawSceneViewPanel();
     DrawGameViewPanel();
     DrawHierarchyPanel();
     DrawInspectorPanel();
+    DrawPalettePanel();
     DrawConsolePanel();
+    DrawDebugInfoPanel();
+    DrawSplitters();         // 最前面: 分割バー(ドラッグで比率変更)
     DrawApplyModal();
 
     (void)deltatime;
 }
 
-// -----------------------------
-//  RenderTarget(color + depth)の生成・サイズ追従。
-// -----------------------------
+// =============================================================
+//  RenderTarget
+// =============================================================
 bool StageEditorController::EnsureTarget(RenderTarget& target, int width, int height)
 {
     width = std::max(64, width);
@@ -193,18 +246,9 @@ bool StageEditorController::EnsureTarget(RenderTarget& target, int width, int he
     colorDesc.SampleDesc.Count = 1;
     colorDesc.Usage = D3D11_USAGE_DEFAULT;
     colorDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    if (FAILED(device->CreateTexture2D(&colorDesc, nullptr, target.texture.GetAddressOf()))) {
-        target = RenderTarget{};
-        return false;
-    }
-    if (FAILED(device->CreateRenderTargetView(target.texture.Get(), nullptr, target.rtv.GetAddressOf()))) {
-        target = RenderTarget{};
-        return false;
-    }
-    if (FAILED(device->CreateShaderResourceView(target.texture.Get(), nullptr, target.srv.GetAddressOf()))) {
-        target = RenderTarget{};
-        return false;
-    }
+    if (FAILED(device->CreateTexture2D(&colorDesc, nullptr, target.texture.GetAddressOf()))) { target = RenderTarget{}; return false; }
+    if (FAILED(device->CreateRenderTargetView(target.texture.Get(), nullptr, target.rtv.GetAddressOf()))) { target = RenderTarget{}; return false; }
+    if (FAILED(device->CreateShaderResourceView(target.texture.Get(), nullptr, target.srv.GetAddressOf()))) { target = RenderTarget{}; return false; }
 
     D3D11_TEXTURE2D_DESC depthDesc{};
     depthDesc.Width = static_cast<UINT>(width);
@@ -215,31 +259,17 @@ bool StageEditorController::EnsureTarget(RenderTarget& target, int width, int he
     depthDesc.SampleDesc.Count = 1;
     depthDesc.Usage = D3D11_USAGE_DEFAULT;
     depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-    if (FAILED(device->CreateTexture2D(&depthDesc, nullptr, target.depthTexture.GetAddressOf()))) {
-        target = RenderTarget{};
-        return false;
-    }
-    if (FAILED(device->CreateDepthStencilView(target.depthTexture.Get(), nullptr, target.dsv.GetAddressOf()))) {
-        target = RenderTarget{};
-        return false;
-    }
+    if (FAILED(device->CreateTexture2D(&depthDesc, nullptr, target.depthTexture.GetAddressOf()))) { target = RenderTarget{}; return false; }
+    if (FAILED(device->CreateDepthStencilView(target.depthTexture.Get(), nullptr, target.dsv.GetAddressOf()))) { target = RenderTarget{}; return false; }
     return true;
 }
 
-// -----------------------------
-//  指定の view/projection で所有 GameObject を RenderTarget へ描く。
-//  現在の RenderTarget / viewport を退避し、描画後に必ず戻す。
-// -----------------------------
 void StageEditorController::RenderWorldInto(
-    RenderTarget& target,
-    const Matrix4x4& view,
-    const Matrix4x4& projection,
-    uint64_t deltatime)
+    RenderTarget& target, const Matrix4x4& view, const Matrix4x4& projection, uint64_t deltatime)
 {
     if (!target.rtv || !target.dsv) {
         return;
     }
-
     ID3D11DeviceContext* context = Renderer::GetDeviceContext();
     if (!context) {
         return;
@@ -278,73 +308,252 @@ void StageEditorController::RenderWorldInto(
     Renderer::SetViewMatrix(&viewCopy);
     Renderer::SetProjectionMatrix(&projectionCopy);
 
+    if (&target == &m_sceneTarget) {
+        DrawSceneGrid();
+        DrawCameraGizmo();   // F10
+    }
+
     m_owner.DrawGameObjectsForEditor(deltatime);
 
     if (&target == &m_sceneTarget && m_selected) {
-        DrawSelectionGizmo(m_selected);
+        DrawSelectionOutline(m_selected);
     }
 
     context->OMSetRenderTargets(1, &prevRtv, prevDsv);
     if (viewportCount > 0) {
         context->RSSetViewports(viewportCount, prevViewports);
     }
-    if (prevRtv) {
-        prevRtv->Release();
-    }
-    if (prevDsv) {
-        prevDsv->Release();
-    }
+    if (prevRtv) prevRtv->Release();
+    if (prevDsv) prevDsv->Release();
 }
 
-// -----------------------------
-//  選択ピースの外枠(ワイヤー箱)を SceneView へ重ね描きする。
-// -----------------------------
-void StageEditorController::DrawSelectionGizmo(const BuildingPieceComponent* piece) const
+void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* piece) const
 {
     if (!piece) {
         return;
     }
-
     const BuildingPiecePlacement& placement = piece->GetPlacement();
-    float halfX = 0.0f;
-    float halfY = 0.0f;
-    float halfZ = 0.0f;
+    float halfX = 0.0f, halfY = 0.0f, halfZ = 0.0f;
     PieceHalfExtent(placement, halfX, halfY, halfZ);
-
     const Vector3 c = placement.position;
-    const float margin = 6.0f;
-    halfX += margin;
-    halfY += margin;
-    halfZ += margin;
+    const float m = 6.0f;
+    halfX += m; halfY += m; halfZ += m;
 
     const Vector3 corners[8] = {
-        Vector3(c.x - halfX, c.y - halfY, c.z - halfZ),
-        Vector3(c.x + halfX, c.y - halfY, c.z - halfZ),
-        Vector3(c.x + halfX, c.y - halfY, c.z + halfZ),
-        Vector3(c.x - halfX, c.y - halfY, c.z + halfZ),
-        Vector3(c.x - halfX, c.y + halfY, c.z - halfZ),
-        Vector3(c.x + halfX, c.y + halfY, c.z - halfZ),
-        Vector3(c.x + halfX, c.y + halfY, c.z + halfZ),
-        Vector3(c.x - halfX, c.y + halfY, c.z + halfZ),
+        { c.x - halfX, c.y - halfY, c.z - halfZ }, { c.x + halfX, c.y - halfY, c.z - halfZ },
+        { c.x + halfX, c.y - halfY, c.z + halfZ }, { c.x - halfX, c.y - halfY, c.z + halfZ },
+        { c.x - halfX, c.y + halfY, c.z - halfZ }, { c.x + halfX, c.y + halfY, c.z - halfZ },
+        { c.x + halfX, c.y + halfY, c.z + halfZ }, { c.x - halfX, c.y + halfY, c.z + halfZ },
     };
     const int edges[12][2] = {
-        {0,1},{1,2},{2,3},{3,0},
-        {4,5},{5,6},{6,7},{7,4},
-        {0,4},{1,5},{2,6},{3,7},
+        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7},
     };
     const Color lineColor(1.0f, 0.78f, 0.12f, 1.0f);
-    for (const auto& edge : edges) {
-        Segment segment(corners[edge[0]], corners[edge[1]]);
-        segment.SetWidth(3.0f);
-        segment.Draw(Matrix4x4::Identity, lineColor);
+    for (const auto& e : edges) {
+        Segment seg(corners[e[0]], corners[e[1]]);
+        seg.SetWidth(3.0f);
+        seg.Draw(Matrix4x4::Identity, lineColor);
     }
 }
 
+// SceneView のグリッド。既定は「設置ピース周辺のみ」、トグルで全域。
+void StageEditorController::DrawSceneGrid() const
+{
+    if (!m_showSceneGrid) {
+        return;
+    }
+    if (m_showFullGrid) {
+        DrawFullSceneGrid();
+    }
+    else {
+        DrawRelevantSceneGrid();
+    }
+}
+
+// 選択ピースを中心に、3x3x3 の立方体ブロック＋6 方向(±X/±Y/±Z)へ ±10 マスの立方体の腕を描く。
+void StageEditorController::DrawRelevantSceneGrid() const
+{
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    constexpr int kArmHalf = 10;   // 各腕の長さ(±マス)
+
+    auto drawLine = [](const Vector3& a, const Vector3& b, float w, const Color& col) {
+        Segment s(a, b);
+        s.SetWidth(w);
+        s.Draw(Matrix4x4::Identity, col);
+    };
+
+    const Color cubeColor(0.45f, 0.82f, 1.00f, 0.85f);   // 立方体グリッド: 水色
+    const Color selColor(1.00f, 0.85f, 0.30f, 1.00f);    // 選択マスの立方体: 黄
+    const Color axisXColor(1.00f, 0.35f, 0.35f, 1.00f);
+    const Color axisZColor(0.35f, 0.55f, 1.00f, 1.00f);
+    const Color axisYColor(0.35f, 1.00f, 0.45f, 1.00f);
+
+    const float baseY = std::round(m_gridPlaneY / g) * g;
+
+    // 原点の世界軸は常に描く。
+    {
+        const float ext = 12.0f * g;
+        drawLine(Vector3(-ext, baseY, 0.0f), Vector3(ext, baseY, 0.0f), 3.0f, axisXColor);
+        drawLine(Vector3(0.0f, baseY, -ext), Vector3(0.0f, baseY, ext), 3.0f, axisZColor);
+        drawLine(Vector3(0.0f, baseY, 0.0f), Vector3(0.0f, baseY + 6.0f * g, 0.0f), 3.0f, axisYColor);
+    }
+
+    if (!m_selected) {
+        return;   // 選択が無ければ立方体グリッドは出さない(軸のみ)
+    }
+
+    const BuildingPiecePlacement& p = m_selected->GetPlacement();
+    const int sgx = static_cast<int>(std::floor(p.position.x / g));
+    const int sgz = static_cast<int>(std::floor(p.position.z / g));
+    // 段 0 の底面 = ピースの底。段 cy は [y0 + cy*g, y0 + (cy+1)*g]。
+    const float y0 = p.position.y - p.size.y * 0.5f;
+
+    // 立方体の辺を辺キーで重複除去して描く。
+    //  dir 0=X辺 / 1=Y辺(1段分) / 2=Z辺。 iy は Y のグリッド線番号(Y辺は下端の段番号)。
+    std::unordered_set<uint64_t> drawnEdges;
+    drawnEdges.reserve(4096);
+    auto edgeKey = [](int dir, int ix, int iz, int iy) -> uint64_t {
+        return static_cast<uint64_t>(dir & 3)
+            | (static_cast<uint64_t>(static_cast<uint16_t>(ix + 32768)) << 2)
+            | (static_cast<uint64_t>(static_cast<uint16_t>(iz + 32768)) << 18)
+            | (static_cast<uint64_t>(static_cast<uint16_t>(iy + 4096)) << 34);
+    };
+    auto edge = [&](int dir, int ix, int iz, int iy, float w, const Color& col) {
+        if (!drawnEdges.insert(edgeKey(dir, ix, iz, iy)).second) {
+            return;
+        }
+        const float x = static_cast<float>(ix) * g;
+        const float z = static_cast<float>(iz) * g;
+        const float y = y0 + static_cast<float>(iy) * g;
+        if (dir == 0)      drawLine(Vector3(x, y, z), Vector3(x + g, y, z), w, col);
+        else if (dir == 2) drawLine(Vector3(x, y, z), Vector3(x, y, z + g), w, col);
+        else               drawLine(Vector3(x, y, z), Vector3(x, y + g, z), w, col);
+    };
+    auto addCube = [&](int cx, int cy, int cz, bool selected) {
+        const Color& col = selected ? selColor : cubeColor;
+        const float w = selected ? 2.6f : 1.5f;
+        for (int iy = cy; iy <= cy + 1; ++iy) {
+            edge(0, cx, cz, iy, w, col);
+            edge(0, cx, cz + 1, iy, w, col);
+            edge(2, cx, cz, iy, w, col);
+            edge(2, cx + 1, cz, iy, w, col);
+        }
+        edge(1, cx, cz, cy, w, col);
+        edge(1, cx + 1, cz, cy, w, col);
+        edge(1, cx, cz + 1, cy, w, col);
+        edge(1, cx + 1, cz + 1, cy, w, col);
+    };
+
+    // 中心 3x3x3 ブロック
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                addCube(sgx + dx, dy, sgz + dz, false);
+            }
+        }
+    }
+    // 6 方向の腕(±2..±kArmHalf。±1 はブロックに含まれる)
+    for (int i = -kArmHalf; i <= kArmHalf; ++i) {
+        if (std::abs(i) <= 1) {
+            continue;
+        }
+        addCube(sgx + i, 0, sgz, false);   // ±X
+        addCube(sgx, 0, sgz + i, false);   // ±Z
+        addCube(sgx, i, sgz, false);       // ±Y
+    }
+    // 選択マス(最後に黄で上書き)
+    drawnEdges.clear();
+    addCube(sgx, 0, sgz, true);
+}
+
+// 全域 3D グリッド(トグル ON の時のみ)。
+void StageEditorController::DrawFullSceneGrid() const
+{
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+
+    constexpr int kHalfXZ = 8;        // 中心から ±8 セルだけ
+    constexpr int kMajorEvery = 5;    // 5 セルごとに太線
+    constexpr int kUpCells = 5;       // 鉛直グリッドの高さ(セル数)
+    constexpr int kVertStride = 2;    // 鉛直線・高所グリッドは 2 セルおき
+
+    const float cx = std::round(m_camera.target.x / g) * g;
+    const float cz = std::round(m_camera.target.z / g) * g;
+    const float baseY = std::round(m_gridPlaneY / g) * g;
+    const float ext = static_cast<float>(kHalfXZ) * g;
+    const float yTop = baseY + static_cast<float>(kUpCells) * g;
+
+    // 暗背景からしっかり浮く明るい水色。太線はほぼ白。
+    const Color minorColor(0.40f, 0.80f, 1.00f, 0.90f);
+    const Color majorColor(0.72f, 0.94f, 1.00f, 1.00f);
+    const Color vertColor(0.55f, 0.55f, 1.00f, 0.70f);       // 鉛直線: 水色寄りの青紫(「縦」だと分かる)
+    const Color vertMajorColor(0.70f, 0.70f, 1.00f, 0.95f);
+    const Color highColor(0.42f, 0.72f, 0.98f, 0.42f);       // 高所の水平グリッド(段ごとに薄く)
+    // 原点の世界軸
+    const Color axisXColor(1.00f, 0.35f, 0.35f, 1.00f);  // +X 赤
+    const Color axisZColor(0.35f, 0.55f, 1.00f, 1.00f);  // +Z 青
+    const Color axisYColor(0.35f, 1.00f, 0.45f, 1.00f);  // +Y 緑(縦)
+
+    auto drawLine = [](const Vector3& a, const Vector3& b, float w, const Color& col) {
+        Segment s(a, b);
+        s.SetWidth(w);
+        s.Draw(Matrix4x4::Identity, col);
+    };
+
+    // --- 地面グリッド ---
+    for (int i = -kHalfXZ; i <= kHalfXZ; ++i) {
+        const float x = cx + static_cast<float>(i) * g;
+        const float z = cz + static_cast<float>(i) * g;
+        if (std::abs(x) >= 0.5f) {
+            const bool major = (std::llround(x / g) % kMajorEvery) == 0;
+            drawLine(Vector3(x, baseY, cz - ext), Vector3(x, baseY, cz + ext),
+                major ? 2.4f : 1.6f, major ? majorColor : minorColor);
+        }
+        if (std::abs(z) >= 0.5f) {
+            const bool major = (std::llround(z / g) % kMajorEvery) == 0;
+            drawLine(Vector3(cx - ext, baseY, z), Vector3(cx + ext, baseY, z),
+                major ? 2.4f : 1.6f, major ? majorColor : minorColor);
+        }
+    }
+
+    // --- 鉛直グリッド線(格子交点から Y 方向へ、2 セルおき) ---
+    for (int i = -kHalfXZ; i <= kHalfXZ; i += kVertStride) {
+        for (int j = -kHalfXZ; j <= kHalfXZ; j += kVertStride) {
+            const float vx = cx + static_cast<float>(i) * g;
+            const float vz = cz + static_cast<float>(j) * g;
+            const bool major = (std::llround(vx / g) % kMajorEvery) == 0
+                && (std::llround(vz / g) % kMajorEvery) == 0;
+            drawLine(Vector3(vx, baseY, vz), Vector3(vx, yTop, vz),
+                major ? 2.0f : 1.3f, major ? vertMajorColor : vertColor);
+        }
+    }
+
+    // --- 高所の水平グリッド(各セル高さ、2 セルおき・段が上がるほど薄く) ---
+    for (int ly = 1; ly <= kUpCells; ++ly) {
+        const float y = baseY + static_cast<float>(ly) * g;
+        Color c = highColor;
+        c.w *= (1.0f - static_cast<float>(ly - 1) / static_cast<float>(kUpCells) * 0.6f);
+        for (int i = -kHalfXZ; i <= kHalfXZ; i += kVertStride) {
+            const float x = cx + static_cast<float>(i) * g;
+            const float z = cz + static_cast<float>(i) * g;
+            drawLine(Vector3(x, y, cz - ext), Vector3(x, y, cz + ext), 1.1f, c);
+            drawLine(Vector3(cx - ext, y, z), Vector3(cx + ext, y, z), 1.1f, c);
+        }
+    }
+
+    // --- 原点の世界軸 (X=赤 / Y=緑・縦 / Z=青) ---
+    drawLine(Vector3(cx - ext, baseY, 0.0f), Vector3(cx + ext, baseY, 0.0f), 3.0f, axisXColor);
+    drawLine(Vector3(0.0f, baseY, cz - ext), Vector3(0.0f, baseY, cz + ext), 3.0f, axisZColor);
+    drawLine(Vector3(0.0f, baseY, 0.0f), Vector3(0.0f, yTop + g, 0.0f), 3.0f, axisYColor);
+}
+
+// =============================================================
+//  カメラ
+// =============================================================
 Matrix4x4 StageEditorController::BuildSceneViewMatrix() const
 {
     const float cp = std::cos(m_camera.pitch);
-    const Vector3 direction(cp * std::sin(m_camera.yaw), std::sin(m_camera.pitch), cp * std::cos(m_camera.yaw));
-    const Vector3 eye = m_camera.target + direction * m_camera.distance;
+    const Vector3 dir(cp * std::sin(m_camera.yaw), std::sin(m_camera.pitch), cp * std::cos(m_camera.yaw));
+    const Vector3 eye = m_camera.target + dir * m_camera.distance;
     return DirectX::XMMatrixLookAtLH(eye, m_camera.target, Vector3(0.0f, 1.0f, 0.0f));
 }
 
@@ -354,9 +563,6 @@ Matrix4x4 StageEditorController::BuildProjectionLH(float aspect, float fovRadian
     return DirectX::XMMatrixPerspectiveFovLH(fovRadians, aspect, kNearPlane, kFarPlane);
 }
 
-// -----------------------------
-//  ステージ全体を収める初期構図を作る。
-// -----------------------------
 void StageEditorController::FrameCameraToStage()
 {
     const auto& pieces = m_owner.m_buildingManager.GetPieces();
@@ -366,122 +572,1129 @@ void StageEditorController::FrameCameraToStage()
         m_cameraFramed = true;
         return;
     }
-
-    Vector3 minPosition = pieces.front().placement.position;
-    Vector3 maxPosition = pieces.front().placement.position;
-    for (const BuildingPieceRecord& record : pieces) {
-        const Vector3& p = record.placement.position;
-        minPosition = Vector3(std::min(minPosition.x, p.x), std::min(minPosition.y, p.y), std::min(minPosition.z, p.z));
-        maxPosition = Vector3(std::max(maxPosition.x, p.x), std::max(maxPosition.y, p.y), std::max(maxPosition.z, p.z));
+    Vector3 mn = pieces.front().placement.position;
+    Vector3 mx = mn;
+    for (const BuildingPieceRecord& r : pieces) {
+        const Vector3& p = r.placement.position;
+        mn = Vector3(std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z));
+        mx = Vector3(std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z));
     }
-
-    m_camera.target = (minPosition + maxPosition) * 0.5f;
-    const Vector3 extent = maxPosition - minPosition;
-    m_camera.distance = std::max(600.0f, std::max(extent.x, extent.z) * 1.3f + 500.0f);
+    m_camera.target = (mn + mx) * 0.5f;
+    const Vector3 ext = mx - mn;
+    m_camera.distance = std::max(600.0f, std::max(ext.x, ext.z) * 1.3f + 500.0f);
+    m_gridPlaneY = mn.y;   // グリッドはステージ最下部の高さへ
     m_cameraFramed = true;
 }
 
-float StageEditorController::GridSnapValue() const
+void StageEditorController::FocusCameraOn(const Vector3& worldPos)
 {
-    if (!m_gridSnapEnabled) {
-        return 1.0f;
-    }
-    return std::max(1.0f, m_owner.m_buildGridSpacing);
+    m_camera.target = worldPos;
+    m_camera.distance = std::min(m_camera.distance, 900.0f);
 }
 
-// -----------------------------
-//  選択ピースを worldPosition へ移動する(XZ のみ、Y は保持)。
-// -----------------------------
-void StageEditorController::MoveSelectedTo(const Vector3& worldPosition, bool snap)
+bool StageEditorController::WorldToPanel(
+    const Vector3& world, const Matrix4x4& view, const Matrix4x4& projection,
+    float imageW, float imageH, const ImVec2& imageMin, ImVec2& out) const
+{
+    using namespace DirectX;
+    const XMVECTOR w = XMVectorSet(world.x, world.y, world.z, 1.0f);
+    // クリップ空間 w<=0 はカメラ後方。
+    const XMMATRIX vp = XMMatrixMultiply(view, projection);
+    const XMVECTOR clip = XMVector4Transform(w, vp);
+    if (XMVectorGetW(clip) <= 0.05f) {
+        return false;
+    }
+    const XMVECTOR proj = XMVector3Project(
+        w, 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f,
+        projection, view, XMMatrixIdentity());
+    out.x = imageMin.x + XMVectorGetX(proj);
+    out.y = imageMin.y + XMVectorGetY(proj);
+    return true;
+}
+
+// =============================================================
+//  ピース編集
+// =============================================================
+float StageEditorController::MoveSnapStep() const
+{
+    return std::max(0.001f, m_moveSnap);
+}
+
+Vector3 StageEditorController::ApplyMoveSnap(const Vector3& p) const
+{
+    if (!m_moveSnapEnabled) {
+        return p;
+    }
+    const float s = MoveSnapStep();
+    return Vector3(std::round(p.x / s) * s, p.y, std::round(p.z / s) * s);
+}
+
+int StageEditorController::TrySnapToFloor(
+    BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const
+{
+    if (!m_floorSnapEnabled) {
+        return 0;
+    }
+    const float radius = std::max(1.0f, std::min(placement.size.x, placement.size.z) * 0.25f);
+    const float bottom = placement.position.y - placement.size.y * 0.5f;
+    float topY = 0.0f;
+    // F8: 底面より上の面は拾わない(上階を誤吸着しない)。自己ピースも除外。
+    if (m_owner.m_buildingManager.TryGetFloorTopBelow(
+            placement.position, radius, bottom + 4.0f, self, topY)) {
+        if (std::abs(bottom - topY) > 0.5f) {
+            placement.position.y = topY + placement.size.y * 0.5f;
+            reason = "Snap To Floor: Y -> " + std::to_string(static_cast<int>(topY)) + " (nearest below)";
+            return 1;
+        }
+        return 0;
+    }
+    return -1;
+}
+
+void StageEditorController::ApplyPlacement(
+    BuildingPieceComponent* piece, BuildingPiecePlacement placement,
+    const char* source, bool moveSnap, bool floorSnap)
+{
+    if (!piece) {
+        return;
+    }
+    // F4: ドラッグ中(gizmo / body)は開始時に push 済み。単発呼び出し(nudge / script /
+    //     Inspector Snap To Grid)の時だけここで push する。
+    if (!m_gizmoDrag.active && !m_bodyDragging) {
+        PushUndo();
+    }
+    std::string reason;
+
+    if (moveSnap && m_moveSnapEnabled) {
+        const Vector3 snapped = ApplyMoveSnap(placement.position);
+        if ((snapped - placement.position).LengthSquared() > 0.01f) {
+            reason = "Move snap: rounded to " + std::to_string(static_cast<int>(MoveSnapStep())) + " units";
+        }
+        placement.position = snapped;
+    }
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+
+    // 壁が乗るべき正しいグリッド位置(向きにより「線に乗る軸」と「セルをまたぐ軸」が入れ替わる)。
+    const bool isWall = (placement.type == BuildingType::Wall);
+    const BuildingGridCoord wallCoord = isWall
+        ? m_owner.WorldPositionToGridCoord(placement.position, placement.gridCoord.y, placement.yawQuarterTurns)
+        : BuildingGridCoord{};
+    const Vector3 wallSlot = isWall
+        ? m_owner.GridCoordToWallWorldPosition(wallCoord, placement.yawQuarterTurns)
+        : Vector3{};
+
+    // グリッド線への弱い吸着: 正しいスロットの近く(±16%)で少し止まる。超えれば通過。
+    if (moveSnap && m_softGridSnap) {
+        const float thr = g * 0.16f;
+        bool snapped = false;
+        if (isWall) {
+            if (std::abs(placement.position.x - wallSlot.x) < thr) { placement.position.x = wallSlot.x; snapped = true; }
+            if (std::abs(placement.position.z - wallSlot.z) < thr) { placement.position.z = wallSlot.z; snapped = true; }
+        }
+        else {
+            const float nx = std::round(placement.position.x / g) * g;
+            const float nz = std::round(placement.position.z / g) * g;
+            if (std::abs(placement.position.x - nx) < thr) { placement.position.x = nx; snapped = true; }
+            if (std::abs(placement.position.z - nz) < thr) { placement.position.z = nz; snapped = true; }
+        }
+        if (snapped) {
+            reason = reason.empty() ? "Grid line snap" : (reason + " / grid line snap");
+        }
+    }
+    // Grid Snap(ハード): 常に正しいグリッド位置へ。
+    if (m_gridSnapEnabled) {
+        if (isWall) {
+            placement.position.x = wallSlot.x;
+            placement.position.z = wallSlot.z;
+            placement.gridCoord = wallCoord;
+        }
+        else {
+            placement.position.x = std::round(placement.position.x / g) * g;
+            placement.position.z = std::round(placement.position.z / g) * g;
+        }
+    }
+    // F9: 端吸着(Line/Grid Snap の後、Floor Snap の前)。
+    if (moveSnap && m_edgeSnapEnabled) {
+        std::string edgeReason;
+        if (TryEdgeSnap(placement, piece, edgeReason)) {
+            reason = reason.empty() ? edgeReason : (reason + " / " + edgeReason);
+        }
+    }
+    if (floorSnap) {
+        std::string floorReason;
+        const int fr = TrySnapToFloor(placement, piece, floorReason);
+        if (fr == 1) {
+            reason = reason.empty() ? floorReason : (reason + " / " + floorReason);
+        }
+        else if (fr == -1) {
+            AddLog(StageIssue::Level::Warning,
+                "[StageEditer] Floor Snap: no floor under " + ScriptPieceName(PieceId(piece)) + ".");
+        }
+    }
+
+    m_owner.m_buildingManager.UpdatePiecePlacement(piece, placement);
+    MarkChanged(piece, source, reason);
+}
+
+void StageEditorController::MoveSelectedBodyTo(const Vector3& worldXZ)
 {
     if (!m_selected) {
         return;
     }
-
-    BuildingPiecePlacement placement = m_selected->GetPlacement();
-    const Vector3 before = placement.position;
-
-    Vector3 next = worldPosition;
-    next.y = before.y;
-    if (snap) {
-        const float g = GridSnapValue();
-        next.x = std::round(next.x / g) * g;
-        next.z = std::round(next.z / g) * g;
-    }
-
-    if ((next - before).LengthSquared() < 0.0001f) {
-        return;
-    }
-
-    placement.position = next;
-    m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, placement);
-    RecordMove(m_selected, before, next);
+    BuildingPiecePlacement p = m_selected->GetPlacement();
+    p.position.x = worldXZ.x;
+    p.position.z = worldXZ.z;
+    ApplyPlacement(m_selected, p, "Body Drag", true, m_floorSnapEnabled);
 }
 
-// -----------------------------
-//  SceneView パネル内クリック位置からピースを1つ選ぶ。
-// -----------------------------
-void StageEditorController::PickPieceAt(
-    float localX, float localY,
-    float imageWidth, float imageHeight,
-    const Matrix4x4& view,
-    const Matrix4x4& projection)
+void StageEditorController::RotateSelected(int quarterTurnDelta)
 {
-    const Vector3 nearPoint = utility::UnprojectSimpleMath(
-        Vector3(localX, localY, 0.0f), 0.0f, 0.0f, imageWidth, imageHeight, 0.0f, 1.0f,
-        projection, view, Matrix4x4::Identity);
-    const Vector3 farPoint = utility::UnprojectSimpleMath(
-        Vector3(localX, localY, 1.0f), 0.0f, 0.0f, imageWidth, imageHeight, 0.0f, 1.0f,
-        projection, view, Matrix4x4::Identity);
-
-    Vector3 direction = farPoint - nearPoint;
-    const float length = direction.Length();
-    if (length < 0.0001f) {
+    if (!m_selected) {
         return;
     }
-    direction /= length;
+    if (!m_gizmoDrag.active) {
+        PushUndo();   // F4: 回転ギズモのドラッグは開始時 push 済み
+    }
+    BuildingPiecePlacement p = m_selected->GetPlacement();
+    p.yawQuarterTurns = (((p.yawQuarterTurns + quarterTurnDelta) % 4) + 4) % 4;
 
-    BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearPoint, direction, length + 1.0f);
+    // 回転は yaw のみ変更し position は動かさない(その場で回る)。
+    //  以前は壁を回転のたびにグリッド線へ再スナップしていたが、yaw 偶奇で round/floor が
+    //  入れ替わる非対称性のため回転を繰り返すとピースが盤面をドリフトしていく事故が起きた。
+    //  グリッド整合は「移動時のグリッド線吸着」で行う。壁の gridCoord のみ整合を取る。
+    if (p.type == BuildingType::Wall) {
+        p.gridCoord = m_owner.WorldPositionToGridCoord(p.position, p.gridCoord.y, p.yawQuarterTurns);
+    }
+
+    m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+    MarkChanged(m_selected, "Rotate Gizmo", "Rotated (yaw only)");
+}
+
+void StageEditorController::NudgeSelectedGrid(int dx, int dz)
+{
+    if (!m_selected) {
+        return;
+    }
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    BuildingPiecePlacement p = m_selected->GetPlacement();
+    p.position.x += static_cast<float>(dx) * g;
+    p.position.z += static_cast<float>(dz) * g;
+    ApplyPlacement(m_selected, p, "Grid Nudge", false, false);
+}
+
+// =============================================================
+//  追加 / 削除 / 複製
+// =============================================================
+void StageEditorController::PaletteAdd(BuildingType type)
+{
+    PushUndo();
+    BuildingPiecePlacement p;
+    p.type = type;
+    p.isEditable = false;
+    p.isFixedGeometry = true;
+    p.yawQuarterTurns = 0;
+
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    p.gridSize = g;
+    if (type == BuildingType::Wall) {
+        p.size = Vector3(g, g, m_owner.m_wallThickness);
+        p.wallThickness = m_owner.m_wallThickness;
+    }
+    else {
+        const float th = (type == BuildingType::Stairs) ? m_owner.m_stairsThickness : m_owner.m_floorThickness;
+        p.size = Vector3(g, th, g);
+        p.wallThickness = th;
+    }
+
+    // カメラ注視点近くのグリッドセル中心へ置く。
+    Vector3 pos = m_camera.target;
+    pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+    pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+    pos.y = (type == BuildingType::Wall) ? (g * 0.5f) : (p.size.y * 0.5f);
+    p.position = pos;
+
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (!created) {
+        AddLog("[StageEditer] Add failed.");
+        return;
+    }
+    const int id = m_nextPieceId++;
+    m_pieceIds[created] = id;
+    m_changeMeta[id] = { "Object Palette", "" };
+    m_selected = created;
+    AddLog(std::string("[StageEditer] Added ") + TypeName(type) + ".");
+}
+
+void StageEditorController::DeleteSelected()
+{
+    if (!m_selected) {
+        return;
+    }
+    PushUndo();
+    const int id = PieceId(m_selected);
+    const BuildingPiecePlacement last = m_selected->GetPlacement();
+
+    if (id != 0 && m_baseline.count(id) != 0) {
+        // baseline ピースの削除 → Deleted として記録。
+        m_deletedPieces.emplace_back(id, m_baseline.at(id));
+        m_changeMeta[id] = { "Hierarchy Delete", "" };
+    }
+    m_pieceIds.erase(m_selected);
+
+    m_owner.RemoveStagePiece(m_selected);
+    m_selected = nullptr;
+    AddLog(std::string("[StageEditer] Deleted ") + TypeName(last.type) + ".");
+}
+
+void StageEditorController::DuplicateSelected()
+{
+    if (!m_selected) {
+        return;
+    }
+    PushUndo();
+    BuildingPiecePlacement p = m_selected->GetPlacement();
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    p.position.x += g;
+    p.position.z += g;
+
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (!created) {
+        return;
+    }
+    const int id = m_nextPieceId++;
+    m_pieceIds[created] = id;
+    m_changeMeta[id] = { "Duplicate", "" };
+    m_selected = created;
+    AddLog("[StageEditer] Duplicated selected piece.");
+}
+
+void StageEditorController::CopySelected()
+{
+    if (!m_selected) {
+        return;
+    }
+    m_clipboard = m_selected->GetPlacement();
+    m_hasClipboard = true;
+    AddLog("[StageEditer] Copied selected piece.");
+}
+
+void StageEditorController::PasteClipboard()
+{
+    if (!m_hasClipboard) {
+        return;
+    }
+    PushUndo();
+    BuildingPiecePlacement p = m_clipboard;
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    p.position.x += g;
+    p.position.z += g;
+
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (!created) {
+        return;
+    }
+    const int id = m_nextPieceId++;
+    m_pieceIds[created] = id;
+    m_changeMeta[id] = { "Paste", "" };
+    m_selected = created;
+    AddLog("[StageEditer] Pasted piece from clipboard.");
+}
+
+// =============================================================
+//  Dirty モデル
+// =============================================================
+void StageEditorController::EnsurePieceIdsAndBaseline()
+{
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        if (m_pieceIds.find(r.component) == m_pieceIds.end()) {
+            const int id = m_nextPieceId++;
+            m_pieceIds[r.component] = id;
+            if (!m_baselineCaptured) {
+                // 初回 Draw = ロード直後。ここまでに載っているピースを baseline とする。
+                m_baseline[id] = r.placement;
+            }
+        }
+    }
+    m_baselineCaptured = true;
+}
+
+int StageEditorController::PieceId(BuildingPieceComponent* piece) const
+{
+    const auto it = m_pieceIds.find(piece);
+    return (it == m_pieceIds.end()) ? 0 : it->second;
+}
+
+void StageEditorController::MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason)
+{
+    const int id = PieceId(piece);
+    if (id == 0) {
+        return;
+    }
+    auto& meta = m_changeMeta[id];
+    meta.first = source ? source : "";
+    if (!reason.empty()) {
+        meta.second = reason;
+    }
+}
+
+bool StageEditorController::PlacementDiffers(
+    const BuildingPiecePlacement& a, const BuildingPiecePlacement& b,
+    bool& pos, bool& yaw, bool& size)
+{
+    pos = (std::abs(a.position.x - b.position.x) > kPositionEpsilon)
+       || (std::abs(a.position.y - b.position.y) > kPositionEpsilon)
+       || (std::abs(a.position.z - b.position.z) > kPositionEpsilon);
+    yaw = (a.yawQuarterTurns != b.yawQuarterTurns);
+    size = (std::abs(a.size.x - b.size.x) > kPositionEpsilon)
+        || (std::abs(a.size.y - b.size.y) > kPositionEpsilon)
+        || (std::abs(a.size.z - b.size.z) > kPositionEpsilon);
+    return pos || yaw || size;
+}
+
+void StageEditorController::BuildApplyRows()
+{
+    m_applyRows.clear();
+
+    // 現存ピース: Modified / Added
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        if (id == 0) {
+            continue;
+        }
+        const auto baseIt = m_baseline.find(id);
+        ApplyRow row;
+        row.id = id;
+        row.source = m_changeMeta.count(id) ? m_changeMeta[id].first : "";
+        row.reason = m_changeMeta.count(id) ? m_changeMeta[id].second : "";
+
+        if (baseIt == m_baseline.end()) {
+            row.type = ChangeType::Added;
+            row.after = r.placement;
+            row.label = std::string("[Added] ") + TypeName(r.placement.type) + "_" + std::to_string(id);
+            m_applyRows.push_back(row);
+        }
+        else {
+            bool pos = false, yaw = false, size = false;
+            if (PlacementDiffers(r.placement, baseIt->second, pos, yaw, size)) {
+                row.type = ChangeType::Modified;
+                row.before = baseIt->second;
+                row.after = r.placement;
+                row.posChanged = pos;
+                row.yawChanged = yaw;
+                row.sizeChanged = size;
+                row.label = std::string("[Modified] ") + TypeName(r.placement.type) + "_" + std::to_string(id);
+                m_applyRows.push_back(row);
+            }
+        }
+    }
+
+    // 削除済み: Deleted
+    for (const auto& del : m_deletedPieces) {
+        ApplyRow row;
+        row.id = del.first;
+        row.type = ChangeType::Deleted;
+        row.before = m_baseline.count(del.first) ? m_baseline.at(del.first) : del.second;
+        row.source = m_changeMeta.count(del.first) ? m_changeMeta[del.first].first : "Delete";
+        row.label = std::string("[Deleted] ") + TypeName(row.before.type) + "_" + std::to_string(del.first);
+        m_applyRows.push_back(row);
+    }
+}
+
+void StageEditorController::ConfirmApply()
+{
+    // baseline を基点に、チェック済みの変更だけ反映した出力リストを組む。
+    std::unordered_map<int, BuildingPiecePlacement> output = m_baseline;
+
+    for (const ApplyRow& row : m_applyRows) {
+        if (!row.checked) {
+            continue;
+        }
+        switch (row.type) {
+        case ChangeType::Modified: output[row.id] = row.after; break;
+        case ChangeType::Added:    output[row.id] = row.after; break;
+        case ChangeType::Deleted:  output.erase(row.id); break;
+        }
+    }
+
+    // id 昇順(= ロード時のファイル行順)で書き出し、無関係な行の並び替え差分を出さない。
+    std::vector<int> ids;
+    ids.reserve(output.size());
+    for (const auto& kv : output) {
+        ids.push_back(kv.first);
+    }
+    std::sort(ids.begin(), ids.end());
+
+    std::vector<BuildingPiecePlacement> list;
+    list.reserve(ids.size());
+    for (int id : ids) {
+        list.push_back(output[id]);
+    }
+
+    const bool ok = m_owner.WriteStageLayoutPlacements(list);
+    if (!ok) {
+        AddLog("[StageEditer] Apply failed: StageLayout.txt was not written.");
+        return;
+    }
+
+    // baseline を更新し、チェック済み変更を「適用済み」にする。
+    int applied = 0;
+    for (const ApplyRow& row : m_applyRows) {
+        if (!row.checked) {
+            continue;
+        }
+        ++applied;
+        switch (row.type) {
+        case ChangeType::Modified:
+        case ChangeType::Added:
+            m_baseline[row.id] = row.after;
+            m_changeMeta.erase(row.id);
+            break;
+        case ChangeType::Deleted:
+            m_baseline.erase(row.id);
+            m_changeMeta.erase(row.id);
+            m_deletedPieces.erase(
+                std::remove_if(m_deletedPieces.begin(), m_deletedPieces.end(),
+                    [&](const std::pair<int, BuildingPiecePlacement>& d) { return d.first == row.id; }),
+                m_deletedPieces.end());
+            break;
+        }
+    }
+
+    AddLog("[StageEditer] Apply To Stage completed. Applied " + std::to_string(applied)
+        + " / " + std::to_string(static_cast<int>(m_applyRows.size())) + " change(s).");
+}
+
+// シーン開始時点(ロード直後 = m_baseline)の配置へ全ピースを戻す。未 Apply の編集を破棄。
+void StageEditorController::ResetToBaseline()
+{
+    m_selected = nullptr;
+    m_gizmoDrag.active = false;
+    m_bodyDragging = false;
+
+    // 現存ピース: baseline にあれば placement を戻す / なければ(追加ピース)削除。
+    std::vector<BuildingPieceComponent*> toRemove;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        const auto it = m_baseline.find(id);
+        if (it == m_baseline.end()) {
+            toRemove.push_back(r.component);
+        }
+        else {
+            m_owner.m_buildingManager.UpdatePiecePlacement(r.component, it->second);
+        }
+    }
+    for (BuildingPieceComponent* c : toRemove) {
+        m_pieceIds.erase(c);
+        m_owner.RemoveStagePiece(c);
+    }
+
+    // 削除済みピースを baseline placement で復元(元の編集 ID を維持)。
+    int restored = 0;
+    for (const auto& del : m_deletedPieces) {
+        const BuildingPiecePlacement p =
+            m_baseline.count(del.first) ? m_baseline.at(del.first) : del.second;
+        if (BuildingPieceComponent* c = m_owner.CreateStagePiece(p)) {
+            m_pieceIds[c] = del.first;
+            ++restored;
+        }
+    }
+    const int removed = static_cast<int>(toRemove.size());
+    m_deletedPieces.clear();
+    m_changeMeta.clear();
+
+    AddLog("[StageEditer] Reset: restored to scene-start layout (discarded unsaved edits; "
+        + std::to_string(removed) + " added removed, " + std::to_string(restored) + " deleted restored).");
+}
+
+// =============================================================
+//  SceneView ギズモ
+// =============================================================
+void StageEditorController::DrawAndHandleGizmo(
+    const Matrix4x4& view, const Matrix4x4& projection,
+    const ImVec2& imageMin, float imageW, float imageH,
+    float localMouseX, float localMouseY, bool panelHovered)
+{
+    if (!m_selected || m_handToolActive) {
+        m_gizmoHoverHandle = -1;
+        return;
+    }
+    const BuildingPiecePlacement placement = m_selected->GetPlacement();
+    const Vector3 c = placement.position;
+
+    // --- スクリーン一定サイズ: ギズモ中心のカメラ距離から world/pixel を出す ---
+    const float ccp = std::cos(m_camera.pitch);
+    const Vector3 camDir(
+        ccp * std::sin(m_camera.yaw), std::sin(m_camera.pitch), ccp * std::cos(m_camera.yaw));
+    const Vector3 eye = m_camera.target + camDir * m_camera.distance;
+    const float eyeDist = std::max(1.0f, (eye - c).Length());
+    const float worldPerPixel = 2.0f * eyeDist * std::tan(kSceneFovYRadians * 0.5f) / std::max(1.0f, imageH);
+    const float handleLen = std::max(1.0f, worldPerPixel * kGizmoScreenPixels);
+
+    ImVec2 centerPx;
+    if (!WorldToPanel(c, view, projection, imageW, imageH, imageMin, centerPx)) {
+        m_gizmoHoverHandle = -1;
+        return;
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 mousePx(imageMin.x + localMouseX, imageMin.y + localMouseY);
+
+    const ImU32 axisCol[3]    = { IM_COL32(230, 70, 70, 255), IM_COL32(90, 220, 90, 255), IM_COL32(90, 150, 240, 255) };
+    const ImU32 axisDimCol[3] = { IM_COL32(140, 60, 60, 150), IM_COL32(60, 130, 60, 150), IM_COL32(60, 95, 140, 150) };
+    const ImU32 kHiCol = IM_COL32(255, 220, 60, 255);
+
+    const bool isMove = (m_gizmoMode == GizmoMode::Translate);
+    const bool isScale = (m_gizmoMode == GizmoMode::Scale);
+    const bool isRotate = (m_gizmoMode == GizmoMode::Rotate);
+
+    // --- 各軸方向(Scale はローカル軸、他はワールド軸) ---
+    Vector3 axisDir[3];
+    for (int a = 0; a < 3; ++a) {
+        axisDir[a] = isScale
+            ? LocalAxisWorld(a, placement.yawQuarterTurns)
+            : Vector3(a == 0 ? 1.0f : 0.0f, a == 1 ? 1.0f : 0.0f, a == 2 ? 1.0f : 0.0f);
+    }
+    ImVec2 tipPx[3];
+    bool tipOk[3] = { false, false, false };
+    for (int a = 0; a < 3; ++a) {
+        tipOk[a] = WorldToPanel(c + axisDir[a] * handleLen, view, projection, imageW, imageH, imageMin, tipPx[a]);
+    }
+
+    // --- プレーンハンドル(Move のみ): k=0:XY 1:XZ 2:YZ ---
+    static const int planeAxes[3][2] = { {0, 1}, {0, 2}, {1, 2} };
+    ImVec2 planeQuad[3][4];
+    bool planeOk[3] = { false, false, false };
+    // プレーン k の垂直軸(色付けに使う): XY->Z, XZ->Y, YZ->X
+    static const int planePerpAxis[3] = { 2, 1, 0 };
+    if (isMove) {
+        const float pIn = 0.20f, pOut = 0.44f;
+        for (int k = 0; k < 3; ++k) {
+            const Vector3& A = axisDir[planeAxes[k][0]];
+            const Vector3& B = axisDir[planeAxes[k][1]];
+            const Vector3 corner[4] = {
+                c + (A * pIn + B * pIn) * handleLen,
+                c + (A * pOut + B * pIn) * handleLen,
+                c + (A * pOut + B * pOut) * handleLen,
+                c + (A * pIn + B * pOut) * handleLen,
+            };
+            bool ok = true;
+            for (int i = 0; i < 4; ++i) {
+                ok = ok && WorldToPanel(corner[i], view, projection, imageW, imageH, imageMin, planeQuad[k][i]);
+            }
+            planeOk[k] = ok;
+        }
+    }
+
+    // --- 回転リング(3 軸)の画面投影点。Y リングのみ操作可、X/Z は見た目のみ ---
+    constexpr int kRingSeg = 48;
+    ImVec2 ringPx[3][kRingSeg];
+    bool ringOk[3] = { false, false, false };
+    if (isRotate) {
+        // ring 0=X(YZ平面) 1=Y(XZ平面) 2=Z(XY平面)
+        static const Vector3 ringA[3] = { {0,1,0}, {1,0,0}, {1,0,0} };
+        static const Vector3 ringB[3] = { {0,0,1}, {0,0,1}, {0,1,0} };
+        const float rr = handleLen * 0.5f;
+        for (int r = 0; r < 3; ++r) {
+            bool ok = true;
+            for (int i = 0; i < kRingSeg; ++i) {
+                const float t = (static_cast<float>(i) / kRingSeg) * 6.2831853f;
+                const Vector3 wp = c + (ringA[r] * std::cos(t) + ringB[r] * std::sin(t)) * rr;
+                ok = ok && WorldToPanel(wp, view, projection, imageW, imageH, imageMin, ringPx[r][i]);
+            }
+            ringOk[r] = ok;
+        }
+    }
+
+    // --- ホバー判定(ドラッグ中でなければ) ---
+    int hover = -1;
+    if (!m_gizmoDrag.active && panelHovered && !io.KeyAlt) {
+        if (isRotate) {
+            if (ringOk[1]) {
+                float best = kHandlePickPixels;
+                for (int i = 0; i < kRingSeg; ++i) {
+                    const float dd = PointSegmentDistance(mousePx, ringPx[1][i], ringPx[1][(i + 1) % kRingSeg]);
+                    if (dd < best) { best = dd; hover = 0; }
+                }
+            }
+        }
+        else {
+            if (isMove) {
+                for (int k = 0; k < 3 && hover < 0; ++k) {
+                    if (planeOk[k] && PointInQuad(mousePx, planeQuad[k])) {
+                        hover = 3 + k;
+                    }
+                }
+            }
+            // 中心ハンドル: Move=スクリーン移動(6) / Scale=均一(7)
+            if (hover < 0
+                && std::abs(mousePx.x - centerPx.x) < kScreenHandlePixels
+                && std::abs(mousePx.y - centerPx.y) < kScreenHandlePixels) {
+                hover = isScale ? 7 : (isMove ? 6 : -1);
+            }
+            if (hover < 0) {
+                float best = kHandlePickPixels;
+                for (int a = 0; a < 3; ++a) {
+                    if (!tipOk[a]) {
+                        continue;
+                    }
+                    const float dd = PointSegmentDistance(mousePx, centerPx, tipPx[a]);
+                    if (dd < best) {
+                        best = dd;
+                        hover = a;
+                    }
+                }
+            }
+        }
+    }
+    m_gizmoHoverHandle = hover;
+    const int lit = m_gizmoDrag.active ? m_gizmoDrag.axis : hover;
+
+    // ============ 描画 ============
+    if (isRotate) {
+        // 外側スクリーンリング(カメラ前方軸)
+        dl->AddCircle(centerPx, handleLen * 0.62f, IM_COL32(210, 210, 210, 150), 64, 1.5f);
+        // X(赤) / Z(青) は見た目のみ、Y(緑) が操作対象
+        static const ImU32 ringDim[3] = {
+            IM_COL32(230, 70, 70, 90), IM_COL32(90, 220, 90, 90), IM_COL32(90, 150, 240, 90) };
+        for (int r = 0; r < 3; ++r) {
+            if (!ringOk[r]) {
+                continue;
+            }
+            const bool interactive = (r == 1);
+            const bool on = interactive && (lit == 0);
+            const ImU32 col = on ? kHiCol : interactive ? axisCol[r] : ringDim[r];
+            dl->AddPolyline(ringPx[r], kRingSeg, col, ImDrawFlags_Closed, on ? 3.0f : (interactive ? 2.2f : 1.6f));
+        }
+    }
+    else {
+        // Move / Scale: プレーンハンドル(Move のみ)
+        if (isMove) {
+            for (int k = 0; k < 3; ++k) {
+                if (!planeOk[k]) {
+                    continue;
+                }
+                const bool on = (lit == 3 + k);
+                const ImU32 edge = on ? kHiCol : axisCol[planePerpAxis[k]];
+                dl->AddConvexPolyFilled(planeQuad[k], 4, on ? IM_COL32(255, 220, 60, 90) : IM_COL32(150, 150, 160, 55));
+                dl->AddPolyline(planeQuad[k], 4, edge, ImDrawFlags_Closed, on ? 2.0f : 1.5f);
+            }
+        }
+        // 軸(Move=矢印 / Scale=キューブ)
+        for (int a = 0; a < 3; ++a) {
+            if (!tipOk[a]) {
+                continue;
+            }
+            const bool on = (lit == a);
+            const ImU32 col = on ? kHiCol : (m_gizmoDrag.active ? axisDimCol[a] : axisCol[a]);
+            float dvx = tipPx[a].x - centerPx.x, dvy = tipPx[a].y - centerPx.y;
+            const float dlen = std::max(1.0f, std::sqrt(dvx * dvx + dvy * dvy));
+            dvx /= dlen; dvy /= dlen;
+            if (isScale) {
+                const float s = on ? 6.0f : 5.0f;
+                dl->AddLine(centerPx, tipPx[a], col, on ? 3.5f : 2.5f);
+                dl->AddRectFilled(ImVec2(tipPx[a].x - s, tipPx[a].y - s), ImVec2(tipPx[a].x + s, tipPx[a].y + s), col);
+                dl->AddRect(ImVec2(tipPx[a].x - s, tipPx[a].y - s), ImVec2(tipPx[a].x + s, tipPx[a].y + s), IM_COL32(255, 255, 255, 90));
+            }
+            else {
+                const float ah = on ? 13.0f : 11.0f;
+                const float aw = on ? 5.5f : 4.5f;
+                const ImVec2 base(tipPx[a].x - dvx * ah, tipPx[a].y - dvy * ah);
+                dl->AddLine(centerPx, base, col, on ? 3.5f : 2.5f);
+                dl->AddTriangleFilled(
+                    tipPx[a],
+                    ImVec2(base.x - dvy * aw, base.y + dvx * aw),
+                    ImVec2(base.x + dvy * aw, base.y - dvx * aw),
+                    col);
+            }
+        }
+        // 中心ハンドル
+        if (isMove) {
+            const bool on = (lit == 6);
+            const float s = kScreenHandlePixels;
+            dl->AddRect(ImVec2(centerPx.x - s, centerPx.y - s), ImVec2(centerPx.x + s, centerPx.y + s),
+                on ? kHiCol : IM_COL32(225, 225, 225, 220), 0.0f, 0, on ? 2.0f : 1.5f);
+        }
+        else if (isScale) {
+            const bool on = (lit == 7);
+            const float s = kScreenHandlePixels + 1.0f;
+            dl->AddRectFilled(ImVec2(centerPx.x - s, centerPx.y - s), ImVec2(centerPx.x + s, centerPx.y + s),
+                on ? kHiCol : IM_COL32(220, 220, 220, 220));
+            dl->AddRect(ImVec2(centerPx.x - s, centerPx.y - s), ImVec2(centerPx.x + s, centerPx.y + s), IM_COL32(255, 255, 255, 110));
+        }
+    }
+    dl->AddCircleFilled(centerPx, 3.0f, IM_COL32(255, 255, 255, 255));
+
+    // --- 入力: ドラッグ更新 ---
+    if (m_gizmoDrag.active) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, m_gizmoDrag.startPlacement);
+            m_gizmoDrag.active = false;
+        }
+        else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_gizmoDrag.active = false;
+        }
+        else {
+            const int h = m_gizmoDrag.axis;
+            const float dxTotal = mousePx.x - m_gizmoDrag.startMouseX;
+            const float dyTotal = mousePx.y - m_gizmoDrag.startMouseY;
+
+            if (isRotate) {
+                // リング上のマウス角を累積(±pi をまたいでも連続)。90° ごとに 1 クォーターターン。
+                const float ang = std::atan2(mousePx.y - centerPx.y, mousePx.x - centerPx.x);
+                float da = ang - m_gizmoDrag.prevAngle;
+                while (da > 3.14159265f) da -= 6.2831853f;
+                while (da < -3.14159265f) da += 6.2831853f;
+                m_gizmoDrag.accumAngle += da;
+                m_gizmoDrag.prevAngle = ang;
+
+                const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / 1.5707963f));
+                const int wantYaw = (((m_gizmoDrag.startYaw + steps) % 4) + 4) % 4;
+                if (m_selected->GetPlacement().yawQuarterTurns != wantYaw) {
+                    // 開始 yaw を基点に絶対で設定(RotateSelected の相対でも可だが明示)。
+                    const int cur = (((m_selected->GetPlacement().yawQuarterTurns) % 4) + 4) % 4;
+                    RotateSelected((((wantYaw - cur) % 4) + 4) % 4);
+                }
+            }
+            else if (isMove && h >= 3 && h <= 6) {
+                Vector3 normal;
+                if (h == 6) {
+                    normal = camDir;
+                }
+                else {
+                    normal = axisDir[planeAxes[h - 3][0]].Cross(axisDir[planeAxes[h - 3][1]]);
+                }
+                normal.Normalize();
+                Vector3 hitNow;
+                if (RayToPlane(localMouseX, localMouseY, imageW, imageH, view, projection,
+                        m_gizmoDrag.startPlacement.position, normal, hitNow)) {
+                    BuildingPiecePlacement p = m_gizmoDrag.startPlacement;
+                    p.position = m_gizmoDrag.startPlacement.position + (hitNow - m_gizmoDrag.startHit);
+                    ApplyPlacement(m_selected, p, "Move Gizmo", true, false);
+                }
+            }
+            else if (isScale && h == 7) {
+                // 均一スケール: 右/上ドラッグで拡大。
+                const float drag = dxTotal - dyTotal;
+                const float factor = std::max(0.05f, 1.0f + drag / std::max(40.0f, handleLen));
+                BuildingPiecePlacement p = m_gizmoDrag.startPlacement;
+                p.size.x = std::max(4.0f, m_gizmoDrag.startPlacement.size.x * factor);
+                p.size.y = std::max(4.0f, m_gizmoDrag.startPlacement.size.y * factor);
+                p.size.z = std::max(4.0f, m_gizmoDrag.startPlacement.size.z * factor);
+                m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+                MarkChanged(m_selected, "Scale Gizmo", "uniform");
+            }
+            else if (h >= 0 && h < 3) {
+                const Vector3 dragAxis = isScale
+                    ? LocalAxisWorld(h, m_gizmoDrag.startPlacement.yawQuarterTurns)
+                    : Vector3(h == 0 ? 1.0f : 0.0f, h == 1 ? 1.0f : 0.0f, h == 2 ? 1.0f : 0.0f);
+                ImVec2 cPx, ePx;
+                const bool okC = WorldToPanel(m_gizmoDrag.startPlacement.position, view, projection, imageW, imageH, imageMin, cPx);
+                const bool okE = WorldToPanel(m_gizmoDrag.startPlacement.position + dragAxis * handleLen, view, projection, imageW, imageH, imageMin, ePx);
+                if (okC && okE) {
+                    const float sx = ePx.x - cPx.x;
+                    const float sy = ePx.y - cPx.y;
+                    const float sLen = std::sqrt(sx * sx + sy * sy);
+                    if (sLen > 8.0f) {
+                        const float alongPixels = (dxTotal * (sx / sLen)) + (dyTotal * (sy / sLen));
+                        const float amount = alongPixels * (handleLen / sLen);
+                        BuildingPiecePlacement p = m_gizmoDrag.startPlacement;
+                        if (isMove) {
+                            p.position += dragAxis * amount;
+                            ApplyPlacement(m_selected, p, "Move Gizmo", true, false);
+                        }
+                        else {
+                            float* comp = (h == 0) ? &p.size.x : (h == 1) ? &p.size.y : &p.size.z;
+                            *comp = std::max(4.0f, *comp + amount);
+                            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+                            MarkChanged(m_selected, "Scale Gizmo", "");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    else if (panelHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && hover >= 0) {
+        PushUndo();   // F4: ドラッグ開始時に 1 回だけ(以降 ApplyPlacement は active 中 push しない)
+        m_gizmoDrag.active = true;
+        m_gizmoDrag.axis = hover;
+        m_gizmoDrag.startMouseX = mousePx.x;
+        m_gizmoDrag.startMouseY = mousePx.y;
+        m_gizmoDrag.startPlacement = placement;
+        m_gizmoDrag.startHit = c;
+        m_gizmoDrag.startYaw = (((placement.yawQuarterTurns) % 4) + 4) % 4;
+        m_gizmoDrag.prevAngle = std::atan2(mousePx.y - centerPx.y, mousePx.x - centerPx.x);
+        m_gizmoDrag.accumAngle = 0.0f;
+        if (isMove && hover >= 3 && hover <= 6) {
+            Vector3 normal = (hover == 6)
+                ? camDir
+                : axisDir[planeAxes[hover - 3][0]].Cross(axisDir[planeAxes[hover - 3][1]]);
+            normal.Normalize();
+            Vector3 h0;
+            if (RayToPlane(localMouseX, localMouseY, imageW, imageH, view, projection, c, normal, h0)) {
+                m_gizmoDrag.startHit = h0;
+            }
+        }
+    }
+
+    // --- ドラッグ中の数値表示(ギズモ横) ---
+    if (m_gizmoDrag.active) {
+        const BuildingPiecePlacement& p = m_selected->GetPlacement();
+        char buf[96];
+        if (isRotate) {
+            std::snprintf(buf, sizeof(buf), "yaw %d  (%d deg)  drag %.0f",
+                p.yawQuarterTurns, p.yawQuarterTurns * 90,
+                m_gizmoDrag.accumAngle * 57.29578f);
+        }
+        else if (isScale) {
+            std::snprintf(buf, sizeof(buf), "size %.0f / %.0f / %.0f", p.size.x, p.size.y, p.size.z);
+        }
+        else {
+            const Vector3 d = p.position - m_gizmoDrag.startPlacement.position;
+            std::snprintf(buf, sizeof(buf), "d %.0f / %.0f / %.0f", d.x, d.y, d.z);
+        }
+        const ImVec2 tp(centerPx.x + 14.0f, centerPx.y - 28.0f);
+        const ImVec2 ts = ImGui::CalcTextSize(buf);
+        dl->AddRectFilled(ImVec2(tp.x - 4.0f, tp.y - 2.0f), ImVec2(tp.x + ts.x + 4.0f, tp.y + ts.y + 2.0f), IM_COL32(0, 0, 0, 190));
+        dl->AddText(tp, IM_COL32(255, 255, 255, 255), buf);
+    }
+}
+
+// =============================================================
+//  ピック / 平面レイ
+// =============================================================
+void StageEditorController::PickPieceAt(
+    float localX, float localY, float imageW, float imageH,
+    const Matrix4x4& view, const Matrix4x4& projection)
+{
+    const Vector3 nearP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 0.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    const Vector3 farP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 1.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    Vector3 dir = farP - nearP;
+    const float len = dir.Length();
+    if (len < 0.0001f) {
+        return;
+    }
+    dir /= len;
+    BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, len + 1.0f);
     m_selected = hit ? hit->component : nullptr;
     if (hit) {
         AddLog(std::string("[StageEditer] Selected: ") + (hit->gameObject ? hit->gameObject->GetName() : "piece"));
     }
 }
 
-// -----------------------------
-//  SceneView パネル内マウス位置から、指定 Y の水平面との交点を求める。
-// -----------------------------
 bool StageEditorController::RayToGroundPlane(
-    float localX, float localY,
-    float imageWidth, float imageHeight,
-    const Matrix4x4& view,
-    const Matrix4x4& projection,
-    float planeY,
-    Vector3& outHit) const
+    float localX, float localY, float imageW, float imageH,
+    const Matrix4x4& view, const Matrix4x4& projection, float planeY, Vector3& outHit) const
 {
-    const Vector3 nearPoint = utility::UnprojectSimpleMath(
-        Vector3(localX, localY, 0.0f), 0.0f, 0.0f, imageWidth, imageHeight, 0.0f, 1.0f,
-        projection, view, Matrix4x4::Identity);
-    const Vector3 farPoint = utility::UnprojectSimpleMath(
-        Vector3(localX, localY, 1.0f), 0.0f, 0.0f, imageWidth, imageHeight, 0.0f, 1.0f,
-        projection, view, Matrix4x4::Identity);
-
-    const Vector3 direction = farPoint - nearPoint;
-    if (std::abs(direction.y) < 0.0001f) {
+    const Vector3 nearP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 0.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    const Vector3 farP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 1.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    const Vector3 dir = farP - nearP;
+    if (std::abs(dir.y) < 0.0001f) {
         return false;
     }
-
-    const float t = (planeY - nearPoint.y) / direction.y;
+    const float t = (planeY - nearP.y) / dir.y;
     if (t < 0.0f || t > 1.0f) {
         return false;
     }
-    outHit = nearPoint + direction * t;
+    outHit = nearP + dir * t;
     return true;
 }
 
-// -----------------------------
-//  上部ツールバー: Scene 選択 / Play / Stop / Apply / スナップ。
-// -----------------------------
+// 任意平面(planePoint を通り法線 planeNormal)とマウスレイの交点。
+bool StageEditorController::RayToPlane(
+    float localX, float localY, float imageW, float imageH,
+    const Matrix4x4& view, const Matrix4x4& projection,
+    const Vector3& planePoint, const Vector3& planeNormal, Vector3& outHit) const
+{
+    const Vector3 nearP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 0.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    const Vector3 farP = utility::UnprojectSimpleMath(
+        Vector3(localX, localY, 1.0f), 0.0f, 0.0f, imageW, imageH, 0.0f, 1.0f, projection, view, Matrix4x4::Identity);
+    const Vector3 dir = farP - nearP;
+    const float denom = dir.Dot(planeNormal);
+    if (std::abs(denom) < 1e-6f) {
+        return false;
+    }
+    const float t = (planePoint - nearP).Dot(planeNormal) / denom;
+    if (t < 0.0f || t > 1.0f) {
+        return false;
+    }
+    outHit = nearP + dir * t;
+    return true;
+}
+
+// =============================================================
+//  パネル
+// =============================================================
+// =============================================================
+//  レイアウト(比率ベースの固定グリッド + スプリッター)
+// =============================================================
+void StageEditorController::ComputeLayout()
+{
+    const float W = static_cast<float>(Application::GetWidth());
+    const float H = static_cast<float>(Application::GetHeight());
+
+    // F3: 最大化中は 1 パネルだけツールバー下の全域に置き、他は 0 サイズ(スプリッター計算はスキップ)。
+    if (m_maxPanel != MaxPanel::None) {
+        const float top0 = kToolbarHeight;
+        const PanelRect full{ 0.0f, top0, W, std::max(120.0f, H - top0) };
+        const PanelRect zero{ 0.0f, top0, 0.0f, 0.0f };
+        m_layout.sceneView = (m_maxPanel == MaxPanel::SceneView) ? full : zero;
+        m_layout.gameView  = (m_maxPanel == MaxPanel::GameView) ? full : zero;
+        m_layout.palette = zero;
+        m_layout.hierarchy = zero;
+        m_layout.console = zero;
+        m_layout.inspector = zero;
+        m_layout.debugInfo = zero;
+        return;
+    }
+
+    const float top = kToolbarHeight;         // ツールバー直下から
+    const float ch = std::max(120.0f, H - top);
+
+    // 列比率をクランプ(各列と Inspector 列が潰れないように)。
+    m_colFrac0 = std::clamp(m_colFrac0, 0.12f, 0.75f);
+    m_colFrac1 = std::clamp(m_colFrac1, 0.06f, 0.40f);
+    m_colFrac2 = std::clamp(m_colFrac2, 0.06f, 0.40f);
+    float used = m_colFrac0 + m_colFrac1 + m_colFrac2;
+    if (used > 0.92f) {
+        const float scale = 0.92f / used;
+        m_colFrac0 *= scale; m_colFrac1 *= scale; m_colFrac2 *= scale;
+        used = m_colFrac0 + m_colFrac1 + m_colFrac2;
+    }
+    m_splitSceneGame = std::clamp(m_splitSceneGame, 0.15f, 0.85f);
+    m_splitHierConsole = std::clamp(m_splitHierConsole, 0.15f, 0.85f);
+
+    const float c0w = std::floor(W * m_colFrac0);
+    const float c1w = std::floor(W * m_colFrac1);
+    const float c2w = std::floor(W * m_colFrac2);
+    const float c3w = W - c0w - c1w - c2w;
+
+    const float x0 = 0.0f;
+    const float x1 = x0 + c0w;
+    const float x2 = x1 + c1w;
+    const float x3 = x2 + c2w;
+
+    // 列0: SceneView(上) / GameView(下)
+    const float sceneH = std::floor(ch * m_splitSceneGame);
+    m_layout.sceneView = { x0, top, c0w, sceneH };
+    m_layout.gameView  = { x0, top + sceneH, c0w, ch - sceneH };
+
+    // 列1: Palette(列いっぱい)
+    m_layout.palette = { x1, top, c1w, ch };
+
+    // 列2: Hierarchy(上) / Console(下)
+    const float hierH = std::floor(ch * m_splitHierConsole);
+    m_layout.hierarchy = { x2, top, c2w, hierH };
+    m_layout.console   = { x2, top + hierH, c2w, ch - hierH };
+
+    // 列3: Debug Information(固定高) / Inspector(残り)
+    m_layout.debugInfo = { x3, top, c3w, kDebugInfoHeight };
+    m_layout.inspector = { x3, top + kDebugInfoHeight, c3w, ch - kDebugInfoHeight };
+}
+
+void StageEditorController::DrawBackdrop()
+{
+    // 全ウィンドウの背面へ暗色を敷く。パネル間に隙間が出ても青い下地が見えないようにする。
+    // ウィンドウではなく背景ドローリストへ直接描くので z 順の影響を受けない。
+    const float W = static_cast<float>(Application::GetWidth());
+    const float H = static_cast<float>(Application::GetHeight());
+    ImGui::GetBackgroundDrawList()->AddRectFilled(
+        ImVec2(0.0f, 0.0f), ImVec2(W, H), IM_COL32(23, 26, 31, 255));
+}
+
+void StageEditorController::DrawSplitters()
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    const float W = static_cast<float>(Application::GetWidth());
+    const float H = static_cast<float>(Application::GetHeight());
+    const float top = kToolbarHeight;
+    const float ch = std::max(120.0f, H - top);
+
+    // 細い透明ウィンドウ + InvisibleButton で 1 本のスプリッターを処理する。
+    // horizontal=false: 縦バー(左右の列幅を変更) / true: 横バー(上下の高さを変更)
+    auto splitter = [&](const char* id, float x, float y, float bw, float bh,
+                        bool horizontal, float* frac, float pixelsPerUnit,
+                        float* frac2 /*相手側。null なら暗黙の残り列*/) {
+        ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(bw, bh), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        constexpr ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
+            | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        ImGui::Begin(id, nullptr, flags);
+
+        ImGui::InvisibleButton("h", ImVec2(bw, bh));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool active = ImGui::IsItemActive();
+        if (hovered || active) {
+            ImGui::SetMouseCursor(horizontal ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeEW);
+        }
+        if (active && pixelsPerUnit > 1.0f) {
+            const float d = (horizontal ? io.MouseDelta.y : io.MouseDelta.x) / pixelsPerUnit;
+            *frac += d;
+            if (frac2) { *frac2 -= d; }
+        }
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 pmin = ImGui::GetWindowPos();
+        const ImVec2 pmax(pmin.x + bw, pmin.y + bh);
+        const ImU32 col = active ? IM_COL32(90, 140, 210, 255)
+                        : hovered ? IM_COL32(110, 125, 150, 255)
+                                  : IM_COL32(48, 54, 66, 255);
+        dl->AddRectFilled(pmin, pmax, col);
+
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(3);
+    };
+
+    const float t = kSplitterThickness;
+
+    // 縦バー: 列0|列1, 列1|列2, 列2|列3
+    splitter("##splitCol0", m_layout.sceneView.x + m_layout.sceneView.w - t * 0.5f, top, t, ch,
+             false, &m_colFrac0, W, &m_colFrac1);
+    splitter("##splitCol1", m_layout.palette.x + m_layout.palette.w - t * 0.5f, top, t, ch,
+             false, &m_colFrac1, W, &m_colFrac2);
+    splitter("##splitCol2", m_layout.hierarchy.x + m_layout.hierarchy.w - t * 0.5f, top, t, ch,
+             false, &m_colFrac2, W, nullptr);
+
+    // 横バー: SceneView|GameView, Hierarchy|Console
+    splitter("##splitSceneGame", m_layout.sceneView.x, m_layout.gameView.y - t * 0.5f,
+             m_layout.sceneView.w, t, true, &m_splitSceneGame, ch, nullptr);
+    splitter("##splitHierConsole", m_layout.hierarchy.x, m_layout.console.y - t * 0.5f,
+             m_layout.hierarchy.w, t, true, &m_splitHierConsole, ch, nullptr);
+}
+
+void StageEditorController::DrawDebugInfoPanel()
+{
+    const PanelRect& r = m_layout.debugInfo;
+    ImGui::SetNextWindowPos(ImVec2(r.x, r.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(r.w, r.h), ImGuiCond_Always);
+    ImGui::Begin("Debug Information###StageEditerDebugInfo", nullptr, kPanelFlags);
+
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::Text("%.1f FPS  /  %.2f ms/frame", io.Framerate, 1000.0f / io.Framerate);
+
+    ImGui::End();
+}
+
 void StageEditorController::DrawToolbar()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
@@ -495,83 +1708,156 @@ void StageEditorController::DrawToolbar()
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("STAGE EDITER");
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
 
-    StageId current = m_owner.m_currentStageId;
-    ImGui::SetNextItemWidth(160.0f);
+    const StageId current = m_owner.m_currentStageId;
+    ImGui::SetNextItemWidth(140.0f);
     if (ImGui::BeginCombo("Scene", StageDisplayName(current))) {
         const StageId options[] = { StageId::Tutorial, StageId::FreeBuild };
         for (StageId option : options) {
-            const bool selected = (option == current);
-            if (ImGui::Selectable(StageDisplayName(option), selected) && option != current) {
+            const bool sel = (option == current);
+            if (ImGui::Selectable(StageDisplayName(option), sel) && option != current) {
                 RequestReloadStage(option);
             }
         }
         ImGui::EndCombo();
     }
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
-
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
     ImGui::BeginDisabled(m_playing);
-    if (ImGui::Button("Play", ImVec2(72.0f, 0.0f))) {
-        RequestPlay();
-    }
+    if (ImGui::Button("Play", ImVec2(64.0f, 0.0f))) { RequestPlay(); }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_playing);
-    if (ImGui::Button("Stop", ImVec2(72.0f, 0.0f))) {
-        RequestStop();
-    }
+    if (ImGui::Button("Stop", ImVec2(64.0f, 0.0f))) { RequestStop(); }
     ImGui::EndDisabled();
 
+    // F3: Pause / Step / Revert(Play 中のみ)
     ImGui::SameLine();
-    ImGui::TextDisabled("|");
+    ImGui::BeginDisabled(!m_playing);
+    {
+        const bool paused = m_editorPaused;
+        if (paused) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
+        if (ImGui::Button(paused ? "Resume" : "Pause", ImVec2(64.0f, 0.0f))) { SetEditorPaused(!paused); }
+        if (paused) ImGui::PopStyleColor();
+    }
     ImGui::SameLine();
-    if (ImGui::Button("Apply To Stage", ImVec2(130.0f, 0.0f))) {
-        m_applyModalOpen = true;
+    ImGui::BeginDisabled(!m_editorPaused);
+    if (ImGui::Button("Step", ImVec2(48.0f, 0.0f))) { RequestStep(1); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Revert", ImVec2(64.0f, 0.0f))) { RevertRuntimeEdit(); }
+    ImGui::EndDisabled();
+
+    // F4: Undo / Redo
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    ImGui::BeginDisabled(!CanUndo());
+    if (ImGui::Button("Undo", ImVec2(56.0f, 0.0f))) { Undo(); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!CanRedo());
+    if (ImGui::Button("Redo", ImVec2(56.0f, 0.0f))) { Redo(); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(m_maxPanel == MaxPanel::None ? "Max(F11)" : "Restore(F11)")) {
+        ToggleMaximize(MaxPanel::SceneView);
     }
 
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    if (ImGui::Button("Apply To Stage", ImVec2(120.0f, 0.0f))) {
+        m_applyModalOpen = true;
+        m_applyRowsBuilt = false;
+    }
     ImGui::SameLine();
-    ImGui::TextDisabled("|");
+    ImGui::BeginDisabled(m_playing);
+    if (ImGui::Button("Reset", ImVec2(64.0f, 0.0f))) {
+        m_resetConfirmOpen = true;
+        ImGui::OpenPopup("Reset Stage Layout?");
+    }
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopupModal("Reset Stage Layout?", &m_resetConfirmOpen,
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextUnformatted("Restore all pieces to the state at scene start.");
+        ImGui::TextDisabled("Unsaved edits (move / rotate / scale / add / delete) are discarded.");
+        ImGui::Separator();
+        if (ImGui::Button("Reset", ImVec2(100.0f, 0.0f))) {
+            ResetToBaseline();
+            m_resetConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f))) {
+            m_resetConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    // ツール: Hand(Q) / Move(W) / Rotate(E) / Scale(R)
+    {
+        const bool handActive = m_handToolActive;
+        if (handActive) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
+        if (ImGui::Button("Hand(Q)")) { m_handToolActive = true; }
+        if (handActive) ImGui::PopStyleColor();
+    }
+    const char* modeNames[] = { "Move(W)", "Rotate(E)", "Scale(R)" };
+    for (int i = 0; i < 3; ++i) {
+        ImGui::SameLine();
+        const bool active = (!m_handToolActive && static_cast<int>(m_gizmoMode) == i);
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
+        if (ImGui::Button(modeNames[i])) { m_gizmoMode = static_cast<GizmoMode>(i); m_handToolActive = false; }
+        if (active) ImGui::PopStyleColor();
+    }
+
+    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    ImGui::Checkbox("Move Snap", &m_moveSnapEnabled);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(64.0f);
+    ImGui::DragFloat("##movesnap", &m_moveSnap, 1.0f, 1.0f, 300.0f, "%.0f");
+    ImGui::SameLine();
+    ImGui::Checkbox("Floor Snap", &m_floorSnapEnabled);
     ImGui::SameLine();
     ImGui::Checkbox("Grid Snap", &m_gridSnapEnabled);
     ImGui::SameLine();
-    ImGui::TextDisabled(m_playing ? "PLAYING" : "EDIT (frozen)");
+    ImGui::Checkbox("Line Snap", &m_softGridSnap);
+    ImGui::SameLine();
+    ImGui::Checkbox("Edge Snap", &m_edgeSnapEnabled);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(56.0f);
+    ImGui::DragFloat("##edgesnap", &m_edgeSnapDist, 1.0f, 2.0f, 200.0f, "%.0f");
+    ImGui::SameLine();
+    ImGui::Checkbox("Grid", &m_showSceneGrid);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_showSceneGrid);
+    ImGui::Checkbox("Full", &m_showFullGrid);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Checkbox("Cam Gizmo", &m_showCameraGizmo);
+    ImGui::SameLine();
+    ImGui::TextDisabled(m_playing ? (m_editorPaused ? "PAUSED" : "PLAYING") : "EDIT (frozen)");
 
     ImGui::End();
 }
 
-// -----------------------------
-//  SceneView パネル(編集用オービットカメラ)。
-// -----------------------------
 void StageEditorController::DrawSceneViewPanel()
 {
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    const float leftWidth = 236.0f;
-    const float rightWidth = 288.0f;
-    const float centerX = leftWidth + 16.0f;
-    const float centerWidth = screenWidth - centerX - rightWidth - 16.0f;
-    const float centerTop = 58.0f;
-    const float sceneHeight = (screenHeight - centerTop - 12.0f) * 0.56f;
-
-    ImGui::SetNextWindowPos(ImVec2(centerX, centerTop), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(centerWidth, sceneHeight), ImGuiCond_FirstUseEver);
-    ImGui::Begin("SceneView###StageEditerSceneView");
+    const PanelRect& rect = m_layout.sceneView;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    // NoScroll* : ホイールがウィンドウスクロールに消費されずカメラズームへ回るようにする。
+    ImGui::Begin("SceneView###StageEditerSceneView", nullptr,
+        kPanelFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const int imageWidth = std::max(64, static_cast<int>(avail.x));
-    const int imageHeight = std::max(64, static_cast<int>(avail.y - kSceneViewReservedHeight));
-    const ImVec2 imageSize(static_cast<float>(imageWidth), static_cast<float>(imageHeight));
+    const int imageW = std::max(64, static_cast<int>(avail.x));
+    const int imageH = std::max(64, static_cast<int>(avail.y - kSceneViewReservedHeight));
+    const ImVec2 imageSize(static_cast<float>(imageW), static_cast<float>(imageH));
 
     const Matrix4x4 view = BuildSceneViewMatrix();
     const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(42.0f));
 
-    EnsureTarget(m_sceneTarget, imageWidth, imageHeight);
+    EnsureTarget(m_sceneTarget, imageW, imageH);
     RenderWorldInto(m_sceneTarget, view, projection, 0);
 
     const ImVec2 imageMin = ImGui::GetCursorScreenPos();
@@ -586,49 +1872,139 @@ void StageEditorController::DrawSceneViewPanel()
     const ImVec2 mouse = ImGui::GetMousePos();
     const float localX = mouse.x - imageMin.x;
     const float localY = mouse.y - imageMin.y;
+    // 3D 画像の矩形内にマウスがあるかを直接判定(ImGui のフォーカス/ブロック状態に左右されない)。
+    const bool imageAreaHovered =
+        (mouse.x >= imageMin.x && mouse.x < imageMin.x + imageSize.x &&
+         mouse.y >= imageMin.y && mouse.y < imageMin.y + imageSize.y);
 
-    if (hovered) {
-        const float wheel = ImGui::GetIO().MouseWheel;
-        if (wheel != 0.0f) {
-            m_camera.distance = std::clamp(m_camera.distance * (1.0f - wheel * 0.12f), 120.0f, 8000.0f);
-        }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)) {
-            const ImVec2 delta = ImGui::GetIO().MouseDelta;
-            m_camera.yaw -= delta.x * 0.01f;
-            m_camera.pitch = std::clamp(m_camera.pitch + delta.y * 0.01f, -1.45f, 1.45f);
-        }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
-            const ImVec2 delta = ImGui::GetIO().MouseDelta;
-            const float cp = std::cos(m_camera.yaw);
-            const float sp = std::sin(m_camera.yaw);
-            const Vector3 right(cp, 0.0f, -sp);
-            const Vector3 up(0.0f, 1.0f, 0.0f);
-            const float panScale = m_camera.distance * 0.0016f;
-            m_camera.target += right * (-delta.x * panScale) + up * (delta.y * panScale);
-        }
+    // カメラ操作
+    //  ホイール           : ズーム
+    //  Alt + LMB ドラッグ : オービット(yaw/pitch)
+    //  MMB ドラッグ       : パン(注視点を上下左右へ)
+    //  RMB ドラッグ(上下) : ズーム微調整(前=イン / 後=アウト)
+    //  Alt + WASD         : カメラ(注視点)移動
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool rmbHeld = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        const bool mmbHeld = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+        const bool handPan = m_handToolActive && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        // カメラ前方(注視点→シーン奥)の単位ベクトル。
+        const float pcp = std::cos(m_camera.pitch);
+        const Vector3 viewForward(
+            -pcp * std::sin(m_camera.yaw), -std::sin(m_camera.pitch), -pcp * std::cos(m_camera.yaw));
 
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            PickPieceAt(localX, localY, imageSize.x, imageSize.y, view, projection);
-            m_draggingInSceneView = (m_selected != nullptr);
+        // 指数ズーム。下限 distance に達してさらに寄ると、注視点を前方へ押し込んで
+        // ステージの中へ入っていける(Blender 風の walk-through)。
+        auto zoomBy = [&](float exponent) {
+            exponent = std::clamp(exponent, -8.0f, 8.0f);
+            const float want = m_camera.distance * std::pow(0.85f, exponent);
+            if (want >= kCameraDistanceMin) {
+                m_camera.distance = std::min(want, kCameraDistanceMax);
+                return;
+            }
+            m_camera.distance = kCameraDistanceMin;
+            if (exponent > 0.0f) {
+                // 1 ノッチ ≒ グリッド 0.7 マス前進。中に入った後もこの経路で移動できる。
+                const float step = std::max(40.0f, m_owner.m_buildGridSpacing * 0.7f) * exponent;
+                m_camera.target += viewForward * step;
+            }
+        };
+
+        if (imageAreaHovered || rmbHeld || mmbHeld || handPan || io.KeyAlt) {
+            const float wheel = io.MouseWheel;
+            if (imageAreaHovered && wheel != 0.0f) {
+                zoomBy(wheel);   // 前(+)=イン
+            }
+
+            if (io.KeyAlt && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+                const ImVec2 d = io.MouseDelta;
+                m_camera.yaw += d.x * 0.01f;
+                m_camera.pitch = std::clamp(m_camera.pitch + d.y * 0.01f, -1.45f, 1.45f);
+            }
+
+            const float cy = std::cos(m_camera.yaw), sy = std::sin(m_camera.yaw);
+            const Vector3 right(cy, 0.0f, -sy);
+
+            // Q(Hand)ツール中はカーソルを手アイコンに。
+            if (m_handToolActive && (imageAreaHovered || handPan)) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+
+            // MMB ドラッグ or Q(Hand)ツールの LMB ドラッグ = パン。
+            if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)
+                || (handPan && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))) {
+                const ImVec2 d = io.MouseDelta;
+                // 寄っている時でも動けるよう下限を設ける。
+                const float panScale = std::max(m_camera.distance * 0.0016f, 0.25f);
+                m_camera.target += right * (d.x * panScale) + Vector3(0.0f, 1.0f, 0.0f) * (d.y * panScale);
+            }
+
+            // RMB ドラッグ(上下)でズーム微調整。前(上=負 dy)=イン。
+            if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)) {
+                const float dy = io.MouseDelta.y;
+                if (dy != 0.0f) {
+                    zoomBy(-dy * 0.06f);
+                }
+            }
+
+            if (io.KeyAlt && !io.WantTextInput) {
+                Vector3 flatForward(viewForward.x, 0.0f, viewForward.z);
+                const float flatLen = flatForward.Length();
+                if (flatLen > 1e-4f) {
+                    flatForward = flatForward * (1.0f / flatLen);
+                }
+                Vector3 move(0.0f, 0.0f, 0.0f);
+                if (ImGui::IsKeyDown(ImGuiKey_W)) move += flatForward;
+                if (ImGui::IsKeyDown(ImGuiKey_S)) move -= flatForward;
+                if (ImGui::IsKeyDown(ImGuiKey_D)) move -= right;
+                if (ImGui::IsKeyDown(ImGuiKey_A)) move += right;
+                // 寄っている時でも動けるよう下限速度を設ける。
+                const float speed = std::max(m_camera.distance * 0.02f, 6.0f);
+                m_camera.target += move * speed;
+            }
         }
     }
 
-    if (m_draggingInSceneView && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f)) {
+    // ギズモ(描画 + 当たり + ドラッグ)
+    DrawAndHandleGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered);
+
+    // ギズモを掴んでいない時のみ、クリック=選択 / ドラッグ=本体 XZ 移動。
+    // Q(Hand)ツール中はパン専用なので選択も本体ドラッグもしない。
+    const bool gizmoHovered = (m_gizmoHoverHandle >= 0);
+    if (!m_handToolActive && !m_gizmoDrag.active && !gizmoHovered
+        && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt) {
+        PickPieceAt(localX, localY, imageSize.x, imageSize.y, view, projection);
+        m_bodyDragging = (m_selected != nullptr);
+        m_bodyDragUndoPushed = false;
+    }
+    if (!m_handToolActive && m_bodyDragging && !m_gizmoDrag.active && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+        if (!m_bodyDragUndoPushed) {
+            PushUndo();   // F4: 本体ドラッグ開始時に 1 回だけ
+            m_bodyDragUndoPushed = true;
+        }
         Vector3 hit;
         if (RayToGroundPlane(localX, localY, imageSize.x, imageSize.y, view, projection,
                 m_selected->GetPlacement().position.y, hit)) {
-            MoveSelectedTo(hit, m_gridSnapEnabled);
+            MoveSelectedBodyTo(hit);
         }
     }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        m_draggingInSceneView = false;
+        m_bodyDragging = false;
     }
 
+    HandleShortcuts(hovered);
+
     ImGui::Separator();
-    ImGui::TextDisabled("LMB: select / drag move   RMB: orbit   MMB: pan   Wheel: zoom");
+    ImGui::TextDisabled("Q hand/pan  W move  E rotate  R scale  |  Alt+LMB orbit  Alt+WASD  MMB / Q+LMB pan  Wheel / RMB zoom  |  ESC cancel drag");
+    ImGui::TextDisabled("W: arrows + plane + screen handles   E: rings (Y active)   R: axis cubes + uniform cube   |   Del  Ctrl+D  Ctrl+C/V");
+    ImGui::TextDisabled("cam dist %.0f  target %.0f/%.0f/%.0f%s",
+        m_camera.distance, m_camera.target.x, m_camera.target.y, m_camera.target.z,
+        imageAreaHovered ? "  [hover]" : "");
     if (m_selected) {
-        const Vector3& p = m_selected->GetPlacement().position;
-        ImGui::Text("Selected pos: %.1f, %.1f, %.1f", p.x, p.y, p.z);
+        const BuildingPiecePlacement& p = m_selected->GetPlacement();
+        ImGui::Text("Selected: %s  pos %.0f/%.0f/%.0f  yaw %d  size %.0f/%.0f/%.0f",
+            TypeName(p.type), p.position.x, p.position.y, p.position.z, p.yawQuarterTurns,
+            p.size.x, p.size.y, p.size.z);
     }
     else {
         ImGui::TextDisabled("No piece selected");
@@ -637,39 +2013,26 @@ void StageEditorController::DrawSceneViewPanel()
     ImGui::End();
 }
 
-// -----------------------------
-//  GameView パネル(実ゲームカメラ・Play 中は実プレイ)。
-// -----------------------------
 void StageEditorController::DrawGameViewPanel()
 {
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    const float leftWidth = 236.0f;
-    const float rightWidth = 288.0f;
-    const float centerX = leftWidth + 16.0f;
-    const float centerWidth = screenWidth - centerX - rightWidth - 16.0f;
-    const float centerTop = 58.0f;
-    const float sceneHeight = (screenHeight - centerTop - 12.0f) * 0.56f;
-    const float gameTop = centerTop + sceneHeight + 8.0f;
-    const float gameHeight = screenHeight - gameTop - 12.0f;
-
-    ImGui::SetNextWindowPos(ImVec2(centerX, gameTop), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(centerWidth, gameHeight), ImGuiCond_FirstUseEver);
-    ImGui::Begin("GameView###StageEditerGameView");
+    const PanelRect& rect = m_layout.gameView;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    ImGui::Begin("GameView###StageEditerGameView", nullptr, kPanelFlags);
 
     m_gameViewFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const int imageWidth = std::max(64, static_cast<int>(avail.x));
-    const int imageHeight = std::max(64, static_cast<int>(avail.y - kGameViewReservedHeight));
-    const ImVec2 imageSize(static_cast<float>(imageWidth), static_cast<float>(imageHeight));
+    const int imageW = std::max(64, static_cast<int>(avail.x));
+    const int imageH = std::max(64, static_cast<int>(avail.y - kGameViewReservedHeight));
+    const ImVec2 imageSize(static_cast<float>(imageW), static_cast<float>(imageH));
 
     const Vector3 eye = CameraManager::GetActiveCameraPosition();
     const Vector3 lookAt = CameraManager::GetActiveCameraLookat();
-    Matrix4x4 view = DirectX::XMMatrixLookAtLH(eye, lookAt, Vector3(0.0f, 1.0f, 0.0f));
-    Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(45.0f));
+    const Matrix4x4 view = DirectX::XMMatrixLookAtLH(eye, lookAt, Vector3(0.0f, 1.0f, 0.0f));
+    const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(45.0f));
 
-    EnsureTarget(m_gameTarget, imageWidth, imageHeight);
+    EnsureTarget(m_gameTarget, imageW, imageH);
     RenderWorldInto(m_gameTarget, view, projection, 0);
 
     if (m_gameTarget.srv) {
@@ -693,53 +2056,42 @@ void StageEditorController::DrawGameViewPanel()
     ImGui::End();
 }
 
-// -----------------------------
-//  Hierarchy: StageLayout ピース一覧(選択可能)。
-// -----------------------------
 void StageEditorController::DrawHierarchyPanel()
 {
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    ImGui::SetNextWindowPos(ImVec2(8.0f, 58.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(236.0f, (screenHeight - 70.0f) * 0.55f), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Hierarchy###StageEditerHierarchy");
+    const PanelRect& rect = m_layout.hierarchy;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    ImGui::Begin("Hierarchy###StageEditerHierarchy", nullptr, kPanelFlags);
 
     ImGui::Text("%s", StageDisplayName(m_owner.m_currentStageId));
     ImGui::Separator();
 
-    const auto& pieces = m_owner.m_buildingManager.GetPieces();
-    int index = 0;
-    for (const BuildingPieceRecord& record : pieces) {
-        if (record.placement.isEditable) {
+    int shown = 0;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
             continue;
         }
-        const char* typeName =
-            (record.placement.type == BuildingType::Wall) ? "Wall"
-            : (record.placement.type == BuildingType::Floor) ? "Floor"
-            : "Stairs";
+        ++shown;
+        const int id = PieceId(r.component);
         char label[96];
-        std::snprintf(label, sizeof(label), "%s##piece%d", typeName, index++);
-        const bool selected = (record.component == m_selected);
-        if (ImGui::Selectable(label, selected)) {
-            m_selected = record.component;
+        std::snprintf(label, sizeof(label), "%s_%d##h%d", TypeName(r.placement.type), id, id);
+        if (ImGui::Selectable(label, r.component == m_selected)) {
+            m_selected = r.component;
         }
     }
-    if (index == 0) {
+    if (shown == 0) {
         ImGui::TextDisabled("(no stage pieces)");
     }
 
     ImGui::End();
 }
 
-// -----------------------------
-//  Inspector: 選択ピースの Transform(Position のみ編集可能)。
-// -----------------------------
 void StageEditorController::DrawInspectorPanel()
 {
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    ImGui::SetNextWindowPos(ImVec2(screenWidth - 296.0f, 58.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(288.0f, screenHeight - 70.0f), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Inspector###StageEditerInspector");
+    const PanelRect& rect = m_layout.inspector;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
 
     if (!m_selected) {
         ImGui::TextDisabled("No piece selected");
@@ -747,48 +2099,147 @@ void StageEditorController::DrawInspectorPanel()
         return;
     }
 
-    const BuildingPiecePlacement& placement = m_selected->GetPlacement();
-    ImGui::Text("Type  : %s",
-        (placement.type == BuildingType::Wall) ? "Wall"
-        : (placement.type == BuildingType::Floor) ? "Floor" : "Stairs");
-    ImGui::Text("Size  : %.0f x %.0f x %.0f", placement.size.x, placement.size.y, placement.size.z);
-    ImGui::Text("Yaw   : %d", placement.yawQuarterTurns);
+    const BuildingPiecePlacement placement = m_selected->GetPlacement();
+    const int id = PieceId(m_selected);
+    ImGui::Text("Object ID : %s_%d", TypeName(placement.type), id);
+    ImGui::Text("Type      : %s", TypeName(placement.type));
+
+    // Marker(none / PlayerSpawn / Goal) ... F11 ステージチェック用
+    {
+        MarkerKind mk = MarkerKind::None;
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit != m_pieceMarkers.end()) mk = mit->second;
+        const char* items[] = { "None", "PlayerSpawn", "Goal" };
+        int cur = static_cast<int>(mk);
+        if (ImGui::Combo("Marker", &cur, items, 3)) {
+            PushUndo();
+            m_pieceMarkers[id] = static_cast<MarkerKind>(cur);
+            MarkChanged(m_selected, "Inspector", "Marker changed");
+        }
+    }
     ImGui::Separator();
 
-    float position[3] = { placement.position.x, placement.position.y, placement.position.z };
-    if (ImGui::DragFloat3("Position", position, 1.0f)) {
-        BuildingPiecePlacement moved = placement;
-        const Vector3 before = moved.position;
-        moved.position = Vector3(position[0], position[1], position[2]);
-        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, moved);
-        RecordMove(m_selected, before, moved.position);
+    float pos[3] = { placement.position.x, placement.position.y, placement.position.z };
+    if (ImGui::DragFloat3("Position", pos, 1.0f)) {
+        BuildingPiecePlacement p = placement;
+        p.position = Vector3(pos[0], pos[1], pos[2]);
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Inspector", "");
     }
+    if (ImGui::IsItemActivated()) { PushUndo(); }
+
+    int yaw = placement.yawQuarterTurns;
+    if (ImGui::SliderInt("Yaw (x90)", &yaw, 0, 3)) {
+        const int delta = (((yaw - placement.yawQuarterTurns) % 4) + 4) % 4;
+        if (delta != 0) {
+            RotateSelected(delta);
+        }
+    }
+
+    float size[3] = { placement.size.x, placement.size.y, placement.size.z };
+    if (ImGui::DragFloat3("Size", size, 1.0f, 4.0f, 4000.0f, "%.0f")) {
+        BuildingPiecePlacement p = placement;
+        p.size = Vector3(std::max(4.0f, size[0]), std::max(4.0f, size[1]), std::max(4.0f, size[2]));
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Inspector", "");
+    }
+    if (ImGui::IsItemActivated()) { PushUndo(); }
+
+    ImGui::Separator();
     if (ImGui::Button("Snap To Grid")) {
-        const float g = GridSnapValue();
-        const Vector3 before = m_selected->GetPlacement().position;
-        BuildingPiecePlacement moved = m_selected->GetPlacement();
-        moved.position.x = std::round(before.x / g) * g;
-        moved.position.z = std::round(before.z / g) * g;
-        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, moved);
-        RecordMove(m_selected, before, moved.position);
+        PushUndo();
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        BuildingPiecePlacement p = placement;
+        p.position.x = std::round(p.position.x / g) * g;
+        p.position.z = std::round(p.position.z / g) * g;
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Inspector", "Snap To Grid");
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Delete")) { DeleteSelected(); }
+    ImGui::SameLine();
+    if (ImGui::Button("Duplicate")) { DuplicateSelected(); }
 
     ImGui::End();
 }
 
-// -----------------------------
-//  Console / Debug ログ。
-// -----------------------------
+void StageEditorController::DrawPalettePanel()
+{
+    const PanelRect& rect = m_layout.palette;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    ImGui::Begin("Object / Asset Palette###StageEditerPalette", nullptr, kPanelFlags);
+
+    ImGui::TextDisabled("Add at camera focus:");
+    ImGui::SeparatorText("Stage");
+    if (ImGui::Button("Plain Wall", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Wall); }
+    if (ImGui::Button("Plain Floor", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Floor); }
+    if (ImGui::Button("Plain Stairs", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Stairs); }
+    ImGui::SeparatorText("Marker");
+    if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::PlayerSpawn); }
+    if (ImGui::Button("Goal", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::Goal); }
+
+    ImGui::End();
+}
+
 void StageEditorController::DrawConsolePanel()
 {
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    const float top = 58.0f + (screenHeight - 70.0f) * 0.55f + 8.0f;
-    ImGui::SetNextWindowPos(ImVec2(8.0f, top), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(236.0f, screenHeight - top - 12.0f), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Console / Debug###StageEditerConsole");
+    const PanelRect& rect = m_layout.console;
+    ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
+    ImGui::Begin("Console / Debug###StageEditerConsole", nullptr, kPanelFlags);
 
-    for (const std::string& line : m_console) {
-        ImGui::TextWrapped("%s", line.c_str());
+    ImGui::BeginDisabled(m_playing);
+    if (ImGui::SmallButton("Run Stage Check")) {
+        ExecuteStageCheck();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
+        m_console.clear();
+    }
+    ImGui::Separator();
+
+    // ステージチェック結果(クリックで対象ピースを選択 + カメラ Focus)。
+    if (m_stageCheckRun) {
+        ImGui::TextDisabled("Stage Check: %d issue(s)", static_cast<int>(m_lastIssues.size()));
+        for (std::size_t i = 0; i < m_lastIssues.size(); ++i) {
+            const StageIssue& issue = m_lastIssues[i];
+            ImVec4 col = (issue.level == StageIssue::Level::Error)
+                ? ImVec4(1.0f, 0.42f, 0.42f, 1.0f)
+                : (issue.level == StageIssue::Level::Warning)
+                    ? ImVec4(1.0f, 0.85f, 0.35f, 1.0f)
+                    : ImVec4(0.75f, 0.75f, 0.75f, 1.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, col);
+            char label[192];
+            std::snprintf(label, sizeof(label), "[!] %s##issue%zu", issue.message.c_str(), i);
+            if (ImGui::Selectable(label)) {
+                SelectAndFocusIssue(static_cast<int>(i));
+            }
+            ImGui::PopStyleColor();
+            if (!issue.suggestedFix.empty()) {
+                ImGui::SameLine();
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::SmallButton("Fix")) {
+                    ApplyStageCheckFix(static_cast<int>(i));
+                }
+                ImGui::PopID();
+                ImGui::SameLine();
+                ImGui::TextDisabled("(%s)", issue.suggestedFix.c_str());
+            }
+        }
+        ImGui::Separator();
+    }
+
+    for (const ConsoleLine& line : m_console) {
+        ImVec4 col = (line.level == StageIssue::Level::Error)
+            ? ImVec4(1.0f, 0.42f, 0.42f, 1.0f)
+            : (line.level == StageIssue::Level::Warning)
+                ? ImVec4(1.0f, 0.85f, 0.35f, 1.0f)
+                : ImVec4(0.82f, 0.82f, 0.82f, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        ImGui::TextWrapped("%s", line.text.c_str());
+        ImGui::PopStyleColor();
     }
     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.0f) {
         ImGui::SetScrollHereY(1.0f);
@@ -797,63 +2248,141 @@ void StageEditorController::DrawConsolePanel()
     ImGui::End();
 }
 
-// -----------------------------
-//  Apply To Stage 確認モーダル。確定時だけ StageLayout.txt へ保存する。
-// -----------------------------
 void StageEditorController::DrawApplyModal()
 {
     if (m_applyModalOpen) {
         ImGui::OpenPopup("Apply To Stage - Confirm");
+        if (!m_applyRowsBuilt) {
+            BuildApplyRows();
+            m_applyRowsBuilt = true;
+        }
     }
 
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal("Apply To Stage - Confirm", &m_applyModalOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Write StageEditer changes to the Edit Scene (StageLayout.txt).");
+        ImGui::Text("Runtime scene edits -> Edit Scene (StageLayout.txt). Checked changes only.");
         ImGui::Separator();
         ImGui::Text("Target Edit Scene : %s", StageDisplayName(m_owner.m_currentStageId));
-        ImGui::Text("Moved pieces      : %d", static_cast<int>(m_movedPieces.size()));
+        ImGui::Text("Change Count      : %d", static_cast<int>(m_applyRows.size()));
+        if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Select None")) { for (auto& r : m_applyRows) r.checked = false; }
         ImGui::Separator();
 
-        if (m_movedPieces.empty()) {
+        if (m_applyRows.empty()) {
             ImGui::TextDisabled("No StageEditer edits to apply.");
         }
-        else {
-            for (const MovedPieceRecord& record : m_movedPieces) {
-                ImGui::BulletText("Before : %.1f / %.1f / %.1f", record.before.x, record.before.y, record.before.z);
-                ImGui::Text("        After  : %.1f / %.1f / %.1f", record.after.x, record.after.y, record.after.z);
-                ImGui::Text("        Delta  : %+.1f / %+.1f / %+.1f",
-                    record.after.x - record.before.x,
-                    record.after.y - record.before.y,
-                    record.after.z - record.before.z);
-                ImGui::Separator();
+
+        ImGui::BeginChild("##applyrows", ImVec2(540.0f, std::min(360.0f, 40.0f + m_applyRows.size() * 96.0f)), true);
+        for (std::size_t i = 0; i < m_applyRows.size(); ++i) {
+            ApplyRow& row = m_applyRows[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::Checkbox("##chk", &row.checked);
+            ImGui::SameLine();
+            ImGui::TextUnformatted(row.label.c_str());
+
+            if (row.type == ChangeType::Modified) {
+                if (row.posChanged) {
+                    ImGui::BulletText("Position");
+                    ImGui::Text("   Before %.1f / %.1f / %.1f", row.before.position.x, row.before.position.y, row.before.position.z);
+                    ImGui::Text("   After  %.1f / %.1f / %.1f", row.after.position.x, row.after.position.y, row.after.position.z);
+                    ImGui::Text("   Delta  %+.1f / %+.1f / %+.1f",
+                        row.after.position.x - row.before.position.x,
+                        row.after.position.y - row.before.position.y,
+                        row.after.position.z - row.before.position.z);
+                }
+                if (row.yawChanged) {
+                    ImGui::BulletText("Rotation  Before yaw %d  ->  After yaw %d", row.before.yawQuarterTurns, row.after.yawQuarterTurns);
+                }
+                if (row.sizeChanged) {
+                    ImGui::BulletText("Scale");
+                    ImGui::Text("   Before %.0f / %.0f / %.0f", row.before.size.x, row.before.size.y, row.before.size.z);
+                    ImGui::Text("   After  %.0f / %.0f / %.0f", row.after.size.x, row.after.size.y, row.after.size.z);
+                }
             }
+            else if (row.type == ChangeType::Added) {
+                ImGui::BulletText("Position %.1f / %.1f / %.1f  yaw %d  size %.0f/%.0f/%.0f",
+                    row.after.position.x, row.after.position.y, row.after.position.z, row.after.yawQuarterTurns,
+                    row.after.size.x, row.after.size.y, row.after.size.z);
+            }
+            else {
+                ImGui::BulletText("Deleted last value: %.1f / %.1f / %.1f  yaw %d",
+                    row.before.position.x, row.before.position.y, row.before.position.z, row.before.yawQuarterTurns);
+            }
+            if (!row.source.empty()) ImGui::Text("   Source : %s", row.source.c_str());
+            if (!row.reason.empty()) ImGui::Text("   Reason : %s", row.reason.c_str());
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Focus")) {
+                const Vector3 t = (row.type == ChangeType::Deleted) ? row.before.position : row.after.position;
+                FocusCameraOn(t);
+            }
+            ImGui::Separator();
+            ImGui::PopID();
         }
+        ImGui::EndChild();
 
         if (ImGui::Button("Apply To Stage", ImVec2(150.0f, 0.0f))) {
-            const bool ok = m_owner.SaveStageLayout();
-            AddLog(ok
-                ? "[StageEditer] Apply To Stage completed. StageLayout.txt updated."
-                : "[StageEditer] Apply failed: StageLayout.txt was not written.");
-            if (ok) {
-                m_movedPieces.clear();
-            }
+            ConfirmApply();
             m_applyModalOpen = false;
+            m_applyRowsBuilt = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f))) {
             AddLog("[StageEditer] Apply canceled. StageLayout.txt was not changed.");
             m_applyModalOpen = false;
+            m_applyRowsBuilt = false;
             ImGui::CloseCurrentPopup();
         }
-
         ImGui::EndPopup();
     }
 }
 
+// =============================================================
+//  その他
+// =============================================================
+void StageEditorController::HandleShortcuts(bool sceneViewHovered)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput) {
+        return;
+    }
+    // ツール切替はパネル hover 中のみ(ゲームの WASD と競合させない)。
+    // Alt 押下中は WASD がカメラ移動用なので W/E/R のモード切替は無効にする。
+    if (sceneViewHovered && !m_playing && !io.KeyAlt) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_handToolActive = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) { m_gizmoMode = GizmoMode::Translate; m_handToolActive = false; }
+        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) { m_gizmoMode = GizmoMode::Rotate;    m_handToolActive = false; }
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) { m_gizmoMode = GizmoMode::Scale;     m_handToolActive = false; }
+    }
+
+    const bool ctrl = io.KeyCtrl;
+    if (m_selected && !m_playing) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) DeleteSelected();
+        else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) DuplicateSelected();
+        else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) CopySelected();
+    }
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && !m_playing) PasteClipboard();
+
+    // F4: Undo / Redo(Play 中でも可)
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false)) Redo();
+
+    // F3: F11 で SceneView 最大化トグル
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) ToggleMaximize(MaxPanel::SceneView);
+}
+
 void StageEditorController::RequestPlay()
 {
+    m_playStartSnapshot = CaptureSnapshot();   // F3: Revert Runtime Edit の復元先
+    m_hasPlayStartSnapshot = true;
     m_owner.EnterEditorPlay();
     m_playing = true;
+    m_editorPaused = false;
+    m_stepFrames = 0;
+    m_gizmoDrag.active = false;
+    m_bodyDragging = false;
     AddLog("[StageEditer] Play: running the selected scene in GameView.");
 }
 
@@ -861,6 +2390,9 @@ void StageEditorController::RequestStop()
 {
     m_owner.ExitEditorPlay();
     m_playing = false;
+    m_editorPaused = false;
+    m_stepFrames = 0;
+    m_maxPanel = MaxPanel::None;
     m_gameViewFocused = false;
     AddLog("[StageEditer] Stop: back to edit. Piece edits kept, StageLayout.txt untouched.");
 }
@@ -873,22 +2405,1223 @@ void StageEditorController::RequestReloadStage(StageId stageId)
 
 void StageEditorController::AddLog(const std::string& line)
 {
-    m_console.push_back(line);
+    AddLog(StageIssue::Level::Info, line);
+}
+
+void StageEditorController::AddLog(StageIssue::Level level, const std::string& line, int pieceId, const Vector3& focus)
+{
+    ConsoleLine cl;
+    cl.level = level;
+    cl.text = line;
+    cl.pieceId = pieceId;
+    cl.focus = focus;
+    m_console.push_back(cl);
     if (m_console.size() > 200) {
         m_console.erase(m_console.begin(), m_console.begin() + (m_console.size() - 200));
     }
 }
 
-// -----------------------------
-//  同じピースの移動は 1 レコードに畳み込む(before は最初の値を保持)。
-// -----------------------------
-void StageEditorController::RecordMove(BuildingPieceComponent* piece, const Vector3& before, const Vector3& after)
+void StageEditorController::RunAutoHooks()
 {
-    for (MovedPieceRecord& record : m_movedPieces) {
-        if (record.piece == piece) {
-            record.after = after;
-            return;
+    auto firstStagePiece = [&]() -> BuildingPieceComponent* {
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.placement.isEditable) {
+                return r.component;
+            }
+        }
+        return nullptr;
+    };
+
+    // 検証用: ギズモモード固定 + 選択(スクリーンショット用)。
+    if (m_frameCounter == 20) {
+        const std::string gm = EnvValue("TPS_EDITOR_GIZMO_MODE");
+        if (gm == "0") m_gizmoMode = GizmoMode::Translate;
+        else if (gm == "1") m_gizmoMode = GizmoMode::Rotate;
+        else if (gm == "2") m_gizmoMode = GizmoMode::Scale;
+        if (!gm.empty() && !m_selected) {
+            m_selected = firstStagePiece();
         }
     }
-    m_movedPieces.push_back(MovedPieceRecord{ piece, before, after });
+
+    if (m_frameCounter >= 30 && !m_autoMoveDone && EnvFlagEnabled("TPS_EDITOR_AUTO_MOVE")) {
+        m_autoMoveDone = true;
+        const bool floorSnapTest = EnvFlagEnabled("TPS_EDITOR_AUTO_FLOORSNAP");
+        if (floorSnapTest) {
+            m_floorSnapEnabled = true;
+        }
+        m_selected = firstStagePiece();
+        if (m_selected) {
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.position.x += 307.0f;
+            p.position.z += 293.0f;
+            if (floorSnapTest) {
+                p.position.y += 260.0f;
+            }
+            ApplyPlacement(m_selected, p, "Move Gizmo", true, floorSnapTest);
+            AddLog("[StageEditer] AUTO_MOVE: nudged first piece (snap applied).");
+        }
+    }
+    if (m_frameCounter >= 34 && !m_autoRotateDone && EnvFlagEnabled("TPS_EDITOR_AUTO_ROTATE")) {
+        m_autoRotateDone = true;
+        m_selected = firstStagePiece();
+        if (m_selected) { RotateSelected(1); AddLog("[StageEditer] AUTO_ROTATE: +90 deg."); }
+    }
+    if (m_frameCounter >= 38 && !m_autoScaleDone && EnvFlagEnabled("TPS_EDITOR_AUTO_SCALE")) {
+        m_autoScaleDone = true;
+        m_selected = firstStagePiece();
+        if (m_selected) {
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.size.x += 120.0f;
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            MarkChanged(m_selected, "Scale Gizmo", "");
+            AddLog("[StageEditer] AUTO_SCALE: size.x +120.");
+        }
+    }
+    if (m_frameCounter >= 42 && !m_autoAddDone && EnvFlagEnabled("TPS_EDITOR_AUTO_ADD")) {
+        m_autoAddDone = true;
+        PaletteAdd(BuildingType::Wall);
+        AddLog("[StageEditer] AUTO_ADD done.");
+    }
+    if (m_frameCounter >= 46 && !m_autoDeleteDone && EnvFlagEnabled("TPS_EDITOR_AUTO_DELETE")) {
+        m_autoDeleteDone = true;
+        m_selected = firstStagePiece();
+        if (m_selected) { DeleteSelected(); AddLog("[StageEditer] AUTO_DELETE done."); }
+    }
+    if (m_frameCounter >= 60 && !m_autoPlayDone && EnvFlagEnabled("TPS_EDITOR_AUTO_PLAY")) {
+        m_autoPlayDone = true;
+        if (!m_playing) RequestPlay();
+    }
+    if (m_frameCounter >= 150 && !m_autoStopDone && EnvFlagEnabled("TPS_EDITOR_AUTO_STOP")) {
+        m_autoStopDone = true;
+        if (m_playing) RequestStop();
+    }
+    if (m_frameCounter >= 80 && !m_autoApplyDone && EnvFlagEnabled("TPS_EDITOR_AUTO_APPLY_OPEN")) {
+        m_autoApplyDone = true;
+        m_applyModalOpen = true;
+        m_applyRowsBuilt = false;
+    }
+    if (m_frameCounter >= 80 && !m_autoApplyDone && EnvFlagEnabled("TPS_EDITOR_AUTO_APPLY_CONFIRM")) {
+        m_autoApplyDone = true;
+        BuildApplyRows();
+        ConfirmApply();
+    }
+    if (m_frameCounter >= 80 && !m_autoApplyDone && EnvFlagEnabled("TPS_EDITOR_AUTO_APPLY_FIRST_ONLY")) {
+        m_autoApplyDone = true;
+        BuildApplyRows();
+        for (std::size_t i = 0; i < m_applyRows.size(); ++i) {
+            m_applyRows[i].checked = (i == 0);
+        }
+        ConfirmApply();
+        AddLog("[StageEditer] AUTO_APPLY_FIRST_ONLY: applied only the first change.");
+    }
+
+#if GAME_ENABLE_DEBUG_UI
+    if (!m_screenshotRequested) {
+        const std::string shotName = EnvValue("TPS_EDITOR_SHOT");
+        const std::string delayText = EnvValue("TPS_EDITOR_SHOT_DELAY");
+        const int shotDelay = delayText.empty() ? 90 : std::max(1, std::atoi(delayText.c_str()));
+        if (!shotName.empty() && m_frameCounter >= shotDelay) {
+            m_owner.RequestEditorScreenshot(shotName);
+            m_screenshotRequested = true;
+            AddLog(std::string("[StageEditer] Screenshot requested: ") + shotName);
+        }
+    }
+#endif
+}
+
+// =============================================================
+//  F4: Undo / Redo
+// =============================================================
+StageEditorController::EditorSnapshot StageEditorController::CaptureSnapshot() const
+{
+    EditorSnapshot s;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const auto it = m_pieceIds.find(r.component);
+        if (it == m_pieceIds.end()) {
+            continue;
+        }
+        s.pieces.emplace_back(it->second, r.placement);
+    }
+    s.deleted = m_deletedPieces;
+    s.selectedId = m_selected ? PieceId(m_selected) : 0;
+    return s;
+}
+
+void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap)
+{
+    m_restoringSnapshot = true;
+    m_selected = nullptr;
+    m_gizmoDrag.active = false;
+    m_bodyDragging = false;
+
+    std::unordered_map<int, BuildingPiecePlacement> want;
+    for (const auto& kv : snap.pieces) {
+        want[kv.first] = kv.second;
+    }
+
+    // 現存ピース: want にあれば placement を反映、無ければ削除。
+    std::vector<BuildingPieceComponent*> toRemove;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        const auto it = want.find(id);
+        if (it == want.end()) {
+            toRemove.push_back(r.component);
+        }
+        else {
+            m_owner.m_buildingManager.UpdatePiecePlacement(r.component, it->second);
+            want.erase(it);
+        }
+    }
+    for (BuildingPieceComponent* c : toRemove) {
+        m_pieceIds.erase(c);
+        m_owner.RemoveStagePiece(c);
+    }
+
+    // want に残ったもの = 復活が必要(削除されていたピース)。
+    for (const auto& kv : want) {
+        if (BuildingPieceComponent* c = m_owner.CreateStagePiece(kv.second)) {
+            m_pieceIds[c] = kv.first;
+        }
+    }
+
+    m_deletedPieces = snap.deleted;
+
+    if (snap.selectedId != 0) {
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && PieceId(r.component) == snap.selectedId) {
+                m_selected = r.component;
+                break;
+            }
+        }
+    }
+    m_restoringSnapshot = false;
+}
+
+void StageEditorController::PushUndo()
+{
+    if (m_restoringSnapshot) {
+        return;
+    }
+    m_undoStack.push_back(CaptureSnapshot());
+    if (static_cast<int>(m_undoStack.size()) > kUndoLimit) {
+        m_undoStack.erase(m_undoStack.begin(),
+            m_undoStack.begin() + (m_undoStack.size() - kUndoLimit));
+    }
+    m_redoStack.clear();
+}
+
+void StageEditorController::Undo()
+{
+    if (m_undoStack.empty()) {
+        return;
+    }
+    m_redoStack.push_back(CaptureSnapshot());
+    const EditorSnapshot s = m_undoStack.back();
+    m_undoStack.pop_back();
+    RestoreSnapshot(s);
+    AddLog("[StageEditer] Undo.");
+}
+
+void StageEditorController::Redo()
+{
+    if (m_redoStack.empty()) {
+        return;
+    }
+    m_undoStack.push_back(CaptureSnapshot());
+    const EditorSnapshot s = m_redoStack.back();
+    m_redoStack.pop_back();
+    RestoreSnapshot(s);
+    AddLog("[StageEditer] Redo.");
+}
+
+// =============================================================
+//  F3: Play 操作(Pause / Step / Maximize / Revert)
+// =============================================================
+void StageEditorController::SetEditorPaused(bool paused)
+{
+    if (!m_playing) {
+        return;
+    }
+    m_editorPaused = paused;
+    m_stepFrames = 0;
+    AddLog(paused ? "[StageEditer] Paused." : "[StageEditer] Resumed.");
+}
+
+void StageEditorController::RequestStep(int frames)
+{
+    if (!m_playing || !m_editorPaused) {
+        return;
+    }
+    m_stepFrames = std::max(1, frames);
+    AddLog("[StageEditer] Step " + std::to_string(m_stepFrames) + " frame(s).");
+}
+
+void StageEditorController::ToggleMaximize(MaxPanel panel)
+{
+    m_maxPanel = (m_maxPanel == panel) ? MaxPanel::None : panel;
+}
+
+void StageEditorController::RevertRuntimeEdit()
+{
+    if (!m_playing || !m_hasPlayStartSnapshot) {
+        return;
+    }
+    PushUndo();
+    RestoreSnapshot(m_playStartSnapshot);
+    AddLog("[StageEditer] Reverted runtime edits to Play-start layout.");
+}
+
+bool StageEditorController::IsEditorFrozenByPause() const
+{
+    if (!m_playing || !m_editorPaused) {
+        return false;
+    }
+    if (m_stepFrames > 0) {
+        return false;   // Step 中は 1 フレームだけ通す
+    }
+    return true;
+}
+
+void StageEditorController::ConsumeStepFrameIfAny()
+{
+    if (m_stepFrames > 0) {
+        --m_stepFrames;
+    }
+}
+
+// =============================================================
+//  F9: Edge Snap
+// =============================================================
+bool StageEditorController::TryEdgeSnap(
+    BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const
+{
+    if (placement.type != BuildingType::Wall && placement.type != BuildingType::Floor) {
+        return false;
+    }
+    float shx = 0.0f, shy = 0.0f, shz = 0.0f;
+    PieceHalfExtent(placement, shx, shy, shz);
+
+    bool snapped = false;
+    std::string target;
+
+    // X / Z 各軸で最も近い相手面へ寄せる。
+    for (int axis = 0; axis < 2; ++axis) {
+        float bestGap = m_edgeSnapDist;
+        float bestNewCenter = (axis == 0) ? placement.position.x : placement.position.z;
+        const BuildingPieceComponent* bestOther = nullptr;
+        const float selfHalf = (axis == 0) ? shx : shz;
+        const float selfCenter = (axis == 0) ? placement.position.x : placement.position.z;
+        // もう片方の軸で重なっている相手だけを対象にする。
+        const float selfPerpHalf = (axis == 0) ? shz : shx;
+        const float selfPerpCenter = (axis == 0) ? placement.position.z : placement.position.x;
+
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.placement.isEditable || !r.component || r.component == self) {
+                continue;
+            }
+            if (r.placement.type != BuildingType::Wall && r.placement.type != BuildingType::Floor) {
+                continue;
+            }
+            float ohx = 0.0f, ohy = 0.0f, ohz = 0.0f;
+            PieceHalfExtent(r.placement, ohx, ohy, ohz);
+            const float otherHalf = (axis == 0) ? ohx : ohz;
+            const float otherCenter = (axis == 0) ? r.placement.position.x : r.placement.position.z;
+            const float otherPerpHalf = (axis == 0) ? ohz : ohx;
+            const float otherPerpCenter = (axis == 0) ? r.placement.position.z : r.placement.position.x;
+
+            // 垂直方向(Y)が離れていれば対象外。
+            if (std::abs(placement.position.y - r.placement.position.y) > (shy + ohy + 4.0f)) {
+                continue;
+            }
+            // 直交軸で重なっていなければ対象外。
+            if (std::abs(selfPerpCenter - otherPerpCenter) > (selfPerpHalf + otherPerpHalf + 1.0f)) {
+                continue;
+            }
+
+            // 4 通りの面合わせ(自 +面 to 相手 -面 / 自 -面 to 相手 +面 / 同面同士)を試す。
+            const float selfPlus = selfCenter + selfHalf;
+            const float selfMinus = selfCenter - selfHalf;
+            const float otherPlus = otherCenter + otherHalf;
+            const float otherMinus = otherCenter - otherHalf;
+            const float candidates[4][2] = {
+                { selfPlus, otherMinus },   // 自の右面を相手の左面へ
+                { selfMinus, otherPlus },   // 自の左面を相手の右面へ
+                { selfPlus, otherPlus },    // 面を揃える
+                { selfMinus, otherMinus },
+            };
+            for (const auto& cand : candidates) {
+                const float gap = std::abs(cand[0] - cand[1]);
+                if (gap < bestGap) {
+                    bestGap = gap;
+                    bestNewCenter = selfCenter + (cand[1] - cand[0]);
+                    bestOther = r.component;
+                }
+            }
+        }
+
+        if (bestOther) {
+            if (axis == 0) {
+                placement.position.x = bestNewCenter;
+            }
+            else {
+                placement.position.z = bestNewCenter;
+            }
+            snapped = true;
+            const auto it = m_pieceIds.find(bestOther);
+            const int oid = (it != m_pieceIds.end()) ? it->second : 0;
+            target = ScriptPieceName(oid) + ((axis == 0) ? " on X" : " on Z");
+        }
+    }
+
+    if (snapped) {
+        reason = "Edge Snap: aligned to " + target;
+    }
+    return snapped;
+}
+
+// =============================================================
+//  F10: カメラ位置・向きの SceneView 可視化
+// =============================================================
+bool StageEditorController::GetGameCameraPose(Vector3& eye, Vector3& forward, float& fovY, float& aspect) const
+{
+    if (!m_owner.m_tpsCamera) {
+        return false;
+    }
+    eye = m_owner.m_tpsCamera->GetPosition();
+    const Vector3 look = m_owner.m_tpsCamera->GetLookat();
+    forward = look - eye;
+    const float len = forward.Length();
+    if (len < 0.001f) {
+        return false;
+    }
+    forward /= len;
+    fovY = DirectX::XMConvertToRadians(45.0f);   // system/camera.cpp と同じ
+    const float w = static_cast<float>(Application::GetWidth());
+    const float h = static_cast<float>(Application::GetHeight());
+    aspect = (h > 0.0f) ? (w / h) : (16.0f / 9.0f);
+    return true;
+}
+
+void StageEditorController::DrawCameraGizmo() const
+{
+    if (!m_showCameraGizmo) {
+        return;
+    }
+    Vector3 eye, forward;
+    float fovY = 0.0f, aspect = 1.0f;
+    if (!GetGameCameraPose(eye, forward, fovY, aspect)) {
+        return;
+    }
+
+    Vector3 up(0.0f, 1.0f, 0.0f);
+    Vector3 right = forward.Cross(up);
+    if (right.LengthSquared() < 1e-5f) {
+        right = Vector3(1.0f, 0.0f, 0.0f);
+    }
+    right.Normalize();
+    up = right.Cross(forward);
+    up.Normalize();
+
+    const float nearD = 40.0f;
+    const float farD = 1400.0f;
+    const float tanY = std::tan(fovY * 0.5f);
+    auto cornerAt = [&](float dist, int sx, int sy) -> Vector3 {
+        const float hh = tanY * dist;
+        const float hw = hh * aspect;
+        return eye + forward * dist + right * (hw * static_cast<float>(sx)) + up * (hh * static_cast<float>(sy));
+    };
+
+    auto line = [](const Vector3& a, const Vector3& b, float w, const Color& col) {
+        Segment s(a, b);
+        s.SetWidth(w);
+        s.Draw(Matrix4x4::Identity, col);
+    };
+
+    const Color frustumCol(0.35f, 0.85f, 1.0f, 0.85f);
+    const Color dirCol(1.0f, 0.8f, 0.15f, 1.0f);
+
+    const Vector3 n0 = cornerAt(nearD, -1, -1), n1 = cornerAt(nearD, 1, -1);
+    const Vector3 n2 = cornerAt(nearD, 1, 1), n3 = cornerAt(nearD, -1, 1);
+    const Vector3 f0 = cornerAt(farD, -1, -1), f1 = cornerAt(farD, 1, -1);
+    const Vector3 f2 = cornerAt(farD, 1, 1), f3 = cornerAt(farD, -1, 1);
+
+    line(n0, n1, 1.6f, frustumCol); line(n1, n2, 1.6f, frustumCol);
+    line(n2, n3, 1.6f, frustumCol); line(n3, n0, 1.6f, frustumCol);
+    line(f0, f1, 1.6f, frustumCol); line(f1, f2, 1.6f, frustumCol);
+    line(f2, f3, 1.6f, frustumCol); line(f3, f0, 1.6f, frustumCol);
+    line(n0, f0, 1.6f, frustumCol); line(n1, f1, 1.6f, frustumCol);
+    line(n2, f2, 1.6f, frustumCol); line(n3, f3, 1.6f, frustumCol);
+
+    // カメラ位置の小さな箱 + 向きベクトル。
+    const float s = 14.0f;
+    const Vector3 bx[8] = {
+        eye + right * -s + up * -s + forward * -s, eye + right * s + up * -s + forward * -s,
+        eye + right * s + up * s + forward * -s,   eye + right * -s + up * s + forward * -s,
+        eye + right * -s + up * -s + forward * s,  eye + right * s + up * -s + forward * s,
+        eye + right * s + up * s + forward * s,    eye + right * -s + up * s + forward * s,
+    };
+    const int be[12][2] = { {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7} };
+    for (const auto& e : be) {
+        line(bx[e[0]], bx[e[1]], 1.8f, dirCol);
+    }
+    line(eye, eye + forward * 400.0f, 2.4f, dirCol);
+}
+
+// =============================================================
+//  F11: ステージチェック
+// =============================================================
+const char* StageEditorController::MarkerName(MarkerKind kind)
+{
+    switch (kind) {
+    case MarkerKind::PlayerSpawn: return "PlayerSpawn";
+    case MarkerKind::Goal:        return "Goal";
+    default:                      return "None";
+    }
+}
+
+void StageEditorController::PaletteAddMarker(MarkerKind kind)
+{
+    PushUndo();
+    // マーカーは小さな床ピースとして生成し、m_pieceMarkers で種別を持つ。
+    BuildingPiecePlacement p;
+    p.type = BuildingType::Floor;
+    p.isEditable = false;
+    p.isFixedGeometry = true;
+    p.yawQuarterTurns = 0;
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    p.gridSize = g;
+    p.size = Vector3(g * 0.5f, 12.0f, g * 0.5f);
+    p.wallThickness = 12.0f;
+    Vector3 pos = m_camera.target;
+    pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+    pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+    // PlayerSpawn / Goal が重ならないよう種別ごとに 1 セルずらす。
+    if (kind == MarkerKind::Goal) {
+        pos.x += g;
+    }
+    pos.y = p.size.y * 0.5f;
+    p.position = pos;
+
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (!created) {
+        AddLog(StageIssue::Level::Warning, "[StageEditer] Marker add failed.");
+        return;
+    }
+    const int id = m_nextPieceId++;
+    m_pieceIds[created] = id;
+    m_pieceMarkers[id] = kind;
+    m_changeMeta[id] = { "Object Palette", "" };
+    m_selected = created;
+    AddLog(std::string("[StageEditer] Added marker ") + MarkerName(kind) + ".");
+}
+
+std::vector<StageEditorController::StageIssue> StageEditorController::RunStageCheck() const
+{
+    std::vector<StageIssue> issues;
+
+    struct Box { int id; Vector3 c; float hx, hy, hz; BuildingType type; };
+    std::vector<Box> boxes;
+    int spawnCount = 0;
+    int goalCount = 0;
+    Vector3 mn(1e9f, 1e9f, 1e9f), mx(-1e9f, -1e9f, -1e9f);
+
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+        PieceHalfExtent(r.placement, hx, hy, hz);
+        boxes.push_back({ id, r.placement.position, hx, hy, hz, r.placement.type });
+        const Vector3& pp = r.placement.position;
+        mn = Vector3(std::min(mn.x, pp.x), std::min(mn.y, pp.y), std::min(mn.z, pp.z));
+        mx = Vector3(std::max(mx.x, pp.x), std::max(mx.y, pp.y), std::max(mx.z, pp.z));
+
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit != m_pieceMarkers.end()) {
+            if (mit->second == MarkerKind::PlayerSpawn) ++spawnCount;
+            if (mit->second == MarkerKind::Goal) ++goalCount;
+        }
+    }
+
+    // 浮きチェック: 底面が地面高さでも、直下の他ピースに載ってもいない、かつ
+    // どのピースの鉛直スパンにも貫かれていない場合を「浮いている」とみなす。
+    for (const Box& b : boxes) {
+        const auto mit = m_pieceMarkers.find(b.id);
+        const bool isMarker = (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None);
+        if (isMarker) {
+            continue;
+        }
+        const float bottom = b.c.y - b.hy;
+        if (bottom <= m_gridPlaneY + 10.0f) {
+            continue;   // 地面に接している
+        }
+
+        bool supported = false;
+        for (const Box& o : boxes) {
+            if (o.id == b.id) {
+                continue;
+            }
+            // XZ で重なっているか。
+            if (std::abs(b.c.x - o.c.x) > (b.hx + o.hx + 1.0f)
+                || std::abs(b.c.z - o.c.z) > (b.hz + o.hz + 1.0f)) {
+                continue;
+            }
+            const float oTop = o.c.y + o.hy;
+            const float oBottom = o.c.y - o.hy;
+            // 直下のピース上面に載っている、または相手の鉛直スパンが底面を貫いている。
+            if ((oTop >= bottom - 12.0f && oTop <= bottom + 6.0f)
+                || (oBottom <= bottom + 2.0f && oTop >= bottom - 2.0f)) {
+                supported = true;
+                break;
+            }
+        }
+        if (!supported) {
+            StageIssue is;
+            is.level = StageIssue::Level::Warning;
+            is.code = "FLOATING_PIECE";
+            is.message = ScriptPieceName(b.id) + " is floating above the floor";
+            is.pieceId = b.id;
+            is.focus = b.c;
+            is.suggestedFix = "Snap To Floor";
+            issues.push_back(is);
+        }
+    }
+
+    auto isMarkerId = [&](int id) {
+        const auto it = m_pieceMarkers.find(id);
+        return it != m_pieceMarkers.end() && it->second != MarkerKind::None;
+    };
+
+    // 壁の重なり / 深い埋没(マーカー同士・マーカー絡みは対象外)。
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        for (std::size_t j = i + 1; j < boxes.size(); ++j) {
+            const Box& a = boxes[i];
+            const Box& b = boxes[j];
+            if (isMarkerId(a.id) || isMarkerId(b.id)) {
+                continue;
+            }
+            const float ox = (a.hx + b.hx) - std::abs(a.c.x - b.c.x);
+            const float oy = (a.hy + b.hy) - std::abs(a.c.y - b.c.y);
+            const float oz = (a.hz + b.hz) - std::abs(a.c.z - b.c.z);
+            if (ox <= 1.0f || oy <= 1.0f || oz <= 1.0f) {
+                continue;
+            }
+            if (a.type == BuildingType::Wall && b.type == BuildingType::Wall) {
+                StageIssue is;
+                is.level = StageIssue::Level::Warning;
+                is.code = "WALL_OVERLAP";
+                is.message = ScriptPieceName(a.id) + " and " + ScriptPieceName(b.id) + " overlap";
+                is.pieceId = a.id;
+                is.focus = (a.c + b.c) * 0.5f;
+                issues.push_back(is);
+            }
+            else {
+                const float minHalf = std::min({ a.hx, a.hz, b.hx, b.hz });
+                if (std::min({ ox, oz }) > minHalf) {
+                    StageIssue is;
+                    is.level = StageIssue::Level::Warning;
+                    is.code = "PIECE_BURIED";
+                    is.message = ScriptPieceName(a.id) + " is deeply buried in " + ScriptPieceName(b.id);
+                    is.pieceId = a.id;
+                    is.focus = (a.c + b.c) * 0.5f;
+                    issues.push_back(is);
+                }
+            }
+        }
+    }
+
+    // 場外チェック。
+    if (!boxes.empty()) {
+        const float margin = std::max(1.0f, m_owner.m_buildGridSpacing) * 2.0f;
+        for (const Box& b : boxes) {
+            if (b.c.x < mn.x - margin || b.c.x > mx.x + margin
+                || b.c.z < mn.z - margin || b.c.z > mx.z + margin) {
+                StageIssue is;
+                is.level = StageIssue::Level::Warning;
+                is.code = "OUT_OF_STAGE";
+                is.message = ScriptPieceName(b.id) + " is outside the stage bounds";
+                is.pieceId = b.id;
+                is.focus = b.c;
+                issues.push_back(is);
+            }
+        }
+    }
+
+    if (spawnCount == 0) {
+        StageIssue is;
+        is.level = StageIssue::Level::Error;
+        is.code = "NO_PLAYER_SPAWN";
+        is.message = "PlayerSpawn marker is missing";
+        issues.push_back(is);
+    }
+    if (goalCount == 0) {
+        StageIssue is;
+        is.level = StageIssue::Level::Error;
+        is.code = "NO_GOAL";
+        is.message = "Goal marker is missing";
+        issues.push_back(is);
+    }
+
+    return issues;
+}
+
+void StageEditorController::ExecuteStageCheck()
+{
+    m_lastIssues = RunStageCheck();
+    m_stageCheckRun = true;
+    if (m_lastIssues.empty()) {
+        AddLog(StageIssue::Level::Info, "[StageCheck] No issues found.");
+    }
+    else {
+        AddLog(StageIssue::Level::Warning,
+            "[StageCheck] " + std::to_string(m_lastIssues.size()) + " issue(s) found.");
+        for (const StageIssue& is : m_lastIssues) {
+            AddLog(is.level, std::string("  [") + is.code + "] " + is.message, is.pieceId, is.focus);
+        }
+    }
+}
+
+void StageEditorController::ApplyStageCheckFix(int issueIndex)
+{
+    if (issueIndex < 0 || issueIndex >= static_cast<int>(m_lastIssues.size())) {
+        return;
+    }
+    const StageIssue& is = m_lastIssues[issueIndex];
+    if (is.suggestedFix == "Snap To Floor" && is.pieceId != 0) {
+        BuildingPieceComponent* target = nullptr;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && PieceId(r.component) == is.pieceId) {
+                target = r.component;
+                break;
+            }
+        }
+        if (target) {
+            m_selected = target;
+            const bool prev = m_floorSnapEnabled;
+            m_floorSnapEnabled = true;
+            BuildingPiecePlacement p = target->GetPlacement();
+            ApplyPlacement(target, p, "Stage Check Fix", false, true);
+            m_floorSnapEnabled = prev;
+            AddLog("[StageCheck] Fixed: " + is.message);
+        }
+    }
+    ExecuteStageCheck();
+}
+
+void StageEditorController::SelectAndFocusIssue(int issueIndex)
+{
+    if (issueIndex < 0 || issueIndex >= static_cast<int>(m_lastIssues.size())) {
+        return;
+    }
+    const StageIssue& is = m_lastIssues[issueIndex];
+    if (is.pieceId != 0) {
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && PieceId(r.component) == is.pieceId) {
+                m_selected = r.component;
+                break;
+            }
+        }
+    }
+    FocusCameraOn(is.focus);
+}
+
+// =============================================================
+//  スクリプト補助
+// =============================================================
+void StageEditorController::ScriptBuildPieceList(std::vector<BuildingPieceComponent*>& out) const
+{
+    out.clear();
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        out.push_back(r.component);
+    }
+}
+
+std::string StageEditorController::ScriptPieceName(int id) const
+{
+    const auto it = m_pieceNames.find(id);
+    if (it != m_pieceNames.end() && !it->second.empty()) {
+        return it->second;
+    }
+    const auto mit = m_pieceMarkers.find(id);
+    if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
+        return std::string(MarkerName(mit->second)) + "_" + std::to_string(id);
+    }
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component && PieceId(const_cast<BuildingPieceComponent*>(r.component)) == id) {
+            return std::string(TypeName(r.placement.type)) + "_" + std::to_string(id);
+        }
+    }
+    return "Piece_" + std::to_string(id);
+}
+
+BuildingPieceComponent* StageEditorController::ScriptResolvePiece(const std::string& token) const
+{
+    if (token == "none") {
+        return nullptr;
+    }
+    std::vector<BuildingPieceComponent*> list;
+    ScriptBuildPieceList(list);
+    if (token == "last") {
+        return list.empty() ? nullptr : list.back();
+    }
+    if (token == "selected") {
+        return m_selected;
+    }
+    if (token.rfind("id:", 0) == 0) {
+        const int want = std::atoi(token.c_str() + 3);
+        for (BuildingPieceComponent* c : list) {
+            const auto it = m_pieceIds.find(c);
+            if (it != m_pieceIds.end() && it->second == want) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+    if (token.rfind("name:", 0) == 0) {
+        const std::string want = token.substr(5);
+        for (BuildingPieceComponent* c : list) {
+            const auto it = m_pieceIds.find(c);
+            if (it != m_pieceIds.end() && ScriptPieceName(it->second) == want) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+    int idx = std::atoi(token.c_str());
+    if (idx < 0) {
+        idx += static_cast<int>(list.size());   // -1 = 末尾
+    }
+    if (idx >= 0 && idx < static_cast<int>(list.size())) {
+        return list[idx];
+    }
+    return nullptr;
+}
+
+void StageEditorController::ScriptCaptureBaseline()
+{
+    std::ifstream file(m_owner.GetActiveStageLayoutFileName());
+    std::stringstream ss;
+    ss << file.rdbuf();
+    m_scriptLayoutBaseline = ss.str();
+}
+
+namespace
+{
+// "pos X Y Z" / "pos_x V" ... の期待値。'*' はワイルドカード。
+struct ExpectComp { bool has = false; bool wild = false; float value = 0.0f; };
+bool ReadExpect(std::istringstream& args, ExpectComp& out)
+{
+    std::string tok;
+    if (!(args >> tok)) {
+        return false;
+    }
+    out.has = true;
+    if (tok == "*") {
+        out.wild = true;
+        return true;
+    }
+    out.value = static_cast<float>(std::atof(tok.c_str()));
+    return true;
+}
+}
+
+std::string StageEditorController::ExecuteScriptCommand(const std::string& command, std::istringstream& args)
+{
+    const float kTol = 1.0f;
+
+    // Draw の前にスクリプトが走っても id / baseline が確定しているようにする
+    // (スクリプト実行フレームと描画フレームの前後関係に依存しないため)。
+    EnsurePieceIdsAndBaseline();
+
+    // -------- 操作系 --------
+    if (command == "EDITOR_EDIT") {
+        return "";   // 既にエディタ内(Editing)。将来 Scene 切替をここで。
+    }
+    if (command == "EDITOR_PLAY") {
+        if (!m_playing) RequestPlay();
+        return "";
+    }
+    if (command == "EDITOR_STOP") {
+        if (m_playing) RequestStop();
+        return "";
+    }
+    if (command == "EDITOR_PAUSE") {
+        std::string v; args >> v;
+        SetEditorPaused(v != "off" && v != "0" && v != "false");
+        return "";
+    }
+    if (command == "EDITOR_STEP") {
+        int n = 1; args >> n;
+        RequestStep(n);
+        return "";
+    }
+    if (command == "EDITOR_MAXIMIZE") {
+        std::string v; args >> v;
+        MaxPanel p = MaxPanel::None;
+        if (v == "SceneView") p = MaxPanel::SceneView;
+        else if (v == "GameView") p = MaxPanel::GameView;
+        m_maxPanel = p;
+        return "";
+    }
+    if (command == "EDITOR_REVERT_RUNTIME") {
+        RevertRuntimeEdit();
+        return "";
+    }
+    if (command == "EDITOR_SELECT") {
+        std::string tok; args >> tok;
+        m_selected = ScriptResolvePiece(tok);
+        if (tok != "none" && !m_selected) {
+            return "EDITOR_SELECT: no piece for '" + tok + "'";
+        }
+        return "";
+    }
+    if (command == "EDITOR_MOVE" || command == "EDITOR_MOVE_TO") {
+        if (!m_selected) return command + ": no selection";
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(args >> x >> y >> z)) return command + ": bad args";
+        BuildingPiecePlacement p = m_selected->GetPlacement();
+        if (command == "EDITOR_MOVE") {
+            p.position += Vector3(x, y, z);
+        }
+        else {
+            p.position = Vector3(x, y, z);
+        }
+        ApplyPlacement(m_selected, p, "Script Move", true, m_floorSnapEnabled);
+        return "";
+    }
+    if (command == "EDITOR_ROTATE") {
+        if (!m_selected) return "EDITOR_ROTATE: no selection";
+        int q = 1; args >> q;
+        RotateSelected(q);
+        return "";
+    }
+    if (command == "EDITOR_SCALE") {
+        if (!m_selected) return "EDITOR_SCALE: no selection";
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        if (!(args >> sx >> sy >> sz)) return "EDITOR_SCALE: bad args";
+        PushUndo();
+        BuildingPiecePlacement p = m_selected->GetPlacement();
+        p.size = Vector3(std::max(4.0f, sx), std::max(4.0f, sy), std::max(4.0f, sz));
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Script Scale", "");
+        return "";
+    }
+    if (command == "EDITOR_ADD") {
+        std::string t; args >> t;
+        if (t == "Wall") PaletteAdd(BuildingType::Wall);
+        else if (t == "Floor") PaletteAdd(BuildingType::Floor);
+        else if (t == "Stairs") PaletteAdd(BuildingType::Stairs);
+        else return "EDITOR_ADD: unknown type " + t;
+        return "";
+    }
+    if (command == "EDITOR_PALETTE_ADD") {
+        std::string t; args >> t;
+        if (t == "PlayerSpawn") PaletteAddMarker(MarkerKind::PlayerSpawn);
+        else if (t == "Goal") PaletteAddMarker(MarkerKind::Goal);
+        else return "EDITOR_PALETTE_ADD: unknown marker " + t;
+        return "";
+    }
+    if (command == "EDITOR_DELETE") {
+        std::string tok;
+        if (args >> tok) {
+            m_selected = ScriptResolvePiece(tok);
+        }
+        if (!m_selected) return "EDITOR_DELETE: no selection";
+        DeleteSelected();
+        return "";
+    }
+    if (command == "EDITOR_DUPLICATE") {
+        if (!m_selected) return "EDITOR_DUPLICATE: no selection";
+        DuplicateSelected();
+        return "";
+    }
+    if (command == "EDITOR_UNDO") { Undo(); return ""; }
+    if (command == "EDITOR_REDO") { Redo(); return ""; }
+    if (command == "EDITOR_RESET") { ResetToBaseline(); return ""; }
+    if (command == "EDITOR_FLOOR_SNAP") {
+        if (!m_selected) return "EDITOR_FLOOR_SNAP: no selection";
+        const bool prev = m_floorSnapEnabled;
+        m_floorSnapEnabled = true;
+        BuildingPiecePlacement p = m_selected->GetPlacement();
+        ApplyPlacement(m_selected, p, "Script Floor Snap", false, true);
+        m_floorSnapEnabled = prev;
+        return "";
+    }
+    if (command == "EDITOR_SNAP_SET") {
+        std::string key; args >> key;
+        std::string val; args >> val;
+        auto onoff = [&](const std::string& s) { return s == "on" || s == "1" || s == "true"; };
+        if (key == "move") { m_moveSnap = static_cast<float>(std::atof(val.c_str())); m_moveSnapEnabled = true; }
+        else if (key == "floor") m_floorSnapEnabled = onoff(val);
+        else if (key == "edge") {
+            if (val == "on" || val == "off" || val == "1" || val == "0" || val == "true" || val == "false") m_edgeSnapEnabled = onoff(val);
+            else m_edgeSnapDist = static_cast<float>(std::atof(val.c_str()));
+        }
+        else if (key == "grid") m_gridSnapEnabled = onoff(val);
+        else if (key == "line") m_softGridSnap = onoff(val);
+        else return "EDITOR_SNAP_SET: unknown key " + key;
+        return "";
+    }
+    if (command == "EDITOR_TOGGLE") {
+        std::string name; args >> name;
+        std::string val; args >> val;
+        const bool on = (val == "on" || val == "1" || val == "true");
+        if (name == "Cam" || name == "CamGizmo" || name == "Camera") m_showCameraGizmo = on;
+        else if (name == "Grid") m_showSceneGrid = on;
+        else if (name == "Full") m_showFullGrid = on;
+        else return "EDITOR_TOGGLE: unknown " + name;
+        return "";
+    }
+    if (command == "EDITOR_APPLY_OPEN") {
+        m_applyModalOpen = true;
+        m_applyRowsBuilt = false;
+        BuildApplyRows();
+        m_applyRowsBuilt = true;
+        return "";
+    }
+    if (command == "EDITOR_APPLY_CHECK") {
+        std::string a; args >> a;
+        if (a == "all") { for (auto& r : m_applyRows) r.checked = true; }
+        else if (a == "none") { for (auto& r : m_applyRows) r.checked = false; }
+        else {
+            const int idx = std::atoi(a.c_str());
+            std::string b; args >> b;
+            const bool v = (b == "true" || b == "1");
+            if (idx >= 0 && idx < static_cast<int>(m_applyRows.size())) m_applyRows[idx].checked = v;
+        }
+        return "";
+    }
+    if (command == "EDITOR_APPLY_CONFIRM") {
+        if (!m_applyRowsBuilt) { BuildApplyRows(); }
+        ConfirmApply();
+        m_applyModalOpen = false;
+        m_applyRowsBuilt = false;
+        return "";
+    }
+    if (command == "EDITOR_APPLY_CANCEL") {
+        m_applyModalOpen = false;
+        m_applyRowsBuilt = false;
+        AddLog("[StageEditer] Apply canceled (script).");
+        return "";
+    }
+    if (command == "EDITOR_STAGE_CHECK") { ExecuteStageCheck(); return ""; }
+    if (command == "EDITOR_STAGE_CHECK_FIX") {
+        std::string a; args >> a;
+        int idx = -1;
+        if (!a.empty() && (std::isdigit(static_cast<unsigned char>(a[0])) || a[0] == '-')) {
+            idx = std::atoi(a.c_str());
+        }
+        else {
+            for (std::size_t i = 0; i < m_lastIssues.size(); ++i) {
+                if (m_lastIssues[i].code == a) { idx = static_cast<int>(i); break; }
+            }
+        }
+        if (idx < 0) return "EDITOR_STAGE_CHECK_FIX: no issue " + a;
+        ApplyStageCheckFix(idx);
+        return "";
+    }
+    if (command == "EDITOR_STAGE_CHECK_CLICK") {
+        int idx = 0; args >> idx;
+        SelectAndFocusIssue(idx);
+        return "";
+    }
+    if (command == "EDITOR_DUMP") {
+        std::string name; args >> name;
+        if (name.empty()) name = "editor_dump";
+        std::ofstream f("debug_output/" + name + ".txt");
+        std::vector<BuildingPieceComponent*> list;
+        ScriptBuildPieceList(list);
+        f << "pieceCount " << list.size() << "\n";
+        f << "selected " << (m_selected ? PieceId(m_selected) : -1) << "\n";
+        f << "selectedPtr " << static_cast<const void*>(m_selected) << "\n";
+        f << "lastPtr " << (list.empty() ? nullptr : static_cast<const void*>(list.back())) << "\n";
+        f << "undoDepth " << UndoDepth() << " redoDepth " << RedoDepth() << "\n";
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const auto it = m_pieceIds.find(list[i]);
+            const int id = (it != m_pieceIds.end()) ? it->second : -1;
+            const BuildingPiecePlacement p = list[i]->GetPlacement();
+            f << "  [" << i << "] id=" << id << " type=" << TypeName(p.type)
+              << " pos=" << p.position.x << "," << p.position.y << "," << p.position.z
+              << " ptr=" << static_cast<const void*>(list[i]) << "\n";
+        }
+        return "";
+    }
+    if (command == "EDITOR_SCREENSHOT") {
+#if GAME_ENABLE_DEBUG_UI
+        std::string name; args >> name;
+        if (name.empty()) name = "editor_shot";
+        m_owner.RequestEditorScreenshot(name);
+#endif
+        return "";
+    }
+
+    // -------- 検証系 --------
+    if (command == "ASSERT_EDITOR_PHASE") {
+        std::string want; args >> want;
+        return (want == "Editing") ? "" : ("ASSERT_EDITOR_PHASE: expected Editing got " + want);
+    }
+    if (command == "ASSERT_EDITOR_SELECTED") {
+        std::string tok; args >> tok;
+        if (tok == "none") {
+            return m_selected ? "ASSERT_EDITOR_SELECTED: expected none" : "";
+        }
+        BuildingPieceComponent* want = ScriptResolvePiece(tok);
+        return (want && want == m_selected) ? "" : "ASSERT_EDITOR_SELECTED: mismatch";
+    }
+    if (command == "ASSERT_PIECE_TRANSFORM") {
+        std::string tok; args >> tok;
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "ASSERT_PIECE_TRANSFORM: no piece " + tok;
+        const BuildingPiecePlacement p = c->GetPlacement();
+        std::string field;
+        while (args >> field) {
+            if (field == "pos") {
+                ExpectComp ex, ey, ez;
+                ReadExpect(args, ex); ReadExpect(args, ey); ReadExpect(args, ez);
+                if (ex.has && !ex.wild && std::abs(p.position.x - ex.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos.x " + std::to_string(p.position.x);
+                if (ey.has && !ey.wild && std::abs(p.position.y - ey.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos.y " + std::to_string(p.position.y);
+                if (ez.has && !ez.wild && std::abs(p.position.z - ez.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos.z " + std::to_string(p.position.z);
+            }
+            else if (field == "pos_x") { ExpectComp e; ReadExpect(args, e); if (e.has && !e.wild && std::abs(p.position.x - e.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos_x " + std::to_string(p.position.x); }
+            else if (field == "pos_y") { ExpectComp e; ReadExpect(args, e); if (e.has && !e.wild && std::abs(p.position.y - e.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos_y " + std::to_string(p.position.y); }
+            else if (field == "pos_z") { ExpectComp e; ReadExpect(args, e); if (e.has && !e.wild && std::abs(p.position.z - e.value) > kTol) return "ASSERT_PIECE_TRANSFORM: pos_z " + std::to_string(p.position.z); }
+            else if (field == "pos_y<") { float v = 0.0f; args >> v; if (!(p.position.y < v)) return "ASSERT_PIECE_TRANSFORM: pos_y " + std::to_string(p.position.y) + " not < " + std::to_string(v); }
+            else if (field == "pos_y>") { float v = 0.0f; args >> v; if (!(p.position.y > v)) return "ASSERT_PIECE_TRANSFORM: pos_y " + std::to_string(p.position.y) + " not > " + std::to_string(v); }
+            else if (field == "yaw") { int y = 0; args >> y; if (((p.yawQuarterTurns % 4) + 4) % 4 != ((y % 4) + 4) % 4) return "ASSERT_PIECE_TRANSFORM: yaw " + std::to_string(p.yawQuarterTurns); }
+            else if (field == "size") {
+                ExpectComp ex, ey, ez;
+                ReadExpect(args, ex); ReadExpect(args, ey); ReadExpect(args, ez);
+                if (ex.has && !ex.wild && std::abs(p.size.x - ex.value) > kTol) return "ASSERT_PIECE_TRANSFORM: size.x " + std::to_string(p.size.x);
+                if (ey.has && !ey.wild && std::abs(p.size.y - ey.value) > kTol) return "ASSERT_PIECE_TRANSFORM: size.y " + std::to_string(p.size.y);
+                if (ez.has && !ez.wild && std::abs(p.size.z - ez.value) > kTol) return "ASSERT_PIECE_TRANSFORM: size.z " + std::to_string(p.size.z);
+            }
+        }
+        return "";
+    }
+    if (command == "ASSERT_UNDO_DEPTH") {
+        int n = -1; args >> n;
+        return (n == UndoDepth()) ? "" : ("ASSERT_UNDO_DEPTH: expected " + std::to_string(n) + " got " + std::to_string(UndoDepth()));
+    }
+    if (command == "ASSERT_REDO_DEPTH") {
+        int n = -1; args >> n;
+        return (n == RedoDepth()) ? "" : ("ASSERT_REDO_DEPTH: expected " + std::to_string(n) + " got " + std::to_string(RedoDepth()));
+    }
+    if (command == "ASSERT_DIRTY_COUNT") {
+        std::string a; args >> a;
+        BuildApplyRows();
+        const int n = static_cast<int>(m_applyRows.size());
+        if (a == "*") return (n > 0) ? "" : "ASSERT_DIRTY_COUNT: expected >0 got 0";
+        return (std::atoi(a.c_str()) == n) ? "" : ("ASSERT_DIRTY_COUNT: got " + std::to_string(n));
+    }
+    if (command == "ASSERT_APPLY_ROW") {
+        int idx = 0; args >> idx;
+        std::string kw; args >> kw;   // "type"
+        std::string want; args >> want;
+        BuildApplyRows();
+        if (idx < 0 || idx >= static_cast<int>(m_applyRows.size())) return "ASSERT_APPLY_ROW: no row " + std::to_string(idx);
+        const char* got = (m_applyRows[idx].type == ChangeType::Modified) ? "Modified"
+            : (m_applyRows[idx].type == ChangeType::Added) ? "Added" : "Deleted";
+        return (want == got) ? "" : ("ASSERT_APPLY_ROW: got " + std::string(got));
+    }
+    if (command == "ASSERT_LAYOUT_UNCHANGED" || command == "ASSERT_LAYOUT_CHANGED") {
+        std::ifstream file(m_owner.GetActiveStageLayoutFileName());
+        std::stringstream ss; ss << file.rdbuf();
+        const bool same = (ss.str() == m_scriptLayoutBaseline);
+        if (command == "ASSERT_LAYOUT_UNCHANGED") return same ? "" : "ASSERT_LAYOUT_UNCHANGED: file differs";
+        return same ? "ASSERT_LAYOUT_CHANGED: file identical" : "";
+    }
+    if (command == "ASSERT_EDITOR_PAUSED") {
+        int n = 0; args >> n;
+        return ((n != 0) == m_editorPaused) ? "" : "ASSERT_EDITOR_PAUSED: mismatch";
+    }
+    if (command == "ASSERT_PANEL_MAXIMIZED") {
+        std::string want; args >> want;
+        const char* got = (m_maxPanel == MaxPanel::SceneView) ? "SceneView"
+            : (m_maxPanel == MaxPanel::GameView) ? "GameView" : "none";
+        return (want == got) ? "" : ("ASSERT_PANEL_MAXIMIZED: got " + std::string(got));
+    }
+    if (command == "ASSERT_OBJECT_STILL" || command == "ASSERT_OBJECT_MOVED") {
+        std::string name; args >> name;
+        Vector3 cur(0.0f, 0.0f, 0.0f);
+        if (name == "player" && m_owner.m_playerObject) {
+            cur = m_owner.m_playerObject->GetTransform().GetPosition();
+        }
+        const bool moved = m_hasCamSample && ((cur - m_scriptCamSample).LengthSquared() > 1.0f);
+        m_scriptCamSample = cur;
+        m_hasCamSample = true;
+        if (command == "ASSERT_OBJECT_STILL") return moved ? "ASSERT_OBJECT_STILL: moved" : "";
+        return moved ? "" : "ASSERT_OBJECT_MOVED: did not move";
+    }
+    if (command == "ASSERT_CAMERA_GIZMO_VISIBLE") {
+        int n = 0; args >> n;
+        return ((n != 0) == m_showCameraGizmo) ? "" : "ASSERT_CAMERA_GIZMO_VISIBLE: mismatch";
+    }
+    if (command == "ASSERT_CAMERA_GIZMO_MOVED") {
+        Vector3 eye, fwd; float fv = 0.0f, asp = 1.0f;
+        GetGameCameraPose(eye, fwd, fv, asp);
+        const bool moved = m_hasCamSample && ((eye - m_scriptCamSample).LengthSquared() > 1.0f);
+        m_scriptCamSample = eye;
+        m_hasCamSample = true;
+        return moved ? "" : "ASSERT_CAMERA_GIZMO_MOVED: camera did not move";
+    }
+    if (command == "ASSERT_STAGE_CHECK") {
+        std::string op; args >> op;
+        std::string rest; std::getline(args, rest);
+        // 前後の空白と引用符を除去。
+        while (!rest.empty() && (rest.front() == ' ' || rest.front() == '"')) rest.erase(rest.begin());
+        while (!rest.empty() && (rest.back() == ' ' || rest.back() == '"' || rest.back() == '\r')) rest.pop_back();
+        auto hasCode = [&](const std::string& code) {
+            for (const StageIssue& is : m_lastIssues) if (is.code == code) return true;
+            return false;
+        };
+        if (op == "has") return hasCode(rest) ? "" : ("ASSERT_STAGE_CHECK: missing " + rest);
+        if (op == "not") return hasCode(rest) ? ("ASSERT_STAGE_CHECK: unexpected " + rest) : "";
+        if (op == "count") return (std::atoi(rest.c_str()) == static_cast<int>(m_lastIssues.size())) ? "" : "ASSERT_STAGE_CHECK: count mismatch";
+        return "ASSERT_STAGE_CHECK: bad op " + op;
+    }
+    if (command == "ASSERT_CONSOLE_CONTAINS") {
+        std::string rest; std::getline(args, rest);
+        while (!rest.empty() && (rest.front() == ' ' || rest.front() == '"')) rest.erase(rest.begin());
+        while (!rest.empty() && (rest.back() == ' ' || rest.back() == '"' || rest.back() == '\r')) rest.pop_back();
+        for (const ConsoleLine& cl : m_console) {
+            if (cl.text.find(rest) != std::string::npos) return "";
+        }
+        return "ASSERT_CONSOLE_CONTAINS: '" + rest + "' not in console";
+    }
+    if (command == "ASSERT_PIECE_EDGE_GAP") {
+        std::string ta, tb; args >> ta >> tb;
+        float want = 0.0f; args >> want;
+        BuildingPieceComponent* a = ScriptResolvePiece(ta);
+        BuildingPieceComponent* b = ScriptResolvePiece(tb);
+        if (!a || !b) return "ASSERT_PIECE_EDGE_GAP: piece not found";
+        const BuildingPiecePlacement pa = a->GetPlacement();
+        const BuildingPiecePlacement pb = b->GetPlacement();
+        float ahx = 0.0f, ahy = 0.0f, ahz = 0.0f, bhx = 0.0f, bhy = 0.0f, bhz = 0.0f;
+        PieceHalfExtent(pa, ahx, ahy, ahz);
+        PieceHalfExtent(pb, bhx, bhy, bhz);
+        const float gapX = std::abs(pa.position.x - pb.position.x) - (ahx + bhx);
+        const float gapZ = std::abs(pa.position.z - pb.position.z) - (ahz + bhz);
+        // 分離軸方向の隙間(直交軸が重なっている想定)。両軸重なりなら 0。
+        const float gap = std::max(0.0f, std::max(gapX, gapZ));
+        return (std::abs(gap - want) <= 1.5f) ? "" : ("ASSERT_PIECE_EDGE_GAP: got " + std::to_string(gap));
+    }
+    if (command == "ASSERT_MARKER_EXISTS") {
+        std::string want; args >> want;
+        for (const auto& kv : m_pieceMarkers) {
+            if (std::string(MarkerName(kv.second)) == want) return "";
+        }
+        return "ASSERT_MARKER_EXISTS: no " + want;
+    }
+
+    return command + ": unknown editor command";
 }

@@ -101,6 +101,21 @@ void BuildingManager::DestroyAllPlacedPieces()
     m_pieces.clear();
 }
 
+bool BuildingManager::RemovePiece(BuildingPieceComponent* component)
+{
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        if (m_pieces[i].component != component) {
+            continue;
+        }
+        if (m_pieces[i].gameObject) {
+            m_pieces[i].gameObject->Destroy();
+        }
+        m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        return true;
+    }
+    return false;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -366,6 +381,74 @@ bool BuildingManager::TryGetFloorSupportTopY(
             continue;
         }
 
+        if (!found || topY > bestTopY) {
+            bestTopY = topY;
+            found = true;
+        }
+    }
+
+    if (found) {
+        outTopY = bestTopY;
+    }
+    return found;
+}
+
+// -----------------------------
+//  StageEditer 床吸着(F8)用。maxTopY 以下の Floor/Stairs 上面のうち最も高いものを返す。
+//  ignore は自己ピース除外。「上階を拾う」「自分の上面へ吸着する」問題を防ぐ。
+// -----------------------------
+bool BuildingManager::TryGetFloorTopBelow(
+    const Vector3& position,
+    float radius,
+    float maxTopY,
+    const BuildingPieceComponent* ignore,
+    float& outTopY) const
+{
+    bool found = false;
+    float bestTopY = 0.0f;
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        if (record.component == ignore) {
+            continue;
+        }
+
+        float topY = 0.0f;
+        if (record.placement.type == BuildingType::Stairs) {
+            if (!TryGetStairsTopY(record.placement, position, radius, topY)) {
+                continue;
+            }
+        }
+        else {
+            bool cellFound = false;
+            float cellTopY = 0.0f;
+            const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
+            for (const CollisionRect& rect : rects) {
+                if (position.x < rect.center.x - rect.halfX - radius
+                    || position.x > rect.center.x + rect.halfX + radius
+                    || position.z < rect.center.z - rect.halfZ - radius
+                    || position.z > rect.center.z + rect.halfZ + radius) {
+                    continue;
+                }
+                const float rectTopY = rect.center.y + rect.halfY;
+                if (!cellFound || rectTopY > cellTopY) {
+                    cellTopY = rectTopY;
+                    cellFound = true;
+                }
+            }
+            if (!cellFound) {
+                continue;
+            }
+            topY = cellTopY;
+        }
+
+        // 対象ピースの底面より上の面は候補にしない(上階を拾わない)。
+        if (topY > maxTopY) {
+            continue;
+        }
         if (!found || topY > bestTopY) {
             bestTopY = topY;
             found = true;

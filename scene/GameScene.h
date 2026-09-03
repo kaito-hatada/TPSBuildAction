@@ -403,6 +403,14 @@ private:
     bool LoadStageLayout();
     const std::string& GetActiveStageLayoutFileName() const;
 
+    // StageEditer用: placement からステージ形状ピース(isEditable=false/isFixedGeometry=true)を
+    // 1つ生成して BuildingManager へ登録する。LoadStageLayout の生成手順と共通。
+    BuildingPieceComponent* CreateStagePiece(const BuildingPiecePlacement& placement);
+    // StageEditer用: 指定ピースを取り除く。
+    bool RemoveStagePiece(BuildingPieceComponent* component);
+    // StageEditer用: 明示リストを StageLayout.txt 形式で書き出す(Apply の選択反映で使う)。
+    bool WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacement>& placements) const;
+
 #pragma endregion
 
 #if GAME_ENABLE_DEBUG_UI
@@ -415,6 +423,9 @@ private:
 #pragma region AIデバッグスクリプト
 
     void LoadDebugScriptIfPresent();
+    // F13: TPS_ENABLE_EDITOR_SCRIPT=1 の時だけ EditorScript.txt を同じ実行系へ読み込む。
+    void LoadEditorScriptIfPresent();
+    void WriteEditorSelfTest();
     void UpdateDebugScript(uint64_t deltatime);
     void ExecuteDebugScriptLine(const std::string& line);
     void ExecuteDebugScriptTeleport(std::istringstream& args);
@@ -452,6 +463,11 @@ private:
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
     std::string m_debugScriptStatus;
     std::string m_pendingScreenshotName;
+
+    // F13: エディタ自動検証(EditorScript.txt)モード。
+    bool m_editorScriptMode = false;
+    bool m_selftestWritten = false;
+    std::vector<std::pair<std::string, std::string>> m_selftestResults; // (feature名, "PASS"/"FAIL(..)"/"?")
 
 #pragma endregion
 #endif

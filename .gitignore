@@ -364,3 +364,5 @@ FodyWeavers.xsd
 
 # AI自走デバッグスクリプトが出力するスクリーンショット
 debug_output/
+# Visual Studio Edit-and-Continue temp (non-ASCII path)
+enc_temp_folder/

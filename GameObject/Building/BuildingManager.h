@@ -43,6 +43,9 @@ public:
     void RegisterPlacedPiece(GameObject* gameObject, BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     bool DestroyLastPlacedPiece();
     void DestroyAllPlacedPieces();
+    // StageEditer用: 指定コンポーネントのピース1つを、GameObject破棄予約 + 記録削除で取り除く。
+    // 崩壊処理(CollapseUnsupportedPieces)は呼ばない(ステージ形状ピースは根本判定の対象外)。
+    bool RemovePiece(BuildingPieceComponent* component);
 
 #pragma endregion
 
@@ -72,6 +75,14 @@ public:
         float radius,
         float lastGroundedY,
         bool ignoreUnassistedStepGate,
+        float& outTopY) const;
+    // StageEditer 床吸着(F8)用: XZ footprint 直下で maxTopY 以下にある Floor/Stairs 上面のうち
+    // 最も高いもの(= 一番近い下の面)を返す。ignore は自己ピース除外。上階を拾わない。
+    bool TryGetFloorTopBelow(
+        const Vector3& position,
+        float radius,
+        float maxTopY,
+        const BuildingPieceComponent* ignore,
         float& outTopY) const;
     bool TryGetNearestCeilingBottomY(
         const Vector3& position,

@@ -3,6 +3,11 @@
 
 std::vector<DebugUI::DebugCallback> DebugUI::m_debugFunctions;
 DebugUI::DebugCallbackId DebugUI::m_nextDebugCallbackId = 1;
+bool DebugUI::m_infoWindowVisible = true;
+
+void DebugUI::SetInfoWindowVisible(bool visible) {
+    m_infoWindowVisible = visible;
+}
 
 // 登録ごとに一意なIDを発行する。
 // Scene側はこのIDを保存し、dispose時に登録解除する。
@@ -28,12 +33,13 @@ void DebugUI::ClearDebugFunction(){
 void DebugUI::Render() {
     // ImGuiのフレーム開始・終了はImGuiSystemが担当する。
 
-    // ウィンドウとデバッグ情報の描画
-    ImGui::Begin("Debug Information");
-    ImGuiIO& io = ImGui::GetIO();
-    ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
-
-    ImGui::End();
+    // ウィンドウとデバッグ情報の描画(StageEditer 中は抑止 = 自前パネルへ表示)
+    if (m_infoWindowVisible) {
+        ImGui::Begin("Debug Information");
+        ImGuiIO& io = ImGui::GetIO();
+        ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
+        ImGui::End();
+    }
 
     // デバッグ関数の実行
     for (auto& callback : m_debugFunctions)
