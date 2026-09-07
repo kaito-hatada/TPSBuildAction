@@ -972,12 +972,12 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     //        既存 StageLayout 壁と同じスロット計算(WorldPositionToGridCoord →
     //        GridCoordToWallWorldPosition)を使い、床の縁とズレないようにする。
     //  - 床/階段: セル中心。上面を最寄りのグリッド Y へ合わせる(既存の地面床と同じ高さ基準)。
+    // 注視点が「入っている階」= floor(camY / g)。round だと mid-story(y=45 等)で
+    // 1 つ上の階へ跳ね、壁/床が足場から浮いて未接地→撤去される事故になる。足場より下は禁止。
     Vector3 pos = m_camera.target;
+    const int aimLevel = std::max(0, static_cast<int>(std::floor(pos.y / g)));
     if (type == BuildingType::Wall) {
-        // 注視点が床のすぐ下(オービットカメラの target は床中心 ≒ y-1 付近)を指していても
-        // 床の「上」のセルへ置く。足場より下(グリッド Y<0)へは置かない。
-        const int gy = std::max(0, static_cast<int>(std::round(pos.y / g)));
-        const BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(pos, gy, p.yawQuarterTurns);
+        const BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(pos, aimLevel, p.yawQuarterTurns);
         pos = m_owner.GridCoordToWallWorldPosition(wc, p.yawQuarterTurns);
         p.gridCoord = wc;
     }
@@ -985,13 +985,12 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         pos.x = (std::floor(pos.x / g) + 0.5f) * g;
         pos.z = (std::floor(pos.z / g) + 0.5f) * g;
         if (type == BuildingType::Stairs) {
-            // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。足場より下は禁止。
-            const float gy = std::max(0.0f, std::round(pos.y / g - 0.5f));
-            pos.y = gy * g + g * 0.5f;
+            // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。
+            pos.y = static_cast<float>(aimLevel) * g + g * 0.5f;
         }
         else {
-            // 上面を最寄りのグリッド Y 線へ合わせる(既存の地面床と同じ基準)。足場より下は禁止。
-            pos.y = std::max(0.0f, std::round(pos.y / g) * g - p.size.y * 0.5f);
+            // 既存の地面床タイル(pos.y = レベル * グリッド)と同じ基準。
+            pos.y = static_cast<float>(aimLevel) * g;
         }
     }
     p.position = pos;
