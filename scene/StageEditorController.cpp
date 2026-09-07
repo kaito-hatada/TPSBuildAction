@@ -373,8 +373,18 @@ void StageEditorController::RenderWorldInto(
 
     m_owner.DrawGameObjectsForEditor(deltatime);
 
-    if (&target == &m_sceneTarget && m_selected) {
-        DrawSelectionOutline(m_selected);
+    if (&target == &m_sceneTarget) {
+        // ステージ本体へ反映ウィンドウを開いている間は、保存対象の全ピースを赤枠で示す。
+        if (m_applyModalOpen) {
+            for (const ApplyRow& row : m_applyRows) {
+                const BuildingPiecePlacement& p =
+                    (row.type == ChangeType::Deleted) ? row.before : row.after;
+                DrawPlacementOutline(p, Color(0.95f, 0.20f, 0.20f, 1.0f), row.checked ? 3.5f : 1.5f);
+            }
+        }
+        if (m_selected) {
+            DrawSelectionOutline(m_selected);
+        }
     }
 
     context->OMSetRenderTargets(1, &prevRtv, prevDsv);
@@ -385,12 +395,8 @@ void StageEditorController::RenderWorldInto(
     if (prevDsv) prevDsv->Release();
 }
 
-void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* piece) const
+void StageEditorController::DrawPlacementOutline(const BuildingPiecePlacement& placement, const Color& color, float width) const
 {
-    if (!piece) {
-        return;
-    }
-    const BuildingPiecePlacement& placement = piece->GetPlacement();
     float halfX = 0.0f, halfY = 0.0f, halfZ = 0.0f;
     PieceHalfExtent(placement, halfX, halfY, halfZ);
     const Vector3 c = placement.position;
@@ -406,13 +412,20 @@ void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* p
     const int edges[12][2] = {
         {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7},
     };
-    // 選択中を示す赤いワイヤーフレーム。
-    const Color lineColor(0.95f, 0.15f, 0.15f, 1.0f);
     for (const auto& e : edges) {
         Segment seg(corners[e[0]], corners[e[1]]);
-        seg.SetWidth(4.0f);
-        seg.Draw(Matrix4x4::Identity, lineColor);
+        seg.SetWidth(width);
+        seg.Draw(Matrix4x4::Identity, color);
     }
+}
+
+void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* piece) const
+{
+    if (!piece) {
+        return;
+    }
+    // 選択中を示す赤いワイヤーフレーム。
+    DrawPlacementOutline(piece->GetPlacement(), Color(0.95f, 0.15f, 0.15f, 1.0f), 4.0f);
 }
 
 // SceneView のグリッド。既定は「設置ピース周辺のみ」、トグルで全域。
@@ -649,6 +662,22 @@ void StageEditorController::FocusCameraOn(const Vector3& worldPos)
 {
     m_camera.target = worldPos;
     m_camera.distance = std::min(m_camera.distance, 900.0f);
+}
+
+void StageEditorController::FocusCameraOnApplyRows()
+{
+    if (m_applyRows.empty()) {
+        return;
+    }
+    Vector3 mn(1e9f, 1e9f, 1e9f), mx(-1e9f, -1e9f, -1e9f);
+    for (const ApplyRow& row : m_applyRows) {
+        const Vector3& p = (row.type == ChangeType::Deleted) ? row.before.position : row.after.position;
+        mn = Vector3(std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z));
+        mx = Vector3(std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z));
+    }
+    m_camera.target = (mn + mx) * 0.5f;
+    const Vector3 ext = mx - mn;
+    m_camera.distance = std::clamp(std::max(ext.x, ext.z) * 1.3f + 400.0f, 400.0f, 4000.0f);
 }
 
 bool StageEditorController::WorldToPanel(
@@ -987,6 +1016,22 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         if (type == BuildingType::Stairs) {
             // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。
             pos.y = static_cast<float>(aimLevel) * g + g * 0.5f;
+
+            // 既存の階段の高い端(= 進行方向 1 セル手前・1 段下・同 yaw)に繋がる位置なら、
+            // その延長として正確にスナップし、継ぎ目の段差を無くす。
+            const Vector3 fwd = BuildingManager::GetWallForward(p.yawQuarterTurns);
+            for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+                if (!r.component || r.placement.type != BuildingType::Stairs) continue;
+                if ((((r.placement.yawQuarterTurns % 4) + 4) % 4)
+                    != (((p.yawQuarterTurns % 4) + 4) % 4)) continue;
+                const Vector3 cont = r.placement.position + fwd * g + Vector3(0.0f, g, 0.0f);
+                if (std::abs(cont.x - pos.x) < g * 0.75f
+                    && std::abs(cont.z - pos.z) < g * 0.75f
+                    && std::abs(cont.y - pos.y) < g * 0.75f) {
+                    pos = cont;   // 継ぎ目ぴったりへ
+                    break;
+                }
+            }
         }
         else {
             // 既存の地面床タイル(pos.y = レベル * グリッド)と同じ基準。
@@ -2758,6 +2803,9 @@ void StageEditorController::DrawApplyModal()
         if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
         ImGui::SameLine();
         if (ImGui::SmallButton("Select None")) { for (auto& r : m_applyRows) r.checked = false; }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(U8(u8"全体を Focus"))) { FocusCameraOnApplyRows(); }
+        ImGui::TextDisabled("%s", U8(u8"※ この Window を開いている間、保存対象は SceneView で赤枠表示されます。"));
         ImGui::Separator();
 
         if (m_applyRows.empty()) {
@@ -3211,7 +3259,10 @@ void StageEditorController::ConsumeStepFrameIfAny()
 bool StageEditorController::TryEdgeSnap(
     BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const
 {
-    if (placement.type != BuildingType::Wall && placement.type != BuildingType::Floor) {
+    // Wall / Floor / Stairs のいずれも、隣の面へ寄せられるようにする。
+    if (placement.type != BuildingType::Wall
+        && placement.type != BuildingType::Floor
+        && placement.type != BuildingType::Stairs) {
         return false;
     }
     float shx = 0.0f, shy = 0.0f, shz = 0.0f;
@@ -3235,7 +3286,9 @@ bool StageEditorController::TryEdgeSnap(
             if (r.placement.isEditable || !r.component || r.component == self) {
                 continue;
             }
-            if (r.placement.type != BuildingType::Wall && r.placement.type != BuildingType::Floor) {
+            if (r.placement.type != BuildingType::Wall
+                && r.placement.type != BuildingType::Floor
+                && r.placement.type != BuildingType::Stairs) {
                 continue;
             }
             float ohx = 0.0f, ohy = 0.0f, ohz = 0.0f;

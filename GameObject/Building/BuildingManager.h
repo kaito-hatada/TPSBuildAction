@@ -134,6 +134,10 @@ public:
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;
 
+    // yaw に対応するローカル右 / 前方向(ワールド)。Stairs は前方向へ低→高。
+    static Vector3 GetWallRight(int yawQuarterTurns);
+    static Vector3 GetWallForward(int yawQuarterTurns);
+
 #pragma endregion
 
 // -----------------------------
@@ -228,8 +232,6 @@ private:
         const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& supporteeRects);
     // rooted フラグ + 各ピースの当たり矩形をキャッシュする(O(N^2) フラッドフィルの再計算を避ける)。
     void EnsureRootCache() const;
-    static Vector3 GetWallRight(int yawQuarterTurns);
-    static Vector3 GetWallForward(int yawQuarterTurns);
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);
 
 #pragma endregion

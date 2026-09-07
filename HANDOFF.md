@@ -18,7 +18,21 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション追補5（未コミット）: Palette 連打で周囲へ敷き詰め
+### 今セッション追補6（未コミット）: 階段の継ぎ目 / Edge Snap / Apply 赤枠
+
+- **① 階段の段差**: `PaletteAdd(Stairs)` に「既存階段の高い端(進行方向1セル手前・1段下・同yaw)へ
+  繋がる位置なら、その延長へ正確スナップ」を追加。→ 階段を連続で置くと継ぎ目に段差が出ない。
+  （PERF 用に `EDITOR_ADD Stairs` を継ぎ位置で置くと `1段目 + fwd*g + up*g` へ来る）
+- **② 階段と壁の隙間**: `TryEdgeSnap` の対象・スナップ元に `Stairs` を追加（従来 Wall/Floor のみ）。
+  → 壁/床を階段の側面へドラッグすると密着する。
+- **③ Apply Window の赤枠**: 「ステージ本体へ反映」Window を開いている間、`m_applyRows`（保存対象）
+  全ピースを SceneView で赤枠表示（`DrawPlacementOutline` を切り出し、チェック済み=太線/未チェック=細線）。
+  「全体を Focus」ボタンで保存対象全体にカメラを合わせる（`FocusCameraOnApplyRows`）。
+- `BuildingManager::GetWallForward` / `GetWallRight` を public 化。
+- スクリプト: `STAIRS_CONTINUE` / `EDGE_SNAP_TO_STAIRS` / `APPLY_OUTLINE_ALL`。**EditorScript 22 PASS**。
+  スクショ `debug_output/apply_outline_all.png`。
+
+### 今セッション追補5（コミット `7cb7084`）: Palette 連打で周囲へ敷き詰め
 
 - `PaletteAdd`: 狙ったセルが「埋まっている」or「編集可能で未接地」なら、注視点から
   外側へ渦巻き状(最大 12 リング)に探し、空いていて(編集可能なら)接地できる最初の

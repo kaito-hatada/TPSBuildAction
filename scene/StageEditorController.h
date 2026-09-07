@@ -172,11 +172,13 @@ private:
     bool EnsureTarget(RenderTarget& target, int width, int height);
     void RenderWorldInto(RenderTarget& target, const Matrix4x4& view, const Matrix4x4& projection, uint64_t deltatime);
     void DrawSelectionOutline(const BuildingPieceComponent* piece) const;
+    void DrawPlacementOutline(const BuildingPiecePlacement& placement, const Color& color, float width) const;
 
     Matrix4x4 BuildSceneViewMatrix() const;
     Matrix4x4 BuildProjectionLH(float aspect, float fovRadians) const;
     void FrameCameraToStage();
     void FocusCameraOn(const Vector3& worldPos);
+    void FocusCameraOnApplyRows();
 
     // world 座標を SceneView パネルの画面座標へ。戻り値 false ならカメラ後方等で無効。
     bool WorldToPanel(
