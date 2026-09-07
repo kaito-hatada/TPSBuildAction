@@ -202,6 +202,9 @@ private:
         const Matrix4x4& view, const Matrix4x4& projection,
         const Vector3& planePoint, const Vector3& planeNormal, Vector3& outHit) const;
 
+    // 足場(グリッド Y=0)より下へピースが行かないよう placement を丸める。
+    void ClampPlacementToPlatform(BuildingPiecePlacement& placement) const;
+
     // ピース編集(全て BuildingManager::UpdatePiecePlacement 経由 → 両ビュー即反映)。
     void ApplyPlacement(BuildingPieceComponent* piece, BuildingPiecePlacement placement,
         const char* source, bool moveSnap, bool floorSnap);

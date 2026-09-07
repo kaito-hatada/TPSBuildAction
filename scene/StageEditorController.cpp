@@ -740,8 +740,31 @@ void StageEditorController::ApplyPlacement(
         }
     }
 
+    // 足場より下へは配置させない(ドラッグ / ギズモ / Inspector / スナップ全経由でここを通る)。
+    const float beforeY = placement.position.y;
+    ClampPlacementToPlatform(placement);
+    if (placement.position.y > beforeY + 0.01f) {
+        reason = reason.empty() ? "Clamped to platform level" : (reason + " / clamped to platform");
+    }
+
     m_owner.m_buildingManager.UpdatePiecePlacement(piece, placement);
     MarkChanged(piece, source, reason);
+}
+
+void StageEditorController::ClampPlacementToPlatform(BuildingPiecePlacement& placement) const
+{
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    if (placement.type == BuildingType::Wall) {
+        if (placement.gridCoord.y < 0) {
+            placement.gridCoord.y = 0;
+        }
+        // 壁の最下段セル中心 = g*0.5。これより下は不可。
+        placement.position.y = std::max(placement.position.y, g * 0.5f);
+    }
+    else {
+        // 床 / 階段 / マーカーは地面床タイル(pos.y=0)より下へ行かない。
+        placement.position.y = std::max(placement.position.y, 0.0f);
+    }
 }
 
 void StageEditorController::MoveSelectedBodyTo(const Vector3& worldXZ)
@@ -821,7 +844,9 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     //  - 床/階段: セル中心。上面を最寄りのグリッド Y へ合わせる(既存の地面床と同じ高さ基準)。
     Vector3 pos = m_camera.target;
     if (type == BuildingType::Wall) {
-        const int gy = static_cast<int>(std::round(pos.y / g - 0.5f));
+        // 注視点が床のすぐ下(オービットカメラの target は床中心 ≒ y-1 付近)を指していても
+        // 床の「上」のセルへ置く。足場より下(グリッド Y<0)へは置かない。
+        const int gy = std::max(0, static_cast<int>(std::round(pos.y / g)));
         const BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(pos, gy, p.yawQuarterTurns);
         pos = m_owner.GridCoordToWallWorldPosition(wc, p.yawQuarterTurns);
         p.gridCoord = wc;
@@ -830,13 +855,13 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         pos.x = (std::floor(pos.x / g) + 0.5f) * g;
         pos.z = (std::floor(pos.z / g) + 0.5f) * g;
         if (type == BuildingType::Stairs) {
-            // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。
+            // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。足場より下は禁止。
             const float gy = std::max(0.0f, std::round(pos.y / g - 0.5f));
             pos.y = gy * g + g * 0.5f;
         }
         else {
-            // 上面を最寄りのグリッド Y 線へ合わせる(既存の地面床と同じ基準)。
-            pos.y = std::round(pos.y / g) * g - p.size.y * 0.5f;
+            // 上面を最寄りのグリッド Y 線へ合わせる(既存の地面床と同じ基準)。足場より下は禁止。
+            pos.y = std::max(0.0f, std::round(pos.y / g) * g - p.size.y * 0.5f);
         }
     }
     p.position = pos;
@@ -1545,15 +1570,18 @@ void StageEditorController::PickPieceAt(
     }
 
     if (pickPlayer) {
+        if (!m_playerSelected) {
+            AddLog("[StageEditer] Selected: Player");
+        }
         m_selected = nullptr;
         m_playerSelected = true;
-        AddLog("[StageEditer] Selected: Player");
         return;
     }
 
+    BuildingPieceComponent* prev = m_selected;
     m_playerSelected = false;
     m_selected = hit ? hit->component : nullptr;
-    if (hit) {
+    if (hit && m_selected != prev) {
         AddLog(std::string("[StageEditer] Selected: ") + (hit->gameObject ? hit->gameObject->GetName() : "piece"));
     }
 }
@@ -2261,18 +2289,52 @@ void StageEditorController::DrawHierarchyPanel()
     ImGui::Text("%s", StageDisplayName(m_owner.m_currentStageId));
     ImGui::Separator();
 
+    auto selectPiece = [&](BuildingPieceComponent* c, const char* label) {
+        const bool selectedHere = (c == m_selected) && !m_playerSelected;
+        if (ImGui::Selectable(label, selectedHere)) {
+            m_selected = c;
+            m_playerSelected = false;
+        }
+    };
+
+    // 特殊オブジェクト(プレイヤー本体 / PlayerSpawn / Goal マーカー)を先頭にまとめて出す。
+    // ここで選ぶ / SceneView でクリックする、どちらでも同じ選択状態になる。
+    if (m_owner.m_playerObject) {
+        if (ImGui::Selectable("Player##hPlayer", m_playerSelected)) {
+            m_selected = nullptr;
+            m_playerSelected = true;
+        }
+    }
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit == m_pieceMarkers.end() || mit->second == MarkerKind::None) {
+            continue;
+        }
+        char label[96];
+        std::snprintf(label, sizeof(label), "%s##h%d", MarkerName(mit->second), id);
+        selectPiece(r.component, label);
+    }
+
+    ImGui::Separator();
+
     int shown = 0;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
             continue;
         }
-        ++shown;
         const int id = PieceId(r.component);
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
+            continue;   // マーカーは上でまとめて出した
+        }
+        ++shown;
         char label[96];
         std::snprintf(label, sizeof(label), "%s_%d##h%d", TypeName(r.placement.type), id, id);
-        if (ImGui::Selectable(label, r.component == m_selected)) {
-            m_selected = r.component;
-        }
+        selectPiece(r.component, label);
     }
     if (shown == 0) {
         ImGui::TextDisabled("(no stage pieces)");
@@ -2306,7 +2368,15 @@ void StageEditorController::DrawInspectorPanel()
 
     const BuildingPiecePlacement placement = m_selected->GetPlacement();
     const int id = PieceId(m_selected);
-    ImGui::Text("Object ID : %s_%d", TypeName(placement.type), id);
+    {
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
+            ImGui::Text("Object ID : %s (id %d)", MarkerName(mit->second), id);
+        }
+        else {
+            ImGui::Text("Object ID : %s_%d", TypeName(placement.type), id);
+        }
+    }
     ImGui::Text("Type      : %s", TypeName(placement.type));
 
     // Marker(none / PlayerSpawn / Goal) ... F11 ステージチェック用
@@ -2328,6 +2398,7 @@ void StageEditorController::DrawInspectorPanel()
     if (ImGui::DragFloat3("Position", pos, 1.0f)) {
         BuildingPiecePlacement p = placement;
         p.position = Vector3(pos[0], pos[1], pos[2]);
+        ClampPlacementToPlatform(p);   // 足場より下は不可
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "");
     }

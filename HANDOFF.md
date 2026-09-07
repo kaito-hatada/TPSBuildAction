@@ -5,7 +5,7 @@
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。修正速度より品質優先。
 - 参考: [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md)、[docs/手動確認チェックリスト.md](docs/手動確認チェックリスト.md)
-- **未コミットの変更あり（下記 §1「今セッション」分）。** コミット文は依頼者へ提示してから。
+- 直近コミット `6112d87` が前セッション分。**未コミットの追加変更あり（§1「今セッション追補」）。**
 
 ## 現在地
 
@@ -18,7 +18,25 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション（未コミット）: PlayerSpawn/Goal 反映・playerObject 選択・編集可能 Palette
+### 今セッション追補（未コミット）: Hierarchy 表示・編集可能ピースの配置修正
+
+依頼者の動画フィードバックへの対応。
+
+- **Hierarchy に Player / PlayerSpawn / Goal を表示**（[StageEditorController.cpp](scene/StageEditorController.cpp)
+  `DrawHierarchyPanel`）。先頭に「Player」行 + マーカーを種別名（`MarkerName`）で表示 → 区切り線 → 通常ピース。
+  マーカーは従来「Floor_N」表記だった。Inspector の Object ID 表記もマーカー名へ。
+- **Hierarchy とビュー選択の同期**。Hierarchy 行クリックで `m_selected` / `m_playerSelected` を設定、
+  SceneView クリック（`PickPieceAt`）で選ばれたものが Hierarchy でハイライトされる（`selectPiece` ラムダで統一）。
+- **編集可能 Wall / 床 / Plain 壁・床・階段の配置 Y を修正**（`PaletteAdd`）。オービットカメラの
+  `m_camera.target.y` が床中心（≒ y-1）を指していても床の「上」のセルへ置くよう
+  `gy = max(0, round(pos.y/g))` に変更（従来は `round(pos.y/g - 0.5)` で足場の下 y=-45 に生成されていた）。
+- **足場（グリッド Y=0）より下へは配置不可**。`ClampPlacementToPlatform()` を新設し、`ApplyPlacement`
+  （ドラッグ / ギズモ移動 / nudge / スナップ / スクリプト）と Inspector の Position 入力の両方で適用。
+  壁は `position.y >= g*0.5` かつ `gridCoord.y >= 0`、床/階段/マーカーは `position.y >= 0`。
+- スクリプト: `EditorScript.txt` の `EDITABLE_PALETTE` / `PLAYER_INSPECT` を拡張
+  （`ASSERT_PIECE_TRANSFORM selected pos_y>` で配置 Y と足場下クランプを検証）。**11 PASS 維持**。
+
+### 今セッション（コミット `6112d87`）: PlayerSpawn/Goal 反映・playerObject 選択・編集可能 Palette
 
 **① PlayerSpawn / Goal をゲームへ反映**
 - `GameScene::SetEditorPlayOverrides(hasSpawn, spawnPos, hasGoal, goalPos)` を新設
@@ -100,6 +118,8 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 - **Palette の Editable Wall / Editable Floor で Play 中に F 編集できるピースを置ける**。
 - **Play 中に SceneView でプレイヤーをクリック → Inspector にプレイヤーパラメータ**（PRS / Movement /
   Camera / Jump / Collision / Debug）。
+- **Hierarchy に Player / PlayerSpawn / Goal 行が出る**。行クリック / SceneView クリックで選択が同期する。
+- **Palette 追加ピースは足場の上に出る。足場（グリッド Y=0）より下へはドラッグ / Inspector でも配置できない。**
 - Apply To Stage（Object 単位差分・チェック反映・Cancel 不変）。
 - 日本語ツールチップ・ダイアログが文字化けせず表示。
 - Debug/Develop/Release で FPS 60。
@@ -111,10 +131,11 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 - `scene/GameScene.{h,cpp}` — `SetEditorPlayOverrides` / `m_hasEditorSpawnOverride` /
   `ResetPlayerPosition` のスポーン上書き / `CreateStagePiece` に editable 引数 /
   `DrawPlayerParametersEditor` 切り出し（ガード外）
-- `scene/StageEditorController.{h,cpp}` — `PushMarkerOverridesToGame` / `PaletteAdd` editable /
-  Palette ボタン追加 / `m_playerSelected` + `PickPieceAt` の Ray-AABB / `RayIntersectsAabb` /
-  Inspector・SceneView 表示 / スクリプトコマンド追加
-- `EditorScript.txt` — `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` ブロック追加
+- `scene/StageEditorController.{h,cpp}` — `PushMarkerOverridesToGame` / `PaletteAdd` editable +
+  配置 Y 修正 / `ClampPlacementToPlatform` / Palette ボタン追加 / `m_playerSelected` +
+  `PickPieceAt` の Ray-AABB / `RayIntersectsAabb` / Hierarchy に Player・マーカー行 +
+  選択同期 / Inspector・SceneView 表示 / スクリプトコマンド追加
+- `EditorScript.txt` — `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` ブロック追加・拡張
 
 ### 主な変更ファイル（`54e5d9e` 以降）
 
@@ -137,8 +158,9 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
   + 新規 `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT`）。
   → `debug_output/stage_editor_selftest.txt`。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**。
 - **`DebugScript.txt` 回帰**: `Line 214/214 Status Finished`（`TPS_ENABLE_DEBUG_SCRIPT=1`）。
-- スクショ確認: `debug_output/player_inspector.png`（Inspector に "Object : Player" と PRS/Movement/…、
-  Position が PlayerSpawn マーカー位置 3150/12/3150 と一致）。
+- スクショ確認: `debug_output/player_inspector.png`（Hierarchy 先頭に Player/PlayerSpawn/Goal 行・Player
+  ハイライト、Inspector に "Object : Player" と PRS/Movement/…、Position が PlayerSpawn 位置 3150/12/3150 と
+  一致、編集可能 Wall が足場の上に 3x3 で乗っている）。
 - スクショ確認: 2 段ツールバー / 日本語表示（豆腐なし）/ 赤い選択枠 / Play 中 HUD /
   Stop でカメラ初期視点復帰 / Reset で穴が塞がる / F11 最大化で 3 パネル表示。
 - 動画で依頼者が実機確認済み: Play 中の建築編集操作、日本語ツールチップ、カメラ復帰。
