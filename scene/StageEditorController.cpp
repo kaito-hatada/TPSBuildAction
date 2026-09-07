@@ -994,24 +994,45 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         }
     }
     p.position = pos;
+    const float preStackY = p.position.y;
+    const bool stackedUp = ResolveFloorStack(p, nullptr) && (p.position.y > preStackY + 0.01f);
 
-    // 既存の床/階段(足場タイル含む)と同じ高さに重ならないよう、必要なら 1 段上へ。
-    const bool stacked = ResolveFloorStack(p, nullptr);
-
-    // 同じスロット(壁: 1 グリッド辺、床/階段: 1 セル)に既にピースがあるなら置かない。
-    // (Palette を連打しても同じ場所に積み重ならないようにする。)
-    if (SlotAlreadyOccupied(p)) {
-        AddLog(StageIssue::Level::Warning,
-            U8(u8"[StageEditer] そこには既にピースがあります(壁は 1 辺 1 枚 / 床は 1 セル 1 枚)。"));
-        return;
-    }
-
-    // 編集可能ピースは、ステージ形状 or 既存の rooted 建築へ接続していなければ置けない
-    //(空中への単独建築を禁止。Fortnite の root 判定と同じ)。Plain ピースは対象外。
-    if (editable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
-        AddLog(StageIssue::Level::Warning,
-            U8(u8"[StageEditer] 接地していないため配置できません(足場か既存の建築に接続する位置へ)。"));
-        return;
+    // 狙ったセルが埋まっている / 未接地なら、注視点から外側へ渦巻き状に探して
+    // 「空いていて」「(編集可能なら)接地できる」最初のスロットへずらす。
+    //  → Palette を連打すると既存ピースを避けて周囲へ敷き詰められる(FPS 検証等で便利)。
+    auto slotOk = [&](const BuildingPiecePlacement& cand) {
+        if (SlotAlreadyOccupied(cand)) return false;
+        if (editable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(cand)) return false;
+        return true;
+    };
+    bool placedShifted = false;
+    if (!slotOk(p)) {
+        const Vector3 basePos = p.position;
+        const BuildingGridCoord baseWc = p.gridCoord;
+        bool found = false;
+        for (int ring = 1; ring <= 12 && !found; ++ring) {
+            for (int dz = -ring; dz <= ring && !found; ++dz) {
+                for (int dx = -ring; dx <= ring && !found; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dz)) != ring) continue;   // 外周のみ
+                    BuildingPiecePlacement c = p;
+                    if (type == BuildingType::Wall) {
+                        c.gridCoord = BuildingGridCoord{ baseWc.x + dx, baseWc.y, baseWc.z + dz };
+                        c.position = m_owner.GridCoordToWallWorldPosition(c.gridCoord, c.yawQuarterTurns);
+                    }
+                    else {
+                        c.position = Vector3(basePos.x + dx * g, basePos.y, basePos.z + dz * g);
+                        c.gridCoord = BuildingGridCoord{};
+                        ResolveFloorStack(c, nullptr);
+                    }
+                    if (slotOk(c)) { p = c; found = true; placedShifted = true; }
+                }
+            }
+        }
+        if (!found) {
+            AddLog(StageIssue::Level::Warning,
+                U8(u8"[StageEditer] 近くに空きスロットが見つかりませんでした。"));
+            return;
+        }
     }
 
     PushUndo();
@@ -1021,11 +1042,13 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         return;
     }
     if (editable) {
-        m_rootCheckDirty = true;   // 追加で他ピースが接地する場合もあるため一応
+        m_rootCheckDirty = true;
     }
-    if (stacked) {
-        AddLog(StageIssue::Level::Warning,
-            U8(u8"[StageEditer] 同じセルに床/足場があるため 1 段上に配置しました。"));
+    if (placedShifted) {
+        AddLog(U8(u8"[StageEditer] 狙った場所が埋まっていたため、空いている近くのセルへ配置しました。"));
+    }
+    else if (stackedUp) {
+        AddLog(U8(u8"[StageEditer] 同じセルに床/足場があるため 1 段上に配置しました。"));
     }
     const int id = m_nextPieceId++;
     m_pieceIds[created] = id;
@@ -3843,6 +3866,20 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         m_camera.target = Vector3(x, y, z);
         return "";
     }
+    if (command == "EDITOR_PALETTE_SPAM") {
+        // Palette ボタンを N 回連打したのと同じ(渦巻き敷き詰めを含めて実経路を通る)。
+        std::string t; int n = 1; args >> t >> n;
+        n = std::max(1, std::min(n, 300));
+        for (int i = 0; i < n; ++i) {
+            if (t == "PlainWall") PaletteAdd(BuildingType::Wall, false);
+            else if (t == "PlainFloor") PaletteAdd(BuildingType::Floor, false);
+            else if (t == "PlainStairs") PaletteAdd(BuildingType::Stairs, false);
+            else if (t == "EditableWall") PaletteAdd(BuildingType::Wall, true);
+            else if (t == "EditableFloor") PaletteAdd(BuildingType::Floor, true);
+            else return "EDITOR_PALETTE_SPAM: unknown type " + t;
+        }
+        return "";
+    }
     if (command == "EDITOR_STACK_EDITABLE_WALLS") {
         // 足場セル(3,3)に、根元判定を満たす編集壁の縦積みを N 段作る(性能検証用)。
         int n = 1; args >> n;
@@ -3883,6 +3920,27 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             }
         }
         return "ASSERT_PIECE_ROOTED: piece not in manager";
+    }
+    if (command == "ASSERT_NO_SLOT_OVERLAP") {
+        // 全ピースの中で、同じ type かつ位置がほぼ一致するペアが無いことを確認する。
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        const float tol = g * 0.25f;
+        const auto& pieces = m_owner.m_buildingManager.GetPieces();
+        for (std::size_t i = 0; i < pieces.size(); ++i) {
+            if (!pieces[i].component) continue;
+            for (std::size_t j = i + 1; j < pieces.size(); ++j) {
+                if (!pieces[j].component) continue;
+                if (pieces[i].placement.type != pieces[j].placement.type) continue;
+                const Vector3 d = pieces[i].placement.position - pieces[j].placement.position;
+                if (std::abs(d.x) < tol && std::abs(d.y) < tol && std::abs(d.z) < tol) {
+                    return "ASSERT_NO_SLOT_OVERLAP: overlap at ("
+                        + std::to_string(pieces[i].placement.position.x) + ","
+                        + std::to_string(pieces[i].placement.position.y) + ","
+                        + std::to_string(pieces[i].placement.position.z) + ")";
+                }
+            }
+        }
+        return "";
     }
     if (command == "EDITOR_SELECT") {
         std::string tok; args >> tok;

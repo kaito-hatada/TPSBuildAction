@@ -18,7 +18,17 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション追補4（未コミット）: 1辺1壁・根本判定のキャッシュ（性能）
+### 今セッション追補5（未コミット）: Palette 連打で周囲へ敷き詰め
+
+- `PaletteAdd`: 狙ったセルが「埋まっている」or「編集可能で未接地」なら、注視点から
+  外側へ渦巻き状(最大 12 リング)に探し、空いていて(編集可能なら)接地できる最初の
+  スロットへずらして配置。→ **Palette ボタン連打で既存ピースを避けて敷き詰められる**
+  （FPS 検証用の大量配置が楽に）。Console に「近くのセルへ配置しました」。
+- スクリプト: `EDITOR_PALETTE_SPAM <type> <n>` / `ASSERT_NO_SLOT_OVERLAP` /
+  `SPREAD_PLACE` / `PERF_SPAM_80_PIECES`（Plain壁 80 枚連打→敷き詰め→Play FPS40+）。
+- スクショ `debug_output/perf_spam_80.png`: 80 枚配置後もエディタ 59 FPS。**EditorScript 19 PASS**。
+
+### 今セッション追補4（コミット `99fb776`）: 1辺1壁・根本判定のキャッシュ（性能）
 
 - **1 グリッド辺 / 1 セルに 1 ピース**。`PaletteAdd` / `Duplicate` / `Paste` に位置ベースの
   `SlotAlreadyOccupied()` チェックを追加（Palette 連打で同じ場所に積み重ならない）。
