@@ -154,17 +154,21 @@ public:
         // 編集可能ピース(isEditable)は必ず根元判定の対象。
         StageGeometryOnly,
     };
-    void SetRootMode(RootMode mode) { m_rootMode = mode; }
+    void SetRootMode(RootMode mode) { m_rootMode = mode; m_rootCacheValid = false; }
     RootMode GetRootMode() const { return m_rootMode; }
 
     // placement がルート(地面)そのものか。
     bool IsRootAnchor(const BuildingPiecePlacement& placement) const;
+
+    // GetMutablePieces() で placement を直接書き換えた後に呼ぶ(根本判定キャッシュを捨てる)。
+    void InvalidateRootCache() const { m_rootCacheValid = false; }
 
     // rooted な supporter が supportee を「有効な接続方向」で支えているか(有向)。
     // 幾何隣接 + 「上からぶら下げているだけ」を除外 + 「床は壁を上辺から支えない」。
     static bool PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee);
 
     // m_pieces 各要素が地面まで接続できているか(ルートからのフラッドフィル)。
+    // 結果はキャッシュされ、ピース変更まで再計算しない。
     std::vector<bool> ComputeRootedFlags() const;
 
     // まだ配置していない候補が、地面またはすでに配置済みの建築(=不変条件として
@@ -218,6 +222,12 @@ private:
     // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
     static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);
     static bool AnyBoundsAdjacent(const std::vector<CollisionRect>& left, const std::vector<CollisionRect>& right);
+    // 事前計算済みの当たり矩形を使う支持判定(PieceSupports の本体)。
+    static bool SupportsWithRects(
+        const BuildingPiecePlacement& supporter, const std::vector<CollisionRect>& supporterRects,
+        const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& supporteeRects);
+    // rooted フラグ + 各ピースの当たり矩形をキャッシュする(O(N^2) フラッドフィルの再計算を避ける)。
+    void EnsureRootCache() const;
     static Vector3 GetWallRight(int yawQuarterTurns);
     static Vector3 GetWallForward(int yawQuarterTurns);
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);
@@ -232,6 +242,11 @@ private:
     std::vector<BuildingPieceRecord> m_pieces;
     unsigned int m_nextObjectNumber = 1;
     RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
+
+    // 根本判定のキャッシュ。ピース追加/削除/移動で無効化する。
+    mutable bool m_rootCacheValid = false;
+    mutable std::vector<bool> m_rootedCache;
+    mutable std::vector<std::vector<CollisionRect>> m_rectsCache;
 
 #pragma endregion
 };

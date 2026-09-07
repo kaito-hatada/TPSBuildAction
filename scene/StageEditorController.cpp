@@ -828,6 +828,29 @@ void StageEditorController::ClampPlacementToPlatform(BuildingPiecePlacement& pla
     }
 }
 
+bool StageEditorController::SlotAlreadyOccupied(const BuildingPiecePlacement& p) const
+{
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const float tol = g * 0.25f;
+    const bool wantAxisAlongZ = (std::abs(p.yawQuarterTurns) % 2) != 0;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component || r.placement.type != p.type) {
+            continue;
+        }
+        if (p.type == BuildingType::Wall) {
+            const bool haveAxisAlongZ = (std::abs(r.placement.yawQuarterTurns) % 2) != 0;
+            if (haveAxisAlongZ != wantAxisAlongZ) {
+                continue;   // 直交する壁は別スロット
+            }
+        }
+        const Vector3 d = r.placement.position - p.position;
+        if (std::abs(d.x) < tol && std::abs(d.y) < tol && std::abs(d.z) < tol) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool StageEditorController::ResolveFloorStack(BuildingPiecePlacement& placement,
     const BuildingPieceComponent* self) const
 {
@@ -976,6 +999,14 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     // 既存の床/階段(足場タイル含む)と同じ高さに重ならないよう、必要なら 1 段上へ。
     const bool stacked = ResolveFloorStack(p, nullptr);
 
+    // 同じスロット(壁: 1 グリッド辺、床/階段: 1 セル)に既にピースがあるなら置かない。
+    // (Palette を連打しても同じ場所に積み重ならないようにする。)
+    if (SlotAlreadyOccupied(p)) {
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] そこには既にピースがあります(壁は 1 辺 1 枚 / 床は 1 セル 1 枚)。"));
+        return;
+    }
+
     // 編集可能ピースは、ステージ形状 or 既存の rooted 建築へ接続していなければ置けない
     //(空中への単独建築を禁止。Fortnite の root 判定と同じ)。Plain ピースは対象外。
     if (editable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
@@ -1037,6 +1068,10 @@ void StageEditorController::DuplicateSelected()
     p.position.z += g;
     ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
+    if (SlotAlreadyOccupied(p)) {
+        AddLog(StageIssue::Level::Warning, U8(u8"[StageEditer] 複製先に既にピースがあります。"));
+        return;
+    }
     if (p.isEditable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
         AddLog(StageIssue::Level::Warning,
             U8(u8"[StageEditer] 複製先が接地していないため複製できません。"));
@@ -1076,6 +1111,10 @@ void StageEditorController::PasteClipboard()
     p.position.z += g;
     ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
+    if (SlotAlreadyOccupied(p)) {
+        AddLog(StageIssue::Level::Warning, U8(u8"[StageEditer] 貼り付け先に既にピースがあります。"));
+        return;
+    }
     if (p.isEditable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
         AddLog(StageIssue::Level::Warning,
             U8(u8"[StageEditer] 貼り付け先が接地していないため貼り付けできません。"));
@@ -3790,11 +3829,44 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         RevertRuntimeEdit();
         return "";
     }
+    if (command == "ASSERT_MIN_FPS") {
+        float want = 30.0f; args >> want;
+        const float fps = ImGui::GetIO().Framerate;
+        if (fps + 0.5f < want) {
+            return "ASSERT_MIN_FPS: got " + std::to_string(fps) + " want " + std::to_string(want);
+        }
+        return "";
+    }
     if (command == "EDITOR_CAM_TARGET") {
         // オービットカメラの注視点を移動する(EDITOR_PALETTE_ADD の配置位置に使う)。
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (!(args >> x >> y >> z)) return "EDITOR_CAM_TARGET: bad args";
         m_camera.target = Vector3(x, y, z);
+        return "";
+    }
+    if (command == "EDITOR_STACK_EDITABLE_WALLS") {
+        // 足場セル(3,3)に、根元判定を満たす編集壁の縦積みを N 段作る(性能検証用)。
+        int n = 1; args >> n;
+        n = std::max(1, std::min(n, 200));
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        for (int level = 0; level < n; ++level) {
+            BuildingPiecePlacement p;
+            p.type = BuildingType::Wall;
+            p.isEditable = true;
+            p.isFixedGeometry = true;
+            p.yawQuarterTurns = 0;
+            p.gridSize = g;
+            p.size = Vector3(g, g, m_owner.m_wallThickness);
+            p.wallThickness = m_owner.m_wallThickness;
+            p.gridCoord = BuildingGridCoord{ 3, level, 3 };
+            p.position = m_owner.GridCoordToWallWorldPosition(p.gridCoord, 0);
+            if (!m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
+                return "EDITOR_STACK_EDITABLE_WALLS: level " + std::to_string(level) + " not rooted";
+            }
+            BuildingPieceComponent* c = m_owner.CreateStagePiece(p, true);
+            if (!c) return "EDITOR_STACK_EDITABLE_WALLS: create failed";
+            m_pieceIds[c] = m_nextPieceId++;
+        }
         return "";
     }
     if (command == "ASSERT_PIECE_ROOTED") {

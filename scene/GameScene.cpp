@@ -1696,6 +1696,7 @@ void GameScene::RefreshPlacedWallsForGridSettings()
         record.placement.wallThickness = m_wallThickness;
         record.placement.position = GridCoordToWallWorldPosition(record.placement.gridCoord, record.placement.yawQuarterTurns);
         record.component->SetPlacement(record.placement);
+        m_buildingManager.InvalidateRootCache();
     }
 }
 

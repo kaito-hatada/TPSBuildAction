@@ -18,7 +18,23 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション追補3（未コミット）: 建築の根元判定（structural rooting）
+### 今セッション追補4（未コミット）: 1辺1壁・根本判定のキャッシュ（性能）
+
+- **1 グリッド辺 / 1 セルに 1 ピース**。`PaletteAdd` / `Duplicate` / `Paste` に位置ベースの
+  `SlotAlreadyOccupied()` チェックを追加（Palette 連打で同じ場所に積み重ならない）。
+- **`ComputeRootedFlags` をキャッシュ化**（`m_rootCacheValid` / `m_rootedCache` / `m_rectsCache`）。
+  ピース追加/削除/移動(`RegisterPlacedPiece` / `RemovePiece` / `UpdatePiecePlacement` / `Collapse` /
+  `SetRootMode` / `RefreshPlacedWallsForGridSettings`)で無効化。`IsGroundOrSupportReachable` が
+  毎フレーム呼ばれても O(N)(フラッドフィルは変更時のみ O(N²))。→ 建築 100 枚超でも FPS 維持狙い。
+- スクリプト: `ASSERT_MIN_FPS` / `EDITOR_STACK_EDITABLE_WALLS` / `ONE_WALL_PER_EDGE` /
+  `PERF_PLAY_2_PIECES` / `PERF_PLAY_30_PIECES` ブロック。**EditorScript 17 PASS**。
+- **未解決**: 依頼者環境で「2 ピース Play で FPS 8」を当方環境で再現できず（30 ピースでも 40+ 維持）。
+  video2 のスロット重複バグ(壁 10〜20 枚同一スロット → 半透明 box の猛烈なオーバードロー)が
+  主因の可能性。要 再検証。
+- **未着手**: video1「床と壁のサイズが違う」。フットプリントはコード上どちらも 90×90 で一致。
+  厚み(壁 1 / 床 2)か配置オフセットの可能性。依頼者に意図確認中。
+
+### 今セッション追補3（コミット `c254484`）: 建築の根元判定（structural rooting）
 
 依頼: 編集可能ビルドピースが宙に浮くのを恒久禁止（Fortnite の rooted 不変条件）。設計 = [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)。
 

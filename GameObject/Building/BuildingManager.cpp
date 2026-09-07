@@ -70,6 +70,7 @@ void BuildingManager::RegisterPlacedPiece(
     }
 
     m_pieces.push_back(BuildingPieceRecord{ gameObject, component, placement });
+    InvalidateRootCache();
 }
 
 bool BuildingManager::DestroyLastPlacedPiece()
@@ -84,6 +85,7 @@ bool BuildingManager::DestroyLastPlacedPiece()
     }
 
     m_pieces.pop_back();
+    InvalidateRootCache();
 
     // 破壊によって地面まで接続できなくなった建築があれば、まとめて崩壊させる。
     CollapseUnsupportedPieces();
@@ -99,6 +101,7 @@ void BuildingManager::DestroyAllPlacedPieces()
     }
 
     m_pieces.clear();
+    InvalidateRootCache();
 }
 
 bool BuildingManager::RemovePiece(BuildingPieceComponent* component)
@@ -111,6 +114,7 @@ bool BuildingManager::RemovePiece(BuildingPieceComponent* component)
             m_pieces[i].gameObject->Destroy();
         }
         m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        InvalidateRootCache();
         return true;
     }
     return false;
@@ -843,6 +847,7 @@ bool BuildingManager::UpdatePiecePlacement(BuildingPieceComponent* component, co
     if (record->component) {
         record->component->SetPlacement(placement);
     }
+    InvalidateRootCache();
     return true;
 }
 
@@ -882,10 +887,10 @@ bool BuildingManager::IsRootAnchor(const BuildingPiecePlacement& placement) cons
     }
 }
 
-bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee)
+bool BuildingManager::SupportsWithRects(
+    const BuildingPiecePlacement& supporter, const std::vector<CollisionRect>& ra,
+    const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& rb)
 {
-    const std::vector<CollisionRect> ra = MakeActiveCollisionRects(supporter);
-    const std::vector<CollisionRect> rb = MakeActiveCollisionRects(supportee);
     if (ra.empty() || rb.empty()) {
         return false;
     }
@@ -893,23 +898,21 @@ bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, con
         return false;
     }
 
-    const auto spanMinY = [](const std::vector<CollisionRect>& v) {
+    const auto minY = [](const std::vector<CollisionRect>& v) {
         float m = 1.0e30f;
         for (const CollisionRect& r : v) { m = std::min(m, r.center.y - r.halfY); }
         return m;
     };
-    const auto spanMaxY = [](const std::vector<CollisionRect>& v) {
+    const auto maxY = [](const std::vector<CollisionRect>& v) {
         float m = -1.0e30f;
         for (const CollisionRect& r : v) { m = std::max(m, r.center.y + r.halfY); }
         return m;
     };
-
-    const float aMinY = spanMinY(ra);
-    const float aMaxY = spanMaxY(ra);
-    const float bMinY = spanMinY(rb);
-    const float bMaxY = spanMaxY(rb);
+    const float aMinY = minY(ra);
+    const float aMaxY = maxY(ra);
+    const float bMinY = minY(rb);
+    const float bMaxY = maxY(rb);
     const float bCenterY = (bMinY + bMaxY) * 0.5f;
-
     const float g = std::max(1.0f, supportee.gridSize);
 
     // supporter が supportee を「上からぶら下げているだけ」なら支えとみなさない。
@@ -926,37 +929,57 @@ bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, con
     return true;
 }
 
-std::vector<bool> BuildingManager::ComputeRootedFlags() const
+bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee)
 {
+    return SupportsWithRects(supporter, MakeActiveCollisionRects(supporter),
+        supportee, MakeActiveCollisionRects(supportee));
+}
+
+void BuildingManager::EnsureRootCache() const
+{
+    if (m_rootCacheValid) {
+        return;
+    }
     const std::size_t n = m_pieces.size();
-    std::vector<bool> rooted(n, false);
-    std::vector<std::size_t> queue;
-    queue.reserve(n);
+    m_rectsCache.clear();
+    m_rectsCache.reserve(n);
+    for (const BuildingPieceRecord& r : m_pieces) {
+        m_rectsCache.push_back(MakeActiveCollisionRects(r.placement));
+    }
 
     auto alive = [](const BuildingPieceRecord& r) {
         return r.gameObject && !r.gameObject->IsDestroyRequested();
     };
 
+    m_rootedCache.assign(n, false);
+    std::vector<std::size_t> queue;
+    queue.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (alive(m_pieces[i]) && IsRootAnchor(m_pieces[i].placement)) {
-            rooted[i] = true;
+            m_rootedCache[i] = true;
             queue.push_back(i);
         }
     }
-
     for (std::size_t qi = 0; qi < queue.size(); ++qi) {
         const std::size_t cur = queue[qi];
         for (std::size_t j = 0; j < n; ++j) {
-            if (rooted[j] || !alive(m_pieces[j])) {
+            if (m_rootedCache[j] || !alive(m_pieces[j])) {
                 continue;
             }
-            if (PieceSupports(m_pieces[cur].placement, m_pieces[j].placement)) {
-                rooted[j] = true;
+            if (SupportsWithRects(m_pieces[cur].placement, m_rectsCache[cur],
+                    m_pieces[j].placement, m_rectsCache[j])) {
+                m_rootedCache[j] = true;
                 queue.push_back(j);
             }
         }
     }
-    return rooted;
+    m_rootCacheValid = true;
+}
+
+std::vector<bool> BuildingManager::ComputeRootedFlags() const
+{
+    EnsureRootCache();
+    return m_rootedCache;
 }
 
 bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
@@ -969,12 +992,12 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
         return false;
     }
 
-    const std::vector<bool> rooted = ComputeRootedFlags();
+    EnsureRootCache();
     for (std::size_t i = 0; i < m_pieces.size(); ++i) {
-        if (!rooted[i]) {
+        if (i >= m_rootedCache.size() || !m_rootedCache[i]) {
             continue;
         }
-        if (PieceSupports(m_pieces[i].placement, placement)) {
+        if (SupportsWithRects(m_pieces[i].placement, m_rectsCache[i], placement, candidateBounds)) {
             return true;
         }
     }
@@ -987,11 +1010,12 @@ std::size_t BuildingManager::CollapseUnsupportedPieces()
         return 0;
     }
 
-    const std::vector<bool> rooted = ComputeRootedFlags();
+    EnsureRootCache();
+    const std::vector<bool> rooted = m_rootedCache;   // erase 前のインデックスで参照する
 
     std::size_t collapsedCount = 0;
     for (std::size_t i = m_pieces.size(); i-- > 0; ) {
-        if (rooted[i] || IsRootAnchor(m_pieces[i].placement)) {
+        if ((i < rooted.size() && rooted[i]) || IsRootAnchor(m_pieces[i].placement)) {
             continue;
         }
         // 保険: ステージ形状は絶対に崩壊させない。
@@ -1006,6 +1030,9 @@ std::size_t BuildingManager::CollapseUnsupportedPieces()
         ++collapsedCount;
     }
 
+    if (collapsedCount > 0) {
+        InvalidateRootCache();
+    }
     return collapsedCount;
 }
 
@@ -1020,6 +1047,7 @@ bool BuildingManager::DestroyPieceAtGrid(BuildingType type, const BuildingGridCo
             m_pieces[i].gameObject->Destroy();
         }
         m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        InvalidateRootCache();
         CollapseUnsupportedPieces();
         return true;
     }

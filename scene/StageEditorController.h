@@ -205,6 +205,10 @@ private:
     // 足場(グリッド Y=0)より下へピースが行かないよう placement を丸める。
     void ClampPlacementToPlatform(BuildingPiecePlacement& placement) const;
 
+    // p と同じスロット(壁: 同じグリッド辺+軸、床/階段: 同じセル)に既存ピースがあるか。
+    // 位置ベースで判定(gridCoord のずれに影響されない)。
+    bool SlotAlreadyOccupied(const BuildingPiecePlacement& p) const;
+
     // Floor / Stairs を、同じグリッドセルの別の Floor / Stairs と「同じ高さ」に
     // 重ねない(地面がチカチカする Z-fight の原因)。ぶつかる場合は 1 グリッド上へ
     // 逃がす。self は判定から除外(移動中の自分自身)。持ち上げたら true。
