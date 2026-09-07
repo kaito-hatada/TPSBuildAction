@@ -94,6 +94,26 @@ Inspector の Name/Collision/Layer・レイアウト永続化（仕様書 §2 / 
   `kPlayerInitialRotationDegrees` へ、`m_tpsCamera` の yaw/pitch を生成直後に控えた
   `m_initialTpsCameraYaw/Pitch` へ戻す処理を追加。`RestartStage`（Play/Stop/リトライ全経路）で効く。
   スクショで Stop 後に初期視点へ戻ることを確認。
+
+## 2026-09-07（続き）
+
+- **`StageLayout.txt` を足場だけの新ステージへ差し替え**（依頼）: Plain Floor 9×13＝117 枚、
+  全て `position.y = 0`（グリッド下面 = `kBuildingGroundY` = 0。この方式で確定）。範囲 X45-765 / Z45-1125。
+  旧レイアウト（73 ピース）はスクラッチにバックアップ。
+- **仕様確認用の編集壁4枚を撤去**（依頼）: `GameScene.cpp` 先頭 `constexpr bool kSpawnDesignedEditableWalls = false;`
+  を追加し `CreateDesignedEditableWalls()` の呼び出しを `if constexpr` で無効化。
+  Tutorial の編集チュートリアルに戻す時は true にする。関数本体は残置。
+  `EDITOR_DEBUG_CUT_WALL` は編集壁が無ければテスト用に 1 枚 spawn するよう変更。
+  `ASSERT_EDITABLE_WALLS_SOLID` は編集壁 0 枚でも PASS（vacuously true）に変更。
+  `EDIT_WALL_RESET` 自走テストは「Play で建てた編集壁 → Stop で保持 → Reset で消える」を検証する形に。
+  `DebugScript.txt` 後半の scale90 セクション（4枚の壁を開通させる導線）は壁が無くなったため
+  スクショが空の通路になるだけ（`Line 214/214 Finished` は維持、テスト失敗ではない）。
+- **F11 最大化中に Palette / Hierarchy / Inspector を残すよう変更**（依頼）: `ComputeLayout` の
+  最大化分岐を「左に大きな SceneView(または GameView)＋右に Palette/Hierarchy/Inspector」に。
+  GameView / Console / Debug Info は非表示。各 `DrawXxxPanel` 冒頭に `w<1||h<1` で描画スキップの
+  ガードを追加（隠すパネルの auto-fit 誤描画防止）。
+  **右3パネルの幅はスプリッターでドラッグ変更可**（`m_maxFracScene/Palette/Hierarchy/Inspector`、
+  `DrawSplitters` の最大化分岐）。自走 8 PASS、スクショ確認済み。
 - 検証: `EditorScript.txt` に `EDIT_WALL_RESET` ブロック追加（Play→穴→Stop で保持→Reset で解消）、
   補助コマンド `EDITOR_DEBUG_CUT_WALL` と `ASSERT_EDITABLE_WALLS_SOLID` / `ASSERT_EDITABLE_WALL_HOLE`。
   自走 8 PASS / 0 FAIL、`DebugScript` 214/214、3 構成ビルド成功。

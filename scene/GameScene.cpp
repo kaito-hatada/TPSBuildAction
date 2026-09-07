@@ -83,6 +83,10 @@ const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
 const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
 
 constexpr float kBuildingGroundY = 0.0f;
+
+// 仕様確認用の編集壁4枚(CreateDesignedEditableWalls)を生成するか。
+// 新ステージ制作中は false。Tutorial 仕様の編集チュートリアルに戻す時は true。
+constexpr bool kSpawnDesignedEditableWalls = false;
 constexpr int kBuildGridHalfLineCount = 4;
 constexpr int kBuildGridVerticalCellCount = 4;
 constexpr float kMinimumGridSize = 90.0f;
@@ -628,10 +632,11 @@ void GameScene::CreateStageObjects()
     // ここでは障害物を自動生成しない。保存済みレイアウトがあれば読み込む。
     LoadStageLayout();
 
-    // 仕様書指定の編集壁4枚(直線通路2枚+曲がり角2枚)。isEditable=trueのため
-    // StageLayout.txt(Plain Wall/Floor/Stairs専用)の保存/読込対象外であり、
-    // ここで直接組み立てる。
-    CreateDesignedEditableWalls();
+    // 仕様確認用の編集壁4枚(直線通路2枚+曲がり角2枚)は、新ステージ制作のため撤去。
+    // 必要になったら kSpawnDesignedEditableWalls を true に戻す。
+    if constexpr (kSpawnDesignedEditableWalls) {
+        CreateDesignedEditableWalls();
+    }
 }
 
 // -----------------------------

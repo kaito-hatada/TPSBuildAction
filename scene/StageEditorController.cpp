@@ -1582,18 +1582,34 @@ void StageEditorController::ComputeLayout()
     const float W = static_cast<float>(Application::GetWidth());
     const float H = static_cast<float>(Application::GetHeight());
 
-    // F3: 最大化中は 1 パネルだけツールバー下の全域に置き、他は 0 サイズ(スプリッター計算はスキップ)。
+    // F11 最大化中: 左を大きな SceneView(または GameView)、右に Palette / Hierarchy / Inspector を
+    // 細めに残す。GameView / Console / Debug Info は隠す(w=0 のパネルは Draw 側で描画スキップ)。
     if (m_maxPanel != MaxPanel::None) {
         const float top0 = kToolbarHeight;
-        const PanelRect full{ 0.0f, top0, W, std::max(120.0f, H - top0) };
-        const PanelRect zero{ 0.0f, top0, 0.0f, 0.0f };
-        m_layout.sceneView = (m_maxPanel == MaxPanel::SceneView) ? full : zero;
-        m_layout.gameView  = (m_maxPanel == MaxPanel::GameView) ? full : zero;
-        m_layout.palette = zero;
-        m_layout.hierarchy = zero;
-        m_layout.console = zero;
-        m_layout.inspector = zero;
-        m_layout.debugInfo = zero;
+        const float ch0 = std::max(120.0f, H - top0);
+        const PanelRect hidden{ 0.0f, top0, 0.0f, 0.0f };
+
+        m_maxFracScene = std::clamp(m_maxFracScene, 0.25f, 0.80f);
+        m_maxFracPalette = std::clamp(m_maxFracPalette, 0.06f, 0.30f);
+        m_maxFracHierarchy = std::clamp(m_maxFracHierarchy, 0.06f, 0.30f);
+        m_maxFracInspector = std::clamp(m_maxFracInspector, 0.08f, 0.40f);
+        const float mSum = m_maxFracScene + m_maxFracPalette + m_maxFracHierarchy + m_maxFracInspector;
+        const float mainW = std::floor(W * m_maxFracScene / mSum);
+        const float palW  = std::floor(W * m_maxFracPalette / mSum);
+        const float hierW = std::floor(W * m_maxFracHierarchy / mSum);
+        const float inspW = std::max(120.0f, W - mainW - palW - hierW);
+        const float xPal = mainW;
+        const float xHier = xPal + palW;
+        const float xInsp = xHier + hierW;
+        const PanelRect mainRect{ 0.0f, top0, mainW, ch0 };
+
+        m_layout.sceneView = (m_maxPanel == MaxPanel::SceneView) ? mainRect : hidden;
+        m_layout.gameView  = (m_maxPanel == MaxPanel::GameView)  ? mainRect : hidden;
+        m_layout.palette   = { xPal,  top0, palW,  ch0 };
+        m_layout.hierarchy = { xHier, top0, hierW, ch0 };
+        m_layout.inspector = { xInsp, top0, inspW, ch0 };
+        m_layout.console   = hidden;
+        m_layout.debugInfo = hidden;
         return;
     }
 
@@ -1653,12 +1669,6 @@ void StageEditorController::DrawBackdrop()
 
 void StageEditorController::DrawSplitters()
 {
-    // 最大化中は他パネルが 0 サイズに畳まれておりスプリッターの意味が無い。
-    // かつ 0 幅で InvisibleButton を呼ぶと ImGui が assert するため描画しない。
-    if (m_maxPanel != MaxPanel::None) {
-        return;
-    }
-
     const ImGuiIO& io = ImGui::GetIO();
     const float W = static_cast<float>(Application::GetWidth());
     const float H = static_cast<float>(Application::GetHeight());
@@ -1712,6 +1722,19 @@ void StageEditorController::DrawSplitters()
 
     const float t = kSplitterThickness;
 
+    // F11 最大化中: 右3パネル(Palette / Hierarchy / Inspector)の幅だけドラッグで変えられる。
+    // (SceneView / GameView の高さ分割・列の縦バーは畳まれた他パネルが無いので不要。)
+    if (m_maxPanel != MaxPanel::None) {
+        const PanelRect& mainR = (m_maxPanel == MaxPanel::GameView) ? m_layout.gameView : m_layout.sceneView;
+        splitter("##maxSplitMain", mainR.x + mainR.w - t * 0.5f, top, t, ch,
+                 false, &m_maxFracScene, W, &m_maxFracPalette);
+        splitter("##maxSplitPal", m_layout.palette.x + m_layout.palette.w - t * 0.5f, top, t, ch,
+                 false, &m_maxFracPalette, W, &m_maxFracHierarchy);
+        splitter("##maxSplitHier", m_layout.hierarchy.x + m_layout.hierarchy.w - t * 0.5f, top, t, ch,
+                 false, &m_maxFracHierarchy, W, &m_maxFracInspector);
+        return;
+    }
+
     // 縦バー: 列0|列1, 列1|列2, 列2|列3
     splitter("##splitCol0", m_layout.sceneView.x + m_layout.sceneView.w - t * 0.5f, top, t, ch,
              false, &m_colFrac0, W, &m_colFrac1);
@@ -1730,6 +1753,7 @@ void StageEditorController::DrawSplitters()
 void StageEditorController::DrawDebugInfoPanel()
 {
     const PanelRect& r = m_layout.debugInfo;
+    if (r.w < 1.0f || r.h < 1.0f) { return; }   // 最大化中など、隠すパネルは描かない
     ImGui::SetNextWindowPos(ImVec2(r.x, r.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(r.w, r.h), ImGuiCond_Always);
     ImGui::Begin("Debug Information###StageEditerDebugInfo", nullptr, kPanelFlags);
@@ -1943,6 +1967,7 @@ void StageEditorController::DrawToolbar()
 void StageEditorController::DrawSceneViewPanel()
 {
     const PanelRect& rect = m_layout.sceneView;
+    if (rect.w < 1.0f || rect.h < 1.0f) { return; }   // GameView 最大化中は SceneView を描かない
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     // NoScroll* : ホイールがウィンドウスクロールに消費されずカメラズームへ回るようにする。
@@ -2116,6 +2141,10 @@ void StageEditorController::DrawSceneViewPanel()
 void StageEditorController::DrawGameViewPanel()
 {
     const PanelRect& rect = m_layout.gameView;
+    if (rect.w < 1.0f || rect.h < 1.0f) {
+        m_gameViewFocused = false;   // 隠れている間はゲーム入力を GameView へ渡さない
+        return;
+    }
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("GameView###StageEditerGameView", nullptr, kPanelFlags);
@@ -2166,6 +2195,7 @@ void StageEditorController::DrawGameViewPanel()
 void StageEditorController::DrawHierarchyPanel()
 {
     const PanelRect& rect = m_layout.hierarchy;
+    if (rect.w < 1.0f || rect.h < 1.0f) { return; }
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Hierarchy###StageEditerHierarchy", nullptr, kPanelFlags);
@@ -2196,6 +2226,7 @@ void StageEditorController::DrawHierarchyPanel()
 void StageEditorController::DrawInspectorPanel()
 {
     const PanelRect& rect = m_layout.inspector;
+    if (rect.w < 1.0f || rect.h < 1.0f) { return; }
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
@@ -2273,6 +2304,7 @@ void StageEditorController::DrawInspectorPanel()
 void StageEditorController::DrawPalettePanel()
 {
     const PanelRect& rect = m_layout.palette;
+    if (rect.w < 1.0f || rect.h < 1.0f) { return; }
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Object / Asset Palette###StageEditerPalette", nullptr, kPanelFlags);
@@ -2292,6 +2324,7 @@ void StageEditorController::DrawPalettePanel()
 void StageEditorController::DrawConsolePanel()
 {
     const PanelRect& rect = m_layout.console;
+    if (rect.w < 1.0f || rect.h < 1.0f) { return; }   // 最大化中は Console を描かない
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Console / Debug###StageEditerConsole", nullptr, kPanelFlags);
@@ -3471,16 +3504,33 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_REDO") { Redo(); return ""; }
     if (command == "EDITOR_RESET") { ResetToBaseline(); return ""; }
     if (command == "EDITOR_DEBUG_CUT_WALL") {
-        // 検証用: 最初の編集壁(isEditable=true)の中央セルに穴を開ける。
-        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
-            if (!r.placement.isEditable || !r.component) continue;
-            BuildingPiecePlacement p = r.placement;
-            p.wallCells[4] = false;
-            p.floorCells[0] = false;
-            m_owner.m_buildingManager.UpdatePiecePlacement(r.component, p);
-            return "";
+        // 検証用: 編集壁が無ければ 1 枚生成し、中央セルに穴を開ける。
+        auto firstEditable = [&]() -> BuildingPieceComponent* {
+            for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+                if (r.placement.isEditable && r.component) return r.component;
+            }
+            return nullptr;
+        };
+        if (!firstEditable()) {
+            BuildingPiecePlacement p;
+            p.type = BuildingType::Wall;
+            p.isEditable = true;
+            p.isFixedGeometry = true;
+            p.size = Vector3(90.0f, 90.0f, 1.0f);
+            p.gridSize = 90.0f;
+            p.wallThickness = 1.0f;
+            p.yawQuarterTurns = 0;
+            p.gridCoord = BuildingGridCoord{ 3, 0, 3 };
+            p.position = Vector3(315.0f, 45.0f, 270.0f);
+            m_owner.SpawnEditablePiece(p);
         }
-        return "EDITOR_DEBUG_CUT_WALL: no editable wall";
+        BuildingPieceComponent* target = firstEditable();
+        if (!target) return "EDITOR_DEBUG_CUT_WALL: spawn failed";
+        BuildingPiecePlacement p = target->GetPlacement();
+        p.wallCells[4] = false;
+        p.floorCells[0] = false;
+        m_owner.m_buildingManager.UpdatePiecePlacement(target, p);
+        return "";
     }
     if (command == "EDITOR_FLOOR_SNAP") {
         if (!m_selected) return "EDITOR_FLOOR_SNAP: no selection";
@@ -3784,17 +3834,15 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE") {
         bool anyHole = false;
-        int editableCount = 0;
         for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
             if (!r.placement.isEditable || !r.component) {
                 continue;
             }
-            ++editableCount;
             for (bool cell : r.placement.wallCells) if (!cell) anyHole = true;
             for (bool cell : r.placement.floorCells) if (!cell) anyHole = true;
         }
         if (command == "ASSERT_EDITABLE_WALLS_SOLID") {
-            if (editableCount == 0) return "ASSERT_EDITABLE_WALLS_SOLID: no editable pieces";
+            // 編集壁が 0 枚でも「穴のある壁が無い」= PASS(vacuously true)。
             return anyHole ? "ASSERT_EDITABLE_WALLS_SOLID: a wall still has a hole" : "";
         }
         return anyHole ? "" : "ASSERT_EDITABLE_WALL_HOLE: no wall has a hole";

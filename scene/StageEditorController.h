@@ -309,6 +309,12 @@ private:
     float m_colFrac2 = 0.16f;        // Hierarchy/Console 列 (Inspector 列 = 残り)
     float m_splitSceneGame = 0.55f;  // SceneView : GameView
     float m_splitHierConsole = 0.5f; // Hierarchy : Console
+    // F11 最大化中の列幅比(SceneView / Palette / Hierarchy / Inspector)。スプリッターで可変。
+    // ComputeLayout で 4 つの合計で正規化するので絶対値は問わない。
+    float m_maxFracScene = 0.56f;
+    float m_maxFracPalette = 0.11f;
+    float m_maxFracHierarchy = 0.14f;
+    float m_maxFracInspector = 0.19f;
 
     BuildingPieceComponent* m_selected = nullptr;
     GizmoMode m_gizmoMode = GizmoMode::Translate;
