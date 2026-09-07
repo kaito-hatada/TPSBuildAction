@@ -870,31 +870,114 @@ const BuildingPieceRecord* BuildingManager::FindPieceAtGrid(BuildingType type, c
 // -----------------------------
 #pragma region 根本判定
 
-bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
+bool BuildingManager::IsRootAnchor(const BuildingPiecePlacement& placement) const
 {
-    if (placement.gridCoord.y <= 0) {
-        // グリッド層0(地面境界)は地面へ直接接続できるとみなす。
-        return true;
+    switch (m_rootMode) {
+    case RootMode::StageGeometryOnly:
+        // StageEditer: 編集不可(ステージ形状)ピースだけが地面。
+        return !placement.isEditable;
+    case RootMode::GroundPlaneAndFixed:
+    default:
+        return placement.gridCoord.y <= 0 || placement.isFixedGeometry;
+    }
+}
+
+bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee)
+{
+    const std::vector<CollisionRect> ra = MakeActiveCollisionRects(supporter);
+    const std::vector<CollisionRect> rb = MakeActiveCollisionRects(supportee);
+    if (ra.empty() || rb.empty()) {
+        return false;
+    }
+    if (!AnyBoundsAdjacent(ra, rb)) {
+        return false;
     }
 
+    const auto spanMinY = [](const std::vector<CollisionRect>& v) {
+        float m = 1.0e30f;
+        for (const CollisionRect& r : v) { m = std::min(m, r.center.y - r.halfY); }
+        return m;
+    };
+    const auto spanMaxY = [](const std::vector<CollisionRect>& v) {
+        float m = -1.0e30f;
+        for (const CollisionRect& r : v) { m = std::max(m, r.center.y + r.halfY); }
+        return m;
+    };
+
+    const float aMinY = spanMinY(ra);
+    const float aMaxY = spanMaxY(ra);
+    const float bMinY = spanMinY(rb);
+    const float bMaxY = spanMaxY(rb);
+    const float bCenterY = (bMinY + bMaxY) * 0.5f;
+
+    const float g = std::max(1.0f, supportee.gridSize);
+
+    // supporter が supportee を「上からぶら下げているだけ」なら支えとみなさない。
+    if (aMinY > bCenterY + g * 0.4f) {
+        return false;
+    }
+    // 床/階段は壁を「上辺」から支えない(壁の底辺の高さにある時だけ支える)。
+    if (supportee.type == BuildingType::Wall
+        && (supporter.type == BuildingType::Floor || supporter.type == BuildingType::Stairs)) {
+        if (aMaxY > bMinY + g * 0.3f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<bool> BuildingManager::ComputeRootedFlags() const
+{
+    const std::size_t n = m_pieces.size();
+    std::vector<bool> rooted(n, false);
+    std::vector<std::size_t> queue;
+    queue.reserve(n);
+
+    auto alive = [](const BuildingPieceRecord& r) {
+        return r.gameObject && !r.gameObject->IsDestroyRequested();
+    };
+
+    for (std::size_t i = 0; i < n; ++i) {
+        if (alive(m_pieces[i]) && IsRootAnchor(m_pieces[i].placement)) {
+            rooted[i] = true;
+            queue.push_back(i);
+        }
+    }
+
+    for (std::size_t qi = 0; qi < queue.size(); ++qi) {
+        const std::size_t cur = queue[qi];
+        for (std::size_t j = 0; j < n; ++j) {
+            if (rooted[j] || !alive(m_pieces[j])) {
+                continue;
+            }
+            if (PieceSupports(m_pieces[cur].placement, m_pieces[j].placement)) {
+                rooted[j] = true;
+                queue.push_back(j);
+            }
+        }
+    }
+    return rooted;
+}
+
+bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
+{
+    if (IsRootAnchor(placement)) {
+        return true;
+    }
     const std::vector<CollisionRect> candidateBounds = MakeActiveCollisionRects(placement);
     if (candidateBounds.empty()) {
         return false;
     }
 
-    for (const BuildingPieceRecord& record : m_pieces) {
-        if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
+    const std::vector<bool> rooted = ComputeRootedFlags();
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        if (!rooted[i]) {
             continue;
         }
-
-        // 既存ピースは(isFixedGeometryな固定ジオメトリを含めて)全て「地面まで
-        // 接続済み」という不変条件を前提にしているため、隣接していれば接続可能。
-        const std::vector<CollisionRect> existingBounds = MakeActiveCollisionRects(record.placement);
-        if (AnyBoundsAdjacent(candidateBounds, existingBounds)) {
+        if (PieceSupports(m_pieces[i].placement, placement)) {
             return true;
         }
     }
-
     return false;
 }
 
@@ -904,39 +987,15 @@ std::size_t BuildingManager::CollapseUnsupportedPieces()
         return 0;
     }
 
-    std::vector<std::vector<CollisionRect>> bounds;
-    bounds.reserve(m_pieces.size());
-    for (const BuildingPieceRecord& record : m_pieces) {
-        bounds.push_back(MakeActiveCollisionRects(record.placement));
-    }
-
-    // isFixedGeometry(CreateStageのステージ用ピース)は常に「地面扱い」として
-    // 崩壊対象から除外し、他のピースの接続先としてだけ使う。
-    std::vector<bool> reachable(m_pieces.size(), false);
-    std::vector<std::size_t> queue;
-    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
-        if (m_pieces[i].placement.gridCoord.y <= 0 || m_pieces[i].placement.isFixedGeometry) {
-            reachable[i] = true;
-            queue.push_back(i);
-        }
-    }
-
-    for (std::size_t queueIndex = 0; queueIndex < queue.size(); ++queueIndex) {
-        const std::size_t current = queue[queueIndex];
-        for (std::size_t j = 0; j < m_pieces.size(); ++j) {
-            if (reachable[j]) {
-                continue;
-            }
-            if (AnyBoundsAdjacent(bounds[current], bounds[j])) {
-                reachable[j] = true;
-                queue.push_back(j);
-            }
-        }
-    }
+    const std::vector<bool> rooted = ComputeRootedFlags();
 
     std::size_t collapsedCount = 0;
     for (std::size_t i = m_pieces.size(); i-- > 0; ) {
-        if (reachable[i] || m_pieces[i].placement.isFixedGeometry) {
+        if (rooted[i] || IsRootAnchor(m_pieces[i].placement)) {
+            continue;
+        }
+        // 保険: ステージ形状は絶対に崩壊させない。
+        if (!m_pieces[i].placement.isEditable && m_pieces[i].placement.isFixedGeometry) {
             continue;
         }
 

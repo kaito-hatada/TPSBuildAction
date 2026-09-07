@@ -224,7 +224,55 @@ void StageEditorController::Draw(uint64_t deltatime)
     DrawSplitters();         // 最前面: 分割バー(ドラッグで比率変更)
     DrawApplyModal();
 
+    MaybeRunRootCollapse();   // 編集操作が確定したら未接地の建築を崩壊させる
+
     (void)deltatime;
+}
+
+// 編集可能ピースの追加 / 移動 / 削除で m_rootCheckDirty が立つ。ドラッグ確定後に
+// 一度だけ、ステージ形状に接続していない編集可能ピースを撤去する。
+void StageEditorController::MaybeRunRootCollapse()
+{
+    if (!m_rootCheckDirty) {
+        return;
+    }
+    // ドラッグ中は確定を待つ(掴んだピースが手の中で消えるのを防ぐ)。
+    if (m_gizmoDrag.active || m_bodyDragging || ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        return;
+    }
+    m_rootCheckDirty = false;
+
+    const std::size_t collapsed = m_owner.m_buildingManager.CollapseUnsupportedPieces();
+    if (collapsed > 0) {
+        PruneDeadPieceTracking();
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] 未接地の建築 ") + std::to_string(collapsed) + U8(u8" 個を撤去しました(Ctrl+Z で復元)。"));
+    }
+}
+
+void StageEditorController::PruneDeadPieceTracking()
+{
+    std::unordered_set<const BuildingPieceComponent*> live;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component) {
+            live.insert(r.component);
+        }
+    }
+    for (auto it = m_pieceIds.begin(); it != m_pieceIds.end(); ) {
+        if (live.find(it->first) == live.end()) {
+            m_pieceMarkers.erase(it->second);
+            m_changeMeta.erase(it->second);
+            it = m_pieceIds.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
+    if (m_selected && live.find(m_selected) == live.end()) {
+        m_selected = nullptr;
+        m_bodyDragging = false;
+        m_gizmoDrag.active = false;
+    }
 }
 
 // =============================================================
@@ -757,6 +805,11 @@ void StageEditorController::ApplyPlacement(
 
     m_owner.m_buildingManager.UpdatePiecePlacement(piece, placement);
     MarkChanged(piece, source, reason);
+
+    // 編集可能ピースを動かしたら、ドラッグ確定後に未接地チェックを走らせる。
+    if (placement.isEditable) {
+        m_rootCheckDirty = true;
+    }
 }
 
 void StageEditorController::ClampPlacementToPlatform(BuildingPiecePlacement& placement) const
@@ -873,7 +926,6 @@ void StageEditorController::NudgeSelectedGrid(int dx, int dz)
 // =============================================================
 void StageEditorController::PaletteAdd(BuildingType type, bool editable)
 {
-    PushUndo();
     BuildingPiecePlacement p;
     p.type = type;
     p.isEditable = editable;
@@ -924,10 +976,22 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     // 既存の床/階段(足場タイル含む)と同じ高さに重ならないよう、必要なら 1 段上へ。
     const bool stacked = ResolveFloorStack(p, nullptr);
 
+    // 編集可能ピースは、ステージ形状 or 既存の rooted 建築へ接続していなければ置けない
+    //(空中への単独建築を禁止。Fortnite の root 判定と同じ)。Plain ピースは対象外。
+    if (editable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] 接地していないため配置できません(足場か既存の建築に接続する位置へ)。"));
+        return;
+    }
+
+    PushUndo();
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p, editable);
     if (!created) {
         AddLog("[StageEditer] Add failed.");
         return;
+    }
+    if (editable) {
+        m_rootCheckDirty = true;   // 追加で他ピースが接地する場合もあるため一応
     }
     if (stacked) {
         AddLog(StageIssue::Level::Warning,
@@ -958,6 +1022,7 @@ void StageEditorController::DeleteSelected()
 
     m_owner.RemoveStagePiece(m_selected);
     m_selected = nullptr;
+    m_rootCheckDirty = true;   // 支えを消したら未接地ピースを崩壊させる
     AddLog(std::string("[StageEditer] Deleted ") + TypeName(last.type) + ".");
 }
 
@@ -966,14 +1031,20 @@ void StageEditorController::DuplicateSelected()
     if (!m_selected) {
         return;
     }
-    PushUndo();
     BuildingPiecePlacement p = m_selected->GetPlacement();
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.position.x += g;
     p.position.z += g;
     ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
-    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (p.isEditable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] 複製先が接地していないため複製できません。"));
+        return;
+    }
+
+    PushUndo();
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p, p.isEditable);
     if (!created) {
         return;
     }
@@ -999,14 +1070,20 @@ void StageEditorController::PasteClipboard()
     if (!m_hasClipboard) {
         return;
     }
-    PushUndo();
     BuildingPiecePlacement p = m_clipboard;
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.position.x += g;
     p.position.z += g;
     ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
-    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    if (p.isEditable && !m_owner.m_buildingManager.IsGroundOrSupportReachable(p)) {
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] 貼り付け先が接地していないため貼り付けできません。"));
+        return;
+    }
+
+    PushUndo();
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p, p.isEditable);
     if (!created) {
         return;
     }
@@ -2466,6 +2543,7 @@ void StageEditorController::DrawInspectorPanel()
         ResolveFloorStack(p, m_selected);   // 同じ高さの床/足場に重ねない
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "");
+        if (p.isEditable) { m_rootCheckDirty = true; }
     }
     if (ImGui::IsItemActivated()) { PushUndo(); }
 
@@ -2497,6 +2575,7 @@ void StageEditorController::DrawInspectorPanel()
         ResolveFloorStack(p, m_selected);
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "Snap To Grid");
+        if (p.isEditable) { m_rootCheckDirty = true; }
     }
     ImGui::SameLine();
     if (ImGui::Button("Delete")) { DeleteSelected(); }
@@ -2982,7 +3061,9 @@ void StageEditorController::Undo()
     m_redoStack.push_back(CaptureSnapshot());
     const EditorSnapshot s = m_undoStack.back();
     m_undoStack.pop_back();
-    RestoreSnapshot(s);
+    // 編集モード中は編集可能ピースも復元する(根元崩壊で消えたピースを Ctrl+Z で戻せるように)。
+    // Play 中は従来どおり編集可能ピース(F の穴/建てた壁)には触れない。
+    RestoreSnapshot(s, /*includeEditablePieces=*/!m_playing);
     AddLog("[StageEditer] Undo.");
 }
 
@@ -2994,7 +3075,7 @@ void StageEditorController::Redo()
     m_undoStack.push_back(CaptureSnapshot());
     const EditorSnapshot s = m_redoStack.back();
     m_redoStack.pop_back();
-    RestoreSnapshot(s);
+    RestoreSnapshot(s, /*includeEditablePieces=*/!m_playing);
     AddLog("[StageEditer] Redo.");
 }
 
@@ -3393,6 +3474,25 @@ std::vector<StageEditorController::StageIssue> StageEditorController::RunStageCh
         }
     }
 
+    // 根元判定: ステージ形状に接続していない編集可能ピース(= 空中に浮いた建築)。
+    {
+        const std::vector<bool> rooted = m_owner.m_buildingManager.ComputeRootedFlags();
+        const auto& pieces = m_owner.m_buildingManager.GetPieces();
+        for (std::size_t i = 0; i < pieces.size() && i < rooted.size(); ++i) {
+            if (!pieces[i].component || !pieces[i].placement.isEditable || rooted[i]) {
+                continue;
+            }
+            const int id = PieceId(pieces[i].component);
+            StageIssue is;
+            is.level = StageIssue::Level::Warning;
+            is.code = "UNROOTED_PIECE";
+            is.message = ScriptPieceName(id) + " is not connected to the stage (floating build)";
+            is.pieceId = id;
+            is.focus = pieces[i].placement.position;
+            issues.push_back(is);
+        }
+    }
+
     auto isMarkerId = [&](int id) {
         const auto it = m_pieceMarkers.find(id);
         return it != m_pieceMarkers.end() && it->second != MarkerKind::None;
@@ -3596,6 +3696,20 @@ BuildingPieceComponent* StageEditorController::ScriptResolvePiece(const std::str
         }
         return nullptr;
     }
+    if (token.rfind("edit:", 0) == 0) {
+        // Nth 編集可能ピース(0 始まり、-1 = 末尾)。ScriptBuildPieceList は editable を
+        // 除外するため専用に走査する。
+        std::vector<BuildingPieceComponent*> editables;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && r.placement.isEditable) {
+                editables.push_back(r.component);
+            }
+        }
+        int ei = std::atoi(token.c_str() + 5);
+        if (ei < 0) ei += static_cast<int>(editables.size());
+        if (ei >= 0 && ei < static_cast<int>(editables.size())) return editables[ei];
+        return nullptr;
+    }
     int idx = std::atoi(token.c_str());
     if (idx < 0) {
         idx += static_cast<int>(list.size());   // -1 = 末尾
@@ -3675,6 +3789,29 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_REVERT_RUNTIME") {
         RevertRuntimeEdit();
         return "";
+    }
+    if (command == "EDITOR_CAM_TARGET") {
+        // オービットカメラの注視点を移動する(EDITOR_PALETTE_ADD の配置位置に使う)。
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(args >> x >> y >> z)) return "EDITOR_CAM_TARGET: bad args";
+        m_camera.target = Vector3(x, y, z);
+        return "";
+    }
+    if (command == "ASSERT_PIECE_ROOTED") {
+        std::string tok; args >> tok;
+        int want = 1; args >> want;
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "ASSERT_PIECE_ROOTED: no piece " + tok;
+        const std::vector<bool> flags = m_owner.m_buildingManager.ComputeRootedFlags();
+        const auto& pieces = m_owner.m_buildingManager.GetPieces();
+        for (std::size_t i = 0; i < pieces.size(); ++i) {
+            if (pieces[i].component == c) {
+                const bool rooted = (i < flags.size()) && flags[i];
+                if (rooted == (want != 0)) return "";
+                return "ASSERT_PIECE_ROOTED: got " + std::to_string(rooted ? 1 : 0);
+            }
+        }
+        return "ASSERT_PIECE_ROOTED: piece not in manager";
     }
     if (command == "EDITOR_SELECT") {
         std::string tok; args >> tok;

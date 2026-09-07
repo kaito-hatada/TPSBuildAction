@@ -227,6 +227,12 @@ void GameScene::OnInit()
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
 
+    // 根元判定のルート定義。StageEditer は有限の足場(編集不可ピース)だけを地面扱いにし、
+    // 編集可能ピースが宙に浮かないようにする。通常プレイは従来どおり(グリッド層0 / isFixedGeometry)。
+    m_buildingManager.SetRootMode(m_isStageEditorEditor
+        ? BuildingManager::RootMode::StageGeometryOnly
+        : BuildingManager::RootMode::GroundPlaneAndFixed);
+
 #if GAME_ENABLE_DEBUG_UI
     ApplyDebugStageOverrideIfPresent();
 #endif

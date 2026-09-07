@@ -18,7 +18,23 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション追補2（未コミット）: 床/足場の Z-fighting 対策
+### 今セッション追補3（未コミット）: 建築の根元判定（structural rooting）
+
+依頼: 編集可能ビルドピースが宙に浮くのを恒久禁止（Fortnite の rooted 不変条件）。設計 = [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)。
+
+- `BuildingManager` に `RootMode` / `IsRootAnchor` / `PieceSupports`（有向支持判定）/ `ComputeRootedFlags`
+  （ルートからのフラッドフィル）を追加。`IsGroundOrSupportReachable` / `CollapseUnsupportedPieces` を
+  これに載せ替え、`isFixedGeometry` 依存を撤去。
+- `GameScene::OnInit`: StageEditer は `StageGeometryOnly`（編集不可ピースだけが地面）、
+  通常プレイは `GroundPlaneAndFixed`（従来どおり `gridCoord.y<=0` / `isFixedGeometry`）。
+- StageEditer: 未接地の編集可能ピースは `PaletteAdd` / `Duplicate` / `Paste` で**配置拒否**、
+  移動・削除後に `MaybeRunRootCollapse()`（ドラッグ確定後に一度だけ崩壊）。Undo/Redo は編集モード中
+  `includeEditablePieces=true` にして崩壊を Ctrl+Z で復元可能に。
+- F11 Stage Check に `UNROOTED_PIECE`。
+- 検証: **EditorScript 14 PASS**（`ROOT_NO_FLOATING` / `ROOT_COLLAPSE_ON_DELETE` 追加）、
+  **DebugScript 214/214**、Debug/Develop/Release ビルド成功。
+
+### 今セッション追補2（コミット `131b438`）: 床/足場の Z-fighting 対策
 
 依頼者の実機確認フィードバック。「床建築と足場が同じ高さに重なると地面がチカチカする」＝ Z-fighting。
 
@@ -143,7 +159,9 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 3. 主な変更ファイル（今セッション）
 
-- `scene/GameScene.{h,cpp}` — `SetEditorPlayOverrides` / `m_hasEditorSpawnOverride` /
+- `GameObject/Building/BuildingManager.{h,cpp}` — `RootMode` / `IsRootAnchor` / `PieceSupports` /
+  `ComputeRootedFlags` 追加、`IsGroundOrSupportReachable` / `CollapseUnsupportedPieces` 全面差し替え
+- `scene/GameScene.{h,cpp}` — `m_buildingManager.SetRootMode(...)` / `SetEditorPlayOverrides` / `m_hasEditorSpawnOverride` /
   `ResetPlayerPosition` のスポーン上書き / `CreateStagePiece` に editable 引数 /
   `DrawPlayerParametersEditor` 切り出し（ガード外）
 - `scene/StageEditorController.{h,cpp}` — `PushMarkerOverridesToGame` / `PaletteAdd` editable +
@@ -169,8 +187,9 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 ## 4. 実施済みのビルド・テスト・検証
 
 - **Debug / Develop / Release x64 ビルド成功**（既知 `LNK4075` warning のみ）。
-- **`EditorScript.txt` 自走検証**: `TOTAL 12 PASS / 0 FAIL`（F13/F4/F8/F9/F3/F10/F11 + `EDIT_WALL_RESET`
-  + `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` / `FLOOR_NO_COPLANAR`）。
+- **`EditorScript.txt` 自走検証**: `TOTAL 14 PASS / 0 FAIL`（F13/F4/F8/F9/F3/F10/F11 + `EDIT_WALL_RESET`
+  + `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `ROOT_NO_FLOATING` / `ROOT_COLLAPSE_ON_DELETE` /
+  `PLAYER_INSPECT` / `FLOOR_NO_COPLANAR`）。
   → `debug_output/stage_editor_selftest.txt`。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**。
 - **`DebugScript.txt` 回帰**: `Line 214/214 Status Finished`（`TPS_ENABLE_DEBUG_SCRIPT=1`）。
 - スクショ確認: `debug_output/player_inspector.png`（Hierarchy 先頭に Player/PlayerSpawn/Goal 行・Player
@@ -189,14 +208,11 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 2. Play 中に playerObject を選択 → Inspector … **完了**。
 3. 編集可能 Wall / Floor を Palette へ … **完了**。
 
-### 進行中: 建築の根元判定（最優先・詳細設計済み）
-- 依頼: **編集可能ビルドピースが地面にも既存構造にも接続せず宙に浮く**のを恒久禁止（Fortnite の
-  structural rooting）。ステージ形状ピース（`!isEditable`）は対象外＝常にルート。
-- 仕様分析 + 詳細設計 = [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)。
-- 現状のギャップ: ①ルート定義が `gridCoord.y<=0`（無限地面前提）②`isFixedGeometry` を seed に含む
-  （エディタ設置 editable が崩壊対象外）③StageEditer が根元判定を完全バイパス ④`AnyBoundsAdjacent` が
-  無方向 → 壁と床が相互に支え合い両方浮く。
-- 実装は F1〜F5 のフェーズ制（doc §5）。**依頼者の §7 回答待ち**（違反時=自動崩壊+Undo で進める想定）。
+### 建築の根元判定（structural rooting）… F1〜F4 実装済み（追補3）
+- 依頼者の §7 4点 OK 済み（自動崩壊+Undo / isFixedGeometry は触らず isEditable で判別 /
+  床の水平片持ち許可 / 通常プレイも対応可）。設計 = [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)。
+- 残: F5 追加テスト拡充は最小限で実施済み。通常プレイの「有限足場」化は当面 `GroundPlaneAndFixed`
+  据え置き（DebugScript 資産が無限地面前提のため）。将来ステージ毎フラグにするなら別途。
 
 ### 残タスク・既知の制限
 - **マーカー種別 / 編集可能ピースの StageLayout 永続化が未実装**。`StageLayout.txt` は

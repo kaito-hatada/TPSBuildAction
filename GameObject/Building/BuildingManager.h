@@ -145,6 +145,28 @@ public:
 // -----------------------------
 #pragma region 根本判定
 
+    // ルート(地面)の定義。ステージによって切り替える。
+    enum class RootMode
+    {
+        // 通常プレイ既定: グリッド層0以下、または isFixedGeometry を地面扱い。
+        GroundPlaneAndFixed,
+        // StageEditer: 編集不可ピース(ステージ形状)だけを地面扱い。
+        // 編集可能ピース(isEditable)は必ず根元判定の対象。
+        StageGeometryOnly,
+    };
+    void SetRootMode(RootMode mode) { m_rootMode = mode; }
+    RootMode GetRootMode() const { return m_rootMode; }
+
+    // placement がルート(地面)そのものか。
+    bool IsRootAnchor(const BuildingPiecePlacement& placement) const;
+
+    // rooted な supporter が supportee を「有効な接続方向」で支えているか(有向)。
+    // 幾何隣接 + 「上からぶら下げているだけ」を除外 + 「床は壁を上辺から支えない」。
+    static bool PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee);
+
+    // m_pieces 各要素が地面まで接続できているか(ルートからのフラッドフィル)。
+    std::vector<bool> ComputeRootedFlags() const;
+
     // まだ配置していない候補が、地面またはすでに配置済みの建築(=不変条件として
     // 全て地面まで接続済み)へ隣接しているかを判定する。
     bool IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const;
@@ -209,6 +231,7 @@ private:
 
     std::vector<BuildingPieceRecord> m_pieces;
     unsigned int m_nextObjectNumber = 1;
+    RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
 
 #pragma endregion
 };

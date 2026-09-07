@@ -278,6 +278,14 @@ private:
     void ApplyStageCheckFix(int issueIndex);
     void SelectAndFocusIssue(int issueIndex);
 
+    // ---- 根元判定(structural rooting) ----
+    // 編集可能ピースの移動 / 追加 / 削除で立てる。ドラッグ確定後に一度だけ
+    // MaybeRunRootCollapse() が未接地ピースを撤去する。
+    bool m_rootCheckDirty = false;
+    void MaybeRunRootCollapse();
+    // 崩壊で m_pieces から消えたコンポーネントを m_pieceIds / m_pieceMarkers / m_selected から掃除。
+    void PruneDeadPieceTracking();
+
     // ---- Palette: マーカー ----
     void PaletteAddMarker(MarkerKind kind);
     static const char* MarkerName(MarkerKind kind);
