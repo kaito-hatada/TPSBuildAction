@@ -1786,7 +1786,11 @@ void GameScene::ResetPlayerPosition()
         return;
     }
 
-    m_playerObject->GetTransform().SetPosition(kPlayerInitialPosition);
+    // StageEditer の Play では、エディタで置いた PlayerSpawn マーカー位置へ出す。
+    // マーカーが無ければ従来のハードコード値へフォールバックする。
+    const Vector3 spawnPosition =
+        m_hasEditorSpawnOverride ? m_editorSpawnOverride : kPlayerInitialPosition;
+    m_playerObject->GetTransform().SetPosition(spawnPosition);
     // 位置だけでなく向きも初期化する。Stop / Clear・GameOver リトライで、
     // プレイ終了時のプレイヤー / カメラの向きが残らないようにする。
     m_playerObject->GetTransform().SetRotation(Vector3(
@@ -2733,10 +2737,10 @@ bool GameScene::SaveStageLayout() const
 //  placement からステージ形状ピースを1つ生成する。gridCoord / gridSize / wallThickness は
 //  position・size から導出する(LoadStageLayout の生成手順と共通化した本体)。
 // -----------------------------
-BuildingPieceComponent* GameScene::CreateStagePiece(const BuildingPiecePlacement& placementIn)
+BuildingPieceComponent* GameScene::CreateStagePiece(const BuildingPiecePlacement& placementIn, bool editable)
 {
     BuildingPiecePlacement placement = placementIn;
-    placement.isEditable = false;
+    placement.isEditable = editable;
     placement.isFixedGeometry = true;
     placement.type = static_cast<BuildingType>(std::clamp(static_cast<int>(placement.type), 0, 2));
 
@@ -2786,6 +2790,10 @@ BuildingPieceComponent* GameScene::CreateStagePiece(const BuildingPiecePlacement
     }
     else if (placement.type == BuildingType::Stairs) {
         pieceColor = kPlainStairsColor;
+    }
+    // 編集可能ピースは、編集不可の Plain ピースと見分けが付くよう建築色にする。
+    if (editable) {
+        pieceColor = kWallPlacedColor;
     }
 
     pieceComponent->SetPreview(false);
@@ -4423,6 +4431,34 @@ void GameScene::EnterEditorPlay()
     RestartStage();
 }
 
+void GameScene::SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
+                                       bool hasGoal, const Vector3& goalPos)
+{
+    m_hasEditorSpawnOverride = hasSpawn;
+    m_editorSpawnOverride = spawnPos;
+
+    if (hasGoal) {
+        m_goalPosition = goalPos;
+        // マーカー(半セル幅)に「乗れば」クリアになるよう到達半径を少し広げる。
+        m_goalReachRadius = std::max(m_defaultGoalReachRadius, m_buildGridSpacing * 0.25f);
+    }
+    else {
+        m_goalPosition = m_defaultGoalPosition;
+        m_goalReachRadius = m_defaultGoalReachRadius;
+    }
+
+    // 目印 GameObject もマーカー位置へ合わせておく(GameView の見た目用)。
+    if (m_goalMarkerObject) {
+        m_goalMarkerObject->GetTransform().SetPosition(
+            Vector3(m_goalPosition.x, kStageMarkerHeight * 0.5f, m_goalPosition.z));
+    }
+    if (m_startMarkerObject) {
+        const Vector3 s = hasSpawn ? spawnPos : kPlayerInitialPosition;
+        m_startMarkerObject->GetTransform().SetPosition(
+            Vector3(s.x, kStageMarkerHeight * 0.5f, s.z));
+    }
+}
+
 void GameScene::ExitEditorPlay()
 {
     RestartStage();
@@ -5004,10 +5040,20 @@ void GameScene::DrawDebugWindow()
 void GameScene::DrawPlayerInformationWindow()
 {
     ImGui::Begin("Player Information");
+    DrawPlayerParametersEditor();
+    ImGui::End();
+}
+#endif // GAME_ENABLE_DEBUG_UI (Player Information ウィンドウは Debug/Develop 限定)
 
+// -----------------------------
+//  プレイヤーのデバッグ調整 UI 本体。Begin/End は呼び出し側で行う。
+//  Player Information ウィンドウ(Debug 限定)と StageEditer の Inspector
+//  (全構成でコンパイル)で共用するため、この関数はガード外に置く。
+// -----------------------------
+void GameScene::DrawPlayerParametersEditor()
+{
     if (!m_playerObject) {
         ImGui::Text("Player: None");
-        ImGui::End();
         return;
     }
 
@@ -5128,9 +5174,9 @@ void GameScene::DrawPlayerInformationWindow()
             ApplyDebugSettings();
         }
     }
-
-    ImGui::End();
 }
+
+#if GAME_ENABLE_DEBUG_UI
 
 // -----------------------------
 //  建築システム用DebugUIを描画する。

@@ -193,6 +193,9 @@ private:
 
     void PickPieceAt(float localX, float localY, float imageW, float imageH,
         const Matrix4x4& view, const Matrix4x4& projection);
+    // レイ(origin + t*dir, t>=0)と軸並行ボックスの交差。交差時 tHit に最初のヒット距離。
+    static bool RayIntersectsAabb(const Vector3& origin, const Vector3& dir,
+        const Vector3& boxMin, const Vector3& boxMax, float& tHit);
     bool RayToGroundPlane(float localX, float localY, float imageW, float imageH,
         const Matrix4x4& view, const Matrix4x4& projection, float planeY, Vector3& outHit) const;
     bool RayToPlane(float localX, float localY, float imageW, float imageH,
@@ -212,7 +215,8 @@ private:
     int TrySnapToFloor(BuildingPiecePlacement& placement, const BuildingPieceComponent* self, std::string& reason) const;
 
     // 追加 / 削除 / 複製。
-    void PaletteAdd(BuildingType type);
+    // editable=true で「Play 中に F 編集できる」壁/床(isEditable=true)を置く。
+    void PaletteAdd(BuildingType type, bool editable = false);
     void DeleteSelected();
     void DuplicateSelected();
     void CopySelected();
@@ -268,6 +272,9 @@ private:
     // ---- Palette: マーカー ----
     void PaletteAddMarker(MarkerKind kind);
     static const char* MarkerName(MarkerKind kind);
+    // Play 開始時に、置いてある PlayerSpawn / Goal マーカーの world 位置を
+    // GameScene へ渡してスポーン/ゴールを上書きさせる(無ければ上書きしない)。
+    void PushMarkerOverridesToGame() const;
 
     // ---- スクリプト補助 ----
     void ScriptBuildPieceList(std::vector<BuildingPieceComponent*>& out) const; // 非 editable を順に
@@ -317,6 +324,9 @@ private:
     float m_maxFracInspector = 0.19f;
 
     BuildingPieceComponent* m_selected = nullptr;
+    // Play 中に SceneView でプレイヤー本体をクリックで選択した状態。
+    // Inspector にプレイヤーパラメータ(GameScene::DrawPlayerParametersEditor)を出す。
+    bool m_playerSelected = false;
     GizmoMode m_gizmoMode = GizmoMode::Translate;
     GizmoDrag m_gizmoDrag;
     int m_gizmoHoverHandle = -1;      // ホバー中のハンドル(描画ハイライト用)

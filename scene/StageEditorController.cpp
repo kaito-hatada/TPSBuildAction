@@ -793,12 +793,12 @@ void StageEditorController::NudgeSelectedGrid(int dx, int dz)
 // =============================================================
 //  追加 / 削除 / 複製
 // =============================================================
-void StageEditorController::PaletteAdd(BuildingType type)
+void StageEditorController::PaletteAdd(BuildingType type, bool editable)
 {
     PushUndo();
     BuildingPiecePlacement p;
     p.type = type;
-    p.isEditable = false;
+    p.isEditable = editable;
     p.isFixedGeometry = true;
     p.yawQuarterTurns = 0;
 
@@ -841,7 +841,7 @@ void StageEditorController::PaletteAdd(BuildingType type)
     }
     p.position = pos;
 
-    BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
+    BuildingPieceComponent* created = m_owner.CreateStagePiece(p, editable);
     if (!created) {
         AddLog("[StageEditer] Add failed.");
         return;
@@ -850,7 +850,7 @@ void StageEditorController::PaletteAdd(BuildingType type)
     m_pieceIds[created] = id;
     m_changeMeta[id] = { "Object Palette", "" };
     m_selected = created;
-    AddLog(std::string("[StageEditer] Added ") + TypeName(type) + ".");
+    AddLog(std::string("[StageEditer] Added ") + (editable ? "editable " : "") + TypeName(type) + ".");
 }
 
 void StageEditorController::DeleteSelected()
@@ -1521,11 +1521,66 @@ void StageEditorController::PickPieceAt(
         return;
     }
     dir /= len;
+
+    // Play 中はプレイヤー本体(AABB)も選択対象にする。
+    bool playerHit = false;
+    float playerT = 3.0e38f;
+    if (m_playing && m_owner.m_playerObject) {
+        const Vector3 pp = m_owner.m_playerObject->GetTransform().GetPosition();
+        const float r = std::max(4.0f, m_owner.m_playerCollisionRadius);
+        const float h = std::max(4.0f, m_owner.m_playerCollisionHeight);
+        playerHit = RayIntersectsAabb(nearP, dir,
+            Vector3(pp.x - r, pp.y, pp.z - r), Vector3(pp.x + r, pp.y + h, pp.z + r), playerT);
+    }
+
     BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, len + 1.0f);
+
+    // プレイヤーとピースの両方に当たった時は、レイ原点から近い方を優先する
+    // (ピース側は中心までの距離で近似)。
+    bool pickPlayer = playerHit;
+    if (playerHit && hit && hit->component) {
+        const Vector3 c = hit->component->GetPlacement().position;
+        const float pieceT = (c - nearP).Dot(dir);
+        pickPlayer = (playerT <= pieceT);
+    }
+
+    if (pickPlayer) {
+        m_selected = nullptr;
+        m_playerSelected = true;
+        AddLog("[StageEditer] Selected: Player");
+        return;
+    }
+
+    m_playerSelected = false;
     m_selected = hit ? hit->component : nullptr;
     if (hit) {
         AddLog(std::string("[StageEditer] Selected: ") + (hit->gameObject ? hit->gameObject->GetName() : "piece"));
     }
+}
+
+bool StageEditorController::RayIntersectsAabb(const Vector3& origin, const Vector3& dir,
+    const Vector3& boxMin, const Vector3& boxMax, float& tHit)
+{
+    float tNear = 0.0f;
+    float tFar = 3.0e38f;
+    const float o[3] = { origin.x, origin.y, origin.z };
+    const float d[3] = { dir.x, dir.y, dir.z };
+    const float mn[3] = { boxMin.x, boxMin.y, boxMin.z };
+    const float mx[3] = { boxMax.x, boxMax.y, boxMax.z };
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(d[i]) < 1e-8f) {
+            if (o[i] < mn[i] || o[i] > mx[i]) return false;
+            continue;
+        }
+        float t1 = (mn[i] - o[i]) / d[i];
+        float t2 = (mx[i] - o[i]) / d[i];
+        if (t1 > t2) std::swap(t1, t2);
+        tNear = std::max(tNear, t1);
+        tFar = std::min(tFar, t2);
+        if (tNear > tFar) return false;
+    }
+    tHit = tNear;
+    return true;
 }
 
 bool StageEditorController::RayToGroundPlane(
@@ -2131,6 +2186,9 @@ void StageEditorController::DrawSceneViewPanel()
             TypeName(p.type), p.position.x, p.position.y, p.position.z, p.yawQuarterTurns,
             p.size.x, p.size.y, p.size.z);
     }
+    else if (m_playerSelected) {
+        ImGui::Text("Selected: Player (see Inspector)");
+    }
     else {
         ImGui::TextDisabled("No piece selected");
     }
@@ -2231,6 +2289,15 @@ void StageEditorController::DrawInspectorPanel()
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
 
+    // Play 中にプレイヤー本体を選択している場合は、プレイヤーパラメータを出す。
+    if (m_playerSelected) {
+        ImGui::Text("Object : Player");
+        ImGui::Separator();
+        m_owner.DrawPlayerParametersEditor();
+        ImGui::End();
+        return;
+    }
+
     if (!m_selected) {
         ImGui::TextDisabled("No piece selected");
         ImGui::End();
@@ -2314,6 +2381,12 @@ void StageEditorController::DrawPalettePanel()
     if (ImGui::Button("Plain Wall", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Wall); }
     if (ImGui::Button("Plain Floor", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Floor); }
     if (ImGui::Button("Plain Stairs", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Stairs); }
+    ImGui::SeparatorText(U8(u8"編集可能 (Play中に F で編集)"));
+    if (ImGui::Button("Editable Wall", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Wall, true); }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", U8(u8"Play 中に F キーで 3x3 の穴を開けられる壁")); }
+    if (ImGui::Button("Editable Floor", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Floor, true); }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", U8(u8"Play 中に F キーで編集できる床")); }
+
     ImGui::SeparatorText("Marker");
     if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::PlayerSpawn); }
     if (ImGui::Button("Goal", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::Goal); }
@@ -2517,6 +2590,7 @@ void StageEditorController::RequestPlay()
 {
     m_playStartSnapshot = CaptureSnapshot();   // F3: Revert Runtime Edit の復元先
     m_hasPlayStartSnapshot = true;
+    PushMarkerOverridesToGame();               // PlayerSpawn / Goal マーカーをゲームへ反映
     m_owner.EnterEditorPlay();
     m_playing = true;
     m_editorPaused = false;
@@ -2530,6 +2604,7 @@ void StageEditorController::RequestStop()
 {
     m_owner.ExitEditorPlay();
     m_playing = false;
+    m_playerSelected = false;
     m_editorPaused = false;
     m_stepFrames = 0;
     m_maxPanel = MaxPanel::None;
@@ -3076,6 +3151,37 @@ void StageEditorController::PaletteAddMarker(MarkerKind kind)
     AddLog(std::string("[StageEditer] Added marker ") + MarkerName(kind) + ".");
 }
 
+void StageEditorController::PushMarkerOverridesToGame() const
+{
+    bool hasSpawn = false;
+    bool hasGoal = false;
+    Vector3 spawnPos(0.0f, 0.0f, 0.0f);
+    Vector3 goalPos(0.0f, 0.0f, 0.0f);
+
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component) {
+            continue;
+        }
+        const auto mit = m_pieceMarkers.find(PieceId(r.component));
+        if (mit == m_pieceMarkers.end() || mit->second == MarkerKind::None) {
+            continue;
+        }
+        const Vector3 c = r.placement.position;
+        // 床上面(マーカーは薄い床ピース)を基準の Y にする。
+        const Vector3 world(c.x, c.y + r.placement.size.y * 0.5f, c.z);
+        if (mit->second == MarkerKind::PlayerSpawn) {
+            hasSpawn = true;
+            spawnPos = world;
+        }
+        else if (mit->second == MarkerKind::Goal) {
+            hasGoal = true;
+            goalPos = world;
+        }
+    }
+
+    m_owner.SetEditorPlayOverrides(hasSpawn, spawnPos, hasGoal, goalPos);
+}
+
 std::vector<StageEditorController::StageIssue> StageEditorController::RunStageCheck() const
 {
     std::vector<StageIssue> issues;
@@ -3434,6 +3540,13 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "EDITOR_SELECT") {
         std::string tok; args >> tok;
+        if (tok == "player") {
+            if (!m_owner.m_playerObject) return "EDITOR_SELECT: no player";
+            m_selected = nullptr;
+            m_playerSelected = true;
+            return "";
+        }
+        m_playerSelected = false;
         m_selected = ScriptResolvePiece(tok);
         if (tok != "none" && !m_selected) {
             return "EDITOR_SELECT: no piece for '" + tok + "'";
@@ -3483,6 +3596,8 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         std::string t; args >> t;
         if (t == "PlayerSpawn") PaletteAddMarker(MarkerKind::PlayerSpawn);
         else if (t == "Goal") PaletteAddMarker(MarkerKind::Goal);
+        else if (t == "EditableWall") PaletteAdd(BuildingType::Wall, true);
+        else if (t == "EditableFloor") PaletteAdd(BuildingType::Floor, true);
         else return "EDITOR_PALETTE_ADD: unknown marker " + t;
         return "";
     }
@@ -3656,8 +3771,11 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "ASSERT_EDITOR_SELECTED") {
         std::string tok; args >> tok;
+        if (tok == "player") {
+            return m_playerSelected ? "" : "ASSERT_EDITOR_SELECTED: player not selected";
+        }
         if (tok == "none") {
-            return m_selected ? "ASSERT_EDITOR_SELECTED: expected none" : "";
+            return (m_selected || m_playerSelected) ? "ASSERT_EDITOR_SELECTED: expected none" : "";
         }
         BuildingPieceComponent* want = ScriptResolvePiece(tok);
         return (want && want == m_selected) ? "" : "ASSERT_EDITOR_SELECTED: mismatch";
@@ -3805,6 +3923,33 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             if (std::string(MarkerName(kv.second)) == want) return "";
         }
         return "ASSERT_MARKER_EXISTS: no " + want;
+    }
+    if (command == "ASSERT_PLAYER_NEAR" || command == "ASSERT_GOAL_NEAR") {
+        float x = 0.0f, z = 0.0f, tol = 20.0f;
+        args >> x >> z >> tol;
+        Vector3 p;
+        if (command == "ASSERT_PLAYER_NEAR") {
+            if (!m_owner.m_playerObject) return "ASSERT_PLAYER_NEAR: no player";
+            p = m_owner.m_playerObject->GetTransform().GetPosition();
+        }
+        else {
+            p = m_owner.m_goalPosition;
+        }
+        const float dx = p.x - x;
+        const float dz = p.z - z;
+        if (dx * dx + dz * dz > tol * tol) {
+            return command + ": at (" + std::to_string(p.x) + "," + std::to_string(p.z)
+                + ") want (" + std::to_string(x) + "," + std::to_string(z) + ")";
+        }
+        return "";
+    }
+    if (command == "ASSERT_EDITABLE_COUNT") {
+        int want = -1; args >> want;
+        int n = 0;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && r.placement.isEditable) ++n;
+        }
+        return (n == want) ? "" : ("ASSERT_EDITABLE_COUNT: want " + std::to_string(want) + " got " + std::to_string(n));
     }
     if (command == "ASSERT_PIECE_GRID_ALIGNED") {
         std::string tok; args >> tok;

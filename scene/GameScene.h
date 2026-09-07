@@ -131,6 +131,12 @@ public:
     void EnterEditorPlay();
     void ExitEditorPlay();
 
+    // StageEditer: Play 開始時に、エディタで置いた PlayerSpawn / Goal マーカーの
+    // world 位置でスポーン地点とゴール地点を上書きする。hasSpawn / hasGoal が false の
+    // 項目は従来のハードコード値(kPlayerInitialPosition / 既定の m_goalPosition)を使う。
+    void SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
+                                bool hasGoal, const Vector3& goalPos);
+
     // StageEditer: 現在の編集壁(isEditable=true)の placement 一覧(wallCells/floorCells 込み)。
     std::vector<BuildingPiecePlacement> CaptureEditablePieces() const;
     // StageEditer: 編集壁を snapshot の状態へ戻す。snapshot に無いものは削除、
@@ -425,13 +431,20 @@ private:
     bool LoadStageLayout();
     const std::string& GetActiveStageLayoutFileName() const;
 
-    // StageEditer用: placement からステージ形状ピース(isEditable=false/isFixedGeometry=true)を
-    // 1つ生成して BuildingManager へ登録する。LoadStageLayout の生成手順と共通。
-    BuildingPieceComponent* CreateStagePiece(const BuildingPiecePlacement& placement);
+    // StageEditer用: placement からステージ形状ピースを1つ生成して BuildingManager へ登録する。
+    // LoadStageLayout の生成手順と共通。既定は isEditable=false/isFixedGeometry=true。
+    // editable=true にすると isEditable=true(Play 中に F で 3x3 編集できる壁/床)として生成し、
+    // セルは全て solid で初期化する。
+    BuildingPieceComponent* CreateStagePiece(const BuildingPiecePlacement& placement,
+                                             bool editable = false);
     // StageEditer用: 指定ピースを取り除く。
     bool RemoveStagePiece(BuildingPieceComponent* component);
     // StageEditer用: 明示リストを StageLayout.txt 形式で書き出す(Apply の選択反映で使う)。
     bool WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacement>& placements) const;
+
+    // プレイヤーのデバッグ調整 UI 本体(ImGui ウィジェットのみ。Begin/End は呼ばない)。
+    // Player Information ウィンドウと、StageEditer の Inspector(プレイヤー選択時)で共用する。
+    void DrawPlayerParametersEditor();
 
 #pragma endregion
 
@@ -644,6 +657,13 @@ private:
     // Grid(6,11)のセル中心((6+0.5)*90, (11+0.5)*90)。GridSize=90前提。
     Vector3 m_goalPosition = Vector3(585.0f, 0.0f, 1035.0f);
     float m_goalReachRadius = 42.0f;
+
+    // StageEditer の Play で使うスポーン/ゴール上書き。SetEditorPlayOverrides で設定し、
+    // Goal 無しに戻した時のために既定値を保持しておく。
+    bool m_hasEditorSpawnOverride = false;
+    Vector3 m_editorSpawnOverride = Vector3(0.0f, 0.0f, 0.0f);
+    const Vector3 m_defaultGoalPosition = Vector3(585.0f, 0.0f, 1035.0f);
+    const float m_defaultGoalReachRadius = 42.0f;
 
     // このY座標以下まで落下したらGameOverにする。
     float m_stageFallDeathY = -400.0f;
