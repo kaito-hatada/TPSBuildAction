@@ -189,6 +189,15 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 2. Play 中に playerObject を選択 → Inspector … **完了**。
 3. 編集可能 Wall / Floor を Palette へ … **完了**。
 
+### 進行中: 建築の根元判定（最優先・詳細設計済み）
+- 依頼: **編集可能ビルドピースが地面にも既存構造にも接続せず宙に浮く**のを恒久禁止（Fortnite の
+  structural rooting）。ステージ形状ピース（`!isEditable`）は対象外＝常にルート。
+- 仕様分析 + 詳細設計 = [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)。
+- 現状のギャップ: ①ルート定義が `gridCoord.y<=0`（無限地面前提）②`isFixedGeometry` を seed に含む
+  （エディタ設置 editable が崩壊対象外）③StageEditer が根元判定を完全バイパス ④`AnyBoundsAdjacent` が
+  無方向 → 壁と床が相互に支え合い両方浮く。
+- 実装は F1〜F5 のフェーズ制（doc §5）。**依頼者の §7 回答待ち**（違反時=自動崩壊+Undo で進める想定）。
+
 ### 残タスク・既知の制限
 - **マーカー種別 / 編集可能ピースの StageLayout 永続化が未実装**。`StageLayout.txt` は
   8 フィールド固定行で、marker 種別（`m_pieceMarkers`）も `isEditable` フラグも保存されない。
