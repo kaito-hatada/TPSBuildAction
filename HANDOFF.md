@@ -18,7 +18,21 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 
 ## 1. 今回実装した内容
 
-### 今セッション追補（未コミット）: Hierarchy 表示・編集可能ピースの配置修正
+### 今セッション追補2（未コミット）: 床/足場の Z-fighting 対策
+
+依頼者の実機確認フィードバック。「床建築と足場が同じ高さに重なると地面がチカチカする」＝ Z-fighting。
+
+- **床/階段を、同じグリッドセルの別の床/階段と「同じ高さ」に置かせない**（`ResolveFloorStack()` 新設）。
+  高さ差が半セル（`g*0.5`）未満なら衝突とみなし、`ブロッカーの上端 + g` へ 1 段持ち上げる（多段対応）。
+  マーカー（小床パッド）は床扱いしない。`PaletteAdd` / `DuplicateSelected` / `PasteClipboard` /
+  `ApplyPlacement`（ドラッグ・ギズモ・nudge・スナップ・スクリプト）/ Inspector Position・Snap To Grid で適用。
+- **エディタカメラの near plane を 1.0 → 5.0**（`kNearPlane`。SceneView / GameView パネル両方）。
+  深度精度を稼いで遠方の面同士の Z-fight を低減。SceneView 最短距離 10 / TPS カメラのコリジョンマージンより
+  手前なので実害なし。**本編カメラ（`system/camera.cpp`）は変更していない。**
+- 既存の重なりピースは Stage Check が `overlap` として検出済み（自動修正はしない）。
+- スクリプト: `EditorScript.txt` に `FLOOR_NO_COPLANAR` ブロック追加（**12 PASS**）。
+
+### 今セッション追補（コミット `926193b`）: Hierarchy 表示・編集可能ピースの配置修正
 
 依頼者の動画フィードバックへの対応。
 
@@ -120,6 +134,7 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
   Camera / Jump / Collision / Debug）。
 - **Hierarchy に Player / PlayerSpawn / Goal 行が出る**。行クリック / SceneView クリックで選択が同期する。
 - **Palette 追加ピースは足場の上に出る。足場（グリッド Y=0）より下へはドラッグ / Inspector でも配置できない。**
+- **床/階段を足場や別の床と同じ高さに重ねると自動で 1 段上へ逃げる（地面のチカチカ = Z-fight 防止）。**
 - Apply To Stage（Object 単位差分・チェック反映・Cancel 不変）。
 - 日本語ツールチップ・ダイアログが文字化けせず表示。
 - Debug/Develop/Release で FPS 60。
@@ -132,10 +147,10 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
   `ResetPlayerPosition` のスポーン上書き / `CreateStagePiece` に editable 引数 /
   `DrawPlayerParametersEditor` 切り出し（ガード外）
 - `scene/StageEditorController.{h,cpp}` — `PushMarkerOverridesToGame` / `PaletteAdd` editable +
-  配置 Y 修正 / `ClampPlacementToPlatform` / Palette ボタン追加 / `m_playerSelected` +
-  `PickPieceAt` の Ray-AABB / `RayIntersectsAabb` / Hierarchy に Player・マーカー行 +
-  選択同期 / Inspector・SceneView 表示 / スクリプトコマンド追加
-- `EditorScript.txt` — `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` ブロック追加・拡張
+  配置 Y 修正 / `ClampPlacementToPlatform` / `ResolveFloorStack`（床の同一平面回避）/ `kNearPlane` 1→5 /
+  Palette ボタン追加 / `m_playerSelected` + `PickPieceAt` の Ray-AABB / `RayIntersectsAabb` /
+  Hierarchy に Player・マーカー行 + 選択同期 / Inspector・SceneView 表示 / スクリプトコマンド追加
+- `EditorScript.txt` — `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` / `FLOOR_NO_COPLANAR`
 
 ### 主な変更ファイル（`54e5d9e` 以降）
 
@@ -154,13 +169,13 @@ GameView（実ゲームカメラ・実プレイ）を別 RenderTarget へ描き�
 ## 4. 実施済みのビルド・テスト・検証
 
 - **Debug / Develop / Release x64 ビルド成功**（既知 `LNK4075` warning のみ）。
-- **`EditorScript.txt` 自走検証**: `TOTAL 11 PASS / 0 FAIL`（F13/F4/F8/F9/F3/F10/F11 + `EDIT_WALL_RESET`
-  + 新規 `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT`）。
+- **`EditorScript.txt` 自走検証**: `TOTAL 12 PASS / 0 FAIL`（F13/F4/F8/F9/F3/F10/F11 + `EDIT_WALL_RESET`
+  + `MARKER_SPAWN_GOAL` / `EDITABLE_PALETTE` / `PLAYER_INSPECT` / `FLOOR_NO_COPLANAR`）。
   → `debug_output/stage_editor_selftest.txt`。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**。
 - **`DebugScript.txt` 回帰**: `Line 214/214 Status Finished`（`TPS_ENABLE_DEBUG_SCRIPT=1`）。
 - スクショ確認: `debug_output/player_inspector.png`（Hierarchy 先頭に Player/PlayerSpawn/Goal 行・Player
-  ハイライト、Inspector に "Object : Player" と PRS/Movement/…、Position が PlayerSpawn 位置 3150/12/3150 と
-  一致、編集可能 Wall が足場の上に 3x3 で乗っている）。
+  ハイライト、Position が PlayerSpawn 位置と一致、編集可能 Wall が足場の上に 3x3）。
+  `debug_output/floor_stacked.png`（足場セルへ動かした床が Y=90 へ持ち上がり、Z-fight なし）。
 - スクショ確認: 2 段ツールバー / 日本語表示（豆腐なし）/ 赤い選択枠 / Play 中 HUD /
   Stop でカメラ初期視点復帰 / Reset で穴が塞がる / F11 最大化で 3 パネル表示。
 - 動画で依頼者が実機確認済み: Play 中の建築編集操作、日本語ツールチップ、カメラ復帰。

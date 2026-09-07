@@ -46,7 +46,10 @@ constexpr float kSplitterThickness = 6.0f;
 constexpr ImGuiWindowFlags kPanelFlags =
     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
     | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-constexpr float kNearPlane = 1.0f;
+// near を 1 → 5 に上げて深度バッファの精度を稼ぐ(遠くの面同士の Z-fight 低減)。
+// SceneView オービットは最短でも 10 まで、GameView パネルの TPS カメラも壁からは
+// コリジョンマージン分離れるため、5 で手前がクリップされることは実質ない。
+constexpr float kNearPlane = 5.0f;
 constexpr float kFarPlane = 60000.0f;
 constexpr float kCameraDistanceMin = 10.0f;      // これ以上寄れない下限(コリジョンではなく単純クランプ)
 constexpr float kCameraDistanceMax = 30000.0f;
@@ -747,6 +750,11 @@ void StageEditorController::ApplyPlacement(
         reason = reason.empty() ? "Clamped to platform level" : (reason + " / clamped to platform");
     }
 
+    // 床/階段を、同じセルの別の床/階段と同じ高さに重ねない(地面のチカチカ防止)。
+    if (ResolveFloorStack(placement, piece)) {
+        reason = reason.empty() ? "Raised above existing floor" : (reason + " / raised above existing floor");
+    }
+
     m_owner.m_buildingManager.UpdatePiecePlacement(piece, placement);
     MarkChanged(piece, source, reason);
 }
@@ -765,6 +773,53 @@ void StageEditorController::ClampPlacementToPlatform(BuildingPiecePlacement& pla
         // 床 / 階段 / マーカーは地面床タイル(pos.y=0)より下へ行かない。
         placement.position.y = std::max(placement.position.y, 0.0f);
     }
+}
+
+bool StageEditorController::ResolveFloorStack(BuildingPiecePlacement& placement,
+    const BuildingPieceComponent* self) const
+{
+    if (placement.type != BuildingType::Floor && placement.type != BuildingType::Stairs) {
+        return false;
+    }
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const int cx = static_cast<int>(std::floor(placement.position.x / g));
+    const int cz = static_cast<int>(std::floor(placement.position.z / g));
+
+    bool moved = false;
+    // 衝突が無くなるまで 1 グリッドずつ持ち上げる(多重スタック対応・無限ループ保険付き)。
+    for (int guard = 0; guard < 64; ++guard) {
+        bool hit = false;
+        float blockerTopY = -1.0e9f;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.component || r.component == self) {
+                continue;
+            }
+            if (r.placement.type != BuildingType::Floor && r.placement.type != BuildingType::Stairs) {
+                continue;
+            }
+            // マーカー(小さな床パッド)は床扱いしない。
+            const auto mit = m_pieceMarkers.find(PieceId(r.component));
+            if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
+                continue;
+            }
+            const int rx = static_cast<int>(std::floor(r.placement.position.x / g));
+            const int rz = static_cast<int>(std::floor(r.placement.position.z / g));
+            if (rx != cx || rz != cz) {
+                continue;
+            }
+            // 高さ差が半セル未満なら「同じ高さ」とみなす(= 同一平面 → Z-fight)。
+            if (std::abs(r.placement.position.y - placement.position.y) < g * 0.5f) {
+                hit = true;
+                blockerTopY = std::max(blockerTopY, r.placement.position.y);
+            }
+        }
+        if (!hit) {
+            break;
+        }
+        placement.position.y = blockerTopY + g;   // 1 グリッド上へ
+        moved = true;
+    }
+    return moved;
 }
 
 void StageEditorController::MoveSelectedBodyTo(const Vector3& worldXZ)
@@ -866,10 +921,17 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     }
     p.position = pos;
 
+    // 既存の床/階段(足場タイル含む)と同じ高さに重ならないよう、必要なら 1 段上へ。
+    const bool stacked = ResolveFloorStack(p, nullptr);
+
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p, editable);
     if (!created) {
         AddLog("[StageEditer] Add failed.");
         return;
+    }
+    if (stacked) {
+        AddLog(StageIssue::Level::Warning,
+            U8(u8"[StageEditer] 同じセルに床/足場があるため 1 段上に配置しました。"));
     }
     const int id = m_nextPieceId++;
     m_pieceIds[created] = id;
@@ -909,6 +971,7 @@ void StageEditorController::DuplicateSelected()
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.position.x += g;
     p.position.z += g;
+    ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
     if (!created) {
@@ -941,6 +1004,7 @@ void StageEditorController::PasteClipboard()
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.position.x += g;
     p.position.z += g;
+    ResolveFloorStack(p, nullptr);   // 同じ高さの床/足場に重ねない
 
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
     if (!created) {
@@ -2398,7 +2462,8 @@ void StageEditorController::DrawInspectorPanel()
     if (ImGui::DragFloat3("Position", pos, 1.0f)) {
         BuildingPiecePlacement p = placement;
         p.position = Vector3(pos[0], pos[1], pos[2]);
-        ClampPlacementToPlatform(p);   // 足場より下は不可
+        ClampPlacementToPlatform(p);        // 足場より下は不可
+        ResolveFloorStack(p, m_selected);   // 同じ高さの床/足場に重ねない
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "");
     }
@@ -2428,6 +2493,8 @@ void StageEditorController::DrawInspectorPanel()
         BuildingPiecePlacement p = placement;
         p.position.x = std::round(p.position.x / g) * g;
         p.position.z = std::round(p.position.z / g) * g;
+        ClampPlacementToPlatform(p);
+        ResolveFloorStack(p, m_selected);
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "Snap To Grid");
     }

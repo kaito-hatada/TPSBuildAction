@@ -205,6 +205,12 @@ private:
     // 足場(グリッド Y=0)より下へピースが行かないよう placement を丸める。
     void ClampPlacementToPlatform(BuildingPiecePlacement& placement) const;
 
+    // Floor / Stairs を、同じグリッドセルの別の Floor / Stairs と「同じ高さ」に
+    // 重ねない(地面がチカチカする Z-fight の原因)。ぶつかる場合は 1 グリッド上へ
+    // 逃がす。self は判定から除外(移動中の自分自身)。持ち上げたら true。
+    bool ResolveFloorStack(BuildingPiecePlacement& placement,
+        const BuildingPieceComponent* self) const;
+
     // ピース編集(全て BuildingManager::UpdatePiecePlacement 経由 → 両ビュー即反映)。
     void ApplyPlacement(BuildingPieceComponent* piece, BuildingPiecePlacement placement,
         const char* source, bool moveSnap, bool floorSnap);

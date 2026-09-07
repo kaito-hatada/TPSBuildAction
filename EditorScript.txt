@@ -263,5 +263,25 @@ EDITOR_STOP
 WAIT 200
 SELFTEST_END
 
+# ---------------- 修正: 床/足場を同じ高さに重ねない(地面チカチカ防止) ----------------
+SELFTEST_BEGIN FLOOR_NO_COPLANAR
+EDITOR_RESET
+WAIT 150
+EDITOR_ADD Floor
+WAIT 150
+EDITOR_SELECT last
+# 足場タイル(225,0,225 は StageLayout のセル)へ移動 → 同じ高さにできず 1 段上へ
+EDITOR_MOVE_TO 225 0 225
+WAIT 150
+EDITOR_SCREENSHOT floor_stacked
+WAIT 250
+ASSERT_PIECE_TRANSFORM last pos_y> 40
+ASSERT_PIECE_TRANSFORM last pos_y< 200
+# 足場の外(遠く)へ動かせば地面レベルに置ける
+EDITOR_MOVE_TO 5225 0 5225
+WAIT 150
+ASSERT_PIECE_TRANSFORM last pos_y< 40
+SELFTEST_END
+
 SCREENSHOT editor_final
 WAIT 150
