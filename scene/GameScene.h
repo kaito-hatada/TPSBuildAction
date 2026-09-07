@@ -131,6 +131,26 @@ public:
     void EnterEditorPlay();
     void ExitEditorPlay();
 
+    // StageEditer: 現在の編集壁(isEditable=true)の placement 一覧(wallCells/floorCells 込み)。
+    std::vector<BuildingPiecePlacement> CaptureEditablePieces() const;
+    // StageEditer: 編集壁を snapshot の状態へ戻す。snapshot に無いものは削除、
+    // snapshot にあり現存しないものは再生成する。authored 形状ピースは対象外。
+    void RestoreEditablePiecesTo(const std::vector<BuildingPiecePlacement>& snapshot);
+
+    // StageEditer: Play 中のゲームHUD(タイマー/照準/操作案内/Clear・GameOver表示)を
+    // GameView パネルの矩形へ重ねて描くための基準。DrawGameViewPanel が毎フレーム設定する。
+    void SetGameUiViewport(float x, float y, float w, float h) {
+        m_gameUiViewportX = x; m_gameUiViewportY = y;
+        m_gameUiViewportW = w; m_gameUiViewportH = h;
+    }
+
+    // StageEditer: GameView パネルのカメラ行列。編集セルのマウス投影/逆投影に使う。
+    // パネルはサブ矩形かつアスペクトが実画面と異なるため、実画面基準では当たらない。
+    void SetGameViewPickCamera(const Matrix4x4& view, const Matrix4x4& projection) {
+        m_gameViewPickView = view;
+        m_gameViewPickProjection = projection;
+    }
+
 #if GAME_ENABLE_DEBUG_UI
     // 自走検証用: 次フレームのRenderer::Begin()前にバックバッファ(ImGui込み)を保存する。
     void RequestEditorScreenshot(const std::string& name) { m_pendingScreenshotName = name; }
@@ -217,6 +237,8 @@ private:
     // -----------------------------
     void CreateDesignedEditableWalls();
     void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns);
+    // 指定 placement(isEditable=true 想定、wallCells/floorCells 込み)の編集ピースを1つ生成する。
+    void SpawnEditablePiece(const BuildingPiecePlacement& placement);
 
 #pragma endregion
 
@@ -515,6 +537,15 @@ private:
 
     void DrawGameUI();
 
+    // ゲームHUDの描画基準矩形(x,y,w,h)。エディタ Play 中は GameView パネル、
+    // 通常プレイでは全画面。SetGameUiViewport 未設定(w<=1)なら全画面を返す。
+    void GetGameUiViewport(float& x, float& y, float& w, float& h) const;
+
+    // マウス投影に使う実効ビューポート(原点/サイズ/カメラ行列)。
+    // エディタ Play 中は GameView パネル、通常は実画面全体。
+    void GetPickViewport(float& originX, float& originY, float& width, float& height,
+                         Matrix4x4& view, Matrix4x4& projection) const;
+
     // -----------------------------
     //  残り時間タイマーUI(画面上部中央)を描画する。Debug機能ではなく本編の
     //  正式UIのため、Debug/Releaseの両方で呼び出す。
@@ -592,6 +623,15 @@ private:
     bool m_pendingStageEditerAutoApplyDialogForDebug = false;
     int m_stageEditerAutoApplyDialogFrameCount = 0;
 
+    // ゲームHUDの描画基準矩形。w<=1 の間は全画面基準(通常プレイ)。
+    float m_gameUiViewportX = 0.0f;
+    float m_gameUiViewportY = 0.0f;
+    float m_gameUiViewportW = 0.0f;
+    float m_gameUiViewportH = 0.0f;
+    // GameView パネル描画時のカメラ行列(マウス投影用)。
+    Matrix4x4 m_gameViewPickView = Matrix4x4::Identity;
+    Matrix4x4 m_gameViewPickProjection = Matrix4x4::Identity;
+
     // プレイ/クリア/ゲームオーバーの進行状態。GameSceneはTitleSceneから
     // StageSelectSceneを経由してのみ生成されるため、常にPlayingから始まる。
     GameState m_gameState = GameState::Playing;
@@ -648,6 +688,9 @@ private:
     float m_tpsCameraDistance = 220.0f;
     float m_tpsCameraTargetHeight = 55.0f;
     float m_tpsMouseSensitivity = 0.0035f;
+    // TPSカメラ生成直後の yaw/pitch。RestartStage/Stop で初期の視点向きへ戻すのに使う。
+    float m_initialTpsCameraYaw = 0.0f;
+    float m_initialTpsCameraPitch = 0.25f;
     float m_playerMoveSpeed = 180.0f;
     float m_playerSprintSpeed = 324.0f;
     float m_playerJumpPower = 420.0f;

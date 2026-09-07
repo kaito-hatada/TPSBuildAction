@@ -1,6 +1,6 @@
 # StageEditer 自動検証スクリプト(F13 / F4 / F8 / F9 / F3 / F10 / F11)
 # TPS_ENABLE_EDITOR_SCRIPT=1 で起動した時だけ実行される。
-# 結果: debug_output/editor_script_status.txt  /  stage_editor_selftest.txt
+# 結果: debug_output/editor_script_status.txt  /  debug_output/stage_editor_selftest.txt
 # WAIT の単位はミリ秒。
 
 EDITOR_SNAP_SET edge off
@@ -10,11 +10,18 @@ EDITOR_SNAP_SET grid off
 EDITOR_SNAP_SET move 1
 WAIT 120
 
-# ---------------- F13: ハーネス smoke ----------------
+# ---------------- F13: ハーネス smoke + 追加ピースのグリッド整合 ----------------
 SELFTEST_BEGIN F13
 EDITOR_ADD Wall
 WAIT 120
 ASSERT_EDITOR_SELECTED last
+# 追加した壁はグリッド線上・床はセル中心(既存 StageLayout と同じスロット)
+ASSERT_PIECE_GRID_ALIGNED last wall
+EDITOR_ADD Floor
+WAIT 120
+ASSERT_PIECE_GRID_ALIGNED last floor
+EDITOR_UNDO
+WAIT 100
 EDITOR_MOVE_TO 6000 300 6000
 WAIT 120
 ASSERT_PIECE_TRANSFORM last pos 6000 300 6000
@@ -55,7 +62,6 @@ EDITOR_ADD Wall
 WAIT 120
 EDITOR_MOVE_TO 7000 400 7000
 WAIT 120
-# 開始 y=400。直下(Floor1 top ~ +10)へ吸着し、上階(Floor2 y=600)は拾わない。
 EDITOR_SNAP_SET floor on
 EDITOR_FLOOR_SNAP
 WAIT 120
@@ -65,7 +71,6 @@ EDITOR_SNAP_SET floor off
 SELFTEST_END
 
 # ---------------- F9: Edge Snap ----------------
-# グリッド 90 前提。壁 A の右面 = 8045。B を隙間 15 の位置へ動かすと端吸着で 0 に。
 SELFTEST_BEGIN F9
 EDITOR_SNAP_SET edge on
 EDITOR_SNAP_SET edge 24
@@ -159,6 +164,24 @@ EDITOR_STAGE_CHECK_FIX FLOATING_PIECE
 WAIT 150
 EDITOR_SCREENSHOT f11_check
 WAIT 250
+SELFTEST_END
+
+# ---------------- 編集壁(F の穴): Stop は保持 / Reset で戻る ----------------
+SELFTEST_BEGIN EDIT_WALL_RESET
+EDITOR_RESET
+WAIT 120
+ASSERT_EDITABLE_WALLS_SOLID
+EDITOR_PLAY
+WAIT 150
+EDITOR_DEBUG_CUT_WALL
+WAIT 100
+ASSERT_EDITABLE_WALL_HOLE
+EDITOR_STOP
+WAIT 150
+ASSERT_EDITABLE_WALL_HOLE
+EDITOR_RESET
+WAIT 150
+ASSERT_EDITABLE_WALLS_SOLID
 SELFTEST_END
 
 SCREENSHOT editor_final

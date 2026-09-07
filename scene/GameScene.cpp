@@ -534,6 +534,9 @@ void GameScene::CreateTPSCamera()
         m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
         m_tpsCamera->SetRequiresRightMouseButton(false);
         CameraManager::SetActiveCamera("TPSCamera");
+        // 初期視点向きを控える。Stop / Clear・GameOver リトライ時にここへ戻す。
+        m_initialTpsCameraYaw = m_tpsCamera->GetYaw();
+        m_initialTpsCameraPitch = m_tpsCamera->GetPitch();
     }
 }
 
@@ -683,6 +686,92 @@ void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTu
 
     placement.wallCells = wallComponent->GetWallCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, placement);
+}
+
+void GameScene::SpawnEditablePiece(const BuildingPiecePlacement& placement)
+{
+    GameObject* obj = CreateGameObject(m_buildingManager.CreateObjectName(placement.type));
+    if (!obj) {
+        return;
+    }
+    auto* comp = obj->AddComponent<BuildingPieceComponent>();
+    if (!comp) {
+        obj->Destroy();
+        return;
+    }
+    comp->SetPreview(false);
+    comp->SetPlacement(placement);   // wallCells/floorCells・isEditable 込み
+    comp->SetColor(kWallPlacedColor);
+    m_buildingManager.RegisterPlacedPiece(obj, comp, placement);
+}
+
+std::vector<BuildingPiecePlacement> GameScene::CaptureEditablePieces() const
+{
+    std::vector<BuildingPiecePlacement> out;
+    for (const BuildingPieceRecord& r : m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable && r.component) {
+            out.push_back(r.placement);
+        }
+    }
+    return out;
+}
+
+void GameScene::RestoreEditablePiecesTo(const std::vector<BuildingPiecePlacement>& snapshot)
+{
+    // ID を持たない編集壁は「type + gridCoord + yaw(90度単位)」で照合する。
+    auto sameSlot = [](const BuildingPiecePlacement& a, const BuildingPiecePlacement& b) {
+        return a.type == b.type
+            && a.gridCoord.x == b.gridCoord.x
+            && a.gridCoord.y == b.gridCoord.y
+            && a.gridCoord.z == b.gridCoord.z
+            && (((a.yawQuarterTurns % 4) + 4) % 4) == (((b.yawQuarterTurns % 4) + 4) % 4);
+    };
+
+    std::vector<bool> matched(snapshot.size(), false);
+    std::vector<BuildingPieceComponent*> toRemove;
+
+    for (const BuildingPieceRecord& r : m_buildingManager.GetPieces()) {
+        if (!r.placement.isEditable || !r.component) {
+            continue;
+        }
+        int found = -1;
+        for (std::size_t i = 0; i < snapshot.size(); ++i) {
+            if (!matched[i] && sameSlot(r.placement, snapshot[i])) {
+                found = static_cast<int>(i);
+                break;
+            }
+        }
+        if (found < 0) {
+            toRemove.push_back(r.component);   // Play 中に建てた壁 → 消す
+        }
+        else {
+            matched[found] = true;
+            m_buildingManager.UpdatePiecePlacement(r.component, snapshot[found]);
+        }
+    }
+
+    if (m_editTargetWallComponent) {
+        for (BuildingPieceComponent* c : toRemove) {
+            if (c == m_editTargetWallComponent) {
+                m_editTargetWallComponent = nullptr;
+                m_isWallEditMode = false;
+                m_isSelectingEditCells = false;
+                break;
+            }
+        }
+    }
+    for (BuildingPieceComponent* c : toRemove) {
+        m_buildingManager.RemovePiece(c);
+    }
+
+    // snapshot にあり現存しない = Play 中に壊された壁 → 再生成
+    for (std::size_t i = 0; i < snapshot.size(); ++i) {
+        if (!matched[i]) {
+            SpawnEditablePiece(snapshot[i]);
+        }
+    }
+
+    m_buildingManager.CollapseUnsupportedPieces();
 }
 
 #pragma endregion
@@ -941,8 +1030,10 @@ void GameScene::UpdateCursorCaptureState()
     if (m_isStageEditorEditor && m_editor) {
         const bool altHeld = IsAltCursorReleaseHeld();
         const bool controllingGameView = m_editor->IsPlaying() && m_editor->IsGameViewFocused();
-        const bool hide = controllingGameView && !altHeld;
-        input.UpdateCursorCapture(hide, hide);
+        // 壁編集モード中は編集セル選択にマウスを使うのでカーソルを出す(通常プレイと同じ挙動)。
+        const bool hide = controllingGameView && !altHeld && !m_isWallEditMode;
+        const bool confine = controllingGameView && !altHeld;
+        input.UpdateCursorCapture(hide, confine);
         return;
     }
 
@@ -1691,8 +1782,18 @@ void GameScene::ResetPlayerPosition()
     }
 
     m_playerObject->GetTransform().SetPosition(kPlayerInitialPosition);
+    // 位置だけでなく向きも初期化する。Stop / Clear・GameOver リトライで、
+    // プレイ終了時のプレイヤー / カメラの向きが残らないようにする。
+    m_playerObject->GetTransform().SetRotation(Vector3(
+        DegreesToRadians(kPlayerInitialRotationDegrees.x),
+        DegreesToRadians(kPlayerInitialRotationDegrees.y),
+        DegreesToRadians(kPlayerInitialRotationDegrees.z)));
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->ResetVerticalVelocity();
+    }
+    if (m_tpsCamera) {
+        m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
+        m_tpsCamera->SetPitch(m_initialTpsCameraPitch);
     }
 }
 
@@ -1737,6 +1838,11 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
     case GameState::GameOver:
         if (confirmPressed) {
             SoundManager::PlaySE(SeId::UiSelect);
+            // StageEditer の Play テスト中は、Play 中に開けた壁の穴・建てた壁を
+            // Play 開始時点へ戻してから再スタートする(authored 形状ピースは触らない)。
+            if (m_isStageEditorEditor && m_editor) {
+                m_editor->RestartEditableToPlayStart();
+            }
             RestartStage();
         }
         break;
@@ -2002,6 +2108,13 @@ void GameScene::EnterGameState(GameState newState)
         m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled);
     }
 
+    // StageEditer エディタの Play 中は Scene 遷移せず、その場に Clear/GameOver の
+    // オーバーレイを出すだけにする(Enter/Space で RestartStage、Stop で編集へ戻る)。
+    // これをしないと 15 秒でエディタごと GameOverScene へ抜けてしまい編集を試せない。
+    if (m_isStageEditorEditor) {
+        return;
+    }
+
     if (newState == GameState::GameOver && !m_gameOverSceneRequested) {
         // 0秒到達/落下によるGame Over。既存SceneManager(LoadingScene経由)を
         // 使ってGameOverSceneへ遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
@@ -2209,31 +2322,33 @@ bool GameScene::TryBeginWallEdit()
 // -----------------------------
 void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement) const
 {
-    const int screenWidth = std::max(1, static_cast<int>(Application::GetWidth()));
-    const int screenHeight = std::max(1, static_cast<int>(Application::GetHeight()));
-
-    const Matrix4x4 view = CameraManager::GetViewMatrix();
-    const Matrix4x4 projection = CameraManager::GetProjectionMatrix();
+    // エディタ Play 中は GameView パネル基準、通常は実画面基準。
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
 
     const DirectX::XMVECTOR worldCenter = DirectX::XMVectorSet(
         placement.position.x, placement.position.y, placement.position.z, 1.0f);
     const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
         worldCenter,
         0.0f, 0.0f,
-        static_cast<float>(screenWidth), static_cast<float>(screenHeight),
+        vpW, vpH,
         0.0f, 1.0f,
         projection, view, DirectX::XMMatrixIdentity());
 
     Vector3 screenPos{};
     DirectX::XMStoreFloat3(&screenPos, projected);
 
-    if (screenPos.x < 0.0f || screenPos.x > static_cast<float>(screenWidth)
-        || screenPos.y < 0.0f || screenPos.y > static_cast<float>(screenHeight)) {
+    if (screenPos.x < 0.0f || screenPos.x > vpW
+        || screenPos.y < 0.0f || screenPos.y > vpH) {
         // 壁の中心が画面外(カメラの裏側等)の場合は、無理にカーソルを動かさない。
         return;
     }
 
-    POINT clientPoint{ static_cast<LONG>(screenPos.x), static_cast<LONG>(screenPos.y) };
+    // パネル原点を足してウィンドウクライアント座標へ戻す。
+    POINT clientPoint{
+        static_cast<LONG>(screenPos.x + vpX),
+        static_cast<LONG>(screenPos.y + vpY) };
     ClientToScreen(Application::GetWindow(), &clientPoint);
     SetCursorPos(clientPoint.x, clientPoint.y);
 }
@@ -2295,45 +2410,28 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     }
 
     const BuildingPiecePlacement& placement = m_editTargetWallComponent->GetPlacement();
-    const int screenWidth = std::max(1, static_cast<int>(Application::GetWidth()));
-    const int screenHeight = std::max(1, static_cast<int>(Application::GetHeight()));
-    const float mouseX = static_cast<float>(CDirectInput::GetInstance().GetMousePosX());
-    const float mouseY = static_cast<float>(CDirectInput::GetInstance().GetMousePosY());
+
+    // エディタ Play 中は GameView パネル(サブ矩形・別アスペクト)基準、通常は実画面基準。
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+
+    const float mouseX = static_cast<float>(CDirectInput::GetInstance().GetMousePosX()) - vpX;
+    const float mouseY = static_cast<float>(CDirectInput::GetInstance().GetMousePosY()) - vpY;
     m_debugEditMouseX = mouseX;
     m_debugEditMouseY = mouseY;
     m_debugEditPlaneHit = false;
     m_debugEditInsideWall = false;
 
-    if (mouseX < 0.0f || mouseX > static_cast<float>(screenWidth)
-        || mouseY < 0.0f || mouseY > static_cast<float>(screenHeight)) {
+    if (mouseX < 0.0f || mouseX > vpW || mouseY < 0.0f || mouseY > vpH) {
         return false;
     }
 
-    const Matrix4x4 view = CameraManager::GetViewMatrix();
-    const Matrix4x4 projection = CameraManager::GetProjectionMatrix();
     const Matrix4x4 world = Matrix4x4::Identity;
     const Vector3 nearPoint = utility::UnprojectSimpleMath(
-        Vector3(mouseX, mouseY, 0.0f),
-        0.0f,
-        0.0f,
-        static_cast<float>(screenWidth),
-        static_cast<float>(screenHeight),
-        0.0f,
-        1.0f,
-        projection,
-        view,
-        world);
+        Vector3(mouseX, mouseY, 0.0f), 0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, world);
     const Vector3 farPoint = utility::UnprojectSimpleMath(
-        Vector3(mouseX, mouseY, 1.0f),
-        0.0f,
-        0.0f,
-        static_cast<float>(screenWidth),
-        static_cast<float>(screenHeight),
-        0.0f,
-        1.0f,
-        projection,
-        view,
-        world);
+        Vector3(mouseX, mouseY, 1.0f), 0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, world);
 
     Vector3 rayDirection = farPoint - nearPoint;
     if (rayDirection.LengthSquared() <= 0.000001f) {
@@ -3149,7 +3247,8 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_OBJECT_MOVED" || command == "ASSERT_CAMERA_GIZMO_VISIBLE"
         || command == "ASSERT_CAMERA_GIZMO_MOVED" || command == "ASSERT_STAGE_CHECK"
         || command == "ASSERT_CONSOLE_CONTAINS" || command == "ASSERT_PIECE_EDGE_GAP"
-        || command == "ASSERT_MARKER_EXISTS") {
+        || command == "ASSERT_MARKER_EXISTS" || command == "ASSERT_PIECE_GRID_ALIGNED"
+        || command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE") {
         if (!m_editor) {
             m_debugScriptStatus = command + ": no editor";
             m_debugScriptActive = false;
@@ -4072,6 +4171,13 @@ void GameScene::OnDraw(uint64_t deltatime)
     // world 描画・ゲームUIは行わず、m_editor が2つのRenderTargetへ描き分けて ImGui パネルへ出す。
     if (m_isStageEditorEditor && m_editor) {
         m_editor->Draw(deltatime);
+#if GAME_ENABLE_GAME_UI
+        // Play 中は GameView パネル上に本編の HUD(タイマー/照準/操作案内/Clear・GameOver)を重ねる。
+        // 描画基準は StageEditorController::DrawGameViewPanel が SetGameUiViewport 済み。
+        if (m_editor->IsPlaying()) {
+            DrawGameUI();
+        }
+#endif
         return;
     }
 
@@ -4095,10 +4201,45 @@ void GameScene::OnDraw(uint64_t deltatime)
 // -----------------------------
 #pragma region GameUI
 
+void GameScene::GetGameUiViewport(float& x, float& y, float& w, float& h) const
+{
+    if (m_gameUiViewportW > 1.0f && m_gameUiViewportH > 1.0f) {
+        x = m_gameUiViewportX;
+        y = m_gameUiViewportY;
+        w = m_gameUiViewportW;
+        h = m_gameUiViewportH;
+        return;
+    }
+    x = 0.0f;
+    y = 0.0f;
+    w = static_cast<float>(Application::GetWidth());
+    h = static_cast<float>(Application::GetHeight());
+}
+
+void GameScene::GetPickViewport(float& originX, float& originY, float& width, float& height,
+                                Matrix4x4& view, Matrix4x4& projection) const
+{
+    if (m_gameUiViewportW > 1.0f && m_gameUiViewportH > 1.0f) {
+        originX = m_gameUiViewportX;
+        originY = m_gameUiViewportY;
+        width = m_gameUiViewportW;
+        height = m_gameUiViewportH;
+        view = m_gameViewPickView;
+        projection = m_gameViewPickProjection;
+        return;
+    }
+    originX = 0.0f;
+    originY = 0.0f;
+    width = std::max(1.0f, static_cast<float>(Application::GetWidth()));
+    height = std::max(1.0f, static_cast<float>(Application::GetHeight()));
+    view = CameraManager::GetViewMatrix();
+    projection = CameraManager::GetProjectionMatrix();
+}
+
 void GameScene::DrawGameUI()
 {
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
 
     constexpr ImGuiWindowFlags kOverlayFlags =
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
@@ -4112,7 +4253,7 @@ void GameScene::DrawGameUI()
         }
 
         auto& settings = GameSettings::GetInstance();
-        ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(vpX + 24.0f, vpY + 24.0f), ImGuiCond_Always);
         ImGui::Begin("##PlayHud", nullptr, kOverlayFlags);
         ImGui::SetWindowFontScale(1.15f);
         if (IsFreeBuildStage()) {
@@ -4167,7 +4308,8 @@ void GameScene::DrawGameUI()
         return;
     }
 
-    ImGui::SetNextWindowPos(ImVec2(screenWidth * 0.5f, screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowPos(
+        ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::Begin("##StateOverlay", nullptr, kOverlayFlags);
     ImGui::SetWindowFontScale(2.4f);
     ImGui::Text("%s", headline);
@@ -4626,8 +4768,8 @@ void GameScene::DrawTimerUI()
         return;
     }
 
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
 
     constexpr ImGuiWindowFlags kOverlayFlags =
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
@@ -4635,7 +4777,7 @@ void GameScene::DrawTimerUI()
         | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
 
     ImGui::SetNextWindowPos(
-        ImVec2(screenWidth * 0.5f, screenHeight * 0.13f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.13f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::Begin("##StageTimer", nullptr, kOverlayFlags);
 
     ImFont* font = ImGui::GetFont();
@@ -4684,9 +4826,9 @@ void GameScene::DrawBuildCursor()
 
     const bool placeable = IsCurrentCursorPlacementValid();
 
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f);
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f);
 
     constexpr float kCursorHalfSize = 18.0f;
     const ImVec2 topLeft(center.x - kCursorHalfSize, center.y - kCursorHalfSize);
@@ -4721,10 +4863,10 @@ void GameScene::DrawEditPrompt()
         return;
     }
 
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
     // カーソル本体と重ならないよう、画面中央より少し上へ表示する。
-    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f - 46.0f);
+    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f - 46.0f);
 
     constexpr float kBoxHalfSize = 14.0f;
     const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);
@@ -4760,10 +4902,10 @@ void GameScene::DrawDestroyPrompt()
         return;
     }
 
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
     // Fキー案内(編集)と重ならないよう、画面中央より少し下へ表示する。
-    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f + 24.0f);
+    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f + 24.0f);
 
     constexpr float kBoxHalfSize = 14.0f;
     const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);

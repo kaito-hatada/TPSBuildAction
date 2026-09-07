@@ -30,9 +30,14 @@
 
 namespace
 {
+// MSVC は既定で narrow 文字列リテラルを実行文字セット(このPCでは CP932)へ変換するため、
+// 日本語をそのまま ImGui(UTF-8 想定)へ渡すと文字化けする。u8"" リテラルで UTF-8 バイト列を
+// 保証し、それを const char* として ImGui へ渡すためのヘルパ。
+inline const char* U8(const char8_t* s) { return reinterpret_cast<const char*>(s); }
+
 constexpr float kSceneViewReservedHeight = 136.0f;
 constexpr float kGameViewReservedHeight = 44.0f;
-constexpr float kToolbarHeight = 52.0f;
+constexpr float kToolbarHeight = 84.0f;   // 2 段レイアウト(操作行 / ギズモ・スナップ行)
 constexpr float kDebugInfoHeight = 56.0f;
 constexpr float kSplitterThickness = 6.0f;
 
@@ -181,7 +186,9 @@ void StageEditorController::Update(uint64_t deltatime)
     (void)deltatime;
 
     const ImGuiIO& io = ImGui::GetIO();
-    m_suppressGameInput = !m_playing || !m_gameViewFocused || io.WantCaptureKeyboard;
+    // GameView にフォーカスがあると NavEnableKeyboard により io.WantCaptureKeyboard が常時 true になり、
+    // Play 中でもプレイヤーが動かなくなる。テキスト入力中(スナップ値の直接入力など)だけ抑止する。
+    m_suppressGameInput = !m_playing || !m_gameViewFocused || io.WantTextInput;
 
     ++m_frameCounter;
     RunAutoHooks();
@@ -336,7 +343,7 @@ void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* p
     float halfX = 0.0f, halfY = 0.0f, halfZ = 0.0f;
     PieceHalfExtent(placement, halfX, halfY, halfZ);
     const Vector3 c = placement.position;
-    const float m = 6.0f;
+    const float m = 8.0f;   // メッシュ表面と Z ファイトしないよう少し外側に出す
     halfX += m; halfY += m; halfZ += m;
 
     const Vector3 corners[8] = {
@@ -348,10 +355,11 @@ void StageEditorController::DrawSelectionOutline(const BuildingPieceComponent* p
     const int edges[12][2] = {
         {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7},
     };
-    const Color lineColor(1.0f, 0.78f, 0.12f, 1.0f);
+    // 選択中を示す赤いワイヤーフレーム。
+    const Color lineColor(0.95f, 0.15f, 0.15f, 1.0f);
     for (const auto& e : edges) {
         Segment seg(corners[e[0]], corners[e[1]]);
-        seg.SetWidth(3.0f);
+        seg.SetWidth(4.0f);
         seg.Draw(Matrix4x4::Identity, lineColor);
     }
 }
@@ -806,11 +814,31 @@ void StageEditorController::PaletteAdd(BuildingType type)
         p.wallThickness = th;
     }
 
-    // カメラ注視点近くのグリッドセル中心へ置く。
+    // カメラ注視点近くのグリッドへ置く。
+    //  - 壁: グリッド「線」上へ(セル中心ではない。yaw 0/2 は Z がグリッド線、yaw 1/3 は X)。
+    //        既存 StageLayout 壁と同じスロット計算(WorldPositionToGridCoord →
+    //        GridCoordToWallWorldPosition)を使い、床の縁とズレないようにする。
+    //  - 床/階段: セル中心。上面を最寄りのグリッド Y へ合わせる(既存の地面床と同じ高さ基準)。
     Vector3 pos = m_camera.target;
-    pos.x = (std::floor(pos.x / g) + 0.5f) * g;
-    pos.z = (std::floor(pos.z / g) + 0.5f) * g;
-    pos.y = (type == BuildingType::Wall) ? (g * 0.5f) : (p.size.y * 0.5f);
+    if (type == BuildingType::Wall) {
+        const int gy = static_cast<int>(std::round(pos.y / g - 0.5f));
+        const BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(pos, gy, p.yawQuarterTurns);
+        pos = m_owner.GridCoordToWallWorldPosition(wc, p.yawQuarterTurns);
+        p.gridCoord = wc;
+    }
+    else {
+        pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+        pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+        if (type == BuildingType::Stairs) {
+            // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。
+            const float gy = std::max(0.0f, std::round(pos.y / g - 0.5f));
+            pos.y = gy * g + g * 0.5f;
+        }
+        else {
+            // 上面を最寄りのグリッド Y 線へ合わせる(既存の地面床と同じ基準)。
+            pos.y = std::round(pos.y / g) * g - p.size.y * 0.5f;
+        }
+    }
     p.position = pos;
 
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
@@ -917,6 +945,10 @@ void StageEditorController::EnsurePieceIdsAndBaseline()
                 m_baseline[id] = r.placement;
             }
         }
+    }
+    if (!m_baselineCaptured) {
+        // 編集壁(isEditable=true、F で穴を開けられる壁)の無編集状態も控えておく。Reset の復元先。
+        m_baselineEditablePieces = m_owner.CaptureEditablePieces();
     }
     m_baselineCaptured = true;
 }
@@ -1076,6 +1108,9 @@ void StageEditorController::ResetToBaseline()
     m_selected = nullptr;
     m_gizmoDrag.active = false;
     m_bodyDragging = false;
+
+    // 編集壁(F で穴を開けられる壁)を無編集状態へ戻す。Play 中に建てた壁も消える。
+    m_owner.RestoreEditablePiecesTo(m_baselineEditablePieces);
 
     // 現存ピース: baseline にあれば placement を戻す / なければ(追加ピース)削除。
     std::vector<BuildingPieceComponent*> toRemove;
@@ -1618,6 +1653,12 @@ void StageEditorController::DrawBackdrop()
 
 void StageEditorController::DrawSplitters()
 {
+    // 最大化中は他パネルが 0 サイズに畳まれておりスプリッターの意味が無い。
+    // かつ 0 幅で InvisibleButton を呼ぶと ImGui が assert するため描画しない。
+    if (m_maxPanel != MaxPanel::None) {
+        return;
+    }
+
     const ImGuiIO& io = ImGui::GetIO();
     const float W = static_cast<float>(Application::GetWidth());
     const float H = static_cast<float>(Application::GetHeight());
@@ -1629,6 +1670,10 @@ void StageEditorController::DrawSplitters()
     auto splitter = [&](const char* id, float x, float y, float bw, float bh,
                         bool horizontal, float* frac, float pixelsPerUnit,
                         float* frac2 /*相手側。null なら暗黙の残り列*/) {
+        // 0 サイズだと InvisibleButton が assert する。畳まれた列は無視。
+        if (bw <= 0.0f || bh <= 0.0f) {
+            return;
+        }
         ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(bw, bh), ImGuiCond_Always);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
@@ -1699,20 +1744,44 @@ void StageEditorController::DrawToolbar()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     constexpr ImGuiWindowFlags flags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize
-        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
+        | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
+        | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_HorizontalScrollbar;
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(screenWidth, 52.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(screenWidth, kToolbarHeight), ImGuiCond_Always);
     ImGui::Begin("##StageEditerToolbar", nullptr, flags);
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("STAGE EDITER");
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    // --- 見た目ヘルパ ---
+    // グループ見出し(細い "|" の代わり)。sameLine=false で行頭に置く。
+    auto group = [](const char* label, bool sameLine = true) {
+        if (sameLine) { ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine(); }
+        ImGui::TextDisabled("%s", label);
+        ImGui::SameLine();
+    };
+    // 種類が一目で分かるよう色を付けたボタン。緑=前進/確定, 赤=停止/破棄。
+    const ImVec4 kGreen(0.18f, 0.42f, 0.24f, 1.0f);
+    const ImVec4 kRed(0.55f, 0.20f, 0.20f, 1.0f);
+    const ImVec4 kBlue(0.25f, 0.5f, 0.85f, 1.0f);   // 選択中のギズモ / Pause
+    auto tintButton = [](const char* label, const ImVec4& col, const ImVec2& size) -> bool {
+        ImGui::PushStyleColor(ImGuiCol_Button, col);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+            ImVec4(std::min(col.x * 1.3f, 1.0f), std::min(col.y * 1.3f, 1.0f), std::min(col.z * 1.3f, 1.0f), 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,
+            ImVec4(col.x * 0.8f, col.y * 0.8f, col.z * 0.8f, 1.0f));
+        const bool clicked = ImGui::Button(label, size);
+        ImGui::PopStyleColor(3);
+        return clicked;
+    };
 
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("STAGE EDITOR");
+
+    // ============ 1 段目: Scene / 実行 / 履歴 / 表示 / 反映 ============
+    group("scene");
     const StageId current = m_owner.m_currentStageId;
-    ImGui::SetNextItemWidth(140.0f);
-    if (ImGui::BeginCombo("Scene", StageDisplayName(current))) {
+    ImGui::SetNextItemWidth(120.0f);
+    if (ImGui::BeginCombo("##scene", StageDisplayName(current))) {
         const StageId options[] = { StageId::Tutorial, StageId::FreeBuild };
         for (StageId option : options) {
             const bool sel = (option == current);
@@ -1722,63 +1791,76 @@ void StageEditorController::DrawToolbar()
         }
         ImGui::EndCombo();
     }
+    ImGui::SetItemTooltip("%s", U8(u8"編集するステージ。切り替えると読み直します"));
 
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    group("run");
     ImGui::BeginDisabled(m_playing);
-    if (ImGui::Button("Play", ImVec2(64.0f, 0.0f))) { RequestPlay(); }
+    if (tintButton("Play", kGreen, ImVec2(58.0f, 0.0f))) { RequestPlay(); }
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"プレイを開始し、キャラクターを操作できる状態にします"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_playing);
-    if (ImGui::Button("Stop", ImVec2(64.0f, 0.0f))) { RequestStop(); }
+    if (tintButton("Stop", kRed, ImVec2(58.0f, 0.0f))) { RequestStop(); }
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"プレイを終了して編集モードに戻ります"));
 
     // F3: Pause / Step / Revert(Play 中のみ)
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_playing);
     {
         const bool paused = m_editorPaused;
-        if (paused) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
+        if (paused) ImGui::PushStyleColor(ImGuiCol_Button, kBlue);
         if (ImGui::Button(paused ? "Resume" : "Pause", ImVec2(64.0f, 0.0f))) { SetEditorPaused(!paused); }
         if (paused) ImGui::PopStyleColor();
     }
+    ImGui::SetItemTooltip("%s", U8(u8"ゲームの更新だけ止めます（SceneView での編集は続けられます）"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_editorPaused);
     if (ImGui::Button("Step", ImVec2(48.0f, 0.0f))) { RequestStep(1); }
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"1フレームだけ進めます（ポーズ中のみ使えます）"));
     ImGui::SameLine();
-    if (ImGui::Button("Revert", ImVec2(64.0f, 0.0f))) { RevertRuntimeEdit(); }
+    if (ImGui::Button("Revert", ImVec2(60.0f, 0.0f))) { RevertRuntimeEdit(); }
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"プレイ開始時点の状態に戻します"));
 
     // F4: Undo / Redo
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
+    group("edit");
     ImGui::BeginDisabled(!CanUndo());
-    if (ImGui::Button("Undo", ImVec2(56.0f, 0.0f))) { Undo(); }
+    if (ImGui::Button("Undo  Ctrl+Z")) { Undo(); }
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"直前の編集操作を取り消します"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!CanRedo());
-    if (ImGui::Button("Redo", ImVec2(56.0f, 0.0f))) { Redo(); }
+    if (ImGui::Button("Redo  Ctrl+Y")) { Redo(); }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button(m_maxPanel == MaxPanel::None ? "Max(F11)" : "Restore(F11)")) {
+    ImGui::SetItemTooltip("%s", U8(u8"取り消した編集をやり直します"));
+
+    group("view");
+    if (ImGui::Button(m_maxPanel == MaxPanel::None ? "Maximize  F11" : "Restore  F11")) {
         ToggleMaximize(MaxPanel::SceneView);
     }
+    ImGui::SetItemTooltip("%s", U8(u8"SceneView を画面いっぱいに広げます（もう一度押すと元に戻します）"));
 
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
-    if (ImGui::Button("Apply To Stage", ImVec2(120.0f, 0.0f))) {
+    group("stage");
+    if (tintButton("Apply To Stage", kGreen, ImVec2(120.0f, 0.0f))) {
         m_applyModalOpen = true;
         m_applyRowsBuilt = false;
     }
+    ImGui::SetItemTooltip("%s", U8(u8"編集した内容をステージ本体に反映します（確認ダイアログが出ます）"));
     ImGui::SameLine();
     ImGui::BeginDisabled(m_playing);
-    if (ImGui::Button("Reset", ImVec2(64.0f, 0.0f))) {
+    if (tintButton("Reset", kRed, ImVec2(60.0f, 0.0f))) {
         m_resetConfirmOpen = true;
-        ImGui::OpenPopup("Reset Stage Layout?");
+        ImGui::OpenPopup(U8(u8"ステージ配置をリセット###ResetStageLayout"));
     }
     ImGui::EndDisabled();
-    if (ImGui::BeginPopupModal("Reset Stage Layout?", &m_resetConfirmOpen,
+    ImGui::SetItemTooltip("%s", U8(u8"シーン開始時の状態にすべて戻します（未反映の編集は消えます）"));
+    if (ImGui::BeginPopupModal(U8(u8"ステージ配置をリセット###ResetStageLayout"), &m_resetConfirmOpen,
             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted("Restore all pieces to the state at scene start.");
-        ImGui::TextDisabled("Unsaved edits (move / rotate / scale / add / delete) are discarded.");
+        ImGui::TextUnformatted(U8(u8"シーン開始時点の配置に全ピースを戻します。"));
+        ImGui::TextDisabled("%s", U8(u8"未保存の編集（move / rotate / scale / add / delete）は破棄されます。"));
+        ImGui::TextDisabled("%s", U8(u8"Play 中に開けた壁の穴・建てた壁も元に戻します。"));
         ImGui::Separator();
         if (ImGui::Button("Reset", ImVec2(100.0f, 0.0f))) {
             ResetToBaseline();
@@ -1793,47 +1875,65 @@ void StageEditorController::DrawToolbar()
         ImGui::EndPopup();
     }
 
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
-    // ツール: Hand(Q) / Move(W) / Rotate(E) / Scale(R)
+    // ============ 2 段目: ギズモ / スナップ / 表示 ============
+    group("gizmo", false);
     {
         const bool handActive = m_handToolActive;
-        if (handActive) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
-        if (ImGui::Button("Hand(Q)")) { m_handToolActive = true; }
+        if (handActive) ImGui::PushStyleColor(ImGuiCol_Button, kBlue);
+        if (ImGui::Button("Hand  Q")) { m_handToolActive = true; }
         if (handActive) ImGui::PopStyleColor();
     }
-    const char* modeNames[] = { "Move(W)", "Rotate(E)", "Scale(R)" };
+    ImGui::SetItemTooltip("%s", U8(u8"視点を動かすだけのモードです。オブジェクトは選択しません"));
+    const char* modeNames[] = { "Move  W", "Rotate  E", "Scale  R" };
+    const char* modeTips[] = {
+        U8(u8"移動ギズモ。矢印で軸方向、面で平面方向にオブジェクトを動かします"),
+        U8(u8"回転ギズモ。Y軸まわりに90度ずつ回します"),
+        U8(u8"拡大縮小ギズモ。軸ごと、または全体を均一に拡大縮小します"),
+    };
     for (int i = 0; i < 3; ++i) {
         ImGui::SameLine();
         const bool active = (!m_handToolActive && static_cast<int>(m_gizmoMode) == i);
-        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.5f, 0.85f, 1.0f));
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, kBlue);
         if (ImGui::Button(modeNames[i])) { m_gizmoMode = static_cast<GizmoMode>(i); m_handToolActive = false; }
         if (active) ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", modeTips[i]);
     }
 
-    ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
-    ImGui::Checkbox("Move Snap", &m_moveSnapEnabled);
+    group("snap");
+    ImGui::Checkbox("Move", &m_moveSnapEnabled);
+    ImGui::SetItemTooltip("%s", U8(u8"移動量を右で指定した幅（px）に吸着させます"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(72.0f);
+    ImGui::DragFloat("##movesnap", &m_moveSnap, 1.0f, 1.0f, 300.0f, "%.0f px");
+    ImGui::SetItemTooltip("%s", U8(u8"Move スナップの吸着幅（px）"));
+    ImGui::SameLine();
+    ImGui::Checkbox("Floor", &m_floorSnapEnabled);
+    ImGui::SetItemTooltip("%s", U8(u8"下にある床の上面に吸着させます"));
+    ImGui::SameLine();
+    ImGui::Checkbox("Grid", &m_gridSnapEnabled);
+    ImGui::SetItemTooltip("%s", U8(u8"グリッドのマスに吸着させます"));
+    ImGui::SameLine();
+    ImGui::Checkbox("Line", &m_softGridSnap);
+    ImGui::SetItemTooltip("%s", U8(u8"グリッドの線にゆるく吸着させます"));
+    ImGui::SameLine();
+    ImGui::Checkbox("Edge", &m_edgeSnapEnabled);
+    ImGui::SetItemTooltip("%s", U8(u8"近くにある壁や床のふちに吸着させます"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(64.0f);
-    ImGui::DragFloat("##movesnap", &m_moveSnap, 1.0f, 1.0f, 300.0f, "%.0f");
-    ImGui::SameLine();
-    ImGui::Checkbox("Floor Snap", &m_floorSnapEnabled);
-    ImGui::SameLine();
-    ImGui::Checkbox("Grid Snap", &m_gridSnapEnabled);
-    ImGui::SameLine();
-    ImGui::Checkbox("Line Snap", &m_softGridSnap);
-    ImGui::SameLine();
-    ImGui::Checkbox("Edge Snap", &m_edgeSnapEnabled);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(56.0f);
-    ImGui::DragFloat("##edgesnap", &m_edgeSnapDist, 1.0f, 2.0f, 200.0f, "%.0f");
-    ImGui::SameLine();
-    ImGui::Checkbox("Grid", &m_showSceneGrid);
+    ImGui::DragFloat("##edgesnap", &m_edgeSnapDist, 1.0f, 2.0f, 200.0f, "%.0f px");
+    ImGui::SetItemTooltip("%s", U8(u8"Edge スナップが効く距離（px）"));
+
+    group("display");
+    ImGui::Checkbox("Show Grid", &m_showSceneGrid);
+    ImGui::SetItemTooltip("%s", U8(u8"SceneView にグリッドを表示します"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_showSceneGrid);
     ImGui::Checkbox("Full", &m_showFullGrid);
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"グリッドを広い範囲まで表示します"));
     ImGui::SameLine();
-    ImGui::Checkbox("Cam Gizmo", &m_showCameraGizmo);
+    ImGui::Checkbox("Cam Frustum", &m_showCameraGizmo);
+    ImGui::SetItemTooltip("%s", U8(u8"GameView カメラが映す範囲を SceneView に線で表示します"));
     ImGui::SameLine();
     ImGui::TextDisabled(m_playing ? (m_editorPaused ? "PAUSED" : "PLAYING") : "EDIT (frozen)");
 
@@ -2035,12 +2135,19 @@ void StageEditorController::DrawGameViewPanel()
     EnsureTarget(m_gameTarget, imageW, imageH);
     RenderWorldInto(m_gameTarget, view, projection, 0);
 
+    const ImVec2 imageMin = ImGui::GetCursorScreenPos();
     if (m_gameTarget.srv) {
         ImGui::Image(reinterpret_cast<ImTextureID>(m_gameTarget.srv.Get()), imageSize);
     }
     else {
         ImGui::Dummy(imageSize);
     }
+
+    // 本編の HUD(タイマー/照準/操作案内/Clear・GameOver)を、この GameView 画像の
+    // 矩形へ重ねて描かせる。実描画は GameScene::OnDraw が Play 中に行う。
+    // カメラ行列も渡す(編集セルのマウス投影は実画面ではなくこの矩形/射影で行う)。
+    m_owner.SetGameUiViewport(imageMin.x, imageMin.y, imageSize.x, imageSize.y);
+    m_owner.SetGameViewPickCamera(view, projection);
 
     ImGui::Separator();
     if (!m_playing) {
@@ -2251,7 +2358,7 @@ void StageEditorController::DrawConsolePanel()
 void StageEditorController::DrawApplyModal()
 {
     if (m_applyModalOpen) {
-        ImGui::OpenPopup("Apply To Stage - Confirm");
+        ImGui::OpenPopup(U8(u8"ステージ本体へ反映###ApplyToStageConfirm"));
         if (!m_applyRowsBuilt) {
             BuildApplyRows();
             m_applyRowsBuilt = true;
@@ -2259,18 +2366,18 @@ void StageEditorController::DrawApplyModal()
     }
 
     ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_Appearing);
-    if (ImGui::BeginPopupModal("Apply To Stage - Confirm", &m_applyModalOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Runtime scene edits -> Edit Scene (StageLayout.txt). Checked changes only.");
+    if (ImGui::BeginPopupModal(U8(u8"ステージ本体へ反映###ApplyToStageConfirm"), &m_applyModalOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("%s", U8(u8"実行中シーンの編集を Edit Scene（StageLayout.txt）へ書き込みます。チェックした変更のみが対象です。"));
         ImGui::Separator();
-        ImGui::Text("Target Edit Scene : %s", StageDisplayName(m_owner.m_currentStageId));
-        ImGui::Text("Change Count      : %d", static_cast<int>(m_applyRows.size()));
+        ImGui::Text(U8(u8"対象ステージ : %s"), StageDisplayName(m_owner.m_currentStageId));
+        ImGui::Text(U8(u8"変更数       : %d"), static_cast<int>(m_applyRows.size()));
         if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
         ImGui::SameLine();
         if (ImGui::SmallButton("Select None")) { for (auto& r : m_applyRows) r.checked = false; }
         ImGui::Separator();
 
         if (m_applyRows.empty()) {
-            ImGui::TextDisabled("No StageEditer edits to apply.");
+            ImGui::TextDisabled("%s", U8(u8"反映できる編集はありません。"));
         }
 
         ImGui::BeginChild("##applyrows", ImVec2(540.0f, std::min(360.0f, 40.0f + m_applyRows.size() * 96.0f)), true);
@@ -2306,11 +2413,11 @@ void StageEditorController::DrawApplyModal()
                     row.after.size.x, row.after.size.y, row.after.size.z);
             }
             else {
-                ImGui::BulletText("Deleted last value: %.1f / %.1f / %.1f  yaw %d",
+                ImGui::BulletText(U8(u8"削除時の値: %.1f / %.1f / %.1f  yaw %d"),
                     row.before.position.x, row.before.position.y, row.before.position.z, row.before.yawQuarterTurns);
             }
-            if (!row.source.empty()) ImGui::Text("   Source : %s", row.source.c_str());
-            if (!row.reason.empty()) ImGui::Text("   Reason : %s", row.reason.c_str());
+            if (!row.source.empty()) ImGui::Text(U8(u8"   要因 : %s"), row.source.c_str());
+            if (!row.reason.empty()) ImGui::Text(U8(u8"   理由 : %s"), row.reason.c_str());
 
             ImGui::SameLine();
             if (ImGui::SmallButton("Focus")) {
@@ -2546,13 +2653,18 @@ StageEditorController::EditorSnapshot StageEditorController::CaptureSnapshot() c
         s.pieces.emplace_back(it->second, r.placement);
     }
     s.deleted = m_deletedPieces;
+    s.editablePieces = m_owner.CaptureEditablePieces();
     s.selectedId = m_selected ? PieceId(m_selected) : 0;
     return s;
 }
 
-void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap)
+void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap, bool includeEditablePieces)
 {
     m_restoringSnapshot = true;
+
+    if (includeEditablePieces) {
+        m_owner.RestoreEditablePiecesTo(snap.editablePieces);
+    }
     m_selected = nullptr;
     m_gizmoDrag.active = false;
     m_bodyDragging = false;
@@ -2673,8 +2785,18 @@ void StageEditorController::RevertRuntimeEdit()
         return;
     }
     PushUndo();
-    RestoreSnapshot(m_playStartSnapshot);
+    RestoreSnapshot(m_playStartSnapshot, /*includeEditablePieces=*/true);
     AddLog("[StageEditer] Reverted runtime edits to Play-start layout.");
+}
+
+// Clear/GameOver リトライ時に GameScene::RestartStage から呼ばれる。
+// authored 形状ピースには触れず、Play 中の壁の穴・建てた壁だけ Play 開始時点へ戻す。
+void StageEditorController::RestartEditableToPlayStart()
+{
+    if (!m_hasPlayStartSnapshot) {
+        return;
+    }
+    m_owner.RestoreEditablePiecesTo(m_playStartSnapshot.editablePieces);
 }
 
 bool StageEditorController::IsEditorFrozenByPause() const
@@ -3348,6 +3470,18 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_UNDO") { Undo(); return ""; }
     if (command == "EDITOR_REDO") { Redo(); return ""; }
     if (command == "EDITOR_RESET") { ResetToBaseline(); return ""; }
+    if (command == "EDITOR_DEBUG_CUT_WALL") {
+        // 検証用: 最初の編集壁(isEditable=true)の中央セルに穴を開ける。
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.placement.isEditable || !r.component) continue;
+            BuildingPiecePlacement p = r.placement;
+            p.wallCells[4] = false;
+            p.floorCells[0] = false;
+            m_owner.m_buildingManager.UpdatePiecePlacement(r.component, p);
+            return "";
+        }
+        return "EDITOR_DEBUG_CUT_WALL: no editable wall";
+    }
     if (command == "EDITOR_FLOOR_SNAP") {
         if (!m_selected) return "EDITOR_FLOOR_SNAP: no selection";
         const bool prev = m_floorSnapEnabled;
@@ -3621,6 +3755,49 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             if (std::string(MarkerName(kv.second)) == want) return "";
         }
         return "ASSERT_MARKER_EXISTS: no " + want;
+    }
+    if (command == "ASSERT_PIECE_GRID_ALIGNED") {
+        std::string tok; args >> tok;
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "ASSERT_PIECE_GRID_ALIGNED: no piece " + tok;
+        const BuildingPiecePlacement p = c->GetPlacement();
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        auto onLine = [&](float v) {
+            const float r = v / g;
+            return std::abs(r - std::round(r)) < 0.06f;
+        };
+        auto onCenter = [&](float v) {
+            const float r = v / g - 0.5f;
+            return std::abs(r - std::round(r)) < 0.06f;
+        };
+        if (p.type == BuildingType::Wall) {
+            const bool okZ = (((p.yawQuarterTurns % 2) + 2) % 2) == 0;   // yaw0/2: Z on line, X center
+            const bool a = okZ ? (onLine(p.position.z) && onCenter(p.position.x))
+                               : (onLine(p.position.x) && onCenter(p.position.z));
+            return a ? "" : ("ASSERT_PIECE_GRID_ALIGNED: wall not on grid line ("
+                + std::to_string(p.position.x) + "," + std::to_string(p.position.z) + ")");
+        }
+        // 床/階段: セル中心。
+        return (onCenter(p.position.x) && onCenter(p.position.z)) ? ""
+            : ("ASSERT_PIECE_GRID_ALIGNED: not cell-centered ("
+                + std::to_string(p.position.x) + "," + std::to_string(p.position.z) + ")");
+    }
+    if (command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE") {
+        bool anyHole = false;
+        int editableCount = 0;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.placement.isEditable || !r.component) {
+                continue;
+            }
+            ++editableCount;
+            for (bool cell : r.placement.wallCells) if (!cell) anyHole = true;
+            for (bool cell : r.placement.floorCells) if (!cell) anyHole = true;
+        }
+        if (command == "ASSERT_EDITABLE_WALLS_SOLID") {
+            if (editableCount == 0) return "ASSERT_EDITABLE_WALLS_SOLID: no editable pieces";
+            return anyHole ? "ASSERT_EDITABLE_WALLS_SOLID: a wall still has a hole" : "";
+        }
+        return anyHole ? "" : "ASSERT_EDITABLE_WALL_HOLE: no wall has a hole";
     }
 
     return command + ": unknown editor command";

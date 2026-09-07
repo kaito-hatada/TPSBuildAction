@@ -48,6 +48,10 @@ public:
     bool IsGameInputSuppressed() const { return m_suppressGameInput; }
     bool IsGameViewFocused() const { return m_gameViewFocused; }
 
+    // Clear/GameOver からのリトライ時に GameScene::RestartStage から呼ぶ。
+    // Play 中に開けた壁の穴・建てた壁を Play 開始時点の状態へ戻す(authored 形状ピースは触らない)。
+    void RestartEditableToPlayStart();
+
     // -----------------------------
     //  スクリプト駆動フック(EditorScript.txt / TPS_ENABLE_EDITOR_SCRIPT=1 の時のみ使用)。
     //  command は "EDITOR_*"(操作) または対応する "ASSERT_*"(検証)。
@@ -96,6 +100,9 @@ private:
     {
         std::vector<std::pair<int, BuildingPiecePlacement>> pieces;   // id -> placement(現存)
         std::vector<std::pair<int, BuildingPiecePlacement>> deleted;  // id -> baseline placement(削除済み)
+        // Play 中にプレイヤーが F で編集する壁(isEditable=true)の placement。
+        // wallCells/floorCells(穴)まで含む。ID を持たないので位置(gridCoord+yaw)で照合する。
+        std::vector<BuildingPiecePlacement> editablePieces;
         int selectedId = 0;
     };
 
@@ -228,7 +235,8 @@ private:
 
     // ---- F4: Undo / Redo ----
     EditorSnapshot CaptureSnapshot() const;
-    void RestoreSnapshot(const EditorSnapshot& snapshot);
+    // includeEditablePieces=true で編集壁(穴)も snapshot の状態へ戻す(Revert / Reset 用)。
+    void RestoreSnapshot(const EditorSnapshot& snapshot, bool includeEditablePieces = false);
     void PushUndo();                 // 操作の直前に呼ぶ(redo スタックはクリア)
 
     // ---- F3: Play 操作 ----
@@ -327,6 +335,8 @@ private:
     std::unordered_map<int, BuildingPiecePlacement> m_baseline;
     std::unordered_map<int, std::pair<std::string, std::string>> m_changeMeta; // id -> (source, reason)
     std::vector<std::pair<int, BuildingPiecePlacement>> m_deletedPieces;
+    // エディタ突入時(無編集)の編集壁(isEditable=true)状態。Reset ボタンの復元先。
+    std::vector<BuildingPiecePlacement> m_baselineEditablePieces;
     int m_nextPieceId = 1;
     bool m_baselineCaptured = false;
 
