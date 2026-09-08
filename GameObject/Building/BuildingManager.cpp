@@ -811,7 +811,8 @@ bool BuildingManager::FindNearestPieceHitDistance(
     const Vector3& direction,
     float maxDistance,
     float& outDistance,
-    bool wallsOnly) const
+    float inflate,
+    bool forCamera) const
 {
     bool found = false;
     float nearestDistance = maxDistance;
@@ -820,12 +821,35 @@ bool BuildingManager::FindNearestPieceHitDistance(
         if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
-        if (wallsOnly && record.placement.type != BuildingType::Wall) {
-            continue;   // 足元の Floor/Stairs はカメラを遮らない
+
+        // カメラ用: 階段は傾いた箱で正確に交差判定(立方体近似だと登坂中に
+        //  カメラが手前へ潰され、段と段の間で不自然に跳ねる)。
+        if (forCamera && record.placement.type == BuildingType::Stairs) {
+            bool originInside = false;
+            float hit = nearestDistance;
+            if (RayHitsStairsBox(record.placement, origin, direction, nearestDistance, inflate, originInside, hit)) {
+                nearestDistance = hit;
+                found = true;
+            }
+            continue;
         }
 
         const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
-        for (const CollisionRect& rect : rects) {
+        for (CollisionRect rect : rects) {
+            if (inflate > 0.0f) {
+                rect.halfX += inflate;
+                rect.halfY += inflate;
+                rect.halfZ += inflate;
+            }
+            if (forCamera) {
+                // origin(= Camera Pivot)が既に内側にある遮蔽は無視する。
+                const bool insideX = std::abs(origin.x - rect.center.x) <= rect.halfX;
+                const bool insideY = std::abs(origin.y - rect.center.y) <= rect.halfY;
+                const bool insideZ = std::abs(origin.z - rect.center.z) <= rect.halfZ;
+                if (insideX && insideY && insideZ) {
+                    continue;
+                }
+            }
             float hitDistance = nearestDistance;
             if (TryGetRayHitDistance(rect, origin, direction, nearestDistance, hitDistance)) {
                 nearestDistance = hitDistance;
@@ -1240,6 +1264,58 @@ bool BuildingManager::TryGetRayHitDistance(const CollisionRect& rect, const Vect
         return false;
     }
 
+    outDistance = tMin;
+    return true;
+}
+
+// 階段の傾いた箱(45 度ランプ)へのレイ交差。カメラ遮蔽用。
+//  outOriginInside: origin が箱の内側なら true(登坂中に踏んでいるランプ等)。
+bool BuildingManager::RayHitsStairsBox(
+    const BuildingPiecePlacement& placement,
+    const Vector3& origin, const Vector3& direction,
+    float maxDistance, float inflate,
+    bool& outOriginInside, float& outDistance)
+{
+    outOriginInside = false;
+
+    constexpr float kCos45 = 0.70710678f;
+    const Vector3 right = GetWallRight(placement.yawQuarterTurns);
+    const Vector3 fwd = GetWallForward(placement.yawQuarterTurns);
+    const Vector3 up(0.0f, 1.0f, 0.0f);
+    // ローカル軸(ワールド): X=幅 / Z=斜面(奥へ登る) / Y=踏み面の法線。
+    const Vector3 axX = right;
+    const Vector3 axZ = fwd * kCos45 + up * kCos45;
+    const Vector3 axY = fwd * (-kCos45) + up * kCos45;
+
+    const float hx = std::max(1.0f, placement.size.x) * 0.5f + inflate;
+    const float hy = std::max(1.0f, placement.size.y) * 0.5f + inflate;
+    const float hz = (std::max(1.0f, placement.size.z) / kCos45) * 0.5f + inflate;
+
+    const Vector3 rel = origin - placement.position;
+    const float lo[3] = { rel.Dot(axX), rel.Dot(axY), rel.Dot(axZ) };
+    const float ld[3] = { direction.Dot(axX), direction.Dot(axY), direction.Dot(axZ) };
+    const float h[3] = { hx, hy, hz };
+
+    if (std::abs(lo[0]) <= hx && std::abs(lo[1]) <= hy && std::abs(lo[2]) <= hz) {
+        outOriginInside = true;
+        return false;
+    }
+
+    float tMin = 0.0f;
+    float tMax = maxDistance;
+    for (int a = 0; a < 3; ++a) {
+        if (std::abs(ld[a]) < 0.000001f) {
+            if (lo[a] < -h[a] || lo[a] > h[a]) return false;
+            continue;
+        }
+        float t1 = (-h[a] - lo[a]) / ld[a];
+        float t2 = (h[a] - lo[a]) / ld[a];
+        if (t1 > t2) std::swap(t1, t2);
+        tMin = std::max(tMin, t1);
+        tMax = std::min(tMax, t2);
+        if (tMin > tMax) return false;
+    }
+    if (tMin < 0.0f || tMin > maxDistance) return false;
     outDistance = tMin;
     return true;
 }

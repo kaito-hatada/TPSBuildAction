@@ -1765,22 +1765,27 @@ void GameScene::UpdateCameraDistanceAndCollision()
     const Vector3 pivot = m_tpsCamera->GetPivotPosition();
     const Vector3 pivotToCamera = m_tpsCamera->GetPivotToCameraDirection();
 
-    constexpr float kCollisionMargin = 25.0f;
+    // --- 遮蔽: Pivot からカメラ方向へ球スイープ(矩形を膨らませたレイ)。 ---
+    //  Wall / Floor は元のセル形状、Stairs は 1 グリッド立方で遮る。
+    //  Pivot が既に内側にある遮蔽(登坂中に踏んでいるランプ)は無視される。
+    constexpr float kCameraProbeRadius = 12.0f;
+    constexpr float kCollisionMargin = 16.0f;
     float hitDistance = m_tpsCameraDistance;
-    // 足元の Floor/Stairs はカメラを遮らない(Wall だけ対象)。
-    //  → 階段を登っている間、直下のランプにレイが当たってカメラが手前へ
-    //    引き込まれ、頂上付近でガタつく問題を防ぐ。
-    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance, /*wallsOnly=*/true);
+    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(
+        pivot, pivotToCamera, m_tpsCameraDistance, hitDistance,
+        kCameraProbeRadius, /*forCamera=*/true);
 
-    // マウスを大きく上に振ってPitchが上がると、Pivotから見てカメラがGround
-    // より下へ回り込み、Groundメッシュの内側に入って画面が暗転することが
-    // あった。Pivotからカメラ方向へ飛ばしたRayがGround面(kBuildingGroundY)を
-    // 割り込む手前で距離を制限し、これを防ぐ。
-    constexpr float kGroundClearance = 20.0f;
-    if (pivotToCamera.y < -0.0001f && pivot.y > kBuildingGroundY + kGroundClearance) {
-        const float groundHitDistance = (pivot.y - (kBuildingGroundY + kGroundClearance)) / -pivotToCamera.y;
-        if (!isLimited || groundHitDistance < hitDistance) {
-            hitDistance = groundHitDistance;
+    // --- 縦: カメラが「足元の少し下」より下へ回り込まないよう距離を制限する。 ---
+    //  下る階段の上に立った時にカメラがランプの裏 / 下へ潜り込むのを防ぐ。
+    //  ピッチアップで地面へ回り込むケースも一緒に抑えられる(旧 kGroundClearance の一般化)。
+    //  ※ 位置Yを直接クランプするとカメラ向きが変わり、建築プレビューの狙い層が
+    //    ずれてしまうため、あくまで「距離」を縮める形で行う。
+    constexpr float kMaxCameraBelowFeet = 26.0f;
+    const float cameraFloorY = std::max(playerPosition.y - kMaxCameraBelowFeet, kBuildingGroundY + 12.0f);
+    if (pivotToCamera.y < -0.0001f && pivot.y > cameraFloorY) {
+        const float floorHitDistance = (pivot.y - cameraFloorY) / -pivotToCamera.y;
+        if (!isLimited || floorHitDistance < hitDistance) {
+            hitDistance = floorHitDistance;
         }
         isLimited = true;
     }

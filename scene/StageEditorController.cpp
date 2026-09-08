@@ -4151,6 +4151,23 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (m_playing) RequestStop();
         return "";
     }
+    if (command == "EDITOR_PLAYER_TELEPORT") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(args >> x >> y >> z)) return "EDITOR_PLAYER_TELEPORT: bad args";
+        if (!m_owner.m_playerObject) return "EDITOR_PLAYER_TELEPORT: no player";
+        m_owner.m_playerObject->GetTransform().SetPosition(Vector3(x, y, z));
+        return "";
+    }
+    if (command == "EDITOR_CAMERA_YAW") {
+        float deg = 0.0f; if (!(args >> deg)) return "EDITOR_CAMERA_YAW: bad args";
+        if (m_owner.m_tpsCamera) m_owner.m_tpsCamera->SetYaw(deg * 3.14159265f / 180.0f);
+        return "";
+    }
+    if (command == "EDITOR_CAMERA_PITCH") {
+        float deg = 0.0f; if (!(args >> deg)) return "EDITOR_CAMERA_PITCH: bad args";
+        if (m_owner.m_tpsCamera) m_owner.m_tpsCamera->SetPitch(deg * 3.14159265f / 180.0f);
+        return "";
+    }
     if (command == "EDITOR_PAUSE") {
         std::string v; args >> v;
         SetEditorPaused(v != "off" && v != "0" && v != "false");
@@ -4165,6 +4182,14 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         // UI の編集入口ガードを 1 回通す(自走検証用)。
         m_lastGuardEditAllowed = GuardEditDuringPlay();
         return "";
+    }
+    if (command == "ASSERT_CAMERA_ABOVE_FEET") {
+        float maxBelow = 40.0f; args >> maxBelow;
+        if (!m_owner.m_tpsCamera || !m_owner.m_playerObject) return "ASSERT_CAMERA_ABOVE_FEET: no camera/player";
+        const float camY = m_owner.m_tpsCamera->GetPosition().y;
+        const float feetY = m_owner.m_playerObject->GetTransform().GetPosition().y;
+        return (camY >= feetY - maxBelow) ? ""
+            : ("ASSERT_CAMERA_ABOVE_FEET: camY " + std::to_string(camY) + " feetY " + std::to_string(feetY));
     }
     if (command == "ASSERT_CAN_EDIT") {
         int want = 1; args >> want;

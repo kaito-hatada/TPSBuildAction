@@ -115,6 +115,7 @@ private:
     // (横方向は Player にぴったり追従させたままにする)。
     float m_pivotFollowY = 0.0f;
     bool m_pivotFollowInitialized = false;
-    float m_pivotFollowSmoothTime = 0.085f;   // 時定数[s]。小さいほど機敏
-    float m_pivotFollowMaxLag = 150.0f;       // これ以上離れたら追従を切り詰める(落下等)
+    float m_pivotFollowSmoothTimeUp = 0.05f;    // 上る側の時定数[s](速め)
+    float m_pivotFollowSmoothTimeDown = 0.13f;  // 下る側の時定数[s](ゆっくり)
+    float m_pivotFollowMaxLag = 110.0f;         // これ以上離れたら追従を切り詰める(落下等)
 };

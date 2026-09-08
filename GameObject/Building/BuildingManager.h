@@ -123,16 +123,17 @@ public:
         float maxDistance,
         float maxLateralDistance) const;
 
-    // TPSCameraの衝突判定用: origin(Camera Pivot)からdirection方向へ
-    // maxDistanceまでの間で最も近いピースとの交差距離を求める。
-    // wallsOnly=true のときは Wall だけを対象にする(足元の Floor/Stairs で
-    // カメラが手前へ引き込まれ、登坂中にガタつくのを防ぐ)。
+    // origin から direction 方向へ maxDistance までの間で最も近いピースとの交差距離。
+    //  inflate  : 各ピースの当たり矩形をこの分だけ膨らませる(球スイープ近似)。
+    //  forCamera: 階段を「1グリッド立方」で扱い、origin が既に内側にある矩形は
+    //             無視する(登坂中に踏んでいるランプでカメラが 0 距離へ潰れるのを防ぐ)。
     bool FindNearestPieceHitDistance(
         const Vector3& origin,
         const Vector3& direction,
         float maxDistance,
         float& outDistance,
-        bool wallsOnly = false) const;
+        float inflate = 0.0f,
+        bool forCamera = false) const;
 
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;
@@ -225,6 +226,10 @@ private:
     static std::vector<CollisionRect> MakeActiveCollisionRects(const BuildingPiecePlacement& placement);
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
     static bool TryGetRayHitDistance(const CollisionRect& rect, const Vector3& origin, const Vector3& direction, float maxDistance, float& outDistance);
+    // 階段の 45 度傾いた箱へのレイ交差(カメラ遮蔽用)。
+    static bool RayHitsStairsBox(const BuildingPiecePlacement& placement,
+        const Vector3& origin, const Vector3& direction, float maxDistance, float inflate,
+        bool& outOriginInside, float& outDistance);
     // 根本判定用: 2つの建築のバウンディングがほぼ接している(=隣接している)かを見る。
     // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
     static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);
