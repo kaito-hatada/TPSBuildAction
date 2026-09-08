@@ -125,6 +125,13 @@ void PieceHalfExtent(const BuildingPiecePlacement& placement, float& halfX, floa
     halfX = (rotateRightAngle ? placement.size.z : placement.size.x) * 0.5f;
     halfY = placement.size.y * 0.5f;
     halfZ = (rotateRightAngle ? placement.size.x : placement.size.z) * 0.5f;
+
+    // 階段は 45 度傾けた箱として描画され、実際には 1 グリッドセル(gridSize 立方)を
+    // 占める。判定用の外接箱も見た目に合わせて高さをセル 1 段ぶんにする(平たいスラブの
+    // ままだと選択枠・端吸着・隙間判定・浮きチェックが見た目とずれる)。
+    if (placement.type == BuildingType::Stairs) {
+        halfY = std::max({ halfX, halfZ, placement.gridSize * 0.5f });
+    }
 }
 
 // ローカル軸(yaw 回転後)をワールドベクトルで返す。
@@ -763,38 +770,56 @@ void StageEditorController::ApplyPlacement(
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
 
     // 壁が乗るべき正しいグリッド位置(向きにより「線に乗る軸」と「セルをまたぐ軸」が入れ替わる)。
+    // Y の階は「今の position の高さ」から求める(gridCoord.y が古いまま残っていても直す)。
     const bool isWall = (placement.type == BuildingType::Wall);
-    const BuildingGridCoord wallCoord = isWall
-        ? m_owner.WorldPositionToGridCoord(placement.position, placement.gridCoord.y, placement.yawQuarterTurns)
+    const bool isStairs = (placement.type == BuildingType::Stairs);
+    const int derivedLevel = std::max(0, static_cast<int>(std::lround(placement.position.y / g - 0.5f)));
+    BuildingGridCoord wallCoord = isWall
+        ? m_owner.WorldPositionToGridCoord(placement.position, derivedLevel, placement.yawQuarterTurns)
         : BuildingGridCoord{};
     const Vector3 wallSlot = isWall
         ? m_owner.GridCoordToWallWorldPosition(wallCoord, placement.yawQuarterTurns)
         : Vector3{};
 
-    // グリッド線への弱い吸着: 正しいスロットの近く(±16%)で少し止まる。超えれば通過。
+    // グリッド線への吸着(Line スナップ)。
+    //  - 壁 / 階段: 1 グリッド = 1 ピースなので、正しいスロット以外に置ける状態が無い。
+    //    Line スナップ中は必ず正しいスロット(壁は線 + セル中心 + 階の中央、階段はセル中心 +
+    //    階の中央)へ寄せて、隣のピースと継ぎ目が必ず合うようにする。
+    //  - 床: 従来どおり近く(±16%)で少し止まるだけ(自由配置を残す)。
     if (moveSnap && m_softGridSnap) {
-        const float thr = g * 0.16f;
-        bool snapped = false;
         if (isWall) {
-            if (std::abs(placement.position.x - wallSlot.x) < thr) { placement.position.x = wallSlot.x; snapped = true; }
-            if (std::abs(placement.position.z - wallSlot.z) < thr) { placement.position.z = wallSlot.z; snapped = true; }
+            placement.position = wallSlot;
+            placement.gridCoord = wallCoord;
+            reason = reason.empty() ? "Grid slot snap" : (reason + " / grid slot snap");
+        }
+        else if (isStairs) {
+            placement.position.x = (std::floor(placement.position.x / g) + 0.5f) * g;
+            placement.position.z = (std::floor(placement.position.z / g) + 0.5f) * g;
+            placement.position.y = static_cast<float>(derivedLevel) * g + g * 0.5f;
+            reason = reason.empty() ? "Grid slot snap" : (reason + " / grid slot snap");
         }
         else {
+            const float thr = g * 0.16f;
+            bool snapped = false;
             const float nx = std::round(placement.position.x / g) * g;
             const float nz = std::round(placement.position.z / g) * g;
             if (std::abs(placement.position.x - nx) < thr) { placement.position.x = nx; snapped = true; }
             if (std::abs(placement.position.z - nz) < thr) { placement.position.z = nz; snapped = true; }
-        }
-        if (snapped) {
-            reason = reason.empty() ? "Grid line snap" : (reason + " / grid line snap");
+            if (snapped) {
+                reason = reason.empty() ? "Grid line snap" : (reason + " / grid line snap");
+            }
         }
     }
     // Grid Snap(ハード): 常に正しいグリッド位置へ。
     if (m_gridSnapEnabled) {
         if (isWall) {
-            placement.position.x = wallSlot.x;
-            placement.position.z = wallSlot.z;
+            placement.position = wallSlot;
             placement.gridCoord = wallCoord;
+        }
+        else if (isStairs) {
+            placement.position.x = (std::floor(placement.position.x / g) + 0.5f) * g;
+            placement.position.z = (std::floor(placement.position.z / g) + 0.5f) * g;
+            placement.position.y = static_cast<float>(derivedLevel) * g + g * 0.5f;
         }
         else {
             placement.position.x = std::round(placement.position.x / g) * g;
@@ -947,18 +972,35 @@ void StageEditorController::RotateSelected(int quarterTurnDelta)
         PushUndo();   // F4: 回転ギズモのドラッグは開始時 push 済み
     }
     BuildingPiecePlacement p = m_selected->GetPlacement();
+    const int oldYaw = ((p.yawQuarterTurns % 4) + 4) % 4;
     p.yawQuarterTurns = (((p.yawQuarterTurns + quarterTurnDelta) % 4) + 4) % 4;
 
-    // 回転は yaw のみ変更し position は動かさない(その場で回る)。
-    //  以前は壁を回転のたびにグリッド線へ再スナップしていたが、yaw 偶奇で round/floor が
-    //  入れ替わる非対称性のため回転を繰り返すとピースが盤面をドリフトしていく事故が起きた。
-    //  グリッド整合は「移動時のグリッド線吸着」で行う。壁の gridCoord のみ整合を取る。
+    // 壁: 90 度回転すると「線に乗る軸」と「セルをまたぐ軸」が入れ替わるため、
+    //  position をそのままにすると隣の壁と継ぎ目が半セルずれる。今いるセルを
+    //  「回転前の向き」から一意に求め、その南西角を軸に新しい向きの正しいスロットへ
+    //  置き直す(回転前後で同じ角を軸に回るので、繰り返してもドリフトしない)。
+    //  高さ(階)は維持し、階の変更は移動側で行う。
     if (p.type == BuildingType::Wall) {
-        p.gridCoord = m_owner.WorldPositionToGridCoord(p.position, p.gridCoord.y, p.yawQuarterTurns);
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        const bool oldRunsAlongZ = (oldYaw % 2) != 0;
+        BuildingGridCoord cell = p.gridCoord;
+        if (oldRunsAlongZ) {
+            cell.x = static_cast<int>(std::lround(p.position.x / g));
+            cell.z = static_cast<int>(std::floor(p.position.z / g));
+        }
+        else {
+            cell.x = static_cast<int>(std::floor(p.position.x / g));
+            cell.z = static_cast<int>(std::lround(p.position.z / g));
+        }
+        cell.y = std::max(0, static_cast<int>(std::lround(p.position.y / g - 0.5f)));
+        p.gridCoord = cell;
+        const float keepY = p.position.y;
+        p.position = m_owner.GridCoordToWallWorldPosition(cell, p.yawQuarterTurns);
+        p.position.y = keepY;
     }
 
     m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
-    MarkChanged(m_selected, "Rotate Gizmo", "Rotated (yaw only)");
+    MarkChanged(m_selected, "Rotate Gizmo", "Rotated (snapped to grid slot)");
 }
 
 void StageEditorController::NudgeSelectedGrid(int dx, int dz)
@@ -2675,8 +2717,22 @@ void StageEditorController::DrawInspectorPanel()
         PushUndo();
         const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
         BuildingPiecePlacement p = placement;
-        p.position.x = std::round(p.position.x / g) * g;
-        p.position.z = std::round(p.position.z / g) * g;
+        const int lvl = std::max(0, static_cast<int>(std::lround(p.position.y / g - 0.5f)));
+        if (p.type == BuildingType::Wall) {
+            // 壁は「線に乗る軸 + セル中心軸 + 階の中央」の正しいスロットへ。
+            BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(p.position, lvl, p.yawQuarterTurns);
+            p.gridCoord = wc;
+            p.position = m_owner.GridCoordToWallWorldPosition(wc, p.yawQuarterTurns);
+        }
+        else if (p.type == BuildingType::Stairs) {
+            p.position.x = (std::floor(p.position.x / g) + 0.5f) * g;
+            p.position.z = (std::floor(p.position.z / g) + 0.5f) * g;
+            p.position.y = static_cast<float>(lvl) * g + g * 0.5f;
+        }
+        else {
+            p.position.x = std::round(p.position.x / g) * g;
+            p.position.z = std::round(p.position.z / g) * g;
+        }
         ClampPlacementToPlatform(p);
         ResolveFloorStack(p, m_selected);
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
@@ -3917,6 +3973,10 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (!(args >> x >> y >> z)) return "EDITOR_CAM_TARGET: bad args";
         m_camera.target = Vector3(x, y, z);
+        float dist = 0.0f;
+        if (args >> dist && dist > 1.0f) {
+            m_camera.distance = dist;   // 任意: 4 番目の引数でオービット距離も指定(スクショ検証用)
+        }
         return "";
     }
     if (command == "EDITOR_PALETTE_SPAM") {
