@@ -6,8 +6,8 @@
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。修正速度より品質優先。
 - 参考: [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) /
   [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)（Fortnite structural rooting の仕様と設計）
-- **未コミットの変更あり**（StageManager 整理 / 回転ステップ短縮 / カメラ縦追従の減衰）。コミット文は依頼者提示待ち。
-  `606a60f` 壁回転スロット化・階段1グリッド化、`c0eaa4b` 回転ギズモ暴れ・StageManager・登坂カメラ第1弾 = 依頼者 実機OK。
+- **未コミットの変更あり**（Play 中は Pause しないと編集不可＝案内モーダル / 自動 Pause）。コミット文は依頼者提示待ち。
+  `606a60f`〜`c0eaa4b` = 依頼者 実機OK。`d051c3c`（StageManager 整理・回転40°・カメラ縦追従減衰）は依頼者未確認。
 
 ## 現在地
 
@@ -37,7 +37,8 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 | `3a998aa` | **① 階段の継ぎ目スナップ**（`PaletteAdd(Stairs)`：既存階段の高い端へ繋がる位置なら延長へ正確スナップ→段差なし）。**② Edge Snap を Stairs 対応**（`TryEdgeSnap` の対象/元に Stairs 追加、壁/床が階段側面へ密着）。**③ Apply Window を開いている間、保存対象の全ピースを SceneView 赤枠表示**（`DrawPlacementOutline` 切り出し）＋「全体を Focus」ボタン。`GetWallForward/GetWallRight` を public 化。 |
 | `606a60f` | **① 壁の継ぎ目ズレ修正**。原因: 壁を 90 度回転すると「線に乗る軸/セルをまたぐ軸」が入れ替わるのに position を動かさず、隣の壁と半セルずれていた（保存済み `StageLayout.txt` の壁が x≈404/501・z=線 で散らばっていたのがこれ）。`RotateSelected`: 今いるセルを回転前の向きから一意に求め、その南西角を軸に新しい向きの正しいスロットへ置き直す（繰り返してもドリフト無し）。`ApplyPlacement`: **Line/Grid スナップ中は壁を必ず正しいスロット（線+セル中心+階の中央）へハード吸着**。`Snap To Grid` ボタンも壁を正しいスロットへ。 **② 階段が 1 グリッドに収まらない件**。`PieceHalfExtent`(Stairs): 平たいスラブ→ **1 セル立方(高さ=gridSize)**。選択枠・端吸着・隙間判定・浮きチェックが 45 度ランプと一致。`ApplyPlacement`/`Snap To Grid`: **階段はセル中心 + 階の中央(y=level*g+g/2)へ吸着**。`EDITOR_CAM_TARGET` 第4引数=オービット距離。 |
 | `c0eaa4b` | **① 回転ギズモの暴れ修正**。中心 30px 以内はデッドゾーン（`m_gizmoDrag.rotateEngaged`）、抜けた瞬間に基準角を取り直す + 1 更新の角変化を制限。 **② `Hierarchy` に `StageManager` 行**（`EDITOR_SELECT stagemanager`）。 **③ 登坂カメラ**: `FindNearestPieceHitDistance(wallsOnly)` でカメラ衝突は Wall のみ / `TPSCamera::UpdateDistanceLerp` を両側補間。 |
-| (未コミット) | **① StageManager から Grid/Pieces・Layout セクション削除**（Timer と Markers のみに）。回転ステップを 90°→**40° 相当**（最初の 1 回転は約 20° 掃引）に短縮。 **③ カメラのカクつき更に対策**: `TPSCamera` に**注視点の縦方向だけを指数減衰追従**（`m_pivotFollowY` / 時定数 0.085s / 最大遅れ 150）を追加。階段の段差・ランプ上の微振動・段⇔床の切替段差でカメラが上下にカクつくのを吸収。横は Player にぴったり追従のまま。`SnapToTarget()` を追加し `ResetPlayerPosition` で呼ぶ。 |
+| `d051c3c` | **① StageManager から Grid/Pieces・Layout セクション削除**（Timer と Markers のみ）。**② 回転ステップを 90°→40° 相当**（最初の 1 回転は約 20° 掃引）。 **③ カメラのカクつき対策(縦追従)**: `TPSCamera` に**注視点の縦方向だけ指数減衰追従**（`m_pivotFollowY` / 時定数 0.085s / 最大遅れ 150）。横は Player 密着のまま。`SnapToTarget()` を `ResetPlayerPosition` で呼ぶ。 |
+| (未コミット) | **Play 中の編集ワークフロー**。`CanEditNow() = !m_playing \|\| m_editorPaused`。Play 中(未 Pause)の編集操作は `GuardEditDuringPlay()` を通す → 案内モーダル（「Pause して編集する」ボタン＋「今後は自動 Pause」チェック）or 自動 Pause + トースト。Palette / ギズモ掴み / 本体ドラッグ / Delete・Ctrl+D・Ctrl+V / Inspector（ピース選択時は値の閲覧のみ + 「Pause して編集」ボタン）が対象。設定 `m_editorAutoPauseOnEdit`（GameScene / `EditorAutoPauseOnEdit` キーで永続化）。スクリプト経路（`EDITOR_ADD` 等）はガードを通らない（従来どおり）。検証用: `EDITOR_SET_AUTO_PAUSE` / `EDITOR_TRY_EDIT` / `ASSERT_CAN_EDIT` / `ASSERT_GUARD_EDIT` / `ASSERT_PAUSE_MODAL`。 |
 
 ---
 
@@ -85,7 +86,7 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 ## 4. 実施済みのビルド・テスト・検証
 
 - **Debug / Develop / Release x64 ビルド成功**（既知 `LNK4075` warning のみ）。
-- **`EditorScript.txt` 自走: `TOTAL 27 PASS / 0 FAIL`**（2026-09-08）。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**、
+- **`EditorScript.txt` 自走: `TOTAL 28 PASS / 0 FAIL`**（2026-09-08）。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**、
   結果は `debug_output/stage_editor_selftest.txt`。新規: WALL_ROTATE_SEAM / WALL_LINE_SNAP_SEAM /
   STAIRS_ONE_GRID / STAIRS_CONNECT_GAP / STAGE_MANAGER_PANEL。
   スクショ: `stairs_one_grid.png`（選択枠=セル1立方）/ `wall_rotate_seam.png`（壁2枚 継ぎ目ズレ無し）/
@@ -133,7 +134,7 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 ## 7. Definition of Done（現時点）
 
 - Debug / Develop / Release の x64 ビルド成功。
-- `EditorScript.txt` 自走 `TOTAL: 27 PASS / 0 FAIL`、`DebugScript.txt` `Line 214/214 Finished`。
+- `EditorScript.txt` 自走 `TOTAL: 28 PASS / 0 FAIL`、`DebugScript.txt` `Line 214/214 Finished`。
 - 検証用一時ファイルが残っていない。`imgui.ini` が git clean。作業ツリー clean。
 - 通常起動でエディタ 6 パネル表示、F11 最大化で SceneView + Palette/Hierarchy/Inspector 表示。
 - Play 中: WASD/Jump 移動、HUD 表示、壁編集モードでカーソル表示、マウスで編集セル選択・適用。

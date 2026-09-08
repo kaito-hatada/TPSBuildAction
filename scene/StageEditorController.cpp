@@ -230,6 +230,7 @@ void StageEditorController::Draw(uint64_t deltatime)
     DrawDebugInfoPanel();
     DrawSplitters();         // 最前面: 分割バー(ドラッグで比率変更)
     DrawApplyModal();
+    DrawPauseToEditModal();   // Play 中(未 Pause)に編集しようとした時の案内 / トースト
 
     MaybeRunRootCollapse();   // 編集操作が確定したら未接地の建築を崩壊させる
 
@@ -1792,7 +1793,8 @@ void StageEditorController::DrawAndHandleGizmo(
             }
         }
     }
-    else if (panelHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && hover >= 0) {
+    else if (panelHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && hover >= 0
+             && GuardEditDuringPlay()) {
         PushUndo();   // F4: ドラッグ開始時に 1 回だけ(以降 ApplyPlacement は active 中 push しない)
         m_gizmoDrag.active = true;
         m_gizmoDrag.axis = hover;
@@ -2500,6 +2502,11 @@ void StageEditorController::DrawSceneViewPanel()
         m_bodyDragUndoPushed = false;
     }
     if (!m_handToolActive && m_bodyDragging && !m_gizmoDrag.active && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+        if (!CanEditNow()) {
+            if (!m_bodyDragUndoPushed) { GuardEditDuringPlay(); }   // 初回だけ案内、以降はドラッグ無効
+            m_bodyDragging = false;
+        }
+        else {
         if (!m_bodyDragUndoPushed) {
             PushUndo();   // F4: 本体ドラッグ開始時に 1 回だけ
             m_bodyDragUndoPushed = true;
@@ -2508,6 +2515,7 @@ void StageEditorController::DrawSceneViewPanel()
         if (RayToGroundPlane(localX, localY, imageSize.x, imageSize.y, view, projection,
                 m_selected->GetPlacement().position.y, hit)) {
             MoveSelectedBodyTo(hit);
+        }
         }
     }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -2708,6 +2716,21 @@ void StageEditorController::DrawInspectorPanel()
         }
     }
     ImGui::Text("Type      : %s", TypeName(placement.type));
+    ImGui::Text("Position  : %.0f / %.0f / %.0f", placement.position.x, placement.position.y, placement.position.z);
+    ImGui::Text("Yaw / Size: %d  /  %.0f %.0f %.0f", placement.yawQuarterTurns,
+        placement.size.x, placement.size.y, placement.size.z);
+
+    // Play 中(未 Pause)は値の閲覧だけ。編集ウィジェットは出さず、案内ボタンを出す。
+    if (!CanEditNow()) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", U8(u8"PLAYING : 編集するには Pause"));
+        if (ImGui::Button(U8(u8"Pause して編集する"), ImVec2(-1, 0))) {
+            SetEditorPaused(true);
+            ShowToast(U8(u8"Pause しました。ギズモ / Palette / 削除が使えます（Resume で再開）"));
+        }
+        ImGui::End();
+        return;
+    }
 
     // Marker(none / PlayerSpawn / Goal) ... F11 ステージチェック用
     {
@@ -2834,7 +2857,7 @@ void StageEditorController::DrawStageManagerInspector()
         }
     }
     else if (ImGui::SmallButton("Add PlayerSpawn")) {
-        PaletteAddMarker(MarkerKind::PlayerSpawn);
+        if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::PlayerSpawn);
     }
     ImGui::Text("Goal        : %s", goalPiece ? "placed" : "MISSING");
     if (goalPiece) {
@@ -2847,7 +2870,7 @@ void StageEditorController::DrawStageManagerInspector()
         }
     }
     else if (ImGui::SmallButton("Add Goal")) {
-        PaletteAddMarker(MarkerKind::Goal);
+        if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::Goal);
     }
 }
 
@@ -2860,19 +2883,22 @@ void StageEditorController::DrawPalettePanel()
     ImGui::Begin("Object / Asset Palette###StageEditerPalette", nullptr, kPanelFlags);
 
     ImGui::TextDisabled("Add at camera focus:");
+    if (m_playing && !m_editorPaused) {
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", U8(u8"PLAYING : 追加するには Pause"));
+    }
     ImGui::SeparatorText("Stage");
-    if (ImGui::Button("Plain Wall", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Wall); }
-    if (ImGui::Button("Plain Floor", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Floor); }
-    if (ImGui::Button("Plain Stairs", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Stairs); }
+    if (ImGui::Button("Plain Wall", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Wall); }
+    if (ImGui::Button("Plain Floor", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Floor); }
+    if (ImGui::Button("Plain Stairs", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Stairs); }
     ImGui::SeparatorText(U8(u8"編集可能 (Play中に F で編集)"));
-    if (ImGui::Button("Editable Wall", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Wall, true); }
+    if (ImGui::Button("Editable Wall", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Wall, true); }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", U8(u8"Play 中に F キーで 3x3 の穴を開けられる壁")); }
-    if (ImGui::Button("Editable Floor", ImVec2(-1, 0))) { PaletteAdd(BuildingType::Floor, true); }
+    if (ImGui::Button("Editable Floor", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Floor, true); }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", U8(u8"Play 中に F キーで編集できる床")); }
 
     ImGui::SeparatorText("Marker");
-    if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::PlayerSpawn); }
-    if (ImGui::Button("Goal", ImVec2(-1, 0))) { PaletteAddMarker(MarkerKind::Goal); }
+    if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::PlayerSpawn); }
+    if (ImGui::Button("Goal", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::Goal); }
 
     ImGui::End();
 }
@@ -3047,9 +3073,10 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     if (io.WantTextInput) {
         return;
     }
-    // ツール切替はパネル hover 中のみ(ゲームの WASD と競合させない)。
+    // ツール切替はパネル hover 中のみ(ゲームの WASD と競合させない)。Play 中は
+    // Pause している時だけ(未 Pause は WASD がゲーム移動なので触らない)。
     // Alt 押下中は WASD がカメラ移動用なので W/E/R のモード切替は無効にする。
-    if (sceneViewHovered && !m_playing && !io.KeyAlt) {
+    if (sceneViewHovered && CanEditNow() && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_handToolActive = true;
         if (ImGui::IsKeyPressed(ImGuiKey_W, false)) { m_gizmoMode = GizmoMode::Translate; m_handToolActive = false; }
         if (ImGui::IsKeyPressed(ImGuiKey_E, false)) { m_gizmoMode = GizmoMode::Rotate;    m_handToolActive = false; }
@@ -3057,12 +3084,21 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     }
 
     const bool ctrl = io.KeyCtrl;
-    if (m_selected && !m_playing) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) DeleteSelected();
-        else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) DuplicateSelected();
-        else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) CopySelected();
+    // 編集キー。Play 中(未 Pause)に押したら案内を出す(sceneViewHovered の時だけ拾う)。
+    if (m_selected && sceneViewHovered) {
+        const bool del = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+        const bool dup = ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false);
+        const bool cpy = ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false);
+        if (del || dup) {
+            if (GuardEditDuringPlay()) { if (del) DeleteSelected(); else DuplicateSelected(); }
+        }
+        else if (cpy) {
+            CopySelected();   // コピーは非破壊なので Play 中でも可
+        }
     }
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && !m_playing) PasteClipboard();
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && sceneViewHovered) {
+        if (GuardEditDuringPlay()) PasteClipboard();
+    }
 
     // F4: Undo / Redo(Play 中でも可)
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
@@ -3092,6 +3128,7 @@ void StageEditorController::RequestStop()
     m_playing = false;
     m_playerSelected = false;
     m_editorPaused = false;
+    m_pauseToEditModalOpen = false;
     m_stepFrames = 0;
     m_maxPanel = MaxPanel::None;
     m_gameViewFocused = false;
@@ -3358,7 +3395,79 @@ void StageEditorController::SetEditorPaused(bool paused)
     }
     m_editorPaused = paused;
     m_stepFrames = 0;
+    if (paused) {
+        m_pauseToEditModalOpen = false;   // Pause したら案内モーダルは用済み
+    }
     AddLog(paused ? "[StageEditer] Paused." : "[StageEditer] Resumed.");
+}
+
+void StageEditorController::ShowToast(const std::string& text, float seconds)
+{
+    m_toastText = text;
+    m_toastTimer = std::max(0.5f, seconds);
+    AddLog(text);
+}
+
+// 編集操作の入口ガード。編集可なら true。
+bool StageEditorController::GuardEditDuringPlay()
+{
+    if (CanEditNow()) {
+        return true;
+    }
+    // Play 中で未 Pause。
+    if (m_owner.m_editorAutoPauseOnEdit) {
+        SetEditorPaused(true);
+        ShowToast(U8(u8"編集のため一時停止しました（上部バーの Resume で再開）"));
+        return true;   // Pause したので今フレームから編集できる
+    }
+    m_pauseToEditModalOpen = true;
+    return false;
+}
+
+void StageEditorController::DrawPauseToEditModal()
+{
+    // トースト(画面上部中央に数秒)。
+    if (m_toastTimer > 0.0f) {
+        m_toastTimer -= ImGui::GetIO().DeltaTime;
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(ImVec2(vp->GetCenter().x, vp->WorkPos.y + 64.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.85f);
+        const ImGuiWindowFlags kToastFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs
+            | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing;
+        if (ImGui::Begin("##StageEditerToast", nullptr, kToastFlags)) {
+            ImGui::TextUnformatted(m_toastText.c_str());
+        }
+        ImGui::End();
+    }
+
+    if (m_pauseToEditModalOpen) {
+        ImGui::OpenPopup(U8(u8"編集するには Pause###PauseToEdit"));
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(U8(u8"編集するには Pause###PauseToEdit"), &m_pauseToEditModalOpen,
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(U8(u8"Play 中はステージを編集できません。"));
+        ImGui::Spacing();
+        ImGui::TextUnformatted(U8(u8"編集するには Pause してください。Pause 中はゲームが止まった状態で\n"
+                                  u8"ギズモ / Palette / 削除が使えます。Resume で続きをプレイできます。\n"
+                                  u8"完成したら Stop してから Apply To Stage で保存します。"));
+        ImGui::Spacing();
+        ImGui::Checkbox(U8(u8"今後、編集操作をしたら自動で Pause する"), &m_owner.m_editorAutoPauseOnEdit);
+        ImGui::Separator();
+        const bool doPause = ImGui::Button(U8(u8"Pause して編集する"), ImVec2(170.0f, 0.0f));
+        ImGui::SameLine();
+        const bool doCancel = ImGui::Button(U8(u8"キャンセル"), ImVec2(110.0f, 0.0f));
+        if (doPause || doCancel) {
+            if (doPause) {
+                SetEditorPaused(true);
+            }
+            m_owner.SaveDebugSettings();   // 自動 Pause チェックの状態を保存
+            m_pauseToEditModalOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void StageEditorController::RequestStep(int frames)
@@ -4046,6 +4155,32 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         std::string v; args >> v;
         SetEditorPaused(v != "off" && v != "0" && v != "false");
         return "";
+    }
+    if (command == "EDITOR_SET_AUTO_PAUSE") {
+        std::string v; args >> v;
+        m_owner.m_editorAutoPauseOnEdit = (v != "off" && v != "0" && v != "false");
+        return "";
+    }
+    if (command == "EDITOR_TRY_EDIT") {
+        // UI の編集入口ガードを 1 回通す(自走検証用)。
+        m_lastGuardEditAllowed = GuardEditDuringPlay();
+        return "";
+    }
+    if (command == "ASSERT_CAN_EDIT") {
+        int want = 1; args >> want;
+        const bool now = CanEditNow();
+        return (now == (want != 0)) ? ""
+            : ("ASSERT_CAN_EDIT: CanEditNow=" + std::to_string(now ? 1 : 0));
+    }
+    if (command == "ASSERT_GUARD_EDIT") {
+        int want = 1; args >> want;
+        return (m_lastGuardEditAllowed == (want != 0)) ? ""
+            : ("ASSERT_GUARD_EDIT: last=" + std::to_string(m_lastGuardEditAllowed ? 1 : 0));
+    }
+    if (command == "ASSERT_PAUSE_MODAL") {
+        int want = 1; args >> want;
+        return (m_pauseToEditModalOpen == (want != 0)) ? ""
+            : ("ASSERT_PAUSE_MODAL: open=" + std::to_string(m_pauseToEditModalOpen ? 1 : 0));
     }
     if (command == "EDITOR_STEP") {
         int n = 1; args >> n;

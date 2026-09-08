@@ -675,6 +675,10 @@ private:
     float m_stageTimeLimitSeconds = 15.0f;
     float m_stageTimeRemaining = m_stageTimeLimitSeconds;
     bool m_isStageTimerRunning = false;
+
+    // StageEditer: Play 中(未 Pause)に編集操作をしたら自動で Pause するか。
+    // 案内モーダルのチェックで切り替え、GameSceneDebugSettings.txt に保存する。
+    bool m_editorAutoPauseOnEdit = false;
     // Playerが最初に移動入力(WASD)をするまでタイマーを止めておくための印。
     // ロード直後、操作に慣れる間もなくタイマーが減ってしまう問題を防ぐ。
     bool m_hasPlayerStartedMoving = false;

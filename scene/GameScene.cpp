@@ -393,6 +393,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "TimeLimit") {
             m_stageTimeLimitSeconds = std::clamp(value, 1.0f, 300.0f);
         }
+        else if (key == "EditorAutoPauseOnEdit") {
+            m_editorAutoPauseOnEdit = value != 0.0f;
+        }
         else if (key == "WallSizeX") {
             m_buildGridSpacing = SnapGridSizeToMultipleOfThree(value);
         }
@@ -440,6 +443,7 @@ bool GameScene::SaveDebugSettings() const
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
     file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
+    file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
     return true;
 }
 

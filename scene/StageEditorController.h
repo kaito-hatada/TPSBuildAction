@@ -165,6 +165,15 @@ private:
     void DrawConsolePanel();
     void DrawDebugInfoPanel();
     void DrawApplyModal();
+    void DrawPauseToEditModal();       // Play 中(未 Pause)に編集しようとした時の案内
+
+    // 編集操作が今できるか。Play 中は Pause している間だけ許可する。
+    bool CanEditNow() const { return !m_playing || m_editorPaused; }
+    // 編集操作の入口で呼ぶ。編集可なら true。Play 中(未 Pause)なら
+    //  - 自動 Pause 設定 ON: その場で Pause してトーストを出し true を返す
+    //  - OFF: 案内モーダルを開き false を返す(呼び出し側は処理を中止する)
+    bool GuardEditDuringPlay();
+    void ShowToast(const std::string& text, float seconds = 2.6f);
 
     // レイアウト(比率ベースの固定グリッド + スプリッター)。
     void ComputeLayout();
@@ -353,8 +362,14 @@ private:
     // Inspector にプレイヤーパラメータ(GameScene::DrawPlayerParametersEditor)を出す。
     bool m_playerSelected = false;
     // Hierarchy の "StageManager" 行を選択した状態。Inspector にステージ設定
-    // (制限時間 / グリッド / 厚み / Spawn・Goal の状態)を出す。
+    // (制限時間 / Spawn・Goal の状態)を出す。
     bool m_stageManagerSelected = false;
+
+    // Play 中(未 Pause)に編集操作をした時の案内モーダル / トースト。
+    bool m_pauseToEditModalOpen = false;
+    std::string m_toastText;
+    float m_toastTimer = 0.0f;
+    bool m_lastGuardEditAllowed = false;   // EDITOR_TRY_EDIT の結果(自走検証用)
     GizmoMode m_gizmoMode = GizmoMode::Translate;
     GizmoDrag m_gizmoDrag;
     int m_gizmoHoverHandle = -1;      // ホバー中のハンドル(描画ハイライト用)
