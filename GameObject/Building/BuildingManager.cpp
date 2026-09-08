@@ -822,11 +822,11 @@ bool BuildingManager::FindNearestPieceHitDistance(
             continue;
         }
 
-        // カメラ用: 階段(45 度ランプ)は遮蔽に使わない。歩く床と同じ扱い。
-        //  ランプを遮蔽物にすると連続階段の登坂中ずっとカメラが手前へ潰れて
-        //  キャラの背中に張り付く / 段の間で跳ねる。裏 / 下への潜り込みは
-        //  GameScene 側の「足元より下へ回り込ませない距離制限」で防ぐ。
-        if (forCamera && record.placement.type == BuildingType::Stairs) {
+        // カメラ用の遮蔽は「壁だけ」。床・階段は歩く面なのでカメラを遮らない
+        //  (遮蔽物にすると登坂中カメラがキャラの背中へ張り付く / 段の間で跳ねる)。
+        //  床/階段の裏・下への潜り込みは GameScene 側の
+        //  「足元より下へ回り込ませない距離制限」+「最小カメラ距離」で防ぐ。
+        if (forCamera && record.placement.type != BuildingType::Wall) {
             continue;
         }
 

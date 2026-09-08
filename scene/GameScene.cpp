@@ -1776,11 +1776,13 @@ void GameScene::UpdateCameraDistanceAndCollision()
         pivot, pivotToCamera, m_tpsCameraDistance, hitDistance,
         kCameraProbeRadius, /*forCamera=*/true);
 
-    // --- 縦: カメラが「足元の少し下」より下へ回り込まないよう距離を制限する。 ---
-    //  下る階段の上に立った時 / ピッチアップで地面へ回り込むのを防ぐ(旧 kGroundClearance の一般化)。
+    // --- 縦: カメラを「足元(歩いている面)より下」へ回り込ませないよう距離を制限する。 ---
+    //  登坂中にカメラが下側から見上げる形になっても、斜面は常に足元より下なので
+    //  カメラが足元以上の高さにいれば視線がランプを抜けず、裏面を映さない。
+    //  下る階段の上・ピッチアップで地面へ回り込むケースも一緒に抑えられる。
     //  ※ 位置Yを直接クランプするとカメラ向きが変わり建築プレビューの狙い層がずれるため、距離で行う。
-    constexpr float kMaxCameraBelowFeet = 26.0f;
-    const float cameraFloorY = std::max(playerPosition.y - kMaxCameraBelowFeet, kBuildingGroundY + 12.0f);
+    constexpr float kCameraFloorAboveFeet = 6.0f;
+    const float cameraFloorY = std::max(playerPosition.y + kCameraFloorAboveFeet, kBuildingGroundY + 12.0f);
     if (pivotToCamera.y < -0.0001f && pivot.y > cameraFloorY) {
         const float floorHitDistance = (pivot.y - cameraFloorY) / -pivotToCamera.y;
         if (!isLimited || floorHitDistance < hitDistance) {

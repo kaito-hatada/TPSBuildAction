@@ -97,8 +97,8 @@ private:
     // Normal/Build Modeなどが指定する目標距離。m_distanceはここへ
     // m_distanceLerpSpeedの速度で近づく。
     float m_desiredDistance = 150.0f;
-    float m_distanceLerpSpeed = 320.0f;        // 壁から離れる(距離が伸びる)側
-    float m_collisionPullInSpeed = 900.0f;     // 壁に寄る(距離が縮む)側。手前は速めに寄せる
+    float m_distanceLerpSpeed = 300.0f;        // 壁から離れる(距離が伸びる)側
+    float m_collisionPullInSpeed = 520.0f;     // 壁に寄る(距離が縮む)側
 
     // Scene側(BuildingManager等)が毎フレーム更新する、壁に埋まらないための
     // 上限距離。既定値は実質無制限。
@@ -115,7 +115,7 @@ private:
     // (横方向は Player にぴったり追従させたままにする)。
     float m_pivotFollowY = 0.0f;
     bool m_pivotFollowInitialized = false;
-    float m_pivotFollowSmoothTimeUp = 0.02f;    // 上る側の時定数[s](ほぼ即)
-    float m_pivotFollowSmoothTimeDown = 0.12f;  // 下る側の時定数[s](ゆっくり)
-    float m_pivotFollowMaxLag = 70.0f;          // これ以上離れたら追従を切り詰める(落下等)
+    float m_pivotFollowSmoothTimeUp = 0.12f;    // 上る側の時定数[s]
+    float m_pivotFollowSmoothTimeDown = 0.14f;  // 下る側の時定数[s]
+    float m_pivotFollowMaxLag = 60.0f;          // これ以上離れたら追従を切り詰める(落下等)
 };

@@ -184,9 +184,10 @@ void TPSCamera::UpdatePivotFollow(float deltaSeconds)
         m_pivotFollowInitialized = true;
         return;
     }
-    // 指数補間。段差や微振動を吸収しつつ、止まればすぐ追いつく。
-    //  上る側(target が上)はほぼ即追従 = 登坂中にカメラが遅れて階段へめり込むのを防ぐ。
-    //  下る側(target が下)はゆっくり = 1 段降りるたびのカクつきを吸収する。
+    // 指数補間で注視点の縦だけをなめらかに追う。階段の 1 段ごとの段差・
+    //  ランプ上の微振動・段⇔床の切替段差を吸収する(横は Player に密着のまま)。
+    //  階段はカメラ遮蔽に含めないので、多少縦が遅れてもカメラがランプへ
+    //  めり込まない。よって時定数はしっかり大きめに取ってなめらかさを優先する。
     const bool goingUp = (targetY > m_pivotFollowY);
     const float smoothTime = goingUp ? m_pivotFollowSmoothTimeUp : m_pivotFollowSmoothTimeDown;
     const float k = 1.0f - std::exp(-deltaSeconds / std::max(0.005f, smoothTime));
