@@ -23,6 +23,7 @@ void TPSCamera::Update(uint64_t deltatime)
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     UpdateRotationByMouse();
     UpdateDistanceLerp(deltaSeconds);
+    UpdatePivotFollow(deltaSeconds);
     RefreshCameraTransform();
 }
 
@@ -41,6 +42,19 @@ void TPSCamera::Dispose()
 void TPSCamera::SetTarget(const TransformComponent* targetTransform)
 {
     m_targetTransform = targetTransform;
+    m_pivotFollowInitialized = false;   // 次フレームで新ターゲットへスナップ
+    RefreshCameraTransform();
+}
+
+void TPSCamera::SnapToTarget()
+{
+    if (m_targetTransform) {
+        m_pivotFollowY = m_targetTransform->GetPosition().y + m_targetOffset.y;
+        m_pivotFollowInitialized = true;
+    }
+    else {
+        m_pivotFollowInitialized = false;
+    }
     RefreshCameraTransform();
 }
 
@@ -158,6 +172,28 @@ void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
     }
 }
 
+void TPSCamera::UpdatePivotFollow(float deltaSeconds)
+{
+    if (!m_targetTransform) {
+        m_pivotFollowInitialized = false;
+        return;
+    }
+    const float targetY = m_targetTransform->GetPosition().y + m_targetOffset.y;
+    if (!m_pivotFollowInitialized) {
+        m_pivotFollowY = targetY;
+        m_pivotFollowInitialized = true;
+        return;
+    }
+    // 指数補間。段差や微振動を吸収しつつ、止まればすぐ追いつく。
+    const float k = 1.0f - std::exp(-deltaSeconds / std::max(0.01f, m_pivotFollowSmoothTime));
+    m_pivotFollowY += (targetY - m_pivotFollowY) * k;
+    // 落下やワープで大きく離れた時は無理に追わず、一定の遅れに切り詰める。
+    const float lag = targetY - m_pivotFollowY;
+    if (std::abs(lag) > m_pivotFollowMaxLag) {
+        m_pivotFollowY = targetY - std::copysign(m_pivotFollowMaxLag, lag);
+    }
+}
+
 void TPSCamera::RefreshCameraTransform()
 {
     Vector3 targetPosition(0.0f, 0.0f, 0.0f);
@@ -166,6 +202,10 @@ void TPSCamera::RefreshCameraTransform()
     }
 
     m_lookat = targetPosition + m_targetOffset;
+    // 縦方向だけ減衰追従した値で上書き(横は Player にぴったり合わせる)。
+    if (m_pivotFollowInitialized) {
+        m_lookat.y = m_pivotFollowY;
+    }
 
     const Vector3 forward(
         std::sin(m_yaw) * std::cos(m_pitch),

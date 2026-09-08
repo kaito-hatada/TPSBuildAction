@@ -6,8 +6,8 @@
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。修正速度より品質優先。
 - 参考: [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) /
   [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)（Fortnite structural rooting の仕様と設計）
-- **未コミットの変更あり**（回転ギズモ / StageManager / 登坂カメラ）。コミット文は依頼者提示待ち。
-  直前コミット `606a60f` = 壁の90度回転スロット化 / 階段1グリッド化（依頼者 実機OK確認済み）。
+- **未コミットの変更あり**（StageManager 整理 / 回転ステップ短縮 / カメラ縦追従の減衰）。コミット文は依頼者提示待ち。
+  `606a60f` 壁回転スロット化・階段1グリッド化、`c0eaa4b` 回転ギズモ暴れ・StageManager・登坂カメラ第1弾 = 依頼者 実機OK。
 
 ## 現在地
 
@@ -36,7 +36,8 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 | `7cb7084` | **Palette 連打で周囲へ敷き詰め**。狙ったセルが埋まっている/未接地なら注視点から渦巻き状に空きスロットを探してずらす（FPS 検証等の大量配置が楽に）。`EDITOR_PALETTE_SPAM` スクリプト。 |
 | `3a998aa` | **① 階段の継ぎ目スナップ**（`PaletteAdd(Stairs)`：既存階段の高い端へ繋がる位置なら延長へ正確スナップ→段差なし）。**② Edge Snap を Stairs 対応**（`TryEdgeSnap` の対象/元に Stairs 追加、壁/床が階段側面へ密着）。**③ Apply Window を開いている間、保存対象の全ピースを SceneView 赤枠表示**（`DrawPlacementOutline` 切り出し）＋「全体を Focus」ボタン。`GetWallForward/GetWallRight` を public 化。 |
 | `606a60f` | **① 壁の継ぎ目ズレ修正**。原因: 壁を 90 度回転すると「線に乗る軸/セルをまたぐ軸」が入れ替わるのに position を動かさず、隣の壁と半セルずれていた（保存済み `StageLayout.txt` の壁が x≈404/501・z=線 で散らばっていたのがこれ）。`RotateSelected`: 今いるセルを回転前の向きから一意に求め、その南西角を軸に新しい向きの正しいスロットへ置き直す（繰り返してもドリフト無し）。`ApplyPlacement`: **Line/Grid スナップ中は壁を必ず正しいスロット（線+セル中心+階の中央）へハード吸着**。`Snap To Grid` ボタンも壁を正しいスロットへ。 **② 階段が 1 グリッドに収まらない件**。`PieceHalfExtent`(Stairs): 平たいスラブ→ **1 セル立方(高さ=gridSize)**。選択枠・端吸着・隙間判定・浮きチェックが 45 度ランプと一致。`ApplyPlacement`/`Snap To Grid`: **階段はセル中心 + 階の中央(y=level*g+g/2)へ吸着**。`EDITOR_CAM_TARGET` 第4引数=オービット距離。 |
-| (未コミット) | **① 回転ギズモの暴れ修正**。カーソルがリング中心に近いと `atan2` が不安定で yaw が何度も反転(グワングワン)。中心 30px 以内はデッドゾーンで角度追従停止、抜けた瞬間に基準角を取り直す + 1 更新あたり ±90 度に制限（`m_gizmoDrag.rotateEngaged`）。 **② `Hierarchy` に `StageManager` 行**。選択で Inspector にステージ設定: 制限時間(Time Limit)+ReStart/Save、PlayerSpawn/Goal の状態+Select、Grid Size 表示、壁/床/階段の厚みスライダー、Save Stage Layout / Run Stage Check。`EDITOR_SELECT stagemanager` 追加。 **③ 登坂時のカメラ揺れ修正**。`FindNearestPieceHitDistance` に `wallsOnly` 追加 → **カメラ衝突は Wall のみ対象**（足元の Floor/Stairs でカメラが手前に引き込まれない）。`TPSCamera::UpdateDistanceLerp`: 衝突上限を即時適用→**近づく側/離れる側とも補間**（pull-in 900 / pull-out 320 u/s）でフレーム毎の衝突距離の揺れを吸収。 |
+| `c0eaa4b` | **① 回転ギズモの暴れ修正**。中心 30px 以内はデッドゾーン（`m_gizmoDrag.rotateEngaged`）、抜けた瞬間に基準角を取り直す + 1 更新の角変化を制限。 **② `Hierarchy` に `StageManager` 行**（`EDITOR_SELECT stagemanager`）。 **③ 登坂カメラ**: `FindNearestPieceHitDistance(wallsOnly)` でカメラ衝突は Wall のみ / `TPSCamera::UpdateDistanceLerp` を両側補間。 |
+| (未コミット) | **① StageManager から Grid/Pieces・Layout セクション削除**（Timer と Markers のみに）。回転ステップを 90°→**40° 相当**（最初の 1 回転は約 20° 掃引）に短縮。 **③ カメラのカクつき更に対策**: `TPSCamera` に**注視点の縦方向だけを指数減衰追従**（`m_pivotFollowY` / 時定数 0.085s / 最大遅れ 150）を追加。階段の段差・ランプ上の微振動・段⇔床の切替段差でカメラが上下にカクつくのを吸収。横は Player にぴったり追従のまま。`SnapToTarget()` を追加し `ResetPlayerPosition` で呼ぶ。 |
 
 ---
 

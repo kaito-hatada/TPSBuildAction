@@ -1698,11 +1698,14 @@ void StageEditorController::DrawAndHandleGizmo(
             const float dyTotal = mousePx.y - m_gizmoDrag.startMouseY;
 
             if (isRotate) {
-                // リング上のマウス角を累積(±pi をまたいでも連続)。90° ごとに 1 クォーターターン。
-                //  カーソルがギズモ中心に近いと atan2 が不安定になり、わずかな動きで yaw が
-                //  何度も反転してしまう(回転がグワングワンする原因)。中心付近の一定半径内は
-                //  角度追従を止め、抜けた瞬間に基準角を取り直す。1 更新あたりの角変化も
-                //  90 度までに制限し、フレーム落ち時の飛びを防ぐ。
+                // リング上のマウス角を累積(±pi をまたいでも連続)。
+                //  一定角(kRotateStepAngle)なぞるごとに 1 クォーターターン回す。
+                //  90° 相当だとドラッグ量が多すぎるという指摘を受け、40° に短縮
+                //  (= 最初の 1 回転は約 20° の掃引で発生。以降 40° ごと)。
+                //  カーソルがギズモ中心に近いと atan2 が不安定で yaw がバタつくため、
+                //  中心付近の一定半径内(kMinRotateRadiusPx)は追従を止め、抜けた
+                //  瞬間に基準角を取り直す。1 更新あたりの角変化も 1 ステップ分に制限。
+                constexpr float kRotateStepAngle = 0.69813170f;   // 40 度
                 const float rdx = mousePx.x - centerPx.x;
                 const float rdy = mousePx.y - centerPx.y;
                 const float rDist = std::sqrt(rdx * rdx + rdy * rdy);
@@ -1716,13 +1719,13 @@ void StageEditorController::DrawAndHandleGizmo(
                         float da = ang - m_gizmoDrag.prevAngle;
                         while (da > 3.14159265f) da -= 6.2831853f;
                         while (da < -3.14159265f) da += 6.2831853f;
-                        da = std::clamp(da, -1.5707963f, 1.5707963f);
+                        da = std::clamp(da, -kRotateStepAngle, kRotateStepAngle);
                         m_gizmoDrag.accumAngle += da;
                     }
                     m_gizmoDrag.prevAngle = ang;
                     m_gizmoDrag.rotateEngaged = true;
 
-                    const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / 1.5707963f));
+                    const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / kRotateStepAngle));
                     const int wantYaw = (((m_gizmoDrag.startYaw + steps) % 4) + 4) % 4;
                     if (m_selected->GetPlacement().yawQuarterTurns != wantYaw) {
                         // 開始 yaw を基点に絶対で設定(RotateSelected の相対でも可だが明示)。
@@ -2786,8 +2789,7 @@ void StageEditorController::DrawInspectorPanel()
 }
 
 // Hierarchy の "StageManager" 選択時: ステージ全体の設定をまとめて出す。
-//  もともと「建築」デバッグウィンドウ側にあった制限時間 / 厚み / グリッドを、
-//  StageEditer の Inspector からも触れるようにする(ステージ作成の一元化)。
+//  ステージ全体の設定(制限時間) と PlayerSpawn / Goal の状態をまとめて出す。
 void StageEditorController::DrawStageManagerInspector()
 {
     ImGui::Text("Object : StageManager");
@@ -2846,38 +2848,6 @@ void StageEditorController::DrawStageManagerInspector()
     }
     else if (ImGui::SmallButton("Add Goal")) {
         PaletteAddMarker(MarkerKind::Goal);
-    }
-
-    // ---- グリッド / ピース厚み ----
-    ImGui::SeparatorText("Grid / Pieces");
-    ImGui::Text("Grid Size : %.0f", m_owner.m_buildGridSpacing);
-    ImGui::TextDisabled("%s", U8(u8"1 グリッド = 1 壁ピース = 3x3 編集セル(変更非推奨)"));
-
-    bool thicknessChanged = false;
-    bool thicknessCommitted = false;
-    thicknessChanged |= ImGui::SliderFloat(U8(u8"壁の厚み"), &m_owner.m_wallThickness, 1.0f, 80.0f, "%.0f");
-    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
-    thicknessChanged |= ImGui::SliderFloat(U8(u8"床の厚み"), &m_owner.m_floorThickness, 2.0f, 80.0f, "%.0f");
-    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
-    thicknessChanged |= ImGui::SliderFloat(U8(u8"階段の厚み"), &m_owner.m_stairsThickness, 2.0f, 80.0f, "%.0f");
-    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
-    if (thicknessChanged) {
-        m_owner.NormalizeBuildingGridSettings();
-    }
-    if (thicknessCommitted) {
-        m_owner.RefreshPlacedWallsForGridSettings();
-        m_owner.SaveDebugSettings();
-    }
-
-    // ---- ステージ保存 ----
-    ImGui::SeparatorText("Layout");
-    if (ImGui::Button("Save Stage Layout")) {
-        m_owner.SaveStageLayout();
-        AddLog("[StageEditer] StageLayout.txt を保存しました。");
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Run Stage Check")) {
-        ExecuteStageCheck();
     }
 }
 

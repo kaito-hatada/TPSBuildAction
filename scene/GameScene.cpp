@@ -1813,6 +1813,7 @@ void GameScene::ResetPlayerPosition()
     if (m_tpsCamera) {
         m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
         m_tpsCamera->SetPitch(m_initialTpsCameraPitch);
+        m_tpsCamera->SnapToTarget();   // スポーン位置へ即座に合わせる(縦追従の残差を消す)
     }
 }
 

@@ -19,6 +19,13 @@ public:
     void SetTarget(const TransformComponent* targetTransform);
 
     // -----------------------------
+    //  注視点(Pivot)の縦追従を「今の Player 位置」へ即座に合わせる。
+    //  ワープ / スポーン地点へのリセット時に呼び、減衰追従の残差でカメラが
+    //  ぬるっと動くのを防ぐ。
+    // -----------------------------
+    void SnapToTarget();
+
+    // -----------------------------
     //  目標(欲しい)距離を設定する。実際の距離(GetDistance)はここへ
     //  SetDistanceLerpSpeedで指定した速度で滑らかに近づく
     //  (Normal/Build Modeの距離切り替えを瞬間的にしないため)。
@@ -77,6 +84,7 @@ public:
 private:
     void UpdateRotationByMouse();
     void UpdateDistanceLerp(float deltaSeconds);
+    void UpdatePivotFollow(float deltaSeconds);
     void RefreshCameraTransform();
 
     const TransformComponent* m_targetTransform = nullptr;
@@ -101,4 +109,12 @@ private:
     bool m_requiresRightMouseButton = true;
     bool m_mouseLookEnabled = true;
     Vector3 m_targetOffset = Vector3(0.0f, 45.0f, 0.0f);
+
+    // 注視点の縦方向だけを減衰追従させる。階段の段差・ランプ上の微振動・
+    // 段⇔床の切り替え段差でカメラが上下にカクつくのを吸収する
+    // (横方向は Player にぴったり追従させたままにする)。
+    float m_pivotFollowY = 0.0f;
+    bool m_pivotFollowInitialized = false;
+    float m_pivotFollowSmoothTime = 0.085f;   // 時定数[s]。小さいほど機敏
+    float m_pivotFollowMaxLag = 150.0f;       // これ以上離れたら追従を切り詰める(落下等)
 };
