@@ -89,7 +89,8 @@ private:
     // Normal/Build Modeなどが指定する目標距離。m_distanceはここへ
     // m_distanceLerpSpeedの速度で近づく。
     float m_desiredDistance = 150.0f;
-    float m_distanceLerpSpeed = 500.0f;
+    float m_distanceLerpSpeed = 320.0f;        // 壁から離れる(距離が伸びる)側
+    float m_collisionPullInSpeed = 900.0f;     // 壁に寄る(距離が縮む)側。手前は速めに寄せる
 
     // Scene側(BuildingManager等)が毎フレーム更新する、壁に埋まらないための
     // 上限距離。既定値は実質無制限。

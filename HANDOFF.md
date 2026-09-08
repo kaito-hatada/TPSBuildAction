@@ -6,7 +6,8 @@
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。修正速度より品質優先。
 - 参考: [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) /
   [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)（Fortnite structural rooting の仕様と設計）
-- **未コミットの変更あり**（`scene/StageEditorController.cpp` / `EditorScript.txt` / この `HANDOFF.md`）＝ 2026-09-08 の壁継ぎ目・階段修正。コミット文は依頼者提示待ち。
+- **未コミットの変更あり**（回転ギズモ / StageManager / 登坂カメラ）。コミット文は依頼者提示待ち。
+  直前コミット `606a60f` = 壁の90度回転スロット化 / 階段1グリッド化（依頼者 実機OK確認済み）。
 
 ## 現在地
 
@@ -34,7 +35,8 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 | `1f88fd1` | **Palette 配置の aim-level を `round`→`floor(camY/g)`**。mid-story（y=45 等）を見ると 1 階上へ跳ね、壁/床が足場から浮いて未接地→撤去される事故を解消。床 pos.y は `level*g` に統一。 |
 | `7cb7084` | **Palette 連打で周囲へ敷き詰め**。狙ったセルが埋まっている/未接地なら注視点から渦巻き状に空きスロットを探してずらす（FPS 検証等の大量配置が楽に）。`EDITOR_PALETTE_SPAM` スクリプト。 |
 | `3a998aa` | **① 階段の継ぎ目スナップ**（`PaletteAdd(Stairs)`：既存階段の高い端へ繋がる位置なら延長へ正確スナップ→段差なし）。**② Edge Snap を Stairs 対応**（`TryEdgeSnap` の対象/元に Stairs 追加、壁/床が階段側面へ密着）。**③ Apply Window を開いている間、保存対象の全ピースを SceneView 赤枠表示**（`DrawPlacementOutline` 切り出し）＋「全体を Focus」ボタン。`GetWallForward/GetWallRight` を public 化。 |
-| (未コミット) | **① 壁の継ぎ目ズレ修正**。原因: 壁を 90 度回転すると「線に乗る軸/セルをまたぐ軸」が入れ替わるのに position を動かさず、隣の壁と半セルずれていた（保存済み `StageLayout.txt` の壁が x≈404/501・z=線 で散らばっていたのがこれ）。`RotateSelected`: 今いるセルを回転前の向きから一意に求め、その南西角を軸に新しい向きの正しいスロットへ置き直す（繰り返してもドリフト無し）。`ApplyPlacement`: **Line/Grid スナップ中は壁を必ず正しいスロット（線+セル中心+階の中央）へハード吸着**（±16% の弱吸着だと「惜しいズレ」が残っていた）。`Snap To Grid` ボタンも壁を正しいスロットへ。 **② 階段が 1 グリッドに収まらない件**。`PieceHalfExtent`(Stairs): 平たいスラブ(高さ=厚み2)→ **1 セル立方(高さ=gridSize)** に。選択枠・端吸着・隙間判定・浮きチェックが 45 度ランプの見た目と一致。`ApplyPlacement`/`Snap To Grid`: **階段はセル中心 + 階の中央(y=level*g+g/2)へ吸着**（端数 Y で浮く事故を解消）。`EDITOR_CAM_TARGET` に第4引数=オービット距離（スクショ検証用）。 |
+| `606a60f` | **① 壁の継ぎ目ズレ修正**。原因: 壁を 90 度回転すると「線に乗る軸/セルをまたぐ軸」が入れ替わるのに position を動かさず、隣の壁と半セルずれていた（保存済み `StageLayout.txt` の壁が x≈404/501・z=線 で散らばっていたのがこれ）。`RotateSelected`: 今いるセルを回転前の向きから一意に求め、その南西角を軸に新しい向きの正しいスロットへ置き直す（繰り返してもドリフト無し）。`ApplyPlacement`: **Line/Grid スナップ中は壁を必ず正しいスロット（線+セル中心+階の中央）へハード吸着**。`Snap To Grid` ボタンも壁を正しいスロットへ。 **② 階段が 1 グリッドに収まらない件**。`PieceHalfExtent`(Stairs): 平たいスラブ→ **1 セル立方(高さ=gridSize)**。選択枠・端吸着・隙間判定・浮きチェックが 45 度ランプと一致。`ApplyPlacement`/`Snap To Grid`: **階段はセル中心 + 階の中央(y=level*g+g/2)へ吸着**。`EDITOR_CAM_TARGET` 第4引数=オービット距離。 |
+| (未コミット) | **① 回転ギズモの暴れ修正**。カーソルがリング中心に近いと `atan2` が不安定で yaw が何度も反転(グワングワン)。中心 30px 以内はデッドゾーンで角度追従停止、抜けた瞬間に基準角を取り直す + 1 更新あたり ±90 度に制限（`m_gizmoDrag.rotateEngaged`）。 **② `Hierarchy` に `StageManager` 行**。選択で Inspector にステージ設定: 制限時間(Time Limit)+ReStart/Save、PlayerSpawn/Goal の状態+Select、Grid Size 表示、壁/床/階段の厚みスライダー、Save Stage Layout / Run Stage Check。`EDITOR_SELECT stagemanager` 追加。 **③ 登坂時のカメラ揺れ修正**。`FindNearestPieceHitDistance` に `wallsOnly` 追加 → **カメラ衝突は Wall のみ対象**（足元の Floor/Stairs でカメラが手前に引き込まれない）。`TPSCamera::UpdateDistanceLerp`: 衝突上限を即時適用→**近づく側/離れる側とも補間**（pull-in 900 / pull-out 320 u/s）でフレーム毎の衝突距離の揺れを吸収。 |
 
 ---
 
@@ -46,6 +48,8 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 - **1 辺 1 壁 / 1 セル 1 床（同スロット重複不可）**。**足場と同高さの床は 1 段上へ**。**足場より下へは置けない**。
 - **壁は 90 度回転しても正しいグリッドスロットへ置き直され、継ぎ目がズレない**。**Line/Grid スナップ中は壁/階段が必ずスロット（線+セル中心+階の中央）へ吸着**。
 - **階段は 1 グリッドセル立方（選択枠・端吸着・隙間・浮き判定がランプの見た目と一致）。壁と階段を隣接させても隙間 0。連続配置で段差 0。**
+- **回転ギズモ**: リング中心付近のデッドゾーンで暴れない。 **Hierarchy `StageManager` 行** → Inspector に制限時間 / Spawn・Goal / グリッド / 厚み / ステージ保存。
+- **登坂カメラ**: カメラ衝突は Wall のみ。衝突距離を両側補間 → 階段を登ってもカメラが揺れない（当方コード確認・実機は依頼者確認待ち）。
 - **根元判定**: 編集ピースは足場 or 既存 rooted 建築に接続していないと置けない/崩壊する。Ctrl+Z で復元。
 - **階段の連続配置で継ぎ目の段差なし**。壁/床を階段の側面へ Edge スナップで密着。
 - Hierarchy に Player / PlayerSpawn / Goal 行。行クリック / SceneView クリックで選択同期。
@@ -80,13 +84,12 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 ## 4. 実施済みのビルド・テスト・検証
 
 - **Debug / Develop / Release x64 ビルド成功**（既知 `LNK4075` warning のみ）。
-- **`EditorScript.txt` 自走: `TOTAL 26 PASS / 0 FAIL`**（2026-09-08）。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**、
-  結果は `debug_output/stage_editor_selftest.txt`。ブロック:
-  F13/F4/F8/F9/F3/F10/F11、EDIT_WALL_RESET、MARKER_SPAWN_GOAL、EDITABLE_PALETTE、ROOT_NO_FLOATING、
-  WALL_FLOOR_ALIGN、SPREAD_PLACE、PERF_PLAY_30_PIECES、PERF_SPAM_80_PIECES、ROOT_COLLAPSE_ON_DELETE、
-  PLAYER_INSPECT、FLOOR_NO_COPLANAR、PERF_PLAY_2_PIECES、STAIRS_CONTINUE、EDGE_SNAP_TO_STAIRS、APPLY_OUTLINE_ALL、
-  **WALL_ROTATE_SEAM、WALL_LINE_SNAP_SEAM、STAIRS_ONE_GRID、STAIRS_CONNECT_GAP**（今回追加）。
-  スクショ: `debug_output/` の `stairs_one_grid.png`（選択枠がセル 1 立方で階段ランプと一致）/ `wall_rotate_seam.png`（壁 2 枚が継ぎ目ズレ無しで直列）。
+- **`EditorScript.txt` 自走: `TOTAL 27 PASS / 0 FAIL`**（2026-09-08）。実行は `TPS_ENABLE_EDITOR_SCRIPT=1` かつ **cwd = プロジェクトルート**、
+  結果は `debug_output/stage_editor_selftest.txt`。新規: WALL_ROTATE_SEAM / WALL_LINE_SNAP_SEAM /
+  STAIRS_ONE_GRID / STAIRS_CONNECT_GAP / STAGE_MANAGER_PANEL。
+  スクショ: `stairs_one_grid.png`（選択枠=セル1立方）/ `wall_rotate_seam.png`（壁2枚 継ぎ目ズレ無し）/
+  `stage_manager_panel.png`（Hierarchy StageManager → Inspector ステージ設定）。
+  ※ EDITOR_SCREENSHOT はごく稀にクリア直後(青一色 4386B)を掴むことがある。中身が空なら再実行で撮り直せる。
 - **`DebugScript.txt` 回帰**: `Line 214/214 Status Finished`（`TPS_ENABLE_DEBUG_SCRIPT=1`）。
 - スクショ目視確認: `debug_output/` の `player_inspector.png` / `floor_stacked.png` / `root_no_floating.png` /
   `wall_floor_align.png` / `perf_spam_80.png` / `apply_outline_all.png`。
@@ -129,7 +132,7 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 ## 7. Definition of Done（現時点）
 
 - Debug / Develop / Release の x64 ビルド成功。
-- `EditorScript.txt` 自走 `TOTAL: 26 PASS / 0 FAIL`、`DebugScript.txt` `Line 214/214 Finished`。
+- `EditorScript.txt` 自走 `TOTAL: 27 PASS / 0 FAIL`、`DebugScript.txt` `Line 214/214 Finished`。
 - 検証用一時ファイルが残っていない。`imgui.ini` が git clean。作業ツリー clean。
 - 通常起動でエディタ 6 パネル表示、F11 最大化で SceneView + Palette/Hierarchy/Inspector 表示。
 - Play 中: WASD/Jump 移動、HUD 表示、壁編集モードでカーソル表示、マウスで編集セル選択・適用。

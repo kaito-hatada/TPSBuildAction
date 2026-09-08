@@ -1763,7 +1763,10 @@ void GameScene::UpdateCameraDistanceAndCollision()
 
     constexpr float kCollisionMargin = 25.0f;
     float hitDistance = m_tpsCameraDistance;
-    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance);
+    // 足元の Floor/Stairs はカメラを遮らない(Wall だけ対象)。
+    //  → 階段を登っている間、直下のランプにレイが当たってカメラが手前へ
+    //    引き込まれ、頂上付近でガタつく問題を防ぐ。
+    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(pivot, pivotToCamera, m_tpsCameraDistance, hitDistance, /*wallsOnly=*/true);
 
     // マウスを大きく上に振ってPitchが上がると、Pivotから見てカメラがGround
     // より下へ回り込み、Groundメッシュの内側に入って画面が暗転することが

@@ -124,12 +124,15 @@ public:
         float maxLateralDistance) const;
 
     // TPSCameraの衝突判定用: origin(Camera Pivot)からdirection方向へ
-    // maxDistanceまでの間で最も近いWall/Floor/Stairsとの交差距離を求める。
+    // maxDistanceまでの間で最も近いピースとの交差距離を求める。
+    // wallsOnly=true のときは Wall だけを対象にする(足元の Floor/Stairs で
+    // カメラが手前へ引き込まれ、登坂中にガタつくのを防ぐ)。
     bool FindNearestPieceHitDistance(
         const Vector3& origin,
         const Vector3& direction,
         float maxDistance,
-        float& outDistance) const;
+        float& outDistance,
+        bool wallsOnly = false) const;
 
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;

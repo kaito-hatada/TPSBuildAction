@@ -132,6 +132,7 @@ private:
         int startYaw = 0;
         float prevAngle = 0.0f;
         float accumAngle = 0.0f;
+        bool rotateEngaged = false;   // 中心付近のデッドゾーンを抜けて角度追従を開始したか
     };
 
     // Apply 差分の 1 行。
@@ -159,6 +160,7 @@ private:
     void DrawGameViewPanel();
     void DrawHierarchyPanel();
     void DrawInspectorPanel();
+    void DrawStageManagerInspector();   // Hierarchy "StageManager" 選択時のステージ設定
     void DrawPalettePanel();
     void DrawConsolePanel();
     void DrawDebugInfoPanel();
@@ -350,6 +352,9 @@ private:
     // Play 中に SceneView でプレイヤー本体をクリックで選択した状態。
     // Inspector にプレイヤーパラメータ(GameScene::DrawPlayerParametersEditor)を出す。
     bool m_playerSelected = false;
+    // Hierarchy の "StageManager" 行を選択した状態。Inspector にステージ設定
+    // (制限時間 / グリッド / 厚み / Spawn・Goal の状態)を出す。
+    bool m_stageManagerSelected = false;
     GizmoMode m_gizmoMode = GizmoMode::Translate;
     GizmoDrag m_gizmoDrag;
     int m_gizmoHoverHandle = -1;      // ホバー中のハンドル(描画ハイライト用)

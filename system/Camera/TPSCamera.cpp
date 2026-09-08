@@ -1,4 +1,4 @@
-#include "system/Camera/TPSCamera.h"
+﻿#include "system/Camera/TPSCamera.h"
 
 #include <algorithm>
 #include <cmath>
@@ -142,17 +142,20 @@ Vector3 TPSCamera::GetPivotToCameraDirection() const
 
 void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
 {
-    // Approach the target distance at a fixed speed.
-    const float maxStep = m_distanceLerpSpeed * deltaSeconds;
-    if (m_distance < m_desiredDistance) {
-        m_distance = std::min(m_desiredDistance, m_distance + maxStep);
-    }
-    else if (m_distance > m_desiredDistance) {
-        m_distance = std::max(m_desiredDistance, m_distance - maxStep);
-    }
+    // 目標距離 = 希望距離と、衝突で許される上限距離の小さいほう。
+    const float target = std::min(m_desiredDistance, m_collisionLimitedDistance);
 
-    // Apply closer collision limits immediately; let the distance lerp recover smoothly.
-    m_distance = std::min(m_distance, m_collisionLimitedDistance);
+    // 以前は衝突上限を「即座に」適用していたため、階段の登坂中など衝突距離が
+    // フレームごとに細かく揺れる状況でカメラがガタついた(グワングワン)。
+    // 近づく側は速め・離れる側はゆっくり、どちらも補間して寄せることで揺れを吸収する。
+    const float speed = (target < m_distance) ? m_collisionPullInSpeed : m_distanceLerpSpeed;
+    const float maxStep = speed * deltaSeconds;
+    if (m_distance < target) {
+        m_distance = std::min(target, m_distance + maxStep);
+    }
+    else if (m_distance > target) {
+        m_distance = std::max(target, m_distance - maxStep);
+    }
 }
 
 void TPSCamera::RefreshCameraTransform()

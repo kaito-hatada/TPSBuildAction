@@ -1699,19 +1699,36 @@ void StageEditorController::DrawAndHandleGizmo(
 
             if (isRotate) {
                 // リング上のマウス角を累積(±pi をまたいでも連続)。90° ごとに 1 クォーターターン。
-                const float ang = std::atan2(mousePx.y - centerPx.y, mousePx.x - centerPx.x);
-                float da = ang - m_gizmoDrag.prevAngle;
-                while (da > 3.14159265f) da -= 6.2831853f;
-                while (da < -3.14159265f) da += 6.2831853f;
-                m_gizmoDrag.accumAngle += da;
-                m_gizmoDrag.prevAngle = ang;
+                //  カーソルがギズモ中心に近いと atan2 が不安定になり、わずかな動きで yaw が
+                //  何度も反転してしまう(回転がグワングワンする原因)。中心付近の一定半径内は
+                //  角度追従を止め、抜けた瞬間に基準角を取り直す。1 更新あたりの角変化も
+                //  90 度までに制限し、フレーム落ち時の飛びを防ぐ。
+                const float rdx = mousePx.x - centerPx.x;
+                const float rdy = mousePx.y - centerPx.y;
+                const float rDist = std::sqrt(rdx * rdx + rdy * rdy);
+                constexpr float kMinRotateRadiusPx = 30.0f;
+                if (rDist < kMinRotateRadiusPx) {
+                    m_gizmoDrag.rotateEngaged = false;   // デッドゾーン: 追従停止
+                }
+                else {
+                    const float ang = std::atan2(rdy, rdx);
+                    if (m_gizmoDrag.rotateEngaged) {
+                        float da = ang - m_gizmoDrag.prevAngle;
+                        while (da > 3.14159265f) da -= 6.2831853f;
+                        while (da < -3.14159265f) da += 6.2831853f;
+                        da = std::clamp(da, -1.5707963f, 1.5707963f);
+                        m_gizmoDrag.accumAngle += da;
+                    }
+                    m_gizmoDrag.prevAngle = ang;
+                    m_gizmoDrag.rotateEngaged = true;
 
-                const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / 1.5707963f));
-                const int wantYaw = (((m_gizmoDrag.startYaw + steps) % 4) + 4) % 4;
-                if (m_selected->GetPlacement().yawQuarterTurns != wantYaw) {
-                    // 開始 yaw を基点に絶対で設定(RotateSelected の相対でも可だが明示)。
-                    const int cur = (((m_selected->GetPlacement().yawQuarterTurns) % 4) + 4) % 4;
-                    RotateSelected((((wantYaw - cur) % 4) + 4) % 4);
+                    const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / 1.5707963f));
+                    const int wantYaw = (((m_gizmoDrag.startYaw + steps) % 4) + 4) % 4;
+                    if (m_selected->GetPlacement().yawQuarterTurns != wantYaw) {
+                        // 開始 yaw を基点に絶対で設定(RotateSelected の相対でも可だが明示)。
+                        const int cur = (((m_selected->GetPlacement().yawQuarterTurns) % 4) + 4) % 4;
+                        RotateSelected((((wantYaw - cur) % 4) + 4) % 4);
+                    }
                 }
             }
             else if (isMove && h >= 3 && h <= 6) {
@@ -1783,6 +1800,7 @@ void StageEditorController::DrawAndHandleGizmo(
         m_gizmoDrag.startYaw = (((placement.yawQuarterTurns) % 4) + 4) % 4;
         m_gizmoDrag.prevAngle = std::atan2(mousePx.y - centerPx.y, mousePx.x - centerPx.x);
         m_gizmoDrag.accumAngle = 0.0f;
+        m_gizmoDrag.rotateEngaged = false;
         if (isMove && hover >= 3 && hover <= 6) {
             Vector3 normal = (hover == 6)
                 ? camDir
@@ -1864,11 +1882,15 @@ void StageEditorController::PickPieceAt(
         }
         m_selected = nullptr;
         m_playerSelected = true;
+        m_stageManagerSelected = false;
         return;
     }
 
     BuildingPieceComponent* prev = m_selected;
     m_playerSelected = false;
+    if (hit) {
+        m_stageManagerSelected = false;
+    }
     m_selected = hit ? hit->component : nullptr;
     if (hit && m_selected != prev) {
         AddLog(std::string("[StageEditer] Selected: ") + (hit->gameObject ? hit->gameObject->GetName() : "piece"));
@@ -2579,12 +2601,20 @@ void StageEditorController::DrawHierarchyPanel()
     ImGui::Separator();
 
     auto selectPiece = [&](BuildingPieceComponent* c, const char* label) {
-        const bool selectedHere = (c == m_selected) && !m_playerSelected;
+        const bool selectedHere = (c == m_selected) && !m_playerSelected && !m_stageManagerSelected;
         if (ImGui::Selectable(label, selectedHere)) {
             m_selected = c;
             m_playerSelected = false;
+            m_stageManagerSelected = false;
         }
     };
+
+    // ステージ全体の設定(制限時間・グリッド・厚み・Spawn/Goal の状態)。
+    if (ImGui::Selectable("StageManager##hStageMgr", m_stageManagerSelected)) {
+        m_selected = nullptr;
+        m_playerSelected = false;
+        m_stageManagerSelected = true;
+    }
 
     // 特殊オブジェクト(プレイヤー本体 / PlayerSpawn / Goal マーカー)を先頭にまとめて出す。
     // ここで選ぶ / SceneView でクリックする、どちらでも同じ選択状態になる。
@@ -2592,6 +2622,7 @@ void StageEditorController::DrawHierarchyPanel()
         if (ImGui::Selectable("Player##hPlayer", m_playerSelected)) {
             m_selected = nullptr;
             m_playerSelected = true;
+            m_stageManagerSelected = false;
         }
     }
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
@@ -2639,6 +2670,13 @@ void StageEditorController::DrawInspectorPanel()
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
+
+    // Hierarchy の "StageManager" を選択している場合は、ステージ全体の設定を出す。
+    if (m_stageManagerSelected) {
+        DrawStageManagerInspector();
+        ImGui::End();
+        return;
+    }
 
     // Play 中にプレイヤー本体を選択している場合は、プレイヤーパラメータを出す。
     if (m_playerSelected) {
@@ -2745,6 +2783,102 @@ void StageEditorController::DrawInspectorPanel()
     if (ImGui::Button("Duplicate")) { DuplicateSelected(); }
 
     ImGui::End();
+}
+
+// Hierarchy の "StageManager" 選択時: ステージ全体の設定をまとめて出す。
+//  もともと「建築」デバッグウィンドウ側にあった制限時間 / 厚み / グリッドを、
+//  StageEditer の Inspector からも触れるようにする(ステージ作成の一元化)。
+void StageEditorController::DrawStageManagerInspector()
+{
+    ImGui::Text("Object : StageManager");
+    ImGui::TextDisabled("%s", StageDisplayName(m_owner.m_currentStageId));
+    ImGui::Separator();
+
+    // ---- 制限時間(タイマー) ----
+    ImGui::SeparatorText("Timer");
+    float timeLimit = m_owner.m_stageTimeLimitSeconds;
+    if (ImGui::DragFloat("Time Limit (s)", &timeLimit, 0.5f, 1.0f, 300.0f, "%.0f")) {
+        m_owner.m_stageTimeLimitSeconds = std::clamp(timeLimit, 1.0f, 300.0f);
+    }
+    const bool timeCommitted = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::TextDisabled("%s", U8(u8"Play / ReStart で反映"));
+    if (ImGui::Button("ReStart Stage")) {
+        m_owner.RestartStage();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save Settings") || timeCommitted) {
+        m_owner.SaveDebugSettings();
+    }
+
+    // ---- PlayerSpawn / Goal マーカーの状態 ----
+    ImGui::SeparatorText("Markers");
+    const BuildingPieceComponent* spawnPiece = nullptr;
+    const BuildingPieceComponent* goalPiece = nullptr;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component) continue;
+        const auto mit = m_pieceMarkers.find(PieceId(r.component));
+        if (mit == m_pieceMarkers.end()) continue;
+        if (mit->second == MarkerKind::PlayerSpawn) spawnPiece = r.component;
+        else if (mit->second == MarkerKind::Goal) goalPiece = r.component;
+    }
+    ImGui::Text("PlayerSpawn : %s", spawnPiece ? "placed" : "MISSING");
+    if (spawnPiece) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Select##spawn")) {
+            m_selected = const_cast<BuildingPieceComponent*>(spawnPiece);
+            m_playerSelected = false;
+            m_stageManagerSelected = false;
+            FocusCameraOn(spawnPiece->GetPlacement().position);
+        }
+    }
+    else if (ImGui::SmallButton("Add PlayerSpawn")) {
+        PaletteAddMarker(MarkerKind::PlayerSpawn);
+    }
+    ImGui::Text("Goal        : %s", goalPiece ? "placed" : "MISSING");
+    if (goalPiece) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Select##goal")) {
+            m_selected = const_cast<BuildingPieceComponent*>(goalPiece);
+            m_playerSelected = false;
+            m_stageManagerSelected = false;
+            FocusCameraOn(goalPiece->GetPlacement().position);
+        }
+    }
+    else if (ImGui::SmallButton("Add Goal")) {
+        PaletteAddMarker(MarkerKind::Goal);
+    }
+
+    // ---- グリッド / ピース厚み ----
+    ImGui::SeparatorText("Grid / Pieces");
+    ImGui::Text("Grid Size : %.0f", m_owner.m_buildGridSpacing);
+    ImGui::TextDisabled("%s", U8(u8"1 グリッド = 1 壁ピース = 3x3 編集セル(変更非推奨)"));
+
+    bool thicknessChanged = false;
+    bool thicknessCommitted = false;
+    thicknessChanged |= ImGui::SliderFloat(U8(u8"壁の厚み"), &m_owner.m_wallThickness, 1.0f, 80.0f, "%.0f");
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+    thicknessChanged |= ImGui::SliderFloat(U8(u8"床の厚み"), &m_owner.m_floorThickness, 2.0f, 80.0f, "%.0f");
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+    thicknessChanged |= ImGui::SliderFloat(U8(u8"階段の厚み"), &m_owner.m_stairsThickness, 2.0f, 80.0f, "%.0f");
+    thicknessCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+    if (thicknessChanged) {
+        m_owner.NormalizeBuildingGridSettings();
+    }
+    if (thicknessCommitted) {
+        m_owner.RefreshPlacedWallsForGridSettings();
+        m_owner.SaveDebugSettings();
+    }
+
+    // ---- ステージ保存 ----
+    ImGui::SeparatorText("Layout");
+    if (ImGui::Button("Save Stage Layout")) {
+        m_owner.SaveStageLayout();
+        AddLog("[StageEditer] StageLayout.txt を保存しました。");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Run Stage Check")) {
+        ExecuteStageCheck();
+    }
 }
 
 void StageEditorController::DrawPalettePanel()
@@ -4061,9 +4195,17 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             if (!m_owner.m_playerObject) return "EDITOR_SELECT: no player";
             m_selected = nullptr;
             m_playerSelected = true;
+            m_stageManagerSelected = false;
+            return "";
+        }
+        if (tok == "stagemanager") {
+            m_selected = nullptr;
+            m_playerSelected = false;
+            m_stageManagerSelected = true;
             return "";
         }
         m_playerSelected = false;
+        m_stageManagerSelected = false;
         m_selected = ScriptResolvePiece(tok);
         if (tok != "none" && !m_selected) {
             return "EDITOR_SELECT: no piece for '" + tok + "'";

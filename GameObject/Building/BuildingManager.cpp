@@ -810,7 +810,8 @@ bool BuildingManager::FindNearestPieceHitDistance(
     const Vector3& origin,
     const Vector3& direction,
     float maxDistance,
-    float& outDistance) const
+    float& outDistance,
+    bool wallsOnly) const
 {
     bool found = false;
     float nearestDistance = maxDistance;
@@ -818,6 +819,9 @@ bool BuildingManager::FindNearestPieceHitDistance(
     for (const BuildingPieceRecord& record : m_pieces) {
         if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
+        }
+        if (wallsOnly && record.placement.type != BuildingType::Wall) {
+            continue;   // 足元の Floor/Stairs はカメラを遮らない
         }
 
         const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
