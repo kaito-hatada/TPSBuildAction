@@ -6,8 +6,8 @@
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。修正速度より品質優先。
 - 参考: [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) /
   [docs/建築_根元判定_仕様分析.md](docs/建築_根元判定_仕様分析.md)（Fortnite structural rooting の仕様と設計）
-- **未コミットの変更あり**（カメラ当たり判定の見直し: 階段OBB遮蔽 / 縦は距離制限化）。コミット文は依頼者提示待ち。
-  `606a60f`〜`f18a836` = 依頼者 実機OK（Pause-to-edit まで）。`d051c3c` の回転40°/縦追従は据え置き。
+- **未コミットの変更あり**（カメラ: 階段は遮蔽に含めず + 最小距離 42 + 縦は距離制限）。コミット文は依頼者提示待ち。
+  `606a60f`〜`f18a836` = 依頼者 実機OK（Pause-to-edit まで）。`2266aee` は依頼者NG（カメラがキャラ背中へ張り付いた）→ 今回差し替え。
 
 ## 現在地
 
@@ -39,7 +39,8 @@ ImGui パネルで同時表示。両ビュー同一 `BuildingManager`。起動�
 | `c0eaa4b` | **① 回転ギズモの暴れ修正**。中心 30px 以内はデッドゾーン（`m_gizmoDrag.rotateEngaged`）、抜けた瞬間に基準角を取り直す + 1 更新の角変化を制限。 **② `Hierarchy` に `StageManager` 行**（`EDITOR_SELECT stagemanager`）。 **③ 登坂カメラ**: `FindNearestPieceHitDistance(wallsOnly)` でカメラ衝突は Wall のみ / `TPSCamera::UpdateDistanceLerp` を両側補間。 |
 | `d051c3c` | **① StageManager から Grid/Pieces・Layout セクション削除**（Timer と Markers のみ）。**② 回転ステップを 90°→40° 相当**（最初の 1 回転は約 20° 掃引）。 **③ カメラのカクつき対策(縦追従)**: `TPSCamera` に**注視点の縦方向だけ指数減衰追従**（`m_pivotFollowY` / 時定数 0.085s / 最大遅れ 150）。横は Player 密着のまま。`SnapToTarget()` を `ResetPlayerPosition` で呼ぶ。 |
 | `f18a836` | **Play 中の編集ワークフロー**。`CanEditNow() = !m_playing \|\| m_editorPaused`。Play 中(未 Pause)の編集操作は `GuardEditDuringPlay()` → 案内モーダル or 自動 Pause + トースト。Palette / ギズモ掴み / 本体ドラッグ / Delete・Ctrl+D・Ctrl+V / Inspector が対象。設定 `m_editorAutoPauseOnEdit`（`EditorAutoPauseOnEdit` キーで永続化）。検証用: `EDITOR_SET_AUTO_PAUSE` / `EDITOR_TRY_EDIT` / `ASSERT_CAN_EDIT` / `ASSERT_GUARD_EDIT` / `ASSERT_PAUSE_MODAL`。 |
-| (未コミット) | **カメラ当たり判定の見直し（登坂 / 段上でオブジェクトの裏へ潜り込まない）**。① `BuildingManager::RayHitsStairsBox` 追加 = 階段を **45 度傾いた OBB** で正確にレイ交差（立方体近似だと連続階段の登坂中カメラが手前に潰れて段間で跳ねる）。`FindNearestPieceHitDistance(inflate, forCamera)`：`forCamera` で球スイープ近似(inflate 12) + origin が内側の遮蔽は無視（踏んでいるランプで距離 0 潰れ防止）。旧 `wallsOnly` 廃止。 ② 縦方向: カメラ位置Yを直接クランプすると **建築プレビューの狙い層がずれる**（`CalculateCursorAimDirection` が lookat-position 依存）ため、**距離**を縮める形（`(pivot.y - (feetY-26)) / -pivotToCamera.y`、旧 kGroundClearance の一般化）。 ③ `m_pivotFollowY` を**上り速め(0.05s)/下りゆっくり(0.13s)** の非対称に。 検証: `EDITOR_PLAYER_TELEPORT` / `EDITOR_CAMERA_YAW/PITCH` / `ASSERT_CAMERA_ABOVE_FEET`、`CAMERA_STAIRS_NO_CLIP` ブロック追加。 |
+| `2266aee` | (カメラ第1弾。階段OBB遮蔽 inflate=12。→ 登坂中カメラがキャラ背中へ張り付き NG。次で差し替え。) |
+| (未コミット) | **カメラ当たり判定の見直し 第2弾**。① **階段(45度ランプ)は遮蔽に含めない**（歩く床と同じ）。含めると連続階段の登坂中ずっとカメラがキャラの背中へ張り付く。`FindNearestPieceHitDistance(inflate, forCamera)` は Wall/Floor のみ、球スイープ近似 inflate=10。旧 `wallsOnly` / `RayHitsStairsBox` は廃止。 ② **最小カメラ距離 42**（`kMinCameraDistance`）= 衝突が何を返してもキャラにめり込まない。 ③ 縦: カメラ位置Yを直接クランプすると `CalculateCursorAimDirection`(lookat-position 依存)が変わり建築プレビューの狙い層がずれるため、**距離**を縮める形（`(pivot.y-(feetY-26))/-pivotToCamera.y`、旧 kGroundClearance の一般化）。 ④ `m_pivotFollowY`: **上り 0.02s(ほぼ即)/下り 0.12s**、maxLag 70。 検証: `EDITOR_PLAYER_TELEPORT` / `EDITOR_CAMERA_YAW/PITCH` / `ASSERT_CAMERA_ABOVE_FEET` / `ASSERT_CAMERA_DIST_MIN`、`CAMERA_STAIRS_NO_CLIP`（段階的に登って毎回チェック）。 |
 
 ---
 

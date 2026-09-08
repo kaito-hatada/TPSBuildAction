@@ -4191,6 +4191,14 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         return (camY >= feetY - maxBelow) ? ""
             : ("ASSERT_CAMERA_ABOVE_FEET: camY " + std::to_string(camY) + " feetY " + std::to_string(feetY));
     }
+    if (command == "ASSERT_CAMERA_DIST_MIN") {
+        float minDist = 40.0f; args >> minDist;
+        if (!m_owner.m_tpsCamera) return "ASSERT_CAMERA_DIST_MIN: no camera";
+        const Vector3 d = m_owner.m_tpsCamera->GetPosition() - m_owner.m_tpsCamera->GetLookat();
+        const float dist = d.Length();
+        return (dist >= minDist - 0.5f) ? ""
+            : ("ASSERT_CAMERA_DIST_MIN: dist " + std::to_string(dist));
+    }
     if (command == "ASSERT_CAN_EDIT") {
         int want = 1; args >> want;
         const bool now = CanEditNow();

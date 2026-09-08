@@ -226,10 +226,6 @@ private:
     static std::vector<CollisionRect> MakeActiveCollisionRects(const BuildingPiecePlacement& placement);
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
     static bool TryGetRayHitDistance(const CollisionRect& rect, const Vector3& origin, const Vector3& direction, float maxDistance, float& outDistance);
-    // 階段の 45 度傾いた箱へのレイ交差(カメラ遮蔽用)。
-    static bool RayHitsStairsBox(const BuildingPiecePlacement& placement,
-        const Vector3& origin, const Vector3& direction, float maxDistance, float inflate,
-        bool& outOriginInside, float& outDistance);
     // 根本判定用: 2つの建築のバウンディングがほぼ接している(=隣接している)かを見る。
     // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
     static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);

@@ -1766,20 +1766,19 @@ void GameScene::UpdateCameraDistanceAndCollision()
     const Vector3 pivotToCamera = m_tpsCamera->GetPivotToCameraDirection();
 
     // --- 遮蔽: Pivot からカメラ方向へ球スイープ(矩形を膨らませたレイ)。 ---
-    //  Wall / Floor は元のセル形状、Stairs は 1 グリッド立方で遮る。
-    //  Pivot が既に内側にある遮蔽(登坂中に踏んでいるランプ)は無視される。
-    constexpr float kCameraProbeRadius = 12.0f;
+    //  対象は Wall / Floor のみ。Stairs(45 度ランプ)は「歩く床」扱いで遮蔽に含めない
+    //  (含めると連続階段の登坂中ずっとカメラがキャラの背中へ張り付く)。
+    constexpr float kCameraProbeRadius = 10.0f;
     constexpr float kCollisionMargin = 16.0f;
+    constexpr float kMinCameraDistance = 42.0f;   // これ以上は絶対に寄せない(キャラめり込み防止)
     float hitDistance = m_tpsCameraDistance;
     bool isLimited = m_buildingManager.FindNearestPieceHitDistance(
         pivot, pivotToCamera, m_tpsCameraDistance, hitDistance,
         kCameraProbeRadius, /*forCamera=*/true);
 
     // --- 縦: カメラが「足元の少し下」より下へ回り込まないよう距離を制限する。 ---
-    //  下る階段の上に立った時にカメラがランプの裏 / 下へ潜り込むのを防ぐ。
-    //  ピッチアップで地面へ回り込むケースも一緒に抑えられる(旧 kGroundClearance の一般化)。
-    //  ※ 位置Yを直接クランプするとカメラ向きが変わり、建築プレビューの狙い層が
-    //    ずれてしまうため、あくまで「距離」を縮める形で行う。
+    //  下る階段の上に立った時 / ピッチアップで地面へ回り込むのを防ぐ(旧 kGroundClearance の一般化)。
+    //  ※ 位置Yを直接クランプするとカメラ向きが変わり建築プレビューの狙い層がずれるため、距離で行う。
     constexpr float kMaxCameraBelowFeet = 26.0f;
     const float cameraFloorY = std::max(playerPosition.y - kMaxCameraBelowFeet, kBuildingGroundY + 12.0f);
     if (pivotToCamera.y < -0.0001f && pivot.y > cameraFloorY) {
@@ -1791,10 +1790,10 @@ void GameScene::UpdateCameraDistanceAndCollision()
     }
 
     if (isLimited) {
-        m_tpsCamera->SetCollisionLimitedDistance(hitDistance - kCollisionMargin);
+        const float limited = std::max(kMinCameraDistance, hitDistance - kCollisionMargin);
+        m_tpsCamera->SetCollisionLimitedDistance(limited);
     }
     else {
-        // 制限なし(何にも当たらないので目標距離まで自由に離れられる)。
         m_tpsCamera->SetCollisionLimitedDistance(m_tpsCameraDistance);
     }
 }
