@@ -79,7 +79,8 @@ namespace
 
     constexpr float kPlayerFootOffset = 0.0f;
     const Vector3 kPlayerInitialPosition(0.0f, kPlayerFootOffset, 80.0f);
-    const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
+    // モデルは Y-up でそのまま直立するため X/Z 回転は 0。Y=180 は見た目の正面補正。
+    const Vector3 kPlayerInitialRotationDegrees(0.0f, 180.0f, 0.0f);
     const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
     constexpr float kPlayerMoveSpeed = 180.0f;
     constexpr float kPlayerGravity = 980.0f;

@@ -34,7 +34,6 @@
 namespace
 {
 constexpr const char* kSkinShaderName = "PlayerSkinShader";
-constexpr float kAnimationModelRotationCorrectionX = -1.57079632679f;
 constexpr std::array<PlayerAnimationState, 8> kDeferredClipLoadOrder = {
     PlayerAnimationState::Idle,
     PlayerAnimationState::Walk,
@@ -344,8 +343,9 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
         shader->SetGPU();
     }
 
+    // モデル(Mixamo FBX)は Y-up でそのまま直立するため、描画側での軸補正回転は持たない。
+    // Player の直立姿勢・向きは TransformComponent の回転(Yaw)だけで表現する。
     Matrix4x4 worldMatrix = Matrix4x4::CreateScale(m_setup.modelScaleMultiplier)
-        * Matrix4x4::CreateRotationX(kAnimationModelRotationCorrectionX)
         * owner->GetTransform().GetWorldMatrix();
     Renderer::SetWorldMatrix(&worldMatrix);
     m_animationObject->Draw();

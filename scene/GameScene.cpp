@@ -79,7 +79,9 @@ constexpr float kPlayerFootOffset = 0.0f;
 // スタート部屋(5x5Grid, X/Z=0..4)の中央セル(2,2)。仕様書のGrid座標系(1マス=1Grid=
 // m_buildGridSpacing)に合わせ、ワールド座標は(gridX+0.5)*GridSizeで計算する。
 const Vector3 kPlayerInitialPosition(225.0f, kPlayerFootOffset, 225.0f);
-const Vector3 kPlayerInitialRotationDegrees(90.0f, 180.0f, 0.0f);
+// モデルは Y-up でそのまま直立するため X/Z 回転は 0。Y=180 は見た目の正面補正。
+const Vector3 kPlayerInitialRotationDegrees(0.0f, 180.0f, 0.0f);
+// Scale は素直に Y=身長 / X=横幅 / Z=前後厚み(モデルローカル軸そのまま)。
 const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
 
 constexpr float kBuildingGroundY = 0.0f;
@@ -529,6 +531,16 @@ void GameScene::CreatePlayerObject()
         m_playerTransformDebugComponent->SetDebugWindowEnabled(false);
         m_playerTransformDebugComponent->SetSaveFileName(kPlayerPrsSettingsFileName);
         m_playerTransformDebugComponent->LoadTransformFromFileIfExists();
+    }
+
+    // Player の姿勢は Yaw だけで表現する。Pitch/Roll は常に 0。
+    // 旧 PlayerPRSSettings.txt には軸補正時代の RotationX≒90° が残っていることがあり、
+    // それを読み込むとモデルが倒れるため、ここで X/Z 回転を落とす。
+    if (m_playerObject) {
+        Vector3 rotation = m_playerObject->GetTransform().GetRotation();
+        rotation.x = 0.0f;
+        rotation.z = 0.0f;
+        m_playerObject->GetTransform().SetRotation(rotation);
     }
 }
 
