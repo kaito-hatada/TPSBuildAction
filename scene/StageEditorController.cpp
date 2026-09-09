@@ -293,6 +293,7 @@ void StageEditorController::PruneDeadPieceTracking()
         m_bodyDragging = false;
         m_gizmoDrag.active = false;
     }
+    PruneDeadGroupRefs();
 }
 
 // =============================================================
@@ -404,6 +405,22 @@ void StageEditorController::RenderWorldInto(
         }
         if (m_selected) {
             DrawSelectionOutline(m_selected);
+        }
+        // 印選択(グループ化候補)= 橙の枠。
+        for (int mid : m_markedIds) {
+            if (const BuildingPieceComponent* c = PieceById(mid)) {
+                DrawPlacementOutline(c->GetPlacement(), Color(1.0f, 0.55f, 0.10f, 1.0f), 2.5f);
+            }
+        }
+        // グループを選択中 = 子ピースを細い橙で囲う。
+        if (m_selectedGroupId != 0) {
+            if (const SceneGroup* g = FindGroup(m_selectedGroupId)) {
+                for (int cid : g->childIds) {
+                    if (const BuildingPieceComponent* c = PieceById(cid)) {
+                        DrawPlacementOutline(c->GetPlacement(), Color(1.0f, 0.62f, 0.16f, 1.0f), 2.0f);
+                    }
+                }
+            }
         }
     }
 
@@ -1368,6 +1385,195 @@ int StageEditorController::PieceId(BuildingPieceComponent* piece) const
     return (it == m_pieceIds.end()) ? 0 : it->second;
 }
 
+BuildingPieceComponent* StageEditorController::PieceById(int id) const
+{
+    if (id == 0) {
+        return nullptr;
+    }
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component && PieceId(const_cast<BuildingPieceComponent*>(r.component)) == id) {
+            return r.component;
+        }
+    }
+    return nullptr;
+}
+
+// =============================================================
+//  グループ(空の親オブジェクト)
+// =============================================================
+StageEditorController::SceneGroup* StageEditorController::FindGroup(int groupId)
+{
+    for (SceneGroup& g : m_groups) {
+        if (g.id == groupId) return &g;
+    }
+    return nullptr;
+}
+const StageEditorController::SceneGroup* StageEditorController::FindGroup(int groupId) const
+{
+    for (const SceneGroup& g : m_groups) {
+        if (g.id == groupId) return &g;
+    }
+    return nullptr;
+}
+
+int StageEditorController::GroupIdOfPiece(int pieceId) const
+{
+    if (pieceId == 0) return 0;
+    for (const SceneGroup& g : m_groups) {
+        for (int c : g.childIds) {
+            if (c == pieceId) return g.id;
+        }
+    }
+    return 0;
+}
+
+bool StageEditorController::IsMarked(int pieceId) const
+{
+    return std::find(m_markedIds.begin(), m_markedIds.end(), pieceId) != m_markedIds.end();
+}
+void StageEditorController::ToggleMark(int pieceId)
+{
+    if (pieceId == 0) return;
+    const auto it = std::find(m_markedIds.begin(), m_markedIds.end(), pieceId);
+    if (it == m_markedIds.end()) m_markedIds.push_back(pieceId);
+    else m_markedIds.erase(it);
+}
+void StageEditorController::ClearMarks()
+{
+    m_markedIds.clear();
+}
+
+void StageEditorController::RecomputeGroupPivot(SceneGroup& g)
+{
+    Vector3 sum(0.0f, 0.0f, 0.0f);
+    int n = 0;
+    for (int cid : g.childIds) {
+        if (BuildingPieceComponent* c = PieceById(cid)) {
+            sum += c->GetPlacement().position;
+            ++n;
+        }
+    }
+    if (n == 0) return;
+    const Vector3 avg = sum * (1.0f / static_cast<float>(n));
+    const float gs = std::max(1.0f, m_owner.m_buildGridSpacing);
+    // ピボットをグリッド線へ吸着(90 度回転で子がグリッドから外れないように)。
+    g.pivot = Vector3(std::round(avg.x / gs) * gs, avg.y, std::round(avg.z / gs) * gs);
+}
+
+void StageEditorController::GroupMarkedPieces()
+{
+    // 印の付いた Plain ピースだけを対象にする(マーカー / 編集ピースは除外)。
+    std::vector<int> targets;
+    for (int id : m_markedIds) {
+        BuildingPieceComponent* c = PieceById(id);
+        if (!c || c->GetPlacement().isEditable) continue;
+        const auto mit = m_pieceMarkers.find(id);
+        if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) continue;
+        targets.push_back(id);
+    }
+    if (targets.empty()) { ClearMarks(); return; }
+
+    PushUndo();
+    // 既存グループから外す。
+    for (int id : targets) {
+        for (SceneGroup& gg : m_groups) {
+            gg.childIds.erase(std::remove(gg.childIds.begin(), gg.childIds.end(), id), gg.childIds.end());
+        }
+    }
+    SceneGroup g;
+    g.id = m_nextPieceId++;
+    g.childIds = targets;
+    RecomputeGroupPivot(g);
+    m_pieceAutoNames[g.id] = std::string(U8(u8"グループ")) + " " + std::to_string(++m_groupNameCounter);
+    const int newId = g.id;
+    m_groups.push_back(std::move(g));
+    // 子が居なくなったグループを掃除。
+    m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
+        [](const SceneGroup& x) { return x.childIds.empty(); }), m_groups.end());
+
+    m_selected = nullptr;
+    m_playerSelected = false;
+    m_stageManagerSelected = false;
+    m_selectedGroupId = newId;
+    m_hierarchyScrollToSelection = true;
+    ClearMarks();
+    AddLog(std::string("[StageEditer] ") + PieceDisplayName(newId) + U8(u8" を作成(子 ")
+        + std::to_string(static_cast<int>(targets.size())) + U8(u8" 個)。"));
+}
+
+void StageEditorController::UngroupGroup(int groupId)
+{
+    if (!FindGroup(groupId)) return;
+    PushUndo();
+    m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
+        [groupId](const SceneGroup& x) { return x.id == groupId; }), m_groups.end());
+    if (m_selectedGroupId == groupId) m_selectedGroupId = 0;
+    AddLog(U8(u8"[StageEditer] グループを解除しました(子ピースは残ります)。"));
+}
+
+void StageEditorController::RemovePieceFromGroup(int pieceId)
+{
+    if (GroupIdOfPiece(pieceId) == 0) return;
+    PushUndo();
+    for (SceneGroup& g : m_groups) {
+        g.childIds.erase(std::remove(g.childIds.begin(), g.childIds.end(), pieceId), g.childIds.end());
+    }
+    m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
+        [](const SceneGroup& x) { return x.childIds.empty(); }), m_groups.end());
+    if (m_selectedGroupId != 0 && !FindGroup(m_selectedGroupId)) m_selectedGroupId = 0;
+}
+
+void StageEditorController::MoveGroupBy(SceneGroup& g, const Vector3& delta)
+{
+    g.pivot += delta;
+    for (int cid : g.childIds) {
+        if (BuildingPieceComponent* c = PieceById(cid)) {
+            BuildingPiecePlacement p = c->GetPlacement();
+            p.position += delta;
+            m_owner.m_buildingManager.UpdatePiecePlacement(c, p);
+            MarkChanged(c, "Group Move", "");
+        }
+    }
+}
+
+void StageEditorController::RotateGroupQuarters(SceneGroup& g, int deltaQuarters)
+{
+    const int d = ((deltaQuarters % 4) + 4) % 4;
+    if (d == 0) return;
+    g.yawQuarterTurns = (g.yawQuarterTurns + d) % 4;
+    for (int cid : g.childIds) {
+        BuildingPieceComponent* c = PieceById(cid);
+        if (!c) continue;
+        BuildingPiecePlacement p = c->GetPlacement();
+        Vector3 rel = p.position - g.pivot;
+        for (int i = 0; i < d; ++i) {
+            // yaw+1 の世界回転(LocalAxisWorld と同じ向き): (x,z) -> (-z, x)
+            rel = Vector3(-rel.z, rel.y, rel.x);
+        }
+        p.position = g.pivot + rel;
+        p.yawQuarterTurns = (((p.yawQuarterTurns + d) % 4) + 4) % 4;
+        // 壁/床/階段それぞれの正しいスロットへハード吸着する。
+        ApplyPlacement(c, p, "Group Rotate", true, false);
+    }
+}
+
+void StageEditorController::PruneDeadGroupRefs()
+{
+    std::unordered_set<int> liveIds;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component) liveIds.insert(PieceId(r.component));
+    }
+    for (SceneGroup& g : m_groups) {
+        g.childIds.erase(std::remove_if(g.childIds.begin(), g.childIds.end(),
+            [&](int id) { return liveIds.find(id) == liveIds.end(); }), g.childIds.end());
+    }
+    m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
+        [](const SceneGroup& x) { return x.childIds.empty(); }), m_groups.end());
+    m_markedIds.erase(std::remove_if(m_markedIds.begin(), m_markedIds.end(),
+        [&](int id) { return liveIds.find(id) == liveIds.end(); }), m_markedIds.end());
+    if (m_selectedGroupId != 0 && !FindGroup(m_selectedGroupId)) m_selectedGroupId = 0;
+}
+
 void StageEditorController::MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason)
 {
     const int id = PieceId(piece);
@@ -1567,11 +1773,24 @@ void StageEditorController::DrawAndHandleGizmo(
     const ImVec2& imageMin, float imageW, float imageH,
     float localMouseX, float localMouseY, bool panelHovered)
 {
-    if (!m_selected || m_handToolActive) {
+    // グループ選択中はギズモ対象 = そのピボット(合成 placement)。個別ピース選択時は従来通り。
+    SceneGroup* group = (m_selectedGroupId != 0) ? FindGroup(m_selectedGroupId) : nullptr;
+    if ((!m_selected && !group) || m_handToolActive) {
         m_gizmoHoverHandle = -1;
         return;
     }
-    const BuildingPiecePlacement placement = m_selected->GetPlacement();
+    const bool groupMode = (group != nullptr);
+    BuildingPiecePlacement placement;
+    if (groupMode) {
+        placement.type = BuildingType::Floor;
+        placement.position = group->pivot;
+        placement.yawQuarterTurns = group->yawQuarterTurns;
+        const float gs = std::max(40.0f, m_owner.m_buildGridSpacing * 0.5f);
+        placement.size = Vector3(gs, gs, gs);
+    }
+    else {
+        placement = m_selected->GetPlacement();
+    }
     const Vector3 c = placement.position;
 
     // --- スクリーン一定サイズ: ギズモ中心のカメラ距離から world/pixel を出す ---
@@ -1597,9 +1816,10 @@ void StageEditorController::DrawAndHandleGizmo(
     const ImU32 axisDimCol[3] = { IM_COL32(140, 60, 60, 150), IM_COL32(60, 130, 60, 150), IM_COL32(60, 95, 140, 150) };
     const ImU32 kHiCol = IM_COL32(255, 220, 60, 255);
 
-    const bool isMove = (m_gizmoMode == GizmoMode::Translate);
-    const bool isScale = (m_gizmoMode == GizmoMode::Scale);
+    // グループは拡縮しない。Scale モードが選ばれていても Move 扱いにする。
+    const bool isScale = (m_gizmoMode == GizmoMode::Scale) && !groupMode;
     const bool isRotate = (m_gizmoMode == GizmoMode::Rotate);
+    const bool isMove = !isScale && !isRotate;
 
     // --- 各軸方向(Scale はローカル軸、他はワールド軸) ---
     Vector3 axisDir[3];
@@ -1778,10 +1998,42 @@ void StageEditorController::DrawAndHandleGizmo(
     }
     dl->AddCircleFilled(centerPx, 3.0f, IM_COL32(255, 255, 255, 255));
 
+    // 移動 / 回転の反映先を groupMode で振り分ける小ヘルパ。
+    auto applyMoveTo = [&](const Vector3& newPos) {
+        if (groupMode) {
+            MoveGroupBy(*group, newPos - group->pivot);
+        }
+        else {
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.position = newPos;
+            ApplyPlacement(m_selected, p, "Move Gizmo", true, false);
+        }
+    };
+    auto currentYaw = [&]() -> int {
+        return groupMode ? group->yawQuarterTurns
+                         : ((((m_selected->GetPlacement().yawQuarterTurns) % 4) + 4) % 4);
+    };
+    auto applyRotateDelta = [&](int deltaQuarters) {
+        const int d = ((deltaQuarters % 4) + 4) % 4;
+        if (d == 0) return;
+        if (groupMode) RotateGroupQuarters(*group, d);
+        else RotateSelected(d);
+    };
+
     // --- 入力: ドラッグ更新 ---
     if (m_gizmoDrag.active) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, m_gizmoDrag.startPlacement);
+            if (groupMode) {
+                if (isRotate) {
+                    applyRotateDelta(m_gizmoDrag.startYaw - group->yawQuarterTurns);
+                }
+                else {
+                    MoveGroupBy(*group, m_gizmoDrag.startPlacement.position - group->pivot);
+                }
+            }
+            else {
+                m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, m_gizmoDrag.startPlacement);
+            }
             m_gizmoDrag.active = false;
         }
         else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -1822,10 +2074,9 @@ void StageEditorController::DrawAndHandleGizmo(
 
                     const int steps = static_cast<int>(std::round(m_gizmoDrag.accumAngle / kRotateStepAngle));
                     const int wantYaw = (((m_gizmoDrag.startYaw + steps) % 4) + 4) % 4;
-                    if (m_selected->GetPlacement().yawQuarterTurns != wantYaw) {
+                    if (currentYaw() != wantYaw) {
                         // 開始 yaw を基点に絶対で設定(RotateSelected の相対でも可だが明示)。
-                        const int cur = (((m_selected->GetPlacement().yawQuarterTurns) % 4) + 4) % 4;
-                        RotateSelected((((wantYaw - cur) % 4) + 4) % 4);
+                        applyRotateDelta(wantYaw - currentYaw());
                     }
                 }
             }
@@ -1841,9 +2092,7 @@ void StageEditorController::DrawAndHandleGizmo(
                 Vector3 hitNow;
                 if (RayToPlane(localMouseX, localMouseY, imageW, imageH, view, projection,
                         m_gizmoDrag.startPlacement.position, normal, hitNow)) {
-                    BuildingPiecePlacement p = m_gizmoDrag.startPlacement;
-                    p.position = m_gizmoDrag.startPlacement.position + (hitNow - m_gizmoDrag.startHit);
-                    ApplyPlacement(m_selected, p, "Move Gizmo", true, false);
+                    applyMoveTo(m_gizmoDrag.startPlacement.position + (hitNow - m_gizmoDrag.startHit));
                 }
             }
             else if (isScale && h == 7) {
@@ -1873,8 +2122,7 @@ void StageEditorController::DrawAndHandleGizmo(
                         const float amount = alongPixels * (handleLen / sLen);
                         BuildingPiecePlacement p = m_gizmoDrag.startPlacement;
                         if (isMove) {
-                            p.position += dragAxis * amount;
-                            ApplyPlacement(m_selected, p, "Move Gizmo", true, false);
+                            applyMoveTo(m_gizmoDrag.startPlacement.position + dragAxis * amount);
                         }
                         else {
                             float* comp = (h == 0) ? &p.size.x : (h == 1) ? &p.size.y : &p.size.z;
@@ -1914,9 +2162,14 @@ void StageEditorController::DrawAndHandleGizmo(
 
     // --- ドラッグ中の数値表示(ギズモ横) ---
     if (m_gizmoDrag.active) {
-        const BuildingPiecePlacement& p = m_selected->GetPlacement();
+        const BuildingPiecePlacement p = groupMode ? placement : m_selected->GetPlacement();
         char buf[96];
-        if (isRotate) {
+        if (groupMode) {
+            const Vector3 d = group->pivot - m_gizmoDrag.startPlacement.position;
+            std::snprintf(buf, sizeof(buf), "group  yaw %d  d %.0f / %.0f / %.0f",
+                group->yawQuarterTurns, d.x, d.y, d.z);
+        }
+        else if (isRotate) {
             std::snprintf(buf, sizeof(buf), "yaw %d  (%d deg)  drag %.0f",
                 p.yawQuarterTurns, p.yawQuarterTurns * 90,
                 m_gizmoDrag.accumAngle * 57.29578f);
@@ -1952,6 +2205,10 @@ void StageEditorController::PickPieceAt(
         return;
     }
     dir /= len;
+
+    // SceneView クリックでの選択は常に個別ピース。グループ選択は解除する
+    // (グループを選ぶのは Hierarchy のグループ行から)。
+    m_selectedGroupId = 0;
 
     // Play 中はプレイヤー本体(AABB)も選択対象にする。
     bool playerHit = false;
@@ -2609,8 +2866,16 @@ void StageEditorController::DrawSceneViewPanel()
     const bool gizmoHovered = (m_gizmoHoverHandle >= 0);
     if (!m_handToolActive && !m_gizmoDrag.active && !gizmoHovered
         && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt) {
+        const bool ctrlHeld = ImGui::GetIO().KeyCtrl;
         PickPieceAt(localX, localY, imageSize.x, imageSize.y, view, projection);
-        m_bodyDragging = (m_selected != nullptr);
+        if (ctrlHeld && m_selected) {
+            // Ctrl+クリック = 印選択のトグル(グループ化候補)。選択自体は動かさない。
+            ToggleMark(PieceId(m_selected));
+            m_bodyDragging = false;
+        }
+        else {
+            m_bodyDragging = (m_selected != nullptr);
+        }
         m_bodyDragUndoPushed = false;
     }
     if (!m_handToolActive && m_bodyDragging && !m_gizmoDrag.active && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
@@ -2730,10 +2995,34 @@ void StageEditorController::DrawHierarchyPanel()
         }
     };
 
+    // ピース行の右クリック メニュー(印 / グループ操作)。renamableId != 0 の Plain ピース専用。
+    auto pieceContextMenu = [&](int pieceId) {
+        if (pieceId == 0) return;
+        if (ImGui::BeginPopupContextItem("##pcx")) {
+            const bool marked = IsMarked(pieceId);
+            if (ImGui::MenuItem(marked ? U8(u8"印を外す") : U8(u8"印を付ける"))) {
+                ToggleMark(pieceId);
+            }
+            const int markCount = static_cast<int>(m_markedIds.size());
+            if (ImGui::MenuItem(U8(u8"印を付けたピースをグループ化"), nullptr, false, markCount >= 1)) {
+                GroupMarkedPieces();
+            }
+            if (GroupIdOfPiece(pieceId) != 0) {
+                ImGui::Separator();
+                if (ImGui::MenuItem(U8(u8"グループから外す"))) {
+                    RemovePieceFromGroup(pieceId);
+                }
+            }
+            ImGui::EndPopup();
+        }
+    };
+
     // ピース 1 行。renamableId != 0 ならダブルクリックでインライン リネームできる。
     auto pieceRow = [&](BuildingPieceComponent* c, int renamableId, const std::string& name) {
         const bool selectedHere = (c == m_selected) && !m_playerSelected && !m_stageManagerSelected;
+        const bool marked = (renamableId != 0) && IsMarked(renamableId);
         ImGui::PushID(c);
+        if (marked) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 150, 40, 255));
         if (renamableId != 0 && m_renamingPieceId == renamableId) {
             ImGui::SetNextItemWidth(-1.0f);
             if (m_renameFocusPending) {
@@ -2759,9 +3048,16 @@ void StageEditorController::DrawHierarchyPanel()
             char label[96];
             std::snprintf(label, sizeof(label), "%s##row", name.c_str());
             if (ImGui::Selectable(label, selectedHere)) {
-                m_selected = c;
-                m_playerSelected = false;
-                m_stageManagerSelected = false;
+                const bool ctrl = ImGui::GetIO().KeyCtrl;
+                if (ctrl && renamableId != 0) {
+                    ToggleMark(renamableId);   // Ctrl+クリック = 印トグル(選択は動かさない)
+                }
+                else {
+                    m_selected = c;
+                    m_selectedGroupId = 0;
+                    m_playerSelected = false;
+                    m_stageManagerSelected = false;
+                }
             }
             scrollHereIfPending(selectedHere);
             if (renamableId != 0 && ImGui::IsItemHovered()
@@ -2770,7 +3066,9 @@ void StageEditorController::DrawHierarchyPanel()
                 m_renameFocusPending = true;
                 std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", name.c_str());
             }
+            pieceContextMenu(renamableId);
         }
+        if (marked) ImGui::PopStyleColor();
         ImGui::PopID();
     };
 
@@ -2806,7 +3104,72 @@ void StageEditorController::DrawHierarchyPanel()
 
     ImGui::Separator();
 
-    // --- ステージ素材(Plain 壁/床/階段)。ダブルクリックでリネーム可 ---
+    // --- 印選択の状態 + グループ化ボタン ---
+    if (!m_markedIds.empty()) {
+        ImGui::TextDisabled("%s%d", U8(u8"印: "), static_cast<int>(m_markedIds.size()));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(U8(u8"グループ化"))) { GroupMarkedPieces(); }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(U8(u8"印クリア"))) { ClearMarks(); }
+    }
+
+    // --- グループ(空の親)。ツリーで子ピースを畳める。行を選ぶとギズモがグループへ ---
+    for (const SceneGroup& g : m_groups) {
+        ImGui::PushID(g.id);
+        const bool groupSelected = (m_selectedGroupId == g.id);
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow
+            | ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (groupSelected) flags |= ImGuiTreeNodeFlags_Selected;
+        char glabel[96];
+        std::snprintf(glabel, sizeof(glabel), "%s (%d)", PieceDisplayName(g.id).c_str(),
+            static_cast<int>(g.childIds.size()));
+        const bool open = ImGui::TreeNodeEx(glabel, flags);
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+            m_selected = nullptr;
+            m_playerSelected = false;
+            m_stageManagerSelected = false;
+            m_selectedGroupId = g.id;
+        }
+        scrollHereIfPending(groupSelected);
+        if (ImGui::BeginPopupContextItem("##gcx")) {
+            const int markCount = static_cast<int>(m_markedIds.size());
+            if (ImGui::MenuItem(U8(u8"印を付けたピースをこのグループへ"), nullptr, false, markCount >= 1)) {
+                // 印を既存グループへ移す = 一旦グループ化してから統合、ではなく直接追加。
+                PushUndo();
+                for (int mid : m_markedIds) {
+                    BuildingPieceComponent* mc = PieceById(mid);
+                    if (!mc || mc->GetPlacement().isEditable) continue;
+                    for (SceneGroup& gg : m_groups) {
+                        gg.childIds.erase(std::remove(gg.childIds.begin(), gg.childIds.end(), mid), gg.childIds.end());
+                    }
+                    if (SceneGroup* dst = FindGroup(g.id)) dst->childIds.push_back(mid);
+                }
+                m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
+                    [](const SceneGroup& x) { return x.childIds.empty(); }), m_groups.end());
+                if (SceneGroup* dst = FindGroup(g.id)) RecomputeGroupPivot(*dst);
+                ClearMarks();
+            }
+            if (ImGui::MenuItem(U8(u8"グループを解除"))) {
+                UngroupGroup(g.id);
+                ImGui::EndPopup();
+                ImGui::PopID();
+                if (open) ImGui::TreePop();
+                continue;
+            }
+            ImGui::EndPopup();
+        }
+        if (open) {
+            for (int cid : g.childIds) {
+                if (BuildingPieceComponent* c = PieceById(cid)) {
+                    pieceRow(c, /*renamableId=*/cid, PieceDisplayName(cid));
+                }
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+
+    // --- ステージ素材(Plain 壁/床/階段)でグループに属さないもの。ダブルクリックでリネーム可 ---
     int shown = 0;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
@@ -2817,10 +3180,13 @@ void StageEditorController::DrawHierarchyPanel()
         if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
             continue;   // マーカーは上でまとめて出した
         }
+        if (GroupIdOfPiece(id) != 0) {
+            continue;   // グループの子は上のツリーで出した
+        }
         ++shown;
         pieceRow(r.component, /*renamableId=*/id, PieceDisplayName(id));
     }
-    if (shown == 0) {
+    if (shown == 0 && m_groups.empty()) {
         ImGui::TextDisabled("(no stage pieces)");
     }
 
@@ -2884,6 +3250,38 @@ void StageEditorController::DrawInspectorPanel()
         m_owner.DrawPlayerParametersEditor();
         ImGui::End();
         return;
+    }
+
+    // グループ(空の親)を選択している場合。
+    if (m_selectedGroupId != 0) {
+        SceneGroup* g = FindGroup(m_selectedGroupId);
+        if (!g) {
+            m_selectedGroupId = 0;
+        }
+        else {
+            char nameBuf[64];
+            std::snprintf(nameBuf, sizeof(nameBuf), "%s", PieceDisplayName(g->id).c_str());
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::InputText(U8(u8"名前"), nameBuf, sizeof(nameBuf))) {
+                if (nameBuf[0] == '\0') m_pieceNames.erase(g->id);
+                else m_pieceNames[g->id] = nameBuf;
+            }
+            ImGui::Text("%s%s", U8(u8"種類    : "), U8(u8"グループ(空の親)"));
+            ImGui::Text("Pivot   : %.0f / %.0f / %.0f", g->pivot.x, g->pivot.y, g->pivot.z);
+            ImGui::Text("Yaw     : %d", g->yawQuarterTurns);
+            ImGui::Text("%s%d", U8(u8"子ピース: "), static_cast<int>(g->childIds.size()));
+            ImGui::Separator();
+            ImGui::TextDisabled("%s", U8(u8"W 移動 / E 回転 で子ごと動かせます"));
+            if (ImGui::Button(U8(u8"ピボットを子の中心へ"), ImVec2(-1, 0))) {
+                PushUndo();
+                RecomputeGroupPivot(*g);
+            }
+            if (ImGui::Button(U8(u8"グループを解除"), ImVec2(-1, 0))) {
+                UngroupGroup(m_selectedGroupId);
+            }
+            ImGui::End();
+            return;
+        }
     }
 
     if (!m_selected) {
@@ -3296,6 +3694,18 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
         FocusOrbitCameraOnSelection();
     }
 
+    // Esc: 印選択をクリア(ギズモ ドラッグ中は DrawAndHandleGizmo 側が先に消費する)。
+    if (!m_gizmoDrag.active && !m_markedIds.empty()
+        && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        ClearMarks();
+    }
+
+    // Ctrl+G: 印を付けたピースをグループ化。
+    if (io.KeyCtrl && sceneViewHovered && !m_markedIds.empty()
+        && ImGui::IsKeyPressed(ImGuiKey_G, false)) {
+        GroupMarkedPieces();
+    }
+
     const bool ctrl = io.KeyCtrl;
     // 編集キー。Play 中(未 Pause)に押したら案内を出す(sceneViewHovered の時だけ拾う)。
     if (m_selected && sceneViewHovered) {
@@ -3499,6 +3909,10 @@ StageEditorController::EditorSnapshot StageEditorController::CaptureSnapshot() c
     s.deleted = m_deletedPieces;
     s.editablePieces = m_owner.CaptureEditablePieces();
     s.selectedId = m_selected ? PieceId(m_selected) : 0;
+    s.groups = m_groups;
+    for (const auto& kv : m_pieceNames) {
+        s.pieceNames.emplace_back(kv.first, kv.second);
+    }
     return s;
 }
 
@@ -3510,8 +3924,16 @@ void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap, bool inc
         m_owner.RestoreEditablePiecesTo(snap.editablePieces);
     }
     m_selected = nullptr;
+    m_selectedGroupId = 0;
+    m_markedIds.clear();
     m_gizmoDrag.active = false;
     m_bodyDragging = false;
+
+    m_groups = snap.groups;
+    m_pieceNames.clear();
+    for (const auto& kv : snap.pieceNames) {
+        m_pieceNames[kv.first] = kv.second;
+    }
 
     std::unordered_map<int, BuildingPiecePlacement> want;
     for (const auto& kv : snap.pieces) {
@@ -4508,6 +4930,90 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (!c) return "ASSERT_PIECE_NAME: no piece for '" + tok + "'";
         const std::string got = PieceDisplayName(PieceId(c));
         return (got == want) ? "" : ("ASSERT_PIECE_NAME: got '" + got + "' want '" + want + "'");
+    }
+    if (command == "EDITOR_MARK") {
+        // <piece> : 印選択(Ctrl+クリック相当)をトグルする。
+        std::string tok; args >> tok;
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "EDITOR_MARK: no piece for '" + tok + "'";
+        ToggleMark(PieceId(c));
+        return "";
+    }
+    if (command == "EDITOR_GROUP_MARKED") {
+        GroupMarkedPieces();
+        return m_groups.empty() ? "EDITOR_GROUP_MARKED: no group created" : "";
+    }
+    if (command == "EDITOR_SELECT_GROUP") {
+        // <index> : m_groups の N 番目(0 始まり、-1 = 末尾)を選択する。
+        int gi = 0; if (!(args >> gi)) return "EDITOR_SELECT_GROUP: bad args";
+        if (gi < 0) gi += static_cast<int>(m_groups.size());
+        if (gi < 0 || gi >= static_cast<int>(m_groups.size())) return "EDITOR_SELECT_GROUP: out of range";
+        m_selected = nullptr;
+        m_playerSelected = false;
+        m_stageManagerSelected = false;
+        m_selectedGroupId = m_groups[gi].id;
+        return "";
+    }
+    if (command == "EDITOR_GROUP_MOVE") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(args >> x >> y >> z)) return "EDITOR_GROUP_MOVE: bad args";
+        SceneGroup* g = FindGroup(m_selectedGroupId);
+        if (!g) return "EDITOR_GROUP_MOVE: no group selected";
+        PushUndo();
+        MoveGroupBy(*g, Vector3(x, y, z));
+        return "";
+    }
+    if (command == "EDITOR_GROUP_ROTATE") {
+        int q = 1; if (!(args >> q)) return "EDITOR_GROUP_ROTATE: bad args";
+        SceneGroup* g = FindGroup(m_selectedGroupId);
+        if (!g) return "EDITOR_GROUP_ROTATE: no group selected";
+        PushUndo();
+        RotateGroupQuarters(*g, q);
+        return "";
+    }
+    if (command == "EDITOR_UNGROUP") {
+        int gi = 0; if (!(args >> gi)) return "EDITOR_UNGROUP: bad args";
+        if (gi < 0) gi += static_cast<int>(m_groups.size());
+        if (gi < 0 || gi >= static_cast<int>(m_groups.size())) return "EDITOR_UNGROUP: out of range";
+        UngroupGroup(m_groups[gi].id);
+        return "";
+    }
+    if (command == "ASSERT_GROUP_COUNT") {
+        int want = 0; if (!(args >> want)) return "ASSERT_GROUP_COUNT: bad args";
+        return (static_cast<int>(m_groups.size()) == want) ? ""
+            : ("ASSERT_GROUP_COUNT: got " + std::to_string(m_groups.size()) + " want " + std::to_string(want));
+    }
+    if (command == "ASSERT_GROUP_CHILDREN") {
+        int gi = 0, want = 0;
+        if (!(args >> gi >> want)) return "ASSERT_GROUP_CHILDREN: bad args";
+        if (gi < 0) gi += static_cast<int>(m_groups.size());
+        if (gi < 0 || gi >= static_cast<int>(m_groups.size())) return "ASSERT_GROUP_CHILDREN: out of range";
+        const int got = static_cast<int>(m_groups[gi].childIds.size());
+        return (got == want) ? "" : ("ASSERT_GROUP_CHILDREN: got " + std::to_string(got) + " want " + std::to_string(want));
+    }
+    if (command == "EDITOR_SAMPLE_PIECE") {
+        std::string tok; args >> tok;
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "EDITOR_SAMPLE_PIECE: no piece for '" + tok + "'";
+        m_scriptCamSample = c->GetPlacement().position;   // 位置サンプル置き場を流用
+        m_hasCamSample = true;
+        return "";
+    }
+    if (command == "ASSERT_PIECE_DELTA") {
+        std::string tok; args >> tok;
+        float dx = 0.0f, dy = 0.0f, dz = 0.0f, tol = 1.0f;
+        if (!(args >> dx >> dy >> dz)) return "ASSERT_PIECE_DELTA: bad args";
+        args >> tol;
+        if (!m_hasCamSample) return "ASSERT_PIECE_DELTA: no sample (EDITOR_SAMPLE_PIECE first)";
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "ASSERT_PIECE_DELTA: no piece for '" + tok + "'";
+        const Vector3 got = c->GetPlacement().position - m_scriptCamSample;
+        const Vector3 want(dx, dy, dz);
+        if ((got - want).Length() > std::max(0.01f, tol)) {
+            return "ASSERT_PIECE_DELTA: got (" + std::to_string(got.x) + ","
+                + std::to_string(got.y) + "," + std::to_string(got.z) + ")";
+        }
+        return "";
     }
     if (command == "EDITOR_PALETTE_SPAM") {
         // Palette ボタンを N 回連打したのと同じ(渦巻き敷き詰めを含めて実経路を通る)。

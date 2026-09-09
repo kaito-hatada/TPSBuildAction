@@ -3296,7 +3296,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_MARKER_EXISTS" || command == "ASSERT_PIECE_GRID_ALIGNED"
         || command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE"
         || command == "ASSERT_ORBIT_TARGET_NEAR" || command == "ASSERT_ORBIT_DIST_MAX"
-        || command == "ASSERT_PIECE_NAME") {
+        || command == "ASSERT_PIECE_NAME"
+        || command == "ASSERT_GROUP_COUNT" || command == "ASSERT_GROUP_CHILDREN"
+        || command == "ASSERT_PIECE_DELTA") {
         if (!m_editor) {
             m_debugScriptStatus = command + ": no editor";
             m_debugScriptActive = false;

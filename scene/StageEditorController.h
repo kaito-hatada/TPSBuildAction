@@ -95,7 +95,18 @@ private:
     enum class MaxPanel { None, SceneView, GameView };
     enum class MarkerKind { None, PlayerSpawn, Goal };
 
-    // Undo/Redo 用のシーン全体スナップショット(現存ピース + 削除済み + 選択)。
+    // グループ(空の親オブジェクト)。描画されないピボット。子ピース(id)を持ち、
+    // 親を W 移動 / E 回転すると子も同じ変換で追従する(伝播方式: 子は今まで通り
+    // ワールド絶対値。親編集時に同じ変換を子へ適用する)。v1 はフラット(入れ子なし)。
+    struct SceneGroup
+    {
+        int id = 0;
+        Vector3 pivot;                 // 回転中心 = グループ位置。グリッド整合を保つ
+        int yawQuarterTurns = 0;       // グループの累積回転
+        std::vector<int> childIds;     // このグループに属するピース id
+    };
+
+    // Undo/Redo 用のシーン全体スナップショット(現存ピース + 削除済み + 選択 + グループ)。
     struct EditorSnapshot
     {
         std::vector<std::pair<int, BuildingPiecePlacement>> pieces;   // id -> placement(現存)
@@ -104,6 +115,8 @@ private:
         // wallCells/floorCells(穴)まで含む。ID を持たないので位置(gridCoord+yaw)で照合する。
         std::vector<BuildingPiecePlacement> editablePieces;
         int selectedId = 0;
+        std::vector<SceneGroup> groups;
+        std::vector<std::pair<int, std::string>> pieceNames;   // カスタム名(リネーム Undo 用)
     };
 
     // ステージチェック(F11)の 1 件。code は英数字固定(ASSERT はこれで判定)。
@@ -258,6 +271,23 @@ private:
     void EnsurePieceAutoName(int id, BuildingType type, bool editable, bool isMarkerPiece);
     // Hierarchy / Inspector に出す表示名。カスタム名 > マーカー名 > 自動名。
     std::string PieceDisplayName(int id) const;
+    BuildingPieceComponent* PieceById(int id) const;
+
+    // --- グループ(空の親オブジェクト) ---
+    SceneGroup* FindGroup(int groupId);
+    const SceneGroup* FindGroup(int groupId) const;
+    int GroupIdOfPiece(int pieceId) const;         // 0 = どのグループにも属さない
+    void GroupMarkedPieces();                       // 印集合 → 新規グループ(Undo あり)
+    void UngroupGroup(int groupId);                 // グループ解除(子は root へ。Undo あり)
+    void RemovePieceFromGroup(int pieceId);         // 1 ピースをグループから外す(Undo あり)
+    void MoveGroupBy(SceneGroup& g, const Vector3& delta);
+    void RotateGroupQuarters(SceneGroup& g, int deltaQuarters);
+    void RecomputeGroupPivot(SceneGroup& g);        // 子の中心へピボットを置き直す(グリッド吸着)
+    // 印選択(Ctrl/Shift クリック)。グループ化の候補。
+    void ToggleMark(int pieceId);
+    bool IsMarked(int pieceId) const;
+    void ClearMarks();
+    void PruneDeadGroupRefs();                      // 消えたピース id をグループ/印から掃除
     void MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason);
     void BuildApplyRows();
     void ConfirmApply();
@@ -374,6 +404,13 @@ private:
     float m_maxFracInspector = 0.19f;
 
     BuildingPieceComponent* m_selected = nullptr;
+    // != 0 のとき、ギズモ対象はグループ(m_selected == nullptr)。W 移動 / E 回転のみ。
+    int m_selectedGroupId = 0;
+    // 印選択(Ctrl/Shift クリック)。グループ化 / グループへの追加でだけ使う。
+    std::vector<int> m_markedIds;
+    // グループ(空の親)一覧と自動名カウンタ。
+    std::vector<SceneGroup> m_groups;
+    int m_groupNameCounter = 0;
     // SceneView クリック / スクリプト等、Hierarchy 外で選択が変わった時に立てる。
     // 次の DrawHierarchyPanel で対応する行までスクロールして下ろす(1 回だけ消費)。
     bool m_hierarchyScrollToSelection = false;
