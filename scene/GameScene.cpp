@@ -3294,7 +3294,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_CAMERA_GIZMO_MOVED" || command == "ASSERT_STAGE_CHECK"
         || command == "ASSERT_CONSOLE_CONTAINS" || command == "ASSERT_PIECE_EDGE_GAP"
         || command == "ASSERT_MARKER_EXISTS" || command == "ASSERT_PIECE_GRID_ALIGNED"
-        || command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE") {
+        || command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE"
+        || command == "ASSERT_ORBIT_TARGET_NEAR" || command == "ASSERT_ORBIT_DIST_MAX"
+        || command == "ASSERT_PIECE_NAME") {
         if (!m_editor) {
             m_debugScriptStatus = command + ": no editor";
             m_debugScriptActive = false;

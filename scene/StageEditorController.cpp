@@ -193,7 +193,19 @@ StageEditorController::~StageEditorController()
 
 void StageEditorController::Update(uint64_t deltatime)
 {
-    (void)deltatime;
+    // F フォーカス: 注視点と距離を smoothstep で目標へ寄せる(yaw/pitch は触らない)。
+    if (m_camFocusActive) {
+        constexpr float kCamFocusDuration = 0.22f;   // 寄せきるまでの秒数
+        const float dtSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+        m_camFocusElapsed += dtSeconds;
+        const float t = std::clamp(m_camFocusElapsed / kCamFocusDuration, 0.0f, 1.0f);
+        const float e = t * t * (3.0f - 2.0f * t);   // smoothstep(0,1,t)
+        m_camera.target = m_camFocusFromTarget + (m_camFocusToTarget - m_camFocusFromTarget) * e;
+        m_camera.distance = m_camFocusFromDistance + (m_camFocusToDistance - m_camFocusFromDistance) * e;
+        if (t >= 1.0f) {
+            m_camFocusActive = false;
+        }
+    }
 
     const ImGuiIO& io = ImGui::GetIO();
     // GameView にフォーカスがあると NavEnableKeyboard により io.WantCaptureKeyboard が常時 true になり、
@@ -686,6 +698,45 @@ void StageEditorController::FocusCameraOnApplyRows()
     m_camera.target = (mn + mx) * 0.5f;
     const Vector3 ext = mx - mn;
     m_camera.distance = std::clamp(std::max(ext.x, ext.z) * 1.3f + 400.0f, 400.0f, 4000.0f);
+}
+
+void StageEditorController::FocusOrbitCameraOnSelection()
+{
+    // 選択中の対象の「中心」と「代表半径」を求める。
+    //  - 建築 / Plain / マーカー ピース: 中心 = placement.position、半径 = 外接箱の最大半辺
+    //  - Player(Play 中に SceneView で選択): 中心 = 足元 + 身長/2、半径 = max(当たり半径, 身長/2)
+    Vector3 center(0.0f, 0.0f, 0.0f);
+    float radius = 0.0f;
+
+    if (m_selected) {
+        const BuildingPiecePlacement& p = m_selected->GetPlacement();
+        float halfX = 0.0f, halfY = 0.0f, halfZ = 0.0f;
+        PieceHalfExtent(p, halfX, halfY, halfZ);
+        center = p.position;
+        radius = std::max({ halfX, halfY, halfZ });
+    }
+    else if (m_playerSelected && m_owner.m_playerObject) {
+        const Vector3 foot = m_owner.m_playerObject->GetTransform().GetPosition();
+        const float r = std::max(4.0f, m_owner.m_playerCollisionRadius);
+        const float h = std::max(4.0f, m_owner.m_playerCollisionHeight);
+        center = Vector3(foot.x, foot.y + h * 0.5f, foot.z);
+        radius = std::max(r, h * 0.5f);
+    }
+    else {
+        return;   // 選択なし: 何もしない
+    }
+
+    radius = std::max(radius, 8.0f);
+    // オブジェクトが画面に程よく収まる距離(半径の約 3.2 倍 + マージン)。
+    const float toDistance =
+        std::clamp(radius * 3.2f + 90.0f, kCameraDistanceMin, kCameraDistanceMax);
+
+    m_camFocusFromTarget = m_camera.target;
+    m_camFocusToTarget = center;
+    m_camFocusFromDistance = m_camera.distance;
+    m_camFocusToDistance = toDistance;
+    m_camFocusElapsed = 0.0f;
+    m_camFocusActive = true;
 }
 
 bool StageEditorController::WorldToPanel(
@@ -1248,6 +1299,8 @@ void StageEditorController::PasteClipboard()
 // =============================================================
 void StageEditorController::EnsurePieceIdsAndBaseline()
 {
+    // 編集ピースはコンポーネントが Play/Stop/Reset/Undo で作り直され id が安定しないため、
+    // ここでは扱わない(Hierarchy では gridCoord ベースの表示名にする)。Plain のみ id 管理。
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
             continue;
@@ -1256,16 +1309,57 @@ void StageEditorController::EnsurePieceIdsAndBaseline()
             const int id = m_nextPieceId++;
             m_pieceIds[r.component] = id;
             if (!m_baselineCaptured) {
-                // 初回 Draw = ロード直後。ここまでに載っているピースを baseline とする。
+                // 初回 Draw = ロード直後。ここまでに載っている Plain ピースを baseline とする。
                 m_baseline[id] = r.placement;
             }
         }
+        const int id = m_pieceIds[r.component];
+        const auto mit = m_pieceMarkers.find(id);
+        const bool isMarkerPiece = (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None);
+        EnsurePieceAutoName(id, r.placement.type, /*editable=*/false, isMarkerPiece);
     }
     if (!m_baselineCaptured) {
         // 編集壁(isEditable=true、F で穴を開けられる壁)の無編集状態も控えておく。Reset の復元先。
         m_baselineEditablePieces = m_owner.CaptureEditablePieces();
     }
     m_baselineCaptured = true;
+}
+
+void StageEditorController::EnsurePieceAutoName(int id, BuildingType type, bool editable, bool isMarkerPiece)
+{
+    if (id == 0 || isMarkerPiece) {
+        return;   // マーカーは MarkerName をそのまま使う
+    }
+    if (m_pieceAutoNames.find(id) != m_pieceAutoNames.end()) {
+        return;   // 一度確定した番号は動かさない
+    }
+    const char* base = nullptr;
+    switch (type) {
+    case BuildingType::Wall:   base = editable ? U8(u8"編集壁")   : U8(u8"壁");   break;
+    case BuildingType::Floor:  base = editable ? U8(u8"編集床")   : U8(u8"床");   break;
+    case BuildingType::Stairs: base = editable ? U8(u8"編集階段") : U8(u8"階段"); break;
+    default:                   base = U8(u8"ピース"); break;
+    }
+    const int key = static_cast<int>(type) * 2 + (editable ? 1 : 0);
+    const int n = ++m_autoNameCounters[key];
+    m_pieceAutoNames[id] = std::string(base) + " " + std::to_string(n);
+}
+
+std::string StageEditorController::PieceDisplayName(int id) const
+{
+    const auto cit = m_pieceNames.find(id);
+    if (cit != m_pieceNames.end() && !cit->second.empty()) {
+        return cit->second;
+    }
+    const auto mit = m_pieceMarkers.find(id);
+    if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
+        return MarkerName(mit->second);
+    }
+    const auto ait = m_pieceAutoNames.find(id);
+    if (ait != m_pieceAutoNames.end()) {
+        return ait->second;
+    }
+    return "Piece " + std::to_string(id);
 }
 
 int StageEditorController::PieceId(BuildingPieceComponent* piece) const
@@ -1872,6 +1966,9 @@ void StageEditorController::PickPieceAt(
 
     BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, len + 1.0f);
 
+    // SceneView クリックでの選択変更 → Hierarchy を対応行までスクロールさせる。
+    m_hierarchyScrollToSelection = true;
+
     // プレイヤーとピースの両方に当たった時は、レイ原点から近い方を優先する
     // (ピース側は中心までの距離で近似)。
     bool pickPlayer = playerHit;
@@ -2417,6 +2514,21 @@ void StageEditorController::DrawSceneViewPanel()
         const Vector3 viewForward(
             -pcp * std::sin(m_camera.yaw), -std::sin(m_camera.pitch), -pcp * std::cos(m_camera.yaw));
 
+        // F フォーカスの補間中に手動カメラ操作が入ったら、そちらを優先して補間を打ち切る。
+        if (m_camFocusActive) {
+            const bool manualCam =
+                (imageAreaHovered && io.MouseWheel != 0.0f)
+                || ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)
+                || ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)
+                || (io.KeyAlt && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))
+                || (handPan && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))
+                || (io.KeyAlt && (ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_S)
+                    || ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_D)));
+            if (manualCam) {
+                m_camFocusActive = false;
+            }
+        }
+
         // 指数ズーム。下限 distance に達してさらに寄ると、注視点を前方へ押し込んで
         // ステージの中へ入っていける(Blender 風の walk-through)。
         auto zoomBy = [&](float exponent) {
@@ -2611,13 +2723,55 @@ void StageEditorController::DrawHierarchyPanel()
     ImGui::Text("%s", StageDisplayName(m_owner.m_currentStageId));
     ImGui::Separator();
 
-    auto selectPiece = [&](BuildingPieceComponent* c, const char* label) {
-        const bool selectedHere = (c == m_selected) && !m_playerSelected && !m_stageManagerSelected;
-        if (ImGui::Selectable(label, selectedHere)) {
-            m_selected = c;
-            m_playerSelected = false;
-            m_stageManagerSelected = false;
+    // Hierarchy 外で選択が変わった時、その行を画面内へスクロールする(1 フレームだけ)。
+    auto scrollHereIfPending = [&](bool isSelectedRow) {
+        if (isSelectedRow && m_hierarchyScrollToSelection) {
+            ImGui::SetScrollHereY(0.5f);
         }
+    };
+
+    // ピース 1 行。renamableId != 0 ならダブルクリックでインライン リネームできる。
+    auto pieceRow = [&](BuildingPieceComponent* c, int renamableId, const std::string& name) {
+        const bool selectedHere = (c == m_selected) && !m_playerSelected && !m_stageManagerSelected;
+        ImGui::PushID(c);
+        if (renamableId != 0 && m_renamingPieceId == renamableId) {
+            ImGui::SetNextItemWidth(-1.0f);
+            if (m_renameFocusPending) {
+                ImGui::SetKeyboardFocusHere();   // 開始フレームだけ。毎フレームやるとフォーカスが外れない
+                m_renameFocusPending = false;
+            }
+            if (ImGui::InputText("##rename", m_renameBuffer, sizeof(m_renameBuffer),
+                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
+                // 空文字なら自動名に戻す。
+                if (m_renameBuffer[0] == '\0') {
+                    m_pieceNames.erase(renamableId);
+                }
+                else {
+                    m_pieceNames[renamableId] = m_renameBuffer;
+                }
+                m_renamingPieceId = 0;
+            }
+            if (ImGui::IsItemDeactivated()) {
+                m_renamingPieceId = 0;   // Esc / フォーカス外し
+            }
+        }
+        else {
+            char label[96];
+            std::snprintf(label, sizeof(label), "%s##row", name.c_str());
+            if (ImGui::Selectable(label, selectedHere)) {
+                m_selected = c;
+                m_playerSelected = false;
+                m_stageManagerSelected = false;
+            }
+            scrollHereIfPending(selectedHere);
+            if (renamableId != 0 && ImGui::IsItemHovered()
+                && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                m_renamingPieceId = renamableId;
+                m_renameFocusPending = true;
+                std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", name.c_str());
+            }
+        }
+        ImGui::PopID();
     };
 
     // ステージ全体の設定(制限時間・グリッド・厚み・Spawn/Goal の状態)。
@@ -2626,6 +2780,7 @@ void StageEditorController::DrawHierarchyPanel()
         m_playerSelected = false;
         m_stageManagerSelected = true;
     }
+    scrollHereIfPending(m_stageManagerSelected);
 
     // 特殊オブジェクト(プレイヤー本体 / PlayerSpawn / Goal マーカー)を先頭にまとめて出す。
     // ここで選ぶ / SceneView でクリックする、どちらでも同じ選択状態になる。
@@ -2635,6 +2790,7 @@ void StageEditorController::DrawHierarchyPanel()
             m_playerSelected = true;
             m_stageManagerSelected = false;
         }
+        scrollHereIfPending(m_playerSelected);
     }
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
@@ -2645,13 +2801,12 @@ void StageEditorController::DrawHierarchyPanel()
         if (mit == m_pieceMarkers.end() || mit->second == MarkerKind::None) {
             continue;
         }
-        char label[96];
-        std::snprintf(label, sizeof(label), "%s##h%d", MarkerName(mit->second), id);
-        selectPiece(r.component, label);
+        pieceRow(r.component, /*renamableId=*/0, PieceDisplayName(id));
     }
 
     ImGui::Separator();
 
+    // --- ステージ素材(Plain 壁/床/階段)。ダブルクリックでリネーム可 ---
     int shown = 0;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
@@ -2663,13 +2818,46 @@ void StageEditorController::DrawHierarchyPanel()
             continue;   // マーカーは上でまとめて出した
         }
         ++shown;
-        char label[96];
-        std::snprintf(label, sizeof(label), "%s_%d##h%d", TypeName(r.placement.type), id, id);
-        selectPiece(r.component, label);
+        pieceRow(r.component, /*renamableId=*/id, PieceDisplayName(id));
     }
     if (shown == 0) {
         ImGui::TextDisabled("(no stage pieces)");
     }
+
+    // --- 編集ピース(F で穴を開けられる壁/床)。id が安定しないので gridCoord 表示・
+    //     リネーム/グループ化は不可。選択のみ ---
+    bool editableHeader = false;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.placement.isEditable || !r.component) {
+            continue;
+        }
+        if (!editableHeader) {
+            ImGui::Separator();
+            ImGui::TextDisabled("%s", U8(u8"編集ピース"));
+            editableHeader = true;
+        }
+        const char* base = U8(u8"編集ピース");
+        switch (r.placement.type) {
+        case BuildingType::Wall:   base = U8(u8"編集壁");   break;
+        case BuildingType::Floor:  base = U8(u8"編集床");   break;
+        case BuildingType::Stairs: base = U8(u8"編集階段"); break;
+        default: break;
+        }
+        const BuildingGridCoord& gc = r.placement.gridCoord;
+        char label[96];
+        std::snprintf(label, sizeof(label), "%s (%d,%d,%d)##e%p",
+            base, gc.x, gc.y, gc.z, static_cast<const void*>(r.component));
+        const bool sel = (r.component == m_selected) && !m_playerSelected && !m_stageManagerSelected;
+        if (ImGui::Selectable(label, sel)) {
+            m_selected = r.component;
+            m_playerSelected = false;
+            m_stageManagerSelected = false;
+        }
+        scrollHereIfPending(sel);
+    }
+
+    // 今フレームでスクロール要求を消費した(対象行が無くても立てっぱなしにしない)。
+    m_hierarchyScrollToSelection = false;
 
     ImGui::End();
 }
@@ -2706,14 +2894,31 @@ void StageEditorController::DrawInspectorPanel()
 
     const BuildingPiecePlacement placement = m_selected->GetPlacement();
     const int id = PieceId(m_selected);
-    {
+    const bool isMarkerPiece = [&] {
         const auto mit = m_pieceMarkers.find(id);
-        if (mit != m_pieceMarkers.end() && mit->second != MarkerKind::None) {
-            ImGui::Text("Object ID : %s (id %d)", MarkerName(mit->second), id);
+        return mit != m_pieceMarkers.end() && mit->second != MarkerKind::None;
+    }();
+
+    if (id != 0 && !isMarkerPiece && !placement.isEditable) {
+        // Plain ピース: 名前を Inspector からも編集できる。
+        char nameBuf[64];
+        std::snprintf(nameBuf, sizeof(nameBuf), "%s", PieceDisplayName(id).c_str());
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputText(U8(u8"名前"), nameBuf, sizeof(nameBuf))) {
+            if (nameBuf[0] == '\0') { m_pieceNames.erase(id); }
+            else { m_pieceNames[id] = nameBuf; }
         }
-        else {
-            ImGui::Text("Object ID : %s_%d", TypeName(placement.type), id);
-        }
+    }
+    else if (isMarkerPiece) {
+        const auto mit = m_pieceMarkers.find(id);
+        ImGui::Text("Object ID : %s (id %d)", MarkerName(mit->second), id);
+    }
+    else if (placement.isEditable) {
+        const BuildingGridCoord& gc = placement.gridCoord;
+        ImGui::Text("Object    : %s (%d,%d,%d)", U8(u8"編集ピース"), gc.x, gc.y, gc.z);
+    }
+    else {
+        ImGui::Text("Object ID : %s", PieceDisplayName(id).c_str());
     }
     ImGui::Text("Type      : %s", TypeName(placement.type));
     ImGui::Text("Position  : %.0f / %.0f / %.0f", placement.position.x, placement.position.y, placement.position.z);
@@ -3081,6 +3286,14 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
         if (ImGui::IsKeyPressed(ImGuiKey_W, false)) { m_gizmoMode = GizmoMode::Translate; m_handToolActive = false; }
         if (ImGui::IsKeyPressed(ImGuiKey_E, false)) { m_gizmoMode = GizmoMode::Rotate;    m_handToolActive = false; }
         if (ImGui::IsKeyPressed(ImGuiKey_R, false)) { m_gizmoMode = GizmoMode::Scale;     m_handToolActive = false; }
+    }
+
+    // F: 選択中の Object / Player へオービットカメラを寄せる(非破壊なので Play 中でも可)。
+    // Ctrl/Alt 併用時は別操作なので拾わない。
+    if (sceneViewHovered && !io.KeyCtrl && !io.KeyAlt
+        && ImGui::IsKeyPressed(ImGuiKey_F, false)
+        && (m_selected || m_playerSelected)) {
+        FocusOrbitCameraOnSelection();
     }
 
     const bool ctrl = io.KeyCtrl;
@@ -4251,6 +4464,51 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         }
         return "";
     }
+    if (command == "EDITOR_FOCUS_SELECTED") {
+        // F キー相当: 選択中の Object / Player へオービットカメラを滑らかに寄せる。
+        if (!m_selected && !m_playerSelected) return "EDITOR_FOCUS_SELECTED: nothing selected";
+        FocusOrbitCameraOnSelection();
+        return "";
+    }
+    if (command == "ASSERT_ORBIT_TARGET_NEAR") {
+        float x = 0.0f, y = 0.0f, z = 0.0f, tol = 20.0f;
+        if (!(args >> x >> y >> z)) return "ASSERT_ORBIT_TARGET_NEAR: bad args";
+        args >> tol;
+        const float d = (m_camera.target - Vector3(x, y, z)).Length();
+        return (d <= tol) ? "" : ("ASSERT_ORBIT_TARGET_NEAR: dist " + std::to_string(d)
+            + " target (" + std::to_string(m_camera.target.x) + ","
+            + std::to_string(m_camera.target.y) + "," + std::to_string(m_camera.target.z) + ")");
+    }
+    if (command == "ASSERT_ORBIT_DIST_MAX") {
+        float maxDist = 0.0f;
+        if (!(args >> maxDist)) return "ASSERT_ORBIT_DIST_MAX: bad args";
+        return (m_camera.distance <= maxDist + 0.5f) ? ""
+            : ("ASSERT_ORBIT_DIST_MAX: distance " + std::to_string(m_camera.distance));
+    }
+    if (command == "EDITOR_RENAME") {
+        // <piece> <name...> : Hierarchy のダブルクリック リネームと同じ(カスタム名を付ける)。
+        std::string tok; args >> tok;
+        std::string name; std::getline(args, name);
+        while (!name.empty() && (name.front() == ' ' || name.front() == '"')) name.erase(name.begin());
+        while (!name.empty() && (name.back() == ' ' || name.back() == '"' || name.back() == '\r')) name.pop_back();
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "EDITOR_RENAME: no piece for '" + tok + "'";
+        const int id = PieceId(c);
+        if (id == 0) return "EDITOR_RENAME: piece has no id (editable?)";
+        if (name.empty()) { m_pieceNames.erase(id); }
+        else { m_pieceNames[id] = name; }
+        return "";
+    }
+    if (command == "ASSERT_PIECE_NAME") {
+        std::string tok; args >> tok;
+        std::string want; std::getline(args, want);
+        while (!want.empty() && (want.front() == ' ' || want.front() == '"')) want.erase(want.begin());
+        while (!want.empty() && (want.back() == ' ' || want.back() == '"' || want.back() == '\r')) want.pop_back();
+        BuildingPieceComponent* c = ScriptResolvePiece(tok);
+        if (!c) return "ASSERT_PIECE_NAME: no piece for '" + tok + "'";
+        const std::string got = PieceDisplayName(PieceId(c));
+        return (got == want) ? "" : ("ASSERT_PIECE_NAME: got '" + got + "' want '" + want + "'");
+    }
     if (command == "EDITOR_PALETTE_SPAM") {
         // Palette ボタンを N 回連打したのと同じ(渦巻き敷き詰めを含めて実経路を通る)。
         std::string t; int n = 1; args >> t >> n;
@@ -4329,6 +4587,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "EDITOR_SELECT") {
         std::string tok; args >> tok;
+        m_hierarchyScrollToSelection = true;   // Hierarchy を選択行までスクロール
         if (tok == "player") {
             if (!m_owner.m_playerObject) return "EDITOR_SELECT: no player";
             m_selected = nullptr;

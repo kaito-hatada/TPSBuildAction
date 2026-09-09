@@ -190,6 +190,9 @@ private:
     void FrameCameraToStage();
     void FocusCameraOn(const Vector3& worldPos);
     void FocusCameraOnApplyRows();
+    // F: SceneView で選択中の Object / Player へオービットカメラを滑らかに寄せる
+    // (見る角度 yaw/pitch は保ち、注視点と距離だけを時間補間する)。
+    void FocusOrbitCameraOnSelection();
 
     // world 座標を SceneView パネルの画面座標へ。戻り値 false ならカメラ後方等で無効。
     bool WorldToPanel(
@@ -251,6 +254,10 @@ private:
     // Dirty モデル。
     void EnsurePieceIdsAndBaseline();
     int PieceId(BuildingPieceComponent* piece) const;
+    // id の自動名を(未割り当てなら)確定する。type / editable ごとの連番。
+    void EnsurePieceAutoName(int id, BuildingType type, bool editable, bool isMarkerPiece);
+    // Hierarchy / Inspector に出す表示名。カスタム名 > マーカー名 > 自動名。
+    std::string PieceDisplayName(int id) const;
     void MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason);
     void BuildApplyRows();
     void ConfirmApply();
@@ -325,6 +332,15 @@ private:
     OrbitCamera m_camera;
     bool m_cameraFramed = false;
 
+    // F フォーカスの滑らかな寄せ。target / distance を smoothstep で時間補間する。
+    // 手動のカメラ操作(ホイール/オービット/パン/Alt+WASD)が入ったら中断する。
+    bool    m_camFocusActive = false;
+    float   m_camFocusElapsed = 0.0f;
+    Vector3 m_camFocusFromTarget;
+    Vector3 m_camFocusToTarget;
+    float   m_camFocusFromDistance = 0.0f;
+    float   m_camFocusToDistance = 0.0f;
+
     // SceneView グリッド表示
     bool m_showSceneGrid = true;
     bool m_showFullGrid = false;   // true: 全域グリッド / false: 設置ピース周辺のみ(既定)
@@ -358,6 +374,9 @@ private:
     float m_maxFracInspector = 0.19f;
 
     BuildingPieceComponent* m_selected = nullptr;
+    // SceneView クリック / スクリプト等、Hierarchy 外で選択が変わった時に立てる。
+    // 次の DrawHierarchyPanel で対応する行までスクロールして下ろす(1 回だけ消費)。
+    bool m_hierarchyScrollToSelection = false;
     // Play 中に SceneView でプレイヤー本体をクリックで選択した状態。
     // Inspector にプレイヤーパラメータ(GameScene::DrawPlayerParametersEditor)を出す。
     bool m_playerSelected = false;
@@ -428,8 +447,17 @@ private:
     std::string m_scriptLayoutBaseline;   // ASSERT_LAYOUT_UNCHANGED 用
     Vector3 m_scriptCamSample = Vector3(0.0f, 0.0f, 0.0f);
     bool m_hasCamSample = false;
-    std::unordered_map<int, std::string> m_pieceNames;      // id -> 表示名(F11 name 重複チェック用/将来)
+    std::unordered_map<int, std::string> m_pieceNames;      // id -> ユーザーが付けたカスタム名(空 = 自動名を使う)
     std::unordered_map<int, MarkerKind> m_pieceMarkers;     // id -> マーカー種別
+
+    // Hierarchy 表示名。自動名は「種類 + 種類ごとの連番」で、生成時に確定して動かさない
+    // (他を消しても番号がズレない)。編集ピースは "編集" プレフィックスで Plain と区別。
+    std::unordered_map<int, std::string> m_pieceAutoNames;  // id -> 自動名(例 "壁 1" / "編集床 2")
+    std::unordered_map<int, int> m_autoNameCounters;        // (type*2 + editable) -> 次の連番
+    // Hierarchy 行のダブルクリックでインライン リネーム中の対象。0 = 非編集。
+    int  m_renamingPieceId = 0;
+    bool m_renameFocusPending = false;   // 開始フレームだけ InputText へフォーカスを移す
+    char m_renameBuffer[64] = {};
 
     // 自走検証フック
     int m_frameCounter = 0;
