@@ -2879,6 +2879,17 @@ const std::string& GameScene::GetActiveStageLayoutFileName() const
     return m_stageLayoutFileName;
 }
 
+std::string GameScene::GetActiveStageHierarchyFileName() const
+{
+    // "StageLayout.txt" -> "StageLayout.hierarchy.txt"(拡張子が無ければ末尾に付ける)。
+    const std::string& base = m_stageLayoutFileName;
+    const std::size_t dot = base.rfind(".txt");
+    if (dot != std::string::npos && dot == base.size() - 4) {
+        return base.substr(0, dot) + ".hierarchy.txt";
+    }
+    return base + ".hierarchy.txt";
+}
+
 #pragma endregion
 
 #if GAME_ENABLE_DEBUG_UI

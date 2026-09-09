@@ -288,6 +288,11 @@ private:
     bool IsMarked(int pieceId) const;
     void ClearMarks();
     void PruneDeadGroupRefs();                      // 消えたピース id をグループ/印から掃除
+
+    // サイドカー StageHierarchy.txt(グループ + カスタム名)。StageLayout.txt には触れない。
+    // ピース識別は StageLayout の行順インデックス(= Plain ピースを GetPieces() 順に並べた位置)。
+    void LoadStageHierarchyFile(const std::string& path = std::string());   // 起動時に 1 回
+    void WriteStageHierarchyFile(const std::vector<int>& rowToId, const std::string& path = std::string()) const;
     void MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason);
     void BuildApplyRows();
     void ConfirmApply();
@@ -411,6 +416,10 @@ private:
     // グループ(空の親)一覧と自動名カウンタ。
     std::vector<SceneGroup> m_groups;
     int m_groupNameCounter = 0;
+    bool m_hierarchyLoaded = false;   // StageHierarchy.txt を読んだか(起動時 1 回)
+    // グループ / カスタム名が最後の Apply 以降に変わったか。Apply ダイアログで表示し、
+    // ConfirmApply でサイドカーを書いてクリアする(placement の変更数とは別カウント)。
+    bool m_hierarchyDirty = false;
     // SceneView クリック / スクリプト等、Hierarchy 外で選択が変わった時に立てる。
     // 次の DrawHierarchyPanel で対応する行までスクロールして下ろす(1 回だけ消費)。
     bool m_hierarchyScrollToSelection = false;

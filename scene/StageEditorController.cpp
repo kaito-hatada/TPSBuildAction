@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <system_error>
 #include <unordered_set>
 
 #include <DirectXMath.h>
@@ -1340,6 +1342,12 @@ void StageEditorController::EnsurePieceIdsAndBaseline()
         m_baselineEditablePieces = m_owner.CaptureEditablePieces();
     }
     m_baselineCaptured = true;
+
+    // 全 Plain ピースに id が付いた後で、サイドカー(グループ / カスタム名)を 1 回だけ読む。
+    if (!m_hierarchyLoaded) {
+        m_hierarchyLoaded = true;
+        LoadStageHierarchyFile();
+    }
 }
 
 void StageEditorController::EnsurePieceAutoName(int id, BuildingType type, bool editable, bool isMarkerPiece)
@@ -1474,6 +1482,7 @@ void StageEditorController::GroupMarkedPieces()
     if (targets.empty()) { ClearMarks(); return; }
 
     PushUndo();
+    m_hierarchyDirty = true;
     // 既存グループから外す。
     for (int id : targets) {
         for (SceneGroup& gg : m_groups) {
@@ -1505,6 +1514,7 @@ void StageEditorController::UngroupGroup(int groupId)
 {
     if (!FindGroup(groupId)) return;
     PushUndo();
+    m_hierarchyDirty = true;
     m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(),
         [groupId](const SceneGroup& x) { return x.id == groupId; }), m_groups.end());
     if (m_selectedGroupId == groupId) m_selectedGroupId = 0;
@@ -1515,6 +1525,7 @@ void StageEditorController::RemovePieceFromGroup(int pieceId)
 {
     if (GroupIdOfPiece(pieceId) == 0) return;
     PushUndo();
+    m_hierarchyDirty = true;
     for (SceneGroup& g : m_groups) {
         g.childIds.erase(std::remove(g.childIds.begin(), g.childIds.end(), pieceId), g.childIds.end());
     }
@@ -1525,6 +1536,7 @@ void StageEditorController::RemovePieceFromGroup(int pieceId)
 
 void StageEditorController::MoveGroupBy(SceneGroup& g, const Vector3& delta)
 {
+    m_hierarchyDirty = true;   // ピボットが動く = サイドカーの GROUP 行が変わる
     g.pivot += delta;
     for (int cid : g.childIds) {
         if (BuildingPieceComponent* c = PieceById(cid)) {
@@ -1540,6 +1552,7 @@ void StageEditorController::RotateGroupQuarters(SceneGroup& g, int deltaQuarters
 {
     const int d = ((deltaQuarters % 4) + 4) % 4;
     if (d == 0) return;
+    m_hierarchyDirty = true;
     g.yawQuarterTurns = (g.yawQuarterTurns + d) % 4;
     for (int cid : g.childIds) {
         BuildingPieceComponent* c = PieceById(cid);
@@ -1572,6 +1585,134 @@ void StageEditorController::PruneDeadGroupRefs()
     m_markedIds.erase(std::remove_if(m_markedIds.begin(), m_markedIds.end(),
         [&](int id) { return liveIds.find(id) == liveIds.end(); }), m_markedIds.end());
     if (m_selectedGroupId != 0 && !FindGroup(m_selectedGroupId)) m_selectedGroupId = 0;
+}
+
+void StageEditorController::LoadStageHierarchyFile(const std::string& path)
+{
+    const std::string fileName = path.empty() ? m_owner.GetActiveStageHierarchyFileName() : path;
+    std::ifstream file(fileName);
+    if (!file) {
+        return;   // サイドカーが無いステージ = グループ無しで開始
+    }
+
+    // row index -> pieceId(Plain ピースを GetPieces() 順に)。
+    std::vector<int> rowToId;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component && !r.placement.isEditable) {
+            rowToId.push_back(PieceId(r.component));
+        }
+    }
+    auto idOfRow = [&](int row) -> int {
+        return (row >= 0 && row < static_cast<int>(rowToId.size())) ? rowToId[row] : 0;
+    };
+
+    m_groups.clear();
+    std::vector<int> groupIndexToId;   // ファイル内 GROUP 出現順 -> 生成した group.id
+
+    std::string line;
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::istringstream ss(line);
+        std::string tag;
+        ss >> tag;
+        if (tag == "NAME") {
+            int row = -1;
+            ss >> row;
+            std::string name;
+            std::getline(ss, name);
+            while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+            const int id = idOfRow(row);
+            if (id != 0 && !name.empty()) m_pieceNames[id] = name;
+        }
+        else if (tag == "GROUP") {
+            SceneGroup g;
+            int n = 0;
+            ss >> g.pivot.x >> g.pivot.y >> g.pivot.z >> g.yawQuarterTurns >> n;
+            for (int i = 0; i < n; ++i) {
+                int row = -1;
+                if (!(ss >> row)) break;
+                const int id = idOfRow(row);
+                if (id != 0) g.childIds.push_back(id);
+            }
+            if (g.childIds.empty()) continue;
+            g.id = m_nextPieceId++;
+            g.yawQuarterTurns = ((g.yawQuarterTurns % 4) + 4) % 4;
+            m_pieceAutoNames[g.id] = std::string(U8(u8"グループ")) + " " + std::to_string(++m_groupNameCounter);
+            groupIndexToId.push_back(g.id);
+            m_groups.push_back(std::move(g));
+        }
+        else if (tag == "GNAME") {
+            int gi = -1;
+            ss >> gi;
+            std::string name;
+            std::getline(ss, name);
+            while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+            if (gi >= 0 && gi < static_cast<int>(groupIndexToId.size()) && !name.empty()) {
+                m_pieceNames[groupIndexToId[gi]] = name;
+            }
+        }
+    }
+    if (!m_groups.empty()) {
+        AddLog(std::string("[StageEditer] StageHierarchy.txt: ")
+            + std::to_string(m_groups.size()) + U8(u8" グループを復元。"));
+    }
+}
+
+void StageEditorController::WriteStageHierarchyFile(const std::vector<int>& rowToId, const std::string& path) const
+{
+    const std::string fileName = path.empty() ? m_owner.GetActiveStageHierarchyFileName() : path;
+
+    // id -> row index。
+    std::unordered_map<int, int> idToRow;
+    for (int i = 0; i < static_cast<int>(rowToId.size()); ++i) {
+        idToRow[rowToId[i]] = i;
+    }
+
+    // 書くものが無ければファイルを消す(綺麗に保つ)。
+    bool anyCustomName = false;
+    for (const auto& kv : m_pieceNames) {
+        if (idToRow.count(kv.first) && !kv.second.empty()) { anyCustomName = true; break; }
+    }
+    // グループのカスタム名も見る。
+    for (const SceneGroup& g : m_groups) {
+        if (m_pieceNames.count(g.id)) { anyCustomName = true; break; }
+    }
+    if (m_groups.empty() && !anyCustomName) {
+        std::error_code ec;
+        std::filesystem::remove(fileName, ec);
+        return;
+    }
+
+    std::ofstream file(fileName);
+    if (!file) return;
+    file << "VERSION 1\n";
+
+    // ピースのカスタム名。
+    for (const auto& kv : m_pieceNames) {
+        const auto it = idToRow.find(kv.first);
+        if (it == idToRow.end() || kv.second.empty()) continue;
+        file << "NAME " << it->second << ' ' << kv.second << '\n';
+    }
+
+    // グループ(pivot / yaw / 子 row index)。子は idToRow に残っているものだけ。
+    int gi = 0;
+    for (const SceneGroup& g : m_groups) {
+        std::vector<int> rows;
+        for (int cid : g.childIds) {
+            const auto it = idToRow.find(cid);
+            if (it != idToRow.end()) rows.push_back(it->second);
+        }
+        if (rows.empty()) continue;
+        file << "GROUP " << g.pivot.x << ' ' << g.pivot.y << ' ' << g.pivot.z << ' '
+            << g.yawQuarterTurns << ' ' << rows.size();
+        for (int r : rows) file << ' ' << r;
+        file << '\n';
+        const auto nit = m_pieceNames.find(g.id);
+        if (nit != m_pieceNames.end() && !nit->second.empty()) {
+            file << "GNAME " << gi << ' ' << nit->second << '\n';
+        }
+        ++gi;
+    }
 }
 
 void StageEditorController::MarkChanged(BuildingPieceComponent* piece, const char* source, const std::string& reason)
@@ -1687,6 +1828,15 @@ void StageEditorController::ConfirmApply()
     if (!ok) {
         AddLog("[StageEditer] Apply failed: StageLayout.txt was not written.");
         return;
+    }
+
+    // StageLayout と同じ行順(ids 昇順 = list の並び)で、サイドカーへグループ / カスタム名を書く。
+    WriteStageHierarchyFile(ids);
+    if (m_hierarchyDirty) {
+        AddLog(m_groups.empty()
+            ? U8(u8"[StageEditer] グループ / 名前を StageLayout.hierarchy.txt へ反映(グループ無し = ファイル削除)。")
+            : U8(u8"[StageEditer] グループ / 名前を StageLayout.hierarchy.txt へ反映しました。"));
+        m_hierarchyDirty = false;
     }
 
     // baseline を更新し、チェック済み変更を「適用済み」にする。
@@ -3039,6 +3189,7 @@ void StageEditorController::DrawHierarchyPanel()
                     m_pieceNames[renamableId] = m_renameBuffer;
                 }
                 m_renamingPieceId = 0;
+                m_hierarchyDirty = true;
             }
             if (ImGui::IsItemDeactivated()) {
                 m_renamingPieceId = 0;   // Esc / フォーカス外し
@@ -3072,6 +3223,8 @@ void StageEditorController::DrawHierarchyPanel()
         ImGui::PopID();
     };
 
+    ImGui::SeparatorText(U8(u8"シーン"));
+
     // ステージ全体の設定(制限時間・グリッド・厚み・Spawn/Goal の状態)。
     if (ImGui::Selectable("StageManager##hStageMgr", m_stageManagerSelected)) {
         m_selected = nullptr;
@@ -3102,7 +3255,7 @@ void StageEditorController::DrawHierarchyPanel()
         pieceRow(r.component, /*renamableId=*/0, PieceDisplayName(id));
     }
 
-    ImGui::Separator();
+    ImGui::SeparatorText(U8(u8"グループ"));
 
     // --- 印選択の状態 + グループ化ボタン ---
     if (!m_markedIds.empty()) {
@@ -3111,6 +3264,9 @@ void StageEditorController::DrawHierarchyPanel()
         if (ImGui::SmallButton(U8(u8"グループ化"))) { GroupMarkedPieces(); }
         ImGui::SameLine();
         if (ImGui::SmallButton(U8(u8"印クリア"))) { ClearMarks(); }
+    }
+    if (m_groups.empty() && m_markedIds.empty()) {
+        ImGui::TextDisabled("%s", U8(u8"(ピースを Ctrl+クリックで印 → 右クリックでグループ化)"));
     }
 
     // --- グループ(空の親)。ツリーで子ピースを畳める。行を選ぶとギズモがグループへ ---
@@ -3136,6 +3292,7 @@ void StageEditorController::DrawHierarchyPanel()
             if (ImGui::MenuItem(U8(u8"印を付けたピースをこのグループへ"), nullptr, false, markCount >= 1)) {
                 // 印を既存グループへ移す = 一旦グループ化してから統合、ではなく直接追加。
                 PushUndo();
+                m_hierarchyDirty = true;
                 for (int mid : m_markedIds) {
                     BuildingPieceComponent* mc = PieceById(mid);
                     if (!mc || mc->GetPlacement().isEditable) continue;
@@ -3169,6 +3326,8 @@ void StageEditorController::DrawHierarchyPanel()
         ImGui::PopID();
     }
 
+    ImGui::SeparatorText(U8(u8"ステージ素材"));
+
     // --- ステージ素材(Plain 壁/床/階段)でグループに属さないもの。ダブルクリックでリネーム可 ---
     int shown = 0;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
@@ -3186,8 +3345,9 @@ void StageEditorController::DrawHierarchyPanel()
         ++shown;
         pieceRow(r.component, /*renamableId=*/id, PieceDisplayName(id));
     }
-    if (shown == 0 && m_groups.empty()) {
-        ImGui::TextDisabled("(no stage pieces)");
+    if (shown == 0) {
+        ImGui::TextDisabled("%s", m_groups.empty()
+            ? U8(u8"(ステージ素材なし)") : U8(u8"(全てグループに所属)"));
     }
 
     // --- 編集ピース(F で穴を開けられる壁/床)。id が安定しないので gridCoord 表示・
@@ -3198,8 +3358,7 @@ void StageEditorController::DrawHierarchyPanel()
             continue;
         }
         if (!editableHeader) {
-            ImGui::Separator();
-            ImGui::TextDisabled("%s", U8(u8"編集ピース"));
+            ImGui::SeparatorText(U8(u8"編集ピース"));
             editableHeader = true;
         }
         const char* base = U8(u8"編集ピース");
@@ -3265,6 +3424,7 @@ void StageEditorController::DrawInspectorPanel()
             if (ImGui::InputText(U8(u8"名前"), nameBuf, sizeof(nameBuf))) {
                 if (nameBuf[0] == '\0') m_pieceNames.erase(g->id);
                 else m_pieceNames[g->id] = nameBuf;
+                m_hierarchyDirty = true;
             }
             ImGui::Text("%s%s", U8(u8"種類    : "), U8(u8"グループ(空の親)"));
             ImGui::Text("Pivot   : %.0f / %.0f / %.0f", g->pivot.x, g->pivot.y, g->pivot.z);
@@ -3275,6 +3435,7 @@ void StageEditorController::DrawInspectorPanel()
             if (ImGui::Button(U8(u8"ピボットを子の中心へ"), ImVec2(-1, 0))) {
                 PushUndo();
                 RecomputeGroupPivot(*g);
+                m_hierarchyDirty = true;
             }
             if (ImGui::Button(U8(u8"グループを解除"), ImVec2(-1, 0))) {
                 UngroupGroup(m_selectedGroupId);
@@ -3305,6 +3466,7 @@ void StageEditorController::DrawInspectorPanel()
         if (ImGui::InputText(U8(u8"名前"), nameBuf, sizeof(nameBuf))) {
             if (nameBuf[0] == '\0') { m_pieceNames.erase(id); }
             else { m_pieceNames[id] = nameBuf; }
+            m_hierarchyDirty = true;
         }
     }
     else if (isMarkerPiece) {
@@ -3588,7 +3750,9 @@ void StageEditorController::DrawApplyModal()
         ImGui::TextWrapped("%s", U8(u8"実行中シーンの編集を Edit Scene（StageLayout.txt）へ書き込みます。チェックした変更のみが対象です。"));
         ImGui::Separator();
         ImGui::Text(U8(u8"対象ステージ : %s"), StageDisplayName(m_owner.m_currentStageId));
-        ImGui::Text(U8(u8"変更数       : %d"), static_cast<int>(m_applyRows.size()));
+        ImGui::Text(U8(u8"ピース変更数 : %d"), static_cast<int>(m_applyRows.size()));
+        ImGui::Text(U8(u8"グループ / 名前 : %s"),
+            m_hierarchyDirty ? U8(u8"変更あり(StageLayout.hierarchy.txt へ保存)") : U8(u8"変更なし"));
         if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
         ImGui::SameLine();
         if (ImGui::SmallButton("Select None")) { for (auto& r : m_applyRows) r.checked = false; }
@@ -3598,7 +3762,9 @@ void StageEditorController::DrawApplyModal()
         ImGui::Separator();
 
         if (m_applyRows.empty()) {
-            ImGui::TextDisabled("%s", U8(u8"反映できる編集はありません。"));
+            ImGui::TextDisabled("%s", m_hierarchyDirty
+                ? U8(u8"ピースの座標変更はありません(グループ / 名前だけ保存されます)。")
+                : U8(u8"反映できる編集はありません。"));
         }
 
         ImGui::BeginChild("##applyrows", ImVec2(540.0f, std::min(360.0f, 40.0f + m_applyRows.size() * 96.0f)), true);
@@ -3930,6 +4096,7 @@ void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap, bool inc
     m_bodyDragging = false;
 
     m_groups = snap.groups;
+    m_hierarchyDirty = true;   // Undo/Redo でグループ/名前が変わり得る。Apply で書き直せるように
     m_pieceNames.clear();
     for (const auto& kv : snap.pieceNames) {
         m_pieceNames[kv.first] = kv.second;
@@ -4919,6 +5086,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (id == 0) return "EDITOR_RENAME: piece has no id (editable?)";
         if (name.empty()) { m_pieceNames.erase(id); }
         else { m_pieceNames[id] = name; }
+        m_hierarchyDirty = true;
         return "";
     }
     if (command == "ASSERT_PIECE_NAME") {
@@ -4990,6 +5158,31 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (gi < 0 || gi >= static_cast<int>(m_groups.size())) return "ASSERT_GROUP_CHILDREN: out of range";
         const int got = static_cast<int>(m_groups[gi].childIds.size());
         return (got == want) ? "" : ("ASSERT_GROUP_CHILDREN: got " + std::to_string(got) + " want " + std::to_string(want));
+    }
+    if (command == "EDITOR_HIERARCHY_CLEAR") {
+        // メモリ上のグループ / カスタム名 / 印をすべて消す(サイドカーやピースは触らない)。
+        // 自走テストを、ディスクに残ったサイドカーの影響なく回すために使う。
+        m_groups.clear();
+        m_pieceNames.clear();
+        m_markedIds.clear();
+        m_selectedGroupId = 0;
+        m_groupNameCounter = 0;
+        return "";
+    }
+    if (command == "EDITOR_HIERARCHY_ROUNDTRIP") {
+        // 一時ファイルへ書く → メモリのグループ/名前を消す → 読み直す(シリアライズ往復検証)。
+        // 本物の StageHierarchy.txt は汚さない。
+        const std::string tmp = "debug_output/hierarchy_roundtrip.txt";
+        std::vector<int> rowToId;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.component && !r.placement.isEditable) rowToId.push_back(PieceId(r.component));
+        }
+        WriteStageHierarchyFile(rowToId, tmp);
+        m_groups.clear();
+        m_pieceNames.clear();
+        m_selectedGroupId = 0;
+        LoadStageHierarchyFile(tmp);
+        return "";
     }
     if (command == "EDITOR_SAMPLE_PIECE") {
         std::string tok; args >> tok;

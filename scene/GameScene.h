@@ -430,6 +430,8 @@ private:
     bool SaveStageLayout() const;
     bool LoadStageLayout();
     const std::string& GetActiveStageLayoutFileName() const;
+    // StageLayout と対になるサイドカー(グループ / カスタム名)。StageLayout 本体には触れない。
+    std::string GetActiveStageHierarchyFileName() const;
 
     // StageEditer用: placement からステージ形状ピースを1つ生成して BuildingManager へ登録する。
     // LoadStageLayout の生成手順と共通。既定は isEditable=false/isFixedGeometry=true。
