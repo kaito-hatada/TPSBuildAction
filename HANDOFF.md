@@ -5,7 +5,8 @@
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md)（カメラの仕様と決定の経緯） / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md)
-- ブランチ `hatada`、直近コミット `3967683`。**カメラ関連とエディタ UI の変更はすべて未コミット**。
+- ブランチ `hatada`、直近コミット `4e5058d`。カメラ関連・エディタ UI・StageLayout の変更はコミット済み（`origin/hatada` へは未 push、ローカルで25コミット先行）。
+  `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` は方針通り未コミットのまま（依頼者ローカル値）。
 
 ## 前提（重要）
 
@@ -84,7 +85,7 @@
 
 1. 依頼者に §5-1 を実機で確認してもらう。NG ならログ（§8）で原因を特定してから直す。
 2. OK なら Play→Stop ログを常設ツールとして整える（`GAME_ENABLE_DEBUG_UI` で囲む、`[一時診断]` 表記を外す。`EDITOR_WALK_SURFACE_DUMP` などの診断コマンドも Debug 限定で残してよい）。
-3. コミット（コミット文を先に依頼者へ提示する）。前セッションから残している分（Player / BuildingTypes）とカメラ・UI を分けるか、StageLayout 系を含めるかも確認する。
+3. ~~コミット~~ → 完了（`4e5058d`、2026-09-11）。ローカル設定3ファイルは方針通り除外、StageLayout 系は依頼者確認の上で含めた。origin への push は未実施。
 4. その後: §5-6 の Hierarchy・マーカーの課題。報告には毎回「実機確認」欄を付ける。
 
 ## 7. Definition of Done（現時点）
