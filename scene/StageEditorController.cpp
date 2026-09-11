@@ -2535,6 +2535,18 @@ void StageEditorController::ComputeLayout()
         const float ch0 = std::max(120.0f, H - top0);
         const PanelRect hidden{ 0.0f, top0, 0.0f, 0.0f };
 
+        // GameView の最大化は録画・スクショ用なので、右のパネルも隠してツールバー下の全幅を使う。
+        if (m_maxPanel == MaxPanel::GameView) {
+            m_layout.sceneView = hidden;
+            m_layout.gameView  = { 0.0f, top0, W, ch0 };
+            m_layout.palette   = hidden;
+            m_layout.hierarchy = hidden;
+            m_layout.inspector = hidden;
+            m_layout.console   = hidden;
+            m_layout.debugInfo = hidden;
+            return;
+        }
+
         m_maxFracScene = std::clamp(m_maxFracScene, 0.25f, 0.80f);
         m_maxFracPalette = std::clamp(m_maxFracPalette, 0.06f, 0.30f);
         m_maxFracHierarchy = std::clamp(m_maxFracHierarchy, 0.06f, 0.30f);
@@ -2670,8 +2682,11 @@ void StageEditorController::DrawSplitters()
 
     // F11 最大化中: 右3パネル(Palette / Hierarchy / Inspector)の幅だけドラッグで変えられる。
     // (SceneView / GameView の高さ分割・列の縦バーは畳まれた他パネルが無いので不要。)
+    if (m_maxPanel == MaxPanel::GameView) {
+        return;   // GameView の最大化は全幅で、分割するパネルが無い
+    }
     if (m_maxPanel != MaxPanel::None) {
-        const PanelRect& mainR = (m_maxPanel == MaxPanel::GameView) ? m_layout.gameView : m_layout.sceneView;
+        const PanelRect& mainR = m_layout.sceneView;
         splitter("##maxSplitMain", mainR.x + mainR.w - t * 0.5f, top, t, ch,
                  false, &m_maxFracScene, W, &m_maxFracPalette);
         splitter("##maxSplitPal", m_layout.palette.x + m_layout.palette.w - t * 0.5f, top, t, ch,
@@ -2807,10 +2822,15 @@ void StageEditorController::DrawToolbar()
     ImGui::SetItemTooltip("%s", U8(u8"取り消した編集をやり直します"));
 
     group("view");
-    if (ImGui::Button(m_maxPanel == MaxPanel::None ? "Maximize  F11" : "Restore  F11")) {
+    if (ImGui::Button(m_maxPanel == MaxPanel::SceneView ? "Restore  F11" : "Maximize  F11")) {
         ToggleMaximize(MaxPanel::SceneView);
     }
     ImGui::SetItemTooltip("%s", U8(u8"SceneView を画面いっぱいに広げます（もう一度押すと元に戻します）"));
+    ImGui::SameLine();
+    if (ImGui::Button(m_maxPanel == MaxPanel::GameView ? "Restore  Shift+F11" : "Game Max  Shift+F11")) {
+        ToggleMaximize(MaxPanel::GameView);
+    }
+    ImGui::SetItemTooltip("%s", U8(u8"GameView だけを画面の横幅いっぱいに広げます（録画・スクショ用。もう一度押すと元に戻します）"));
 
     group("stage");
     if (tintButton("Apply To Stage", kGreen, ImVec2(120.0f, 0.0f))) {
@@ -3992,8 +4012,11 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false)) Redo();
 
-    // F3: F11 で SceneView 最大化トグル
-    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) ToggleMaximize(MaxPanel::SceneView);
+    // F3: F11 で SceneView 最大化トグル、Shift+F11 で GameView 最大化トグル
+    // (録画・スクショ用にゲーム画面だけをフルサイズで出したい場合はこちら)。
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+        ToggleMaximize(io.KeyShift ? MaxPanel::GameView : MaxPanel::SceneView);
+    }
 }
 
 void StageEditorController::RequestPlay()

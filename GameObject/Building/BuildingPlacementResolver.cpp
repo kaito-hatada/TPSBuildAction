@@ -1,4 +1,4 @@
-#include "GameObject/Building/BuildingPlacementResolver.h"
+﻿#include "GameObject/Building/BuildingPlacementResolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -460,13 +460,17 @@ bool BuildingPlacementResolver::TryCreateAttachedFloorPlacement(
                 return IsSamePlacementSlot(candidate.placement, other.placement);
             }));
 
+        // 複数の既存ピースに接する床は優先するが、加点は1回分までにする。接している数に
+        // 比例させると、側面の壁が何枚も接する通路の端のマスが照準の正面のマスより優先され、
+        // カーソルの先ではなく左右の端に床が置かれていた。
+        const float multiAttachmentBonus = (matchingCandidateCount > 1) ? kMultiAttachmentSupportWeight : 0.0f;
         const float score =
             candidate.targetFrontGrid * kTargetPlacementFaceFineDepthWeight
             + candidate.targetLateralGrid * candidate.targetLateralGrid * kTargetPlacementFaceLateralWeight
             + candidate.sourceFrontGrid * kTargetConnectionFaceFineDepthWeight
             + candidate.sourceLateralGrid * candidate.sourceLateralGrid * kTargetConnectionFaceLateralWeight
             + candidate.placementScore
-            - static_cast<float>(std::max(0, matchingCandidateCount - 1)) * kMultiAttachmentSupportWeight;
+            - multiAttachmentBonus;
         if (dumpFile) {
             dumpFile << "Score Floor "
                 << candidate.placement.gridCoord.x << ' '

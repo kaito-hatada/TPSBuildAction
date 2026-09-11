@@ -76,9 +76,34 @@ const Vector3 kFreeBuildGroundSize(3600.0f, 4.0f, 3600.0f);
 const Color kGroundInitialColor(0.22f, 0.30f, 0.24f,    1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;
-// スタート部屋(5x5Grid, X/Z=0..4)の中央セル(2,2)。仕様書のGrid座標系(1マス=1Grid=
-// m_buildGridSpacing)に合わせ、ワールド座標は(gridX+0.5)*GridSizeで計算する。
-const Vector3 kPlayerInitialPosition(225.0f, kPlayerFootOffset, 225.0f);
+
+// ---- チュートリアル本番ステージ(4ピラー) ----
+// 幅3マスの通路が3回曲がるS字ルート(1マス=90)。座標は StageLayout.txt と対応させる。
+//  A 視線誘導  : 列0-2 / 行0-8 の地面。スタートと低い柵(ジャンプ)。
+//  B 行動誘導  : 行6-8 を+Xへ。見本の階段(列5)の先の列6へ2段目を建て、高さ180の崖(x=630)を登る。
+//  C 即時FB    : 列9-11 を+Zへ。高台の上で、行11-14 の溝(4マス)に床を架ける。
+//  D 段階的理解: 行17-19 を-Xへ。x=630 の編集壁を開けた先にゴール。
+const Vector3 kTutorialSpawnPosition(135.0f, kPlayerFootOffset, 200.0f);
+const Vector3 kTutorialGoalPosition(405.0f, 180.0f, 1665.0f);
+// 装飾用地面は接地判定の範囲も兼ねるため、ステージ全体(x0-1080 / z0-1800)を覆う。
+const Vector3 kTutorialGroundPosition(540.0f, -5.0f, 900.0f);
+const Vector3 kTutorialGroundSize(2400.0f, 4.0f, 2800.0f);
+// 行動誘導の矢印が順に指す中継地点(角1・角2・角3)。全て通過したらゴールを指す。
+const Vector3 kTutorialGuideWaypoints[] = {
+    Vector3(135.0f, 0.0f, 675.0f),
+    Vector3(945.0f, 180.0f, 675.0f),
+    Vector3(945.0f, 180.0f, 1665.0f),
+};
+// Cの溝(XZ範囲)。落ちたら溝の手前へ戻し、すぐ架け直せるようにする。
+const Vector3 kTutorialTrenchMin(810.0f, 0.0f, 990.0f);
+const Vector3 kTutorialTrenchMax(1080.0f, 0.0f, 1350.0f);
+const Vector3 kTutorialTrenchRetryPosition(945.0f, 180.0f, 900.0f);
+constexpr float kTutorialPlatformTopY = 180.0f;
+
+// 自動テスト(DebugScript / EditorScript)が前提にしている旧レイアウト用の値。
+// スタート部屋(5x5Grid)の中央セル(2,2)と、Grid(6,11)のゴール。
+const Vector3 kLegacyTestSpawnPosition(225.0f, kPlayerFootOffset, 225.0f);
+const Vector3 kLegacyTestGoalPosition(585.0f, 0.0f, 1035.0f);
 // モデルは Y-up でそのまま直立するため X/Z 回転は 0。Y=180 は見た目の正面補正。
 const Vector3 kPlayerInitialRotationDegrees(0.0f, 180.0f, 0.0f);
 // Scale は素直に Y=身長 / X=横幅 / Z=前後厚み(モデルローカル軸そのまま)。
@@ -145,6 +170,16 @@ const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
 // ステージ配置(Plain Wall/Floor/Stairs)の保存先ファイル。
 constexpr const char* kStageLayoutFileName = "StageLayout.txt";
 
+#if GAME_ENABLE_DEBUG_UI
+// 自動テスト専用の旧レイアウト。本番の StageLayout.txt を作り替えてもテストが壊れないよう分離する。
+// テスト中の Apply で原本を書き換えないよう、debug_output へ複製したものを読む。
+constexpr const char* kTestStageLayoutFileName = "TestStageLayout.txt";
+constexpr const char* kTestStageLayoutRuntimeFileName = "debug_output/TestStageLayout.runtime.txt";
+constexpr const char* kTestStageHierarchyRuntimeFileName = "debug_output/TestStageLayout.runtime.hierarchy.txt";
+// 立てると、自動テスト中でも本番の StageLayout.txt を読む(本番ステージの自走確認用)。
+constexpr const char* kScriptUseStageLayoutEnvVar = "TPS_SCRIPT_USE_STAGE_LAYOUT";
+#endif
+
 float SnapGridSizeToMultipleOfThree(float value)
 {
     const float clamped = std::clamp(value, kMinimumGridSize, kMaximumGridSize);
@@ -188,6 +223,33 @@ bool IsEnvironmentFlagEnabled(const char* name)
     return enabled;
 }
 
+#if GAME_ENABLE_DEBUG_UI
+std::string GetEnvironmentString(const char* name)
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, name);
+    std::string result = (err == 0 && value != nullptr) ? std::string(value) : std::string();
+    std::free(value);
+    return result;
+}
+
+std::string PrepareTestStageLayoutFile()
+{
+    // 1プロセスで1回だけ複製する(テスト中の Apply → シーン再読込で書いた内容を保つため)。
+    static bool prepared = false;
+    if (!prepared) {
+        std::error_code ec;
+        std::filesystem::create_directories("debug_output", ec);
+        std::filesystem::copy_file(kTestStageLayoutFileName, kTestStageLayoutRuntimeFileName,
+            std::filesystem::copy_options::overwrite_existing, ec);
+        std::filesystem::remove(kTestStageHierarchyRuntimeFileName, ec);
+        prepared = true;
+    }
+    return kTestStageLayoutRuntimeFileName;
+}
+#endif
+
 float DegreesToRadians(float degrees)
 {
     return degrees * PI / 180.0f;
@@ -225,6 +287,23 @@ void GameScene::OnInit()
     m_stageEditerAutoStopFrameCount = 0;
     m_pendingStageEditerAutoApplyDialogForDebug = m_isStageEditerRuntime && IsEnvironmentFlagEnabled(kStageEditerAutoApplyDialogEnvVar);
     m_stageEditerAutoApplyDialogFrameCount = 0;
+
+    // 本番ステージか、自動テスト用の旧レイアウトかを決める(スポーン/ゴールもそれに合わせる)。
+    m_useLegacyTestStage = false;
+#if GAME_ENABLE_DEBUG_UI
+    if (!m_isStageEditerRuntime
+        && (IsEnvironmentFlagEnabled("TPS_ENABLE_DEBUG_SCRIPT") || IsEnvironmentFlagEnabled("TPS_ENABLE_EDITOR_SCRIPT"))
+        && !IsEnvironmentFlagEnabled(kScriptUseStageLayoutEnvVar)) {
+        m_useLegacyTestStage = true;
+        m_stageLayoutFileName = PrepareTestStageLayoutFile();
+    }
+#endif
+    m_stageSpawnPosition = m_useLegacyTestStage ? kLegacyTestSpawnPosition : kTutorialSpawnPosition;
+    m_stageGoalPosition = m_useLegacyTestStage ? kLegacyTestGoalPosition : kTutorialGoalPosition;
+    m_goalPosition = m_stageGoalPosition;
+    m_goalReachRadius = m_defaultGoalReachRadius;
+    m_guideWaypointIndex = 0;
+
     GameSettings::GetInstance().Load();
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
@@ -490,14 +569,17 @@ void GameScene::CreateGroundObject()
         return;
     }
 
-    m_groundObject->GetTransform().SetPosition(kGroundInitialPosition);
+    // 本番ステージは広いので、地面(接地判定の範囲も兼ねる)をステージ全体へ広げる。
+    const bool useTutorialGround = !IsFreeBuildStage() && !m_useLegacyTestStage;
+    m_groundObject->GetTransform().SetPosition(useTutorialGround ? kTutorialGroundPosition : kGroundInitialPosition);
 
     m_groundRenderComponent = m_groundObject->AddComponent<GroundRenderComponent>();
     if (!m_groundRenderComponent) {
         return;
     }
 
-    m_groundRenderComponent->SetSize(IsFreeBuildStage() ? kFreeBuildGroundSize : kGroundInitialSize);
+    m_groundRenderComponent->SetSize(IsFreeBuildStage() ? kFreeBuildGroundSize
+        : (useTutorialGround ? kTutorialGroundSize : kGroundInitialSize));
     m_groundRenderComponent->SetColor(kGroundInitialColor);
 }
 
@@ -508,7 +590,7 @@ void GameScene::CreatePlayerObject()
 {
     // Playerに必要なComponent構成はPlayerFactoryへ任せ、Sceneは配置情報だけを渡す。
     PlayerCreateDesc desc;
-    desc.position = kPlayerInitialPosition;
+    desc.position = m_stageSpawnPosition;
     desc.rotationDegrees = kPlayerInitialRotationDegrees;
     desc.scale = kPlayerInitialScale;
     desc.moveSpeed = m_playerMoveSpeed;
@@ -630,7 +712,7 @@ void GameScene::CreateStageObjects()
     m_startMarkerObject = CreateGameObject("StartMarker");
     if (m_startMarkerObject) {
         m_startMarkerObject->GetTransform().SetPosition(
-            Vector3(kPlayerInitialPosition.x, kStageMarkerHeight * 0.5f, kPlayerInitialPosition.z));
+            Vector3(m_stageSpawnPosition.x, m_stageSpawnPosition.y + kStageMarkerHeight * 0.5f, m_stageSpawnPosition.z));
         auto* markerRender = m_startMarkerObject->AddComponent<GroundRenderComponent>();
         if (markerRender) {
             markerRender->SetSize(Vector3(kStageMarkerSize, kStageMarkerHeight, kStageMarkerSize));
@@ -642,7 +724,7 @@ void GameScene::CreateStageObjects()
     m_goalMarkerObject = CreateGameObject("GoalMarker");
     if (m_goalMarkerObject) {
         m_goalMarkerObject->GetTransform().SetPosition(
-            Vector3(m_goalPosition.x, kStageMarkerHeight * 0.5f, m_goalPosition.z));
+            Vector3(m_goalPosition.x, m_goalPosition.y + kStageMarkerHeight * 0.5f, m_goalPosition.z));
         auto* markerRender = m_goalMarkerObject->AddComponent<GroundRenderComponent>();
         if (markerRender) {
             markerRender->SetSize(Vector3(kStageMarkerSize, kStageMarkerHeight, kStageMarkerSize));
@@ -653,6 +735,11 @@ void GameScene::CreateStageObjects()
     // ステージ本体はPlain Wall/Floor/Stairsを使って手動で組み立てるため、
     // ここでは障害物を自動生成しない。保存済みレイアウトがあれば読み込む。
     LoadStageLayout();
+
+    // 編集可能ピースは StageLayout.txt に保存されないため、ゾーンDの編集壁はコードで置く。
+    if (!m_useLegacyTestStage) {
+        CreateTutorialEditableWalls();
+    }
 
     // 仕様確認用の編集壁4枚(直線通路2枚+曲がり角2枚)は、新ステージ制作のため撤去。
     // 必要になったら kSpawnDesignedEditableWalls を true に戻す。
@@ -677,16 +764,26 @@ void GameScene::CreateDesignedEditableWalls()
 }
 
 // -----------------------------
+//  ゾーンD: 高台(上面180 = グリッド層2)の通路を横切る編集壁3枚(x=7のグリッド線、yaw1)。
+// -----------------------------
+void GameScene::CreateTutorialEditableWalls()
+{
+    for (int gridZ = 17; gridZ <= 19; ++gridZ) {
+        PlaceDesignedEditableWall(7, gridZ, 1, 2);
+    }
+}
+
+// -----------------------------
 //  指定したグリッド座標・向きへ、編集可能(isEditable=true)かつ固定ジオメトリ
 //  (isFixedGeometry=true、ライブGrid設定変更の影響を受けない)の壁を1枚配置する。
 //  TryPlacePreviewWallと同じ「GameObject作成→Component追加→BuildingManagerへ登録」
 //  という既存の建築ピース生成経路をそのまま再利用する。
 // -----------------------------
-void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns)
+void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns, int gridY)
 {
     BuildingPiecePlacement placement;
     placement.type = BuildingType::Wall;
-    placement.gridCoord = BuildingGridCoord{ gridX, 0, gridZ };
+    placement.gridCoord = BuildingGridCoord{ gridX, gridY, gridZ };
     placement.yawQuarterTurns = yawQuarterTurns;
     placement.size = m_wallSize;
     placement.gridSize = m_buildGridSpacing;
@@ -959,19 +1056,23 @@ void GameScene::UpdateBuildingSystem()
         return;
     }
 
+    // 建築キー(壁/床/階段): 同じ種類を建築中にもう一度押すと建築モードを抜けてプレビューを消す。
+    // 別の種類のキーならその種類へ切り替える(CreateStage Mode からは通常の建築へ戻す)。
+    const auto toggleBuildPiece = [this](BuildPieceMode mode) {
+        if (m_isBuildingMode && !m_isCreateStageMode && m_buildPieceMode == mode) {
+            m_isBuildingMode = false;
+            return;
+        }
+        ActivateBuildPieceMode(mode);
+    };
     if (settings.IsActionTriggered(InputAction::BuildWall)) {
-        m_isBuildingMode = !m_isBuildingMode;
-        // 通常のBuild ModeとCreateStage Modeを同時に有効化しない。
-        ResetToEditableWallIfLeavingCreateStageMode();
-        m_buildPieceMode = BuildPieceMode::EditableWall;
+        toggleBuildPiece(BuildPieceMode::EditableWall);
     }
-
     if (settings.IsActionTriggered(InputAction::BuildFloor)) {
-        ActivateBuildPieceMode(BuildPieceMode::EditableFloor);
+        toggleBuildPiece(BuildPieceMode::EditableFloor);
     }
-
     if (settings.IsActionTriggered(InputAction::BuildStair)) {
-        ActivateBuildPieceMode(BuildPieceMode::PlainStairs);
+        toggleBuildPiece(BuildPieceMode::PlainStairs);
     }
 
     RefreshWallPreview();
@@ -1455,25 +1556,6 @@ bool GameScene::IsCurrentCursorPlacementValid() const
     return IsWallPlacementAllowed(CreatePreviewPlacement());
 }
 
-Vector3 GameScene::CalculateViewRightForWall(const BuildingPiecePlacement& placement) const
-{
-    Vector3 viewForward = DirectionFromYawQuarterTurns(placement.yawQuarterTurns);
-    if (m_playerObject) {
-        viewForward = placement.position - m_playerObject->GetTransform().GetPosition();
-        viewForward.y = 0.0f;
-        if (viewForward.LengthSquared() > 0.000001f) {
-            viewForward.Normalize();
-            const int quarterTurns = CalculateYawQuarterTurnsFromForward(viewForward);
-            viewForward = DirectionFromYawQuarterTurns(quarterTurns);
-        }
-        else {
-            viewForward = DirectionFromYawQuarterTurns(placement.yawQuarterTurns);
-        }
-    }
-
-    return RightFromForward(viewForward);
-}
-
 // -----------------------------
 //  水平方向を4方向の壁向きへ丸める。
 // -----------------------------
@@ -1843,7 +1925,7 @@ void GameScene::ResetPlayerPosition()
     // StageEditer の Play では、エディタで置いた PlayerSpawn マーカー位置へ出す。
     // マーカーが無ければ従来のハードコード値へフォールバックする。
     const Vector3 spawnPosition =
-        m_hasEditorSpawnOverride ? m_editorSpawnOverride : kPlayerInitialPosition;
+        m_hasEditorSpawnOverride ? m_editorSpawnOverride : m_stageSpawnPosition;
     m_playerObject->GetTransform().SetPosition(spawnPosition);
     // 位置だけでなく向きも初期化する。Stop / Clear・GameOver リトライで、
     // プレイ終了時のプレイヤー / カメラの向きが残らないようにする。
@@ -1853,6 +1935,7 @@ void GameScene::ResetPlayerPosition()
         DegreesToRadians(kPlayerInitialRotationDegrees.z)));
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(spawnPosition.y);
     }
     if (m_tpsCamera) {
         m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
@@ -1870,6 +1953,7 @@ void GameScene::TeleportPlayerToDebugPosition()
     m_playerObject->GetTransform().SetPosition(m_playerTeleportPosition);
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(m_playerTeleportPosition.y);
     }
 }
 
@@ -1883,6 +1967,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
 
     switch (m_gameState) {
     case GameState::Playing:
+        UpdateTutorialGuide();
         if (IsPlayerNearGoal()) {
             // Goalとタイマーの競合防止: Goal到達を落下判定・タイマー更新より先に
             // 判定し、必ず先にタイマーを止めてからClearへ入る。これにより、
@@ -2202,6 +2287,7 @@ void GameScene::RestartStage()
     ResetPlayerPosition();
     CancelWallEdit();
     m_isBuildingMode = false;
+    m_guideWaypointIndex = 0;
     if (m_wallPreviewObject) {
         m_wallPreviewObject->SetActive(false);
     }
@@ -2228,6 +2314,10 @@ bool GameScene::IsPlayerNearGoal() const
     }
 
     Vector3 distance = m_playerObject->GetTransform().GetPosition() - m_goalPosition;
+    // 高台の上のゴールに、真下の地面から XZ だけ重なっても到達にしない。
+    if (std::abs(distance.y) > std::max(1.0f, m_buildGridSpacing)) {
+        return false;
+    }
     distance.y = 0.0f;
     return distance.LengthSquared() <= m_goalReachRadius * m_goalReachRadius;
 }
@@ -2252,6 +2342,53 @@ bool GameScene::IsFreeBuildStage() const
 bool GameScene::DoesCurrentStageUseGoal() const
 {
     return !IsFreeBuildStage();
+}
+
+// -----------------------------
+//  行動誘導の矢印が指す「次の目的地」を進める。角の中継地点を順に通過したら次へ、
+//  全て通過したらゴールを指す。Cの溝に落ちたら溝の手前へ戻す(すぐやり直せる)。
+// -----------------------------
+void GameScene::UpdateTutorialGuide()
+{
+    if (m_useLegacyTestStage || IsFreeBuildStage() || !m_playerObject) {
+        return;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float reach = gridSize * 1.5f;
+    // 先の中継地点へ直接着いた場合も、そこまでまとめて進める。
+    for (std::size_t index = m_guideWaypointIndex; index < std::size(kTutorialGuideWaypoints); ++index) {
+        Vector3 offset = playerPosition - kTutorialGuideWaypoints[index];
+        const float offsetY = offset.y;
+        offset.y = 0.0f;
+        if (offset.LengthSquared() <= reach * reach && std::abs(offsetY) <= gridSize) {
+            m_guideWaypointIndex = index + 1;
+        }
+    }
+
+    const bool insideTrench =
+        playerPosition.x > kTutorialTrenchMin.x && playerPosition.x < kTutorialTrenchMax.x
+        && playerPosition.z > kTutorialTrenchMin.z && playerPosition.z < kTutorialTrenchMax.z;
+    if (insideTrench && playerPosition.y < kTutorialPlatformTopY - gridSize) {
+        m_playerObject->GetTransform().SetPosition(kTutorialTrenchRetryPosition);
+        if (m_playerGroundCollisionComponent) {
+            m_playerGroundCollisionComponent->ResetVerticalVelocity();
+            m_playerGroundCollisionComponent->SetLastGroundedY(kTutorialTrenchRetryPosition.y);
+        }
+        if (m_tpsCamera) {
+            // Cの進行方向(+Z)はスタート時の向きと同じ。
+            m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
+        }
+    }
+}
+
+Vector3 GameScene::GetGuideTargetPosition() const
+{
+    if (!m_useLegacyTestStage && m_guideWaypointIndex < std::size(kTutorialGuideWaypoints)) {
+        return kTutorialGuideWaypoints[m_guideWaypointIndex];
+    }
+    return m_goalPosition;
 }
 
 bool GameScene::DoesCurrentStageUseTimeLimit() const
@@ -2562,7 +2699,9 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     m_debugEditPlaneHit = true;
 
     const Vector3 hitPosition = nearPoint + rayDirection * t;
-    const Vector3 wallRight = CalculateViewRightForWall(placement);
+    // セル番号は壁ローカル(見た目・当たり判定・パターン適用と同じ向き)で求める。
+    // 見る側で左右を反転すると、壁の裏側から編集した時に選択表示が左右逆になる。
+    const Vector3 wallRight = BuildingManager::GetWallRight(placement.yawQuarterTurns);
     const Vector3 toHit = hitPosition - placement.position;
     const float localX = toHit.Dot(wallRight);
     const float localY = toHit.y;
@@ -3030,7 +3169,9 @@ void GameScene::LoadDebugScriptIfPresent()
         return;
     }
 
-    std::ifstream file(kDebugScriptFileName);
+    // 本番ステージの自走確認など、回帰用以外のスクリプトを流す時だけファイルを差し替える。
+    const std::string overrideFile = GetEnvironmentString("TPS_DEBUG_SCRIPT_FILE");
+    std::ifstream file(overrideFile.empty() ? std::string(kDebugScriptFileName) : overrideFile);
     if (!file) {
         return;
     }
@@ -3064,7 +3205,8 @@ void GameScene::LoadEditorScriptIfPresent()
         return;
     }
 
-    std::ifstream file(kEditorScriptFileName);
+    const std::string overrideFile = GetEnvironmentString("TPS_EDITOR_SCRIPT_FILE");
+    std::ifstream file(overrideFile.empty() ? std::string(kEditorScriptFileName) : overrideFile);
     if (!file) {
         return;
     }
@@ -4381,8 +4523,11 @@ void GameScene::DrawGameUI()
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::MoveForward)),
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Sprint)),
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Jump)));
-        ImGui::Text("%s Build / %s Place / %s Edit / %s Destroy / %s Undo",
+        ImGui::Text("%s Wall / %s Floor / %s Stairs (same key again: exit build)",
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildWall)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildFloor)),
+            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildStair)));
+        ImGui::Text("%s Place / %s Edit / %s Destroy / %s Undo",
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::ConfirmEdit)),
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Edit)),
             GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Destroy)),
@@ -4401,6 +4546,7 @@ void GameScene::DrawGameUI()
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
+        DrawGoalArrow();
         if (m_isStageEditerRuntime) {
             DrawStageEditerRuntimeUI();
         }
@@ -4544,19 +4690,19 @@ void GameScene::SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
         m_goalReachRadius = std::max(m_defaultGoalReachRadius, m_buildGridSpacing * 0.25f);
     }
     else {
-        m_goalPosition = m_defaultGoalPosition;
+        m_goalPosition = m_stageGoalPosition;
         m_goalReachRadius = m_defaultGoalReachRadius;
     }
 
     // 目印 GameObject もマーカー位置へ合わせておく(GameView の見た目用)。
     if (m_goalMarkerObject) {
         m_goalMarkerObject->GetTransform().SetPosition(
-            Vector3(m_goalPosition.x, kStageMarkerHeight * 0.5f, m_goalPosition.z));
+            Vector3(m_goalPosition.x, m_goalPosition.y + kStageMarkerHeight * 0.5f, m_goalPosition.z));
     }
     if (m_startMarkerObject) {
-        const Vector3 s = hasSpawn ? spawnPos : kPlayerInitialPosition;
+        const Vector3 s = hasSpawn ? spawnPos : m_stageSpawnPosition;
         m_startMarkerObject->GetTransform().SetPosition(
-            Vector3(s.x, kStageMarkerHeight * 0.5f, s.z));
+            Vector3(s.x, s.y + kStageMarkerHeight * 0.5f, s.z));
     }
 }
 
@@ -5063,6 +5209,80 @@ void GameScene::DrawDestroyPrompt()
         ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
         IM_COL32(255, 160, 160, 255),
         label);
+}
+
+// -----------------------------
+//  行動誘導ピラー用: 次の目的地(角の中継地点 → 最後はゴール)が画面内に見えている間は
+//  何も描かず、見えていない間だけ画面端にその方向の矢印を出す(常時表示にすると
+//  資料の「配置から行動を想像させる」意図から外れるため最小限にする)。
+//  ビュー空間(アフィン変換のみ)のXY符号を使うため、カメラの背後でも
+//  射影のw反転に振り回されず安定して矢印の向きを求められる。
+// -----------------------------
+void GameScene::DrawGoalArrow() const
+{
+    if (!DoesCurrentStageUseGoal()) {
+        return;
+    }
+
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+    if (vpW <= 1.0f || vpH <= 1.0f) {
+        return;
+    }
+
+    const Vector3 target = GetGuideTargetPosition();
+    const Vector3 goalTop(target.x, target.y + kStageMarkerHeight * 0.5f, target.z);
+    const Vector3 viewPos = Vector3::Transform(goalTop, view);
+
+    const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+        DirectX::XMVectorSet(goalTop.x, goalTop.y, goalTop.z, 1.0f),
+        0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity());
+    Vector3 screenPos{};
+    DirectX::XMStoreFloat3(&screenPos, projected);
+
+    constexpr float kOnScreenMargin = 40.0f;
+    if (viewPos.z > 0.0f
+        && screenPos.x >= kOnScreenMargin && screenPos.x <= vpW - kOnScreenMargin
+        && screenPos.y >= kOnScreenMargin && screenPos.y <= vpH - kOnScreenMargin) {
+        // ゴール目印自体が画面内に見えている。矢印は不要。
+        return;
+    }
+
+    // カメラ背後にある場合は左右反転して手前へ折り返す(off-screenインジケータの定石)。
+    const float sign = (viewPos.z < 0.0f) ? -1.0f : 1.0f;
+    float dx = viewPos.x * sign;
+    float dy = -viewPos.y * sign;   // 画面はYが下向きなので反転
+    float len = std::sqrt(dx * dx + dy * dy);
+    if (len <= 0.0001f) {
+        dx = 0.0f;
+        dy = -1.0f;
+        len = 1.0f;
+    }
+    dx /= len;
+    dy /= len;
+
+    const ImVec2 center(vpX + vpW * 0.5f, vpY + vpH * 0.5f);
+    constexpr float kEdgeMargin = 56.0f;
+    const float halfW = std::max(1.0f, vpW * 0.5f - kEdgeMargin);
+    const float halfH = std::max(1.0f, vpH * 0.5f - kEdgeMargin);
+    constexpr float kHuge = 1.0e6f;
+    const float scale = std::min(
+        (std::abs(dx) > 0.0001f) ? halfW / std::abs(dx) : kHuge,
+        (std::abs(dy) > 0.0001f) ? halfH / std::abs(dy) : kHuge);
+    const ImVec2 arrowPos(center.x + dx * scale, center.y + dy * scale);
+
+    constexpr float kArrowHalfLen = 15.0f;
+    constexpr float kArrowHalfWide = 9.0f;
+    const ImVec2 tip(arrowPos.x + dx * kArrowHalfLen, arrowPos.y + dy * kArrowHalfLen);
+    const ImVec2 baseCenter(arrowPos.x - dx * kArrowHalfLen, arrowPos.y - dy * kArrowHalfLen);
+    const ImVec2 perp(-dy * kArrowHalfWide, dx * kArrowHalfWide);
+    const ImVec2 baseL(baseCenter.x + perp.x, baseCenter.y + perp.y);
+    const ImVec2 baseR(baseCenter.x - perp.x, baseCenter.y - perp.y);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddTriangleFilled(tip, baseL, baseR, IM_COL32(242, 204, 38, 235));
+    drawList->AddTriangle(tip, baseL, baseR, IM_COL32(40, 30, 0, 200), 1.5f);
 }
 
 #pragma endregion

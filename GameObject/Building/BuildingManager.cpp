@@ -170,6 +170,30 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
         }
     }
 
+    // 床(Floor)の上に立っているか。立っている間は、その床の高さ以下で終わる壁セル
+    // (床の縁の真下にある壁)を押し返さない。壁セルの判定には上下に余白があるため、
+    // 床と壁の上面がそろった継ぎ目が「見えない段差」になりジャンプが必要になっていた。
+    // 空中(ジャンプで壁を越えようとしている時)は対象外なので、壁の越えやすさは変わらない。
+    constexpr float kStandingSurfaceTolerance = 1.0f;
+    bool standingOnFloor = std::abs(nearbyStairsSupportTopY - playerBottomY) <= kStandingSurfaceTolerance;
+    for (const BuildingPieceRecord& floorRecord : m_pieces) {
+        if (standingOnFloor) {
+            break;
+        }
+        if (floorRecord.placement.type != BuildingType::Floor || floorRecord.placement.isMarker
+            || !floorRecord.gameObject || floorRecord.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        for (const CollisionRect& rect : MakeActiveCollisionRects(floorRecord.placement)) {
+            if (std::abs(rect.center.y + rect.halfY - playerBottomY) <= kStandingSurfaceTolerance
+                && position.x >= rect.center.x - rect.halfX - radius && position.x <= rect.center.x + rect.halfX + radius
+                && position.z >= rect.center.z - rect.halfZ - radius && position.z <= rect.center.z + rect.halfZ + radius) {
+                standingOnFloor = true;
+                break;
+            }
+        }
+    }
+
     for (const BuildingPieceRecord& record : m_pieces) {
         if (record.placement.type != BuildingType::Wall || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
@@ -206,6 +230,10 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
             }
 
             if (playerTopY < cellBottomY || playerBottomY > cellTopY) {
+                continue;
+            }
+
+            if (standingOnFloor && rect.center.y + rect.halfY <= playerBottomY + kStandingSurfaceTolerance) {
                 continue;
             }
 

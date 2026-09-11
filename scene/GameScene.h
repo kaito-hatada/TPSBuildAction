@@ -242,7 +242,9 @@ private:
     //  (isEditableなピースは保存/読込対象外)ではなくここで直接組み立てる。
     // -----------------------------
     void CreateDesignedEditableWalls();
-    void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns);
+    void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns, int gridY = 0);
+    // ゾーンD(段階的理解)の編集壁。編集可能ピースは StageLayout.txt に保存されないためコードで置く。
+    void CreateTutorialEditableWalls();
     // 指定 placement(isEditable=true 想定、wallCells/floorCells 込み)の編集ピースを1つ生成する。
     void SpawnEditablePiece(const BuildingPiecePlacement& placement);
 
@@ -307,7 +309,6 @@ private:
     // -----------------------------
     Vector3 CalculateCameraForward() const;
     Vector3 CalculatePlayerFacingForward() const;
-    Vector3 CalculateViewRightForWall(const BuildingPiecePlacement& placement) const;
 
     // -----------------------------
     //  画面中央カーソル(=カメラの向き)を基準に配置候補グリッドを決める。
@@ -375,6 +376,10 @@ private:
     bool HasPlayerFallen() const;
     bool IsFreeBuildStage() const;
     bool DoesCurrentStageUseGoal() const;
+    // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら溝の手前へ戻す。
+    void UpdateTutorialGuide();
+    // 矢印が今指している目的地(未通過の中継地点、無ければゴール)。
+    Vector3 GetGuideTargetPosition() const;
     bool DoesCurrentStageUseTimeLimit() const;
     const char* GetCurrentStageDebugName() const;
 
@@ -586,6 +591,12 @@ private:
     //  Debug/Releaseの両方で呼び出す。
     // -----------------------------
     void DrawDestroyPrompt();
+
+    // -----------------------------
+    //  行動誘導ピラー用: ゴールが画面内に見えていない間だけ、画面端に
+    //  ゴール方向を示す矢印を描画する(ゴール目印自体が見えている間は出さない)。
+    // -----------------------------
+    void DrawGoalArrow() const;
     void DrawStageEditerRuntimeUI();
     void StopStageEditerRuntime();
     void DrawPauseAndSettingsUI();
@@ -655,16 +666,22 @@ private:
     GameObject* m_startMarkerObject = nullptr;
     GameObject* m_goalMarkerObject = nullptr;
 
-    // ゴール判定に使う位置と半径。Yは無視してXZ距離だけで判定する。
-    // Grid(6,11)のセル中心((6+0.5)*90, (11+0.5)*90)。GridSize=90前提。
-    Vector3 m_goalPosition = Vector3(585.0f, 0.0f, 1035.0f);
+    // ゴール判定に使う位置と半径。XZ距離で判定し、高さは1マス以内だけを許す。
+    // 値は OnInit でステージ(本番 / 自動テスト用の旧レイアウト)に合わせて決める。
+    Vector3 m_goalPosition = Vector3(0.0f, 0.0f, 0.0f);
     float m_goalReachRadius = 42.0f;
 
     // StageEditer の Play で使うスポーン/ゴール上書き。SetEditorPlayOverrides で設定し、
     // Goal 無しに戻した時のために既定値を保持しておく。
     bool m_hasEditorSpawnOverride = false;
     Vector3 m_editorSpawnOverride = Vector3(0.0f, 0.0f, 0.0f);
-    const Vector3 m_defaultGoalPosition = Vector3(585.0f, 0.0f, 1035.0f);
+    // マーカーが無い時に使う、ステージ既定のスポーン/ゴール。
+    Vector3 m_stageSpawnPosition = Vector3(0.0f, 0.0f, 0.0f);
+    Vector3 m_stageGoalPosition = Vector3(0.0f, 0.0f, 0.0f);
+    // 自動テストが旧レイアウト(TestStageLayout.txt)で動いているか。
+    bool m_useLegacyTestStage = false;
+    // 行動誘導の矢印が指している中継地点の番号(全て通過するとゴールを指す)。
+    std::size_t m_guideWaypointIndex = 0;
     const float m_defaultGoalReachRadius = 42.0f;
 
     // このY座標以下まで落下したらGameOverにする。
