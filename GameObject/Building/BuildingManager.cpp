@@ -270,6 +270,7 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || record.placement.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
@@ -331,6 +332,7 @@ bool BuildingManager::TryGetFloorSupportTopY(
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || record.placement.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
@@ -413,6 +415,7 @@ bool BuildingManager::TryGetFloorTopBelow(
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || record.placement.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
@@ -488,6 +491,7 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || record.placement.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
@@ -564,7 +568,33 @@ bool BuildingManager::TryGetNearestCeilingBottomY(
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
+            || record.placement.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        if (record.placement.type == BuildingType::Stairs) {
+            // 階段は 45 度の斜面。以前は MakeActiveCollisionRects(= セル中心高さの 90x90 の水平な板)で
+            // 天井を判定していたため、下り階段の終端の谷など「踏み面が足元より下」の場所でも頭上
+            // (セル中心の高さ)に架空の天井があると誤認し、カメラの注視点を足元近くまで下げていた
+            // (カメラが背中に密着し腰より下しか写らない)。問い合わせ位置の真上にある踏み面スラブの裏側だけを天井候補にする。
+            const float halfSize = std::max(1.0f, record.placement.gridSize) * 0.5f;
+            const Vector3 toPoint = position - record.placement.position;
+            const float lateral = toPoint.Dot(GetWallRight(record.placement.yawQuarterTurns));
+            const float along = toPoint.Dot(GetWallForward(record.placement.yawQuarterTurns));
+            // 横方向は床と同じく半径ぶん広げる。斜面方向は広げない(広げると端の高さの棚ができる)。
+            if (std::abs(lateral) > halfSize + radius || std::abs(along) > halfSize) {
+                continue;
+            }
+            const float treadY = record.placement.position.y + along;   // TryGetStairsTopY と同じ理想対角線
+            const float bottomY = treadY - std::max(1.0f, record.placement.size.y);
+            if (bottomY <= minBottomY) {
+                continue;
+            }
+            if (!found || bottomY < nearestBottomY) {
+                nearestBottomY = bottomY;
+                found = true;
+            }
             continue;
         }
 
@@ -812,21 +842,52 @@ bool BuildingManager::FindNearestPieceHitDistance(
     float maxDistance,
     float& outDistance,
     float inflate,
-    bool forCamera) const
+    bool forCamera,
+    CameraProbeDebugInfo* outDebug) const
 {
     bool found = false;
     float nearestDistance = maxDistance;
+    if (outDebug) {
+        *outDebug = CameraProbeDebugInfo{};
+    }
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
             continue;
         }
 
-        // カメラ用の遮蔽は「壁だけ」。床・階段は歩く面なのでカメラを遮らない
-        //  (遮蔽物にすると登坂中カメラがキャラの背中へ張り付く / 段の間で跳ねる)。
-        //  床/階段の裏・下への潜り込みは GameScene 側の
-        //  「足元より下へ回り込ませない距離制限」+「最小カメラ距離」で防ぐ。
-        if (forCamera && record.placement.type != BuildingType::Wall) {
+        // PlayerSpawn / Goal マーカーは参照点であって障害物ではない。
+        //  小さな床ピースで表現されているため、除外しないとスポーン地点に立った
+        //  瞬間カメラがマーカーに当たって手前へ寄ってしまう。
+        if (forCamera && record.placement.isMarker) {
+            continue;
+        }
+
+        // カメラ用の遮蔽は 壁 / 床 / 階段 すべてを対象にする。
+        //  以前は「壁だけ」にしていたが、ピッチが見下ろし 8.6 度までしか無く
+        //  下り坂でカメラを斜面の上へ逃がせなかったため、階段を遮蔽に入れると
+        //  背中へ張り付いてしまうという副作用への対症療法だった。
+        //  ピッチを ±80 度へ広げた今は、階段を含めるのが正しい挙動になる。
+        if (forCamera && record.placement.type == BuildingType::Stairs) {
+            // 階段は 45 度に傾いた薄いスラブ。AABB では表現できないので専用の判定を使う。
+            float stairsHit = nearestDistance;
+            bool insideOrigin = false;
+            if (outDebug) {
+                ++outDebug->stairsConsidered;
+            }
+            if (TryGetStairsSlabHitDistance(
+                    record.placement, origin, direction, nearestDistance, inflate,
+                    stairsHit, insideOrigin)) {
+                nearestDistance = stairsHit;
+                found = true;
+                if (outDebug) {
+                    ++outDebug->stairsHit;
+                    // [一時診断] 始点がスラブ内側だったフレーム数。修正1が効いていれば 0 になる。
+                    if (insideOrigin) {
+                        ++outDebug->stairsInsideOriginSkipped;
+                    }
+                }
+            }
             continue;
         }
 
@@ -850,6 +911,9 @@ bool BuildingManager::FindNearestPieceHitDistance(
             if (TryGetRayHitDistance(rect, origin, direction, nearestDistance, hitDistance)) {
                 nearestDistance = hitDistance;
                 found = true;
+                if (outDebug) {
+                    ++outDebug->rectHit;
+                }
             }
         }
     }
@@ -1298,6 +1362,85 @@ Vector3 BuildingManager::GetWallForward(int yawQuarterTurns)
 //  (BuildingPieceComponent側の描画ピッチと対応させているため、向きを変える場合は
 //  両方を合わせて直すこと)。
 // -----------------------------
+bool BuildingManager::TryGetStairsSlabHitDistance(
+    const BuildingPiecePlacement& placement, const Vector3& origin, const Vector3& direction,
+    float maxDistance, float inflate, float& outDistance, bool& outInsideOrigin)
+{
+    outInsideOrigin = false;
+
+    const float halfSize = std::max(1.0f, placement.gridSize) * 0.5f;
+    const Vector3 right = GetWallRight(placement.yawQuarterTurns);
+    const Vector3 forward = GetWallForward(placement.yawQuarterTurns);
+
+    // ピース中心を原点にしたローカル座標 (L=横, A=奥, Y=縦) へ移す。
+    const Vector3 toOrigin = origin - placement.position;
+    const float oL = toOrigin.Dot(right);
+    const float oA = toOrigin.Dot(forward);
+    const float oY = toOrigin.y;
+    const float dL = direction.Dot(right);
+    const float dA = direction.Dot(forward);
+    const float dY = direction.y;
+
+    const float r = std::max(0.0f, inflate);
+    constexpr float kSqrt2 = 1.41421356237f;
+    // 踏み面は TryGetStairsTopY と同じ理想対角線 = ローカルで平面 Y = A。
+    // その面からの垂直距離 |Y - A| / √2 が スラブ厚み/2 以内をスラブ実体とみなす。
+    const float slabHalfThickness = std::max(2.0f, placement.size.y * 0.5f) + r;
+    const float slabBand = slabHalfThickness * kSqrt2;
+
+    float tMin = 0.0f;
+    float tMax = maxDistance;
+    bool separated = false;
+
+    // 半空間 n·x <= c で線分区間 [tMin, tMax] を刻む。
+    const auto clip = [&](float nL, float nA, float nY, float c) {
+        if (separated) {
+            return;
+        }
+        const float denom = nL * dL + nA * dA + nY * dY;
+        const float num = c - (nL * oL + nA * oA + nY * oY);
+        if (std::abs(denom) < 1.0e-6f) {
+            if (num < 0.0f) {
+                separated = true;   // 面と平行かつ外側 = 交差しない
+            }
+            return;
+        }
+        const float t = num / denom;
+        if (denom > 0.0f) {
+            tMax = std::min(tMax, t);   // 進むほど外へ出る
+        }
+        else {
+            tMin = std::max(tMin, t);   // 進むほど内へ入る
+        }
+        if (tMin > tMax) {
+            separated = true;
+        }
+    };
+
+    clip(1.0f, 0.0f, 0.0f, halfSize + r);    //  L <= h
+    clip(-1.0f, 0.0f, 0.0f, halfSize + r);   // -L <= h
+    clip(0.0f, 1.0f, 0.0f, halfSize + r);    //  A <= h
+    clip(0.0f, -1.0f, 0.0f, halfSize + r);   // -A <= h
+    clip(0.0f, -1.0f, 1.0f, slabBand);       //  (Y - A) <=  band   踏み面より上の面
+    clip(0.0f, 1.0f, -1.0f, slabBand);       // -(Y - A) <=  band   踏み面より下の面
+
+    if (separated || tMax < 0.0f) {
+        return false;
+    }
+    if (tMin <= 0.0f) {
+        // [修正3] 始点が既にスラブ内部(= Pivot が踏み面に埋まっている)。
+        //  以前はこのピースを遮蔽物から丸ごと外していたため、カメラがランプを
+        //  すり抜けて裏側(オリーブ色の面)へ回り込んでいた。除外せず距離 0 を返し、
+        //  カメラを手前へ寄せる。0 まで潰れないことは GameScene 側の
+        //  最小アーム距離(kMinCameraDistance)が保証する。
+        outInsideOrigin = true;
+        outDistance = 0.0f;
+        return true;
+    }
+    outDistance = tMin;
+    return true;
+}
+
 bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY)
 {
     const float gridSize = std::max(1.0f, placement.gridSize);
@@ -1307,10 +1450,17 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
     const float lateral = toPoint.Dot(GetWallRight(placement.yawQuarterTurns));
     const float along = toPoint.Dot(GetWallForward(placement.yawQuarterTurns));
 
+    // 横方向は Player の半径ぶん広げてよい(斜面の縁に立った時に足場が消えないため)。
     if (lateral < -halfSize - radius || lateral > halfSize + radius) {
         return false;
     }
-    if (along < -halfSize - radius || along > halfSize + radius) {
+    // 斜面方向は「上端側だけ」広げる。
+    //  上端側: 頂上を少し越えた所を頂上高さの平らな踏み面として支える(降り際に落ちない)。
+    //  下端側: 以前はここも radius ぶん広げていたため、上側の階段が自分の始点より
+    //   18 手前まで「自分の最下段の高さ」を主張し、下側の階段の本当の斜面の上に
+    //   長さ 18・高さ差 15 の平らな棚を作っていた(継ぎ目の段差の正体)。
+    //   下端側の手前は必ず隣のピースか地面が支えるので、拡張は不要かつ有害。
+    if (along < -halfSize || along > halfSize + radius) {
         return false;
     }
 
@@ -1332,8 +1482,86 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
 
     const float clampedAlong = std::clamp(along, -halfSize, halfSize);
     const float baseY = placement.position.y - halfSize;
-    outTopY = baseY + (clampedAlong + halfSize) + treadRise + kStairsFootSinkMargin;
+    // 幾何的な踏み面(ピースの理想対角線)。上端で baseY + gridSize、下端で baseY。
+    const float geometricTopY = baseY + (clampedAlong + halfSize);
+
+    // 沈み込み防止の底上げ(treadRise + margin)は斜面の中ほどだけに効かせ、
+    // 上端 / 下端付近では 0 へ収束させる。こうすると階段の端が隣接する平面 /
+    // 階段(いずれも底上げ無し)と同じ高さになり、
+    //   ・頂上で立ち止まった時の「足が浮く」
+    //   ・頂上を過ぎた瞬間に支持面が段差ぶん落ちる「ワープ」
+    // が消える。中ほどでは従来どおり底上げされるので歩行中の沈み込みは吸収する。
+    constexpr float kEdgeLiftFadeSpan = 26.0f;
+    const float distFromBottomEdge = along + halfSize;   // 下端で 0
+    const float distFromTopEdge = halfSize - along;      // 上端で 0(越えると負)
+    const float edgeDistance = std::min(distFromBottomEdge, distFromTopEdge);
+    const float edgeLiftFactor = std::clamp(edgeDistance / kEdgeLiftFadeSpan, 0.0f, 1.0f);
+    const float supportLift = (treadRise + kStairsFootSinkMargin) * edgeLiftFactor;
+
+    outTopY = geometricTopY + supportLift;
     return true;
+}
+
+// -----------------------------
+//  指定 XZ 位置の直下にある「歩ける面」(Plain Floor / Stairs 斜面)の上面Yを返す。
+//  カメラの後頭部プローブ用: Player 背後すぐに斜面 / 床が迫っているかの判定に使う。
+//  歩行判定(TryGetFloorSupportTopY)のような段差ゲートは掛けず、純粋に面の高さだけを返す。
+// -----------------------------
+bool BuildingManager::TryGetWalkSurfaceYAt(const Vector3& position, float radius, float& outTopY) const
+{
+    bool found = false;
+    float bestTopY = 0.0f;
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        const BuildingType type = record.placement.type;
+        if ((type != BuildingType::Floor && type != BuildingType::Stairs)
+            || record.placement.isMarker) {
+            continue;
+        }
+
+        float topY = 0.0f;
+
+        if (type == BuildingType::Stairs) {
+            if (!TryGetStairsTopY(record.placement, position, radius, topY)) {
+                continue;
+            }
+        }
+        else {
+            bool cellFound = false;
+            float cellTopY = 0.0f;
+            for (const CollisionRect& rect : MakeActiveCollisionRects(record.placement)) {
+                if (position.x < rect.center.x - rect.halfX - radius
+                    || position.x > rect.center.x + rect.halfX + radius
+                    || position.z < rect.center.z - rect.halfZ - radius
+                    || position.z > rect.center.z + rect.halfZ + radius) {
+                    continue;
+                }
+                const float rectTopY = rect.center.y + rect.halfY;
+                if (!cellFound || rectTopY > cellTopY) {
+                    cellTopY = rectTopY;
+                    cellFound = true;
+                }
+            }
+            if (!cellFound) {
+                continue;
+            }
+            topY = cellTopY;
+        }
+
+        if (!found || topY > bestTopY) {
+            bestTopY = topY;
+            found = true;
+        }
+    }
+
+    if (found) {
+        outTopY = bestTopY;
+    }
+    return found;
 }
 
 #pragma endregion

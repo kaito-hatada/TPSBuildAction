@@ -450,6 +450,7 @@ private:
     bool m_edgeSnapEnabled = true;     // F9: Object 同士の端吸着
     float m_edgeSnapDist = 24.0f;      // F9: この距離以内で面を揃える
     bool m_showCameraGizmo = true;     // F10: GameView カメラの錐台を SceneView に表示
+    bool m_showViewHelp = false;       // ツールバー「?」: SceneView に操作早見表とカメラ情報を重ねる
 
     BuildingPiecePlacement m_clipboard;
     bool m_hasClipboard = false;
@@ -507,6 +508,16 @@ private:
 
     // 自走検証フック
     int m_frameCounter = 0;
+    // カメラ距離グワングワン検出
+    bool m_camDistWatching = false;
+    int m_camDistWatchReversals = 0;
+    int m_camDistWatchSamples = 0;
+    float m_camDistWatchLast = 0.0f;
+    int m_camDistWatchLastDir = 0;
+
+    // [一時診断] カメラ遮蔽掃査の毎フレーム記録。原因確定後に撤去する。
+    bool m_camProbeLogging = false;
+    std::vector<std::string> m_camProbeLogLines;
     bool m_screenshotRequested = false;
     bool m_autoMoveDone = false;
     bool m_autoRotateDone = false;

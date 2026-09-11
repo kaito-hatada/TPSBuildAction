@@ -1,5 +1,9 @@
 # ===== 床建築・床編集・根本判定 回帰確認スクリプト (GridSize=90) =====
 # TPS_ENABLE_DEBUG_SCRIPT=1 かつ DebugBootScene.txt=GameScene の時だけ実行される。
+# 建築の照準はカメラ位置から撃つため、プレビュー候補の期待値はカメラの距離・注視点の高さに依存する。
+# 依頼者のカメラ調整(GameSceneDebugSettings.txt)に左右されないよう、このスクリプトを作った時の値へ固定する。
+CAMERA_DISTANCE 92
+CAMERA_TARGET_HEIGHT 36.879
 START_PLAYING
 WAIT 300
 

@@ -76,6 +76,9 @@ public:
         float lastGroundedY,
         bool ignoreUnassistedStepGate,
         float& outTopY) const;
+    // 指定 XZ 直下の「歩ける面」(Plain Floor / Stairs 斜面)の上面Yを返す。
+    // 段差ゲートを掛けず面の高さだけを返す。カメラの後頭部プローブ(1人称切替判定)用。
+    bool TryGetWalkSurfaceYAt(const Vector3& position, float radius, float& outTopY) const;
     // StageEditer 床吸着(F8)用: XZ footprint 直下で maxTopY 以下にある Floor/Stairs 上面のうち
     // 最も高いもの(= 一番近い下の面)を返す。ignore は自己ピース除外。上階を拾わない。
     bool TryGetFloorTopBelow(
@@ -123,17 +126,28 @@ public:
         float maxDistance,
         float maxLateralDistance) const;
 
+    // ===== [一時診断] カメラ遮蔽掃査の内訳。原因確定後に撤去する。 =====
+    //  「階段が遮蔽物として無視されたフレームが実在するか」を数えるためだけの構造体。
+    struct CameraProbeDebugInfo {
+        int stairsConsidered = 0;          // 掃査対象になった階段ピース数
+        int stairsInsideOriginSkipped = 0; // 始点がスラブ帯の内側で「無視」された数 ← 本命の容疑
+        int stairsHit = 0;                 // 実際に当たった階段数
+        int rectHit = 0;                   // 壁/床(AABB)で当たった数
+    };
+
     // origin から direction 方向へ maxDistance までの間で最も近いピースとの交差距離。
     //  inflate  : 各ピースの当たり矩形をこの分だけ膨らませる(球スイープ近似)。
-    //  forCamera: 階段を「1グリッド立方」で扱い、origin が既に内側にある矩形は
+    //  forCamera: 階段を 45 度の薄いスラブとして扱い、origin が既に内側にある矩形は
     //             無視する(登坂中に踏んでいるランプでカメラが 0 距離へ潰れるのを防ぐ)。
+    //  outDebug : [一時診断] 非 null なら内訳を書き込む。
     bool FindNearestPieceHitDistance(
         const Vector3& origin,
         const Vector3& direction,
         float maxDistance,
         float& outDistance,
         float inflate = 0.0f,
-        bool forCamera = false) const;
+        bool forCamera = false,
+        CameraProbeDebugInfo* outDebug = nullptr) const;
 
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;
@@ -237,6 +251,20 @@ private:
     // rooted フラグ + 各ピースの当たり矩形をキャッシュする(O(N^2) フラッドフィルの再計算を避ける)。
     void EnsureRootCache() const;
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);
+
+    // -----------------------------
+    //  階段ピースの「45度に傾いた薄い踏み面スラブ」へ線分を当て、最初に入る距離を返す。
+    //  カメラ遮蔽用。階段を軸平行 AABB にすると 90x64x64 の巨大な箱になり登坂中に
+    //  カメラが背中へ張り付く。逆に完全な平面にすると水平レイが踏み面の下をすり抜けて
+    //  下り坂でカメラが斜面へ埋まる。実体に合わせた「傾いた薄いスラブ」が唯一正しい。
+    //  ピースローカルで |横| <= h / |奥| <= h / |縦 - 奥| <= 厚み/√2 の凸多面体なので、
+    //  6 枚の半空間で線分区間 [tMin,tMax] を刻めば厳密かつ端で連続に解ける。
+    //  戻り値 false = 交差なし。outInsideOrigin = true のとき origin がスラブ内部
+    //  (= カメラ Pivot が踏み面に埋まっている。呼び出し側で無視させる)。
+    // -----------------------------
+    static bool TryGetStairsSlabHitDistance(
+        const BuildingPiecePlacement& placement, const Vector3& origin, const Vector3& direction,
+        float maxDistance, float inflate, float& outDistance, bool& outInsideOrigin);
 
 #pragma endregion
 

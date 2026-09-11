@@ -14,6 +14,15 @@
 
 #pragma endregion
 
+namespace
+{
+// 下り階段の継ぎ目・小さな段差で支持面が下がった時、この高さ以内なら
+// 自由落下させず支持面へ吸着させる(これより大きい落差は通常の落下)。
+constexpr float kStepDownStickHeight = 24.0f;
+// 支持面へ吸着させる時の最大降下速度[u/s]。段差ぶんを数十msで詰める。
+constexpr float kStepDownStickSpeed = 420.0f;
+}
+
 // -----------------------------
 //  外部から値を設定する関数をまとめる。
 // -----------------------------
@@ -98,6 +107,8 @@ void PlayerGroundCollisionComponent::ResetVerticalVelocity()
 // -----------------------------
 void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 {
+    // m_isGrounded は前フレームの結果を保持したまま。ここで参照してから false へ戻す。
+    const bool wasGroundedLastFrame = m_isGrounded;
     m_isGrounded = false;
 
     GameObject* owner = GetGameObject();
@@ -149,6 +160,19 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
     if (playerFootY <= supportTopY) {
         // 足元が支持面以下に入った時だけ、Playerを上へ押し戻す。
         playerPosition.y = supportTopY + m_footOffset;
+        playerTransform.SetPosition(playerPosition);
+        m_verticalVelocity = 0.0f;
+        m_isGrounded = true;
+        m_lastGroundedY = supportTopY;
+    }
+    else if (wasGroundedLastFrame && m_verticalVelocity <= 0.0f
+        && (playerFootY - supportTopY) <= kStepDownStickHeight) {
+        // 直前まで接地しており、支持面がわずかに下がっただけ(下り階段の継ぎ目・
+        // 階段⇔床の切り替え・小さな段差)。自由落下でピョコッと跳ねさせず、
+        // 支持面へ一定速度で滑らかに吸着させる。カメラが段差を感じなくなる。
+        const float maxDropThisFrame = kStepDownStickSpeed * deltaSeconds;
+        const float newFootY = std::max(supportTopY, playerFootY - maxDropThisFrame);
+        playerPosition.y = newFootY + m_footOffset;
         playerTransform.SetPosition(playerPosition);
         m_verticalVelocity = 0.0f;
         m_isGrounded = true;

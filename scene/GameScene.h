@@ -357,8 +357,8 @@ private:
     void ApplyPlayerDebugParameters();
 
     // -----------------------------
-    //  Normal/Build ModeのCamera距離切り替えと、壁を貫通させないための
-    //  Camera Collisionを毎フレーム計算し、TPSCameraへ反映する。
+    //  Camera の最大距離 / 横オフセットを反映し、遮蔽プローブを1本だけ撃って
+    //  「アームが通れる割合」を TPSCamera へ渡す(docs/カメラ_仕様書.md §3)。
     // -----------------------------
     void UpdateCameraDistanceAndCollision();
     void ResetPlayerPosition();
@@ -711,12 +711,26 @@ private:
     float m_buildDistance = 300.0f;
     float m_buildMaxDistance = 600.0f;
     float m_editDistance = 150.0f;
-    float m_tpsCameraDistance = 220.0f;
-    float m_tpsCameraTargetHeight = 55.0f;
+    // カメラの既定値は「描画モデルの見た目の身長 約55」基準(PlayerPRS Scale 30 で実測。当たり判定は 40)。
+    //  最大距離 = 55 × 2.3(Fortnite 参照比)、注視点 = 頭頂の少し下。実際の値は GameSceneDebugSettings.txt が優先。
+    float m_tpsCameraDistance = 126.0f;
+    float m_tpsCameraTargetHeight = 52.0f;
     float m_tpsMouseSensitivity = 0.0035f;
     // TPSカメラ生成直後の yaw/pitch。RestartStage/Stop で初期の視点向きへ戻すのに使う。
     float m_initialTpsCameraYaw = 0.0f;
     float m_initialTpsCameraPitch = 0.25f;
+    // 今フレームの秒数(OnUpdate 先頭で更新)。
+    float m_cameraFrameSeconds = 1.0f / 60.0f;
+
+    // ===== [一時診断] カメラ遮蔽掃査の毎フレーム状態。原因確定後に撤去する。 =====
+    BuildingManager::CameraProbeDebugInfo m_cameraProbeDebug;
+    bool m_cameraProbeDebugHit = false;
+    float m_cameraProbeDebugClearFraction = 1.0f;
+    Vector3 m_cameraProbeDebugPivot = Vector3(0.0f, 0.0f, 0.0f);
+    float m_cameraProbeDebugSegmentLength = 0.0f;
+    float m_cameraProbeDebugPlayerY = 0.0f;
+    // 肩越しの横オフセット比率。L = 最大距離 × この値(docs/カメラ_仕様書.md §2.1)。
+    static constexpr float kCameraLateralOffsetRatio = 0.157f;
     float m_playerMoveSpeed = 180.0f;
     float m_playerSprintSpeed = 324.0f;
     float m_playerJumpPower = 420.0f;

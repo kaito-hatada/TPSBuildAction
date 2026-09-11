@@ -61,6 +61,11 @@ struct BuildingPiecePlacement
     // falseの場合、壁編集(Fキー)の対象から除外し、見た目も3x3分割ではなく
     // 継ぎ目のない1つの箱として描画する(ステージ用のただの壁で使う)。
     bool isEditable = true;
+
+    // trueの場合、PlayerSpawn / Goal マーカー(小さな床ピースで表現)。
+    // 参照点であって足場ではないため、Playerの支持面判定やカメラの後頭部プローブなど
+    // 「歩ける面」を探す処理からは常に除外する。
+    bool isMarker = false;
 };
 
 #pragma endregion

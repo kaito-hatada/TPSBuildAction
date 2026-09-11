@@ -808,6 +808,9 @@ void GameScene::RestoreEditablePiecesTo(const std::vector<BuildingPiecePlacement
 // -----------------------------
 void GameScene::OnUpdate(uint64_t deltatime)
 {
+    // カメラ距離制限の時間平滑用に、今フレームの秒数を控える(マイクロ秒→秒、上限0.1s)。
+    m_cameraFrameSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+
     // StageEditer(SceneView/GameView 同時表示エディタ)モードの分岐。
     //  - 常に m_editor->Update() を回す(Play中でも SceneView 編集・カメラ操作を止めない)。
     //  - Play していない間は GameObject 更新を凍結し、ゲーム進行(タイマー/ゴール判定/建築入力)へ
@@ -1250,7 +1253,8 @@ bool GameScene::TryCreateAttachedWallPlacement(BuildingPiecePlacement& placement
     context.playerPosition = m_playerObject->GetTransform().GetPosition();
     context.playerForward = CalculatePlayerFacingForward();
     context.cameraForward = CalculateCameraForward();
-    context.aimOrigin = CameraManager::GetActiveCameraPosition();
+    // 照準は肩越しオフセットを除いたカメラ位置から(画面中央=クロスヘアを通す)。
+    context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     context.aimDirection = CalculateCursorAimDirection();
     context.gridSize = std::max(1.0f, m_buildGridSpacing);
     context.buildMaxDistance = m_buildMaxDistance;
@@ -1279,7 +1283,8 @@ bool GameScene::TryCreateAttachedFloorPlacement(BuildingPiecePlacement& placemen
     context.playerPosition = m_playerObject->GetTransform().GetPosition();
     context.playerForward = CalculatePlayerFacingForward();
     context.cameraForward = CalculateCameraForward();
-    context.aimOrigin = CameraManager::GetActiveCameraPosition();
+    // 照準は肩越しオフセットを除いたカメラ位置から(画面中央=クロスヘアを通す)。
+    context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     context.aimDirection = CalculateCursorAimDirection();
     context.gridSize = std::max(1.0f, m_buildGridSpacing);
     context.buildMaxDistance = m_buildMaxDistance;
@@ -1762,6 +1767,9 @@ void GameScene::UpdateCameraDistanceAndCollision()
     }
 
     m_tpsCamera->SetDistance(m_tpsCameraDistance);
+    // 肩越しの横オフセット L = 最大距離 × 0.157(docs/カメラ_仕様書.md §2.1)。
+    // 距離を変えても画面上の寄り具合が変わらないよう、距離に比例させる。
+    m_tpsCamera->SetLateralOffset(m_tpsCameraDistance * kCameraLateralOffsetRatio);
 
     Vector3 targetOffset(0.0f, m_tpsCameraTargetHeight, 0.0f);
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
@@ -1774,42 +1782,56 @@ void GameScene::UpdateCameraDistanceAndCollision()
     }
     m_tpsCamera->SetTargetOffset(targetOffset);
 
+    // --- 遮蔽プローブはこの1本だけ(docs/カメラ_仕様書.md §3) ---
+    //  pivot(Player 真上) から「遮蔽が無い時にカメラが座る点」へ球スイープする。
+    //  現在のカメラ位置も現在のアーム長も入力に使わないため、出力が入力へ戻る
+    //  フィードバック経路が存在しない = 距離の往復(グワングワン)が構造的に起きない。
+    //  縮む側を即時・伸びる側だけ補間する非対称処理は TPSCamera 側が持つ。
     const Vector3 pivot = m_tpsCamera->GetPivotPosition();
-    const Vector3 pivotToCamera = m_tpsCamera->GetPivotToCameraDirection();
-
-    // --- 遮蔽: Pivot からカメラ方向へ球スイープ(矩形を膨らませたレイ)。 ---
-    //  対象は Wall / Floor のみ。Stairs(45 度ランプ)は「歩く床」扱いで遮蔽に含めない
-    //  (含めると連続階段の登坂中ずっとカメラがキャラの背中へ張り付く)。
-    constexpr float kCameraProbeRadius = 10.0f;
-    constexpr float kCollisionMargin = 16.0f;
-    constexpr float kMinCameraDistance = 42.0f;   // これ以上は絶対に寄せない(キャラめり込み防止)
-    float hitDistance = m_tpsCameraDistance;
-    bool isLimited = m_buildingManager.FindNearestPieceHitDistance(
-        pivot, pivotToCamera, m_tpsCameraDistance, hitDistance,
-        kCameraProbeRadius, /*forCamera=*/true);
-
-    // --- 縦: カメラを「足元(歩いている面)より下」へ回り込ませないよう距離を制限する。 ---
-    //  登坂中にカメラが下側から見上げる形になっても、斜面は常に足元より下なので
-    //  カメラが足元以上の高さにいれば視線がランプを抜けず、裏面を映さない。
-    //  下る階段の上・ピッチアップで地面へ回り込むケースも一緒に抑えられる。
-    //  ※ 位置Yを直接クランプするとカメラ向きが変わり建築プレビューの狙い層がずれるため、距離で行う。
-    constexpr float kCameraFloorAboveFeet = 6.0f;
-    const float cameraFloorY = std::max(playerPosition.y + kCameraFloorAboveFeet, kBuildingGroundY + 12.0f);
-    if (pivotToCamera.y < -0.0001f && pivot.y > cameraFloorY) {
-        const float floorHitDistance = (pivot.y - cameraFloorY) / -pivotToCamera.y;
-        if (!isLimited || floorHitDistance < hitDistance) {
-            hitDistance = floorHitDistance;
-        }
-        isLimited = true;
+    const Vector3 desiredCameraPos = m_tpsCamera->GetDesiredCameraPosition();
+    const Vector3 toDesired = desiredCameraPos - pivot;
+    const float segmentLength =
+        std::sqrt(toDesired.x * toDesired.x + toDesired.y * toDesired.y + toDesired.z * toDesired.z);
+    if (segmentLength < 1.0f) {
+        m_tpsCamera->SetArmClearFraction(1.0f);
+        return;
     }
+    const Vector3 direction = toDesired * (1.0f / segmentLength);
 
-    if (isLimited) {
-        const float limited = std::max(kMinCameraDistance, hitDistance - kCollisionMargin);
-        m_tpsCamera->SetCollisionLimitedDistance(limited);
+    // [修正4] 球スイープ半径。半径 r で掃査するとカメラ中心は必ず全ての面から
+    //  r 以上離れることが幾何的に保証されるため、「面に触れる前に先回りして避ける」が
+    //  制御を増やさずに手に入る(依頼者提案の狙いを1本のプローブで実現)。
+    //  ニアクリップ面(1.0)の対角半径は約 1.5 なので、貫通防止にはこれで十分。
+    //  ※ 一度 12 を試したが、Player 身長 40 に対して大きすぎて階段の帯が実質 28 厚に
+    //     なり、開けた場所でも不要に寄ってしまった。参考実装(UE)も身長比 6% 程度。
+    constexpr float kCameraProbeRadius = 6.0f;
+    constexpr float kCollisionMargin = 2.0f;     // 面からさらに離す余裕
+
+    // 最小アーム(下限クランプ)は設けない。カメラは掃査の当たり位置より奥へは絶対に置かない。
+    //  一度「最小 0.55」を入れたが、背後のせり上がる斜面に 0.2 で当たっているのに 0.55 まで
+    //  押し出し、斜面を突き抜けて階段の裏側にカメラを置いていた(依頼者ログ: 217 フレーム中
+    //  216 がこの下限で押し出し)。下限を入れた目的(注視点が足元へ沈んで貼り付く)は
+    //  TPSCamera::UpdatePivotFollow の下側クランプで解決済み。仕様書 §2 のとおり下限なし。
+
+    float clearFraction = 1.0f;
+    float hitDistance = segmentLength;
+    // [一時診断] 掃査の内訳を毎フレーム記録する(原因確定後に撤去)。
+    BuildingManager::CameraProbeDebugInfo probeDebug;
+    const bool hit = m_buildingManager.FindNearestPieceHitDistance(
+        pivot, direction, segmentLength, hitDistance,
+        kCameraProbeRadius, /*forCamera=*/true, &probeDebug);
+    if (hit) {
+        clearFraction = std::clamp((hitDistance - kCollisionMargin) / segmentLength, 0.0f, 1.0f);
     }
-    else {
-        m_tpsCamera->SetCollisionLimitedDistance(m_tpsCameraDistance);
-    }
+    m_tpsCamera->SetArmClearFraction(clearFraction);
+
+    // [一時診断] 直近フレームのカメラ掃査状態。StageEditorController が標本化する。
+    m_cameraProbeDebug = probeDebug;
+    m_cameraProbeDebugHit = hit;
+    m_cameraProbeDebugClearFraction = clearFraction;
+    m_cameraProbeDebugPivot = pivot;
+    m_cameraProbeDebugSegmentLength = segmentLength;
+    m_cameraProbeDebugPlayerY = playerPosition.y;
 }
 
 void GameScene::ResetPlayerPosition()
@@ -2272,7 +2294,7 @@ BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
 
 BuildingPieceRecord* GameScene::FindEditablePieceUnderCursor()
 {
-    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
+    const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     const Vector3 aimDirection = CalculateCursorAimDirection();
     const float editReach = m_tpsCameraDistance + m_editDistance + m_buildGridSpacing * 0.5f;
 
@@ -2289,7 +2311,7 @@ BuildingPieceRecord* GameScene::FindEditablePieceUnderCursor()
 // -----------------------------
 const BuildingPieceRecord* GameScene::FindDestructiblePieceUnderCursor() const
 {
-    const Vector3 cameraPosition = CameraManager::GetActiveCameraPosition();
+    const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     const Vector3 aimDirection = CalculateCursorAimDirection();
     const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.5f);
 
@@ -2901,6 +2923,8 @@ std::string GameScene::GetActiveStageHierarchyFileName() const
 //  対応コマンド:
 //    TELEPORT x y z            Playerを指定座標へ瞬間移動する
 //    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
+//    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
+//    CAMERA_TARGET_HEIGHT value TPSCameraの注視点の高さを実行中だけ上書きする(同上)
 //    CAMERA_YAW degrees         TPSCameraのYawを度数で直接設定する(マウス不要)
 //    CAMERA_PITCH degrees       TPSCameraのPitchを度数で直接設定する(カーソルの
 //                               縦向き=頭上グリッド候補への切り替えを検証する用)
@@ -3189,6 +3213,22 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "CAMERA_PITCH") {
         ExecuteDebugScriptCameraPitch(stream);
     }
+    else if (command == "CAMERA_DISTANCE" || command == "CAMERA_TARGET_HEIGHT") {
+        // 自走検証用: カメラの最大距離 / 注視点の高さを実行中だけ上書きする(設定ファイルへは保存しない)。
+        //  建築の照準はカメラ位置から撃つので、プレビュー候補の期待値を持つスクリプトは
+        //  依頼者のカメラ調整に左右されないよう、作成時の値へ固定するのに使う。
+        float value = 0.0f;
+        if (!(stream >> value)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else if (command == "CAMERA_DISTANCE") {
+            m_tpsCameraDistance = std::max(10.0f, value);
+        }
+        else {
+            m_tpsCameraTargetHeight = std::max(0.0f, value);
+        }
+    }
     else if (command == "START_PLAYING") {
         RestartStage();
     }
@@ -3309,7 +3349,20 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_ORBIT_TARGET_NEAR" || command == "ASSERT_ORBIT_DIST_MAX"
         || command == "ASSERT_PIECE_NAME"
         || command == "ASSERT_GROUP_COUNT" || command == "ASSERT_GROUP_CHILDREN"
+        || command == "ASSERT_CAMERA_ARM_FRACTION" || command == "ASSERT_CAMERA_SHOULDER_RIGHT"
+        || command == "ASSERT_CAMERA_NOT_UNDER_STAIRS" || command == "ASSERT_CAMERA_HEAD_ON_SCREEN"
+        // 以下は StageEditorController に実装がありながら、この allowlist から漏れていて
+        // 「書いてあるのに一度も実行されない」状態だった(2026-09-10 に発見して追加)。
+        || command == "ASSERT_CAMERA_ABOVE_FEET" || command == "ASSERT_CAMERA_DIST_MIN"
+        || command == "ASSERT_CAM_DIST_REVERSALS_MAX"
+        || command == "ASSERT_WALK_SURFACE_Y" || command == "ASSERT_WALK_SURFACE_CONTINUOUS"
+        || command == "ASSERT_CAN_EDIT" || command == "ASSERT_GUARD_EDIT"
+        || command == "ASSERT_PAUSE_MODAL" || command == "ASSERT_MIN_FPS"
+        || command == "ASSERT_EDITABLE_COUNT" || command == "ASSERT_NO_SLOT_OVERLAP"
+        || command == "ASSERT_PIECE_ROOTED" || command == "ASSERT_PLAYER_NEAR"
+        || command == "ASSERT_GOAL_NEAR"
         || command == "ASSERT_PIECE_DELTA") {
+        // 注: EDITOR_ で始まる EDITOR_CAM_PROBE_LOG_* は先頭の rfind 判定で通る。
         if (!m_editor) {
             m_debugScriptStatus = command + ": no editor";
             m_debugScriptActive = false;

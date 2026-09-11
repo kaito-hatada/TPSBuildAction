@@ -26,20 +26,24 @@ public:
     void SnapToTarget();
 
     // -----------------------------
-    //  目標(欲しい)距離を設定する。実際の距離(GetDistance)はここへ
-    //  SetDistanceLerpSpeedで指定した速度で滑らかに近づく
-    //  (Normal/Build Modeの距離切り替えを瞬間的にしないため)。
+    //  遮蔽が無い時のアーム長(= 最大距離)。docs/カメラ_仕様書.md の「最大距離」。
     // -----------------------------
     void SetDistance(float distance);
-    void SetDistanceLerpSpeed(float unitsPerSecond);
 
     // -----------------------------
-    //  壁等との衝突判定側(GameScene)が毎フレーム計算する、
-    //  「これ以上Playerから離れるとカメラが壁の向こうに出てしまう」距離。
-    //  実際の距離は 目標距離への補間結果 と この値 の小さい方になるため、
-    //  壁へ近づく時は瞬時に、壁から離れる時は滑らかに戻る。
+    //  肩越し視点の横オフセット L。カメラを yaw で回した右方向へずらすことで
+    //  Player が画面左に寄る。仕様書 §2.1 のとおり pivot ではなくカメラ側に付けるため、
+    //  掃査の始点は常に Player 真上のまま = 壁際でも始点が地形内部に入らない。
     // -----------------------------
-    void SetCollisionLimitedDistance(float maxDistance);
+    void SetLateralOffset(float lateral);
+
+    // -----------------------------
+    //  GameScene の遮蔽掃査(pivot → GetDesiredCameraPosition() を1本スイープ)の結果を、
+    //  線分上の「通れる割合」0..1 で渡す。1 = 何にも当たっていない。
+    //  縮む側は即時・伸びる側だけ時定数付き、という非対称処理をここで行う。
+    //  この非対称性が「グワングワン往復」を構造的に不可能にする(仕様書 §3)。
+    // -----------------------------
+    void SetArmClearFraction(float fraction01);
 
     void SetTargetOffset(const Vector3& offset);
     void SetMouseSensitivity(float sensitivity);
@@ -59,10 +63,11 @@ public:
     float GetPitch() const { return m_pitch; }
 
     // -----------------------------
-    //  実際に描画へ使っている距離(目標距離への補間 + 衝突制限の反映後)。
+    //  実際に描画へ使っているアーム長(= 最大距離 × 現在の伸び率)。
     // -----------------------------
-    float GetDistance() const { return m_distance; }
+    float GetDistance() const { return m_desiredDistance * m_armFraction; }
     float GetDesiredDistance() const { return m_desiredDistance; }
+    float GetArmFraction() const { return m_armFraction; }
     float GetMouseSensitivity() const { return m_mouseSensitivityX; }
     float GetMouseSensitivityX() const { return m_mouseSensitivityX; }
     float GetMouseSensitivityY() const { return m_mouseSensitivityY; }
@@ -73,36 +78,54 @@ public:
     //  Playerの位置に対するCamera注視点(Pivot)のワールド座標。
     //  カメラ衝突判定のRay起点として、Scene側から使う。
     // -----------------------------
-    Vector3 GetPivotPosition() const { return m_lookat; }
+    Vector3 GetPivotPosition() const { return ComputePivot(); }
 
     // -----------------------------
-    //  Pivotから現在のCamera位置へ向かう単位ベクトル
-    //  (=カメラ衝突RayでPivotから飛ばす方向)。
+    //  遮蔽が無い場合にカメラが座る位置(= 掃査線の終点)。
+    //  最大距離ぶん後ろへ下げ、さらに横オフセットぶん右へずらした点。
+    //  GameScene は GetPivotPosition() → ここ を1本だけスイープする。
     // -----------------------------
-    Vector3 GetPivotToCameraDirection() const;
+    Vector3 GetDesiredCameraPosition() const;
+
+    // カメラの前方 / 水平右方向(yaw・pitch から作る)。
+    Vector3 GetForward() const;
+    Vector3 GetRight() const;
+
+    // -----------------------------
+    //  建築の照準レイ始点。実カメラ位置(GetPosition)は肩越しオフセットぶん右へ
+    //  ずれており、そこから forward を撃つと画面中央(クロスヘア)を通らない。
+    //  照準は横オフセットを含まない「アームだけ縮めた」位置から撃つ。
+    // -----------------------------
+    Vector3 GetAimOrigin() const;
 
 private:
     void UpdateRotationByMouse();
-    void UpdateDistanceLerp(float deltaSeconds);
+    void UpdateArmFraction(float deltaSeconds);
     void UpdatePivotFollow(float deltaSeconds);
     void RefreshCameraTransform();
+
+    // 注視点(横オフセットを含まない、Player 真上の点)。掃査の始点。
+    Vector3 ComputePivot() const;
 
     const TransformComponent* m_targetTransform = nullptr;
     float m_yaw = 0.0f;
     float m_pitch = 0.25f;
 
-    // 実際に描画へ使う距離(毎フレームUpdateDistanceLerpで更新)。
-    float m_distance = 150.0f;
+    // 遮蔽が無い時のアーム長(最大距離)。GameScene が設定ファイル値で上書きする。
+    float m_desiredDistance = 92.0f;
 
-    // Normal/Build Modeなどが指定する目標距離。m_distanceはここへ
-    // m_distanceLerpSpeedの速度で近づく。
-    float m_desiredDistance = 150.0f;
-    float m_distanceLerpSpeed = 300.0f;        // 壁から離れる(距離が伸びる)側
-    float m_collisionPullInSpeed = 520.0f;     // 壁に寄る(距離が縮む)側
+    // 肩越し視点の横オフセット L(= 最大距離 × 0.157)。カメラを右へずらす。
+    float m_lateralOffset = 14.0f;
 
-    // Scene側(BuildingManager等)が毎フレーム更新する、壁に埋まらないための
-    // 上限距離。既定値は実質無制限。
-    float m_collisionLimitedDistance = 100000.0f;
+    // 掃査線 pivot→GetDesiredCameraPosition() 上の伸び率(0..1)。
+    //  1 = 遮蔽なしでフルの位置。GameScene が毎フレーム目標値を渡す。
+    float m_armFraction = 1.0f;
+    float m_armFractionTarget = 1.0f;
+
+    // 伸びる側だけの時定数[s]。縮む側は即時(補間しない)。
+    //  縮む側を補間すると「壁へ食い込む→更に短い距離が返る→縮む→抜ける→伸びる」の
+    //  フィードバックが成立して往復するため、即時適用は最適化ではなく必須条件。
+    float m_armExtendSmoothTime = 0.35f;
 
     float m_mouseSensitivityX = 0.004f;
     float m_mouseSensitivityY = 0.004f;
@@ -117,5 +140,11 @@ private:
     bool m_pivotFollowInitialized = false;
     float m_pivotFollowSmoothTimeUp = 0.12f;    // 上る側の時定数[s]
     float m_pivotFollowSmoothTimeDown = 0.14f;  // 下る側の時定数[s]
-    float m_pivotFollowMaxLag = 60.0f;          // これ以上離れたら追従を切り詰める(落下等)
+    // これ以上離れたら追従を切り詰める(落下等)。旧値 60 は身長 40 を超えており、
+    // 注視点が足元の 23 下まで沈むことを許していた(登坂時にスラブへ潜る主因)。
+    float m_pivotFollowMaxLag = 20.0f;          // 上側(下りで注視点が上に残る)の遅れの上限
+    float m_pivotFollowMaxLagBelow = 4.0f;      // 下側(登りで注視点が下に残る)の遅れの上限
+    // [修正1] 注視点が Player の足元から最低でもこれだけ上に居ることを保証する。
+    // 沈み込みによる「掃査始点が地形内部」を構造的に不可能にする。
+    float m_pivotMinHeightAboveFeet = 24.0f;
 };

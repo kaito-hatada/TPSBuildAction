@@ -37,8 +37,9 @@ namespace
 // 保証し、それを const char* として ImGui へ渡すためのヘルパ。
 inline const char* U8(const char8_t* s) { return reinterpret_cast<const char*>(s); }
 
-constexpr float kSceneViewReservedHeight = 136.0f;
-constexpr float kGameViewReservedHeight = 44.0f;
+// 画像の下に確保する高さ。フッター(操作早見表 / 状態表示)はツールバーと「?」へ移したので 0。
+constexpr float kSceneViewReservedHeight = 0.0f;
+constexpr float kGameViewReservedHeight = 0.0f;
 constexpr float kToolbarHeight = 84.0f;   // 2 段レイアウト(操作行 / ギズモ・スナップ行)
 constexpr float kDebugInfoHeight = 56.0f;
 constexpr float kSplitterThickness = 6.0f;
@@ -215,6 +216,48 @@ void StageEditorController::Update(uint64_t deltatime)
     m_suppressGameInput = !m_playing || !m_gameViewFocused || io.WantTextInput;
 
     ++m_frameCounter;
+
+    // カメラ距離の方向反転を数える(グワングワン検出。EDITOR_CAM_DIST_WATCH_BEGIN で開始)。
+    if (m_camDistWatching && m_playing && m_owner.m_tpsCamera) {
+        const float dist = m_owner.m_tpsCamera->GetDistance();
+        const float delta = dist - m_camDistWatchLast;
+        if (std::abs(delta) > 2.0f) {
+            const int dir = (delta > 0.0f) ? 1 : -1;
+            if (m_camDistWatchLastDir != 0 && dir != m_camDistWatchLastDir) {
+                ++m_camDistWatchReversals;
+            }
+            m_camDistWatchLastDir = dir;
+        }
+        m_camDistWatchLast = dist;
+        ++m_camDistWatchSamples;
+    }
+
+    // [一時診断] カメラ遮蔽掃査の毎フレーム記録(EDITOR_CAM_PROBE_LOG_BEGIN で開始)。
+    if (m_camProbeLogging && m_playing && m_owner.m_tpsCamera && m_owner.m_playerObject) {
+        const auto& d = m_owner.m_cameraProbeDebug;
+        const Vector3 playerPos = m_owner.m_playerObject->GetTransform().GetPosition();
+        const Vector3 camPos = m_owner.m_tpsCamera->GetPosition();
+        constexpr float kRadToDeg = 57.2957795f;
+        char line[640];
+        std::snprintf(line, sizeof(line),
+            "%5d  player=(%7.1f,%7.1f,%7.1f) pivotY=%8.2f lag=%7.2f  cam=(%7.1f,%7.1f,%7.1f) "
+            "yaw=%7.1f pitch=%6.1f  arm=%6.3f target=%6.3f  "
+            "hit=%d seg=%7.2f  stairs(considered=%d hit=%d inside=%d) rectHit=%d",
+            m_frameCounter,
+            playerPos.x, playerPos.y, playerPos.z,
+            m_owner.m_cameraProbeDebugPivot.y,
+            m_owner.m_cameraProbeDebugPivot.y - (playerPos.y + m_owner.m_tpsCameraTargetHeight),
+            camPos.x, camPos.y, camPos.z,
+            m_owner.m_tpsCamera->GetYaw() * kRadToDeg,
+            m_owner.m_tpsCamera->GetPitch() * kRadToDeg,
+            m_owner.m_tpsCamera->GetArmFraction(),
+            m_owner.m_cameraProbeDebugClearFraction,
+            m_owner.m_cameraProbeDebugHit ? 1 : 0,
+            m_owner.m_cameraProbeDebugSegmentLength,
+            d.stairsConsidered, d.stairsHit, d.stairsInsideOriginSkipped, d.rectHit);
+        m_camProbeLogLines.emplace_back(line);
+    }
+
     RunAutoHooks();
 }
 
@@ -2862,7 +2905,52 @@ void StageEditorController::DrawToolbar()
     ImGui::Checkbox("Cam Frustum", &m_showCameraGizmo);
     ImGui::SetItemTooltip("%s", U8(u8"GameView カメラが映す範囲を SceneView に線で表示します"));
     ImGui::SameLine();
-    ImGui::TextDisabled(m_playing ? (m_editorPaused ? "PAUSED" : "PLAYING") : "EDIT (frozen)");
+    // 各 View の下に置いていたフッター(操作早見表 / カメラ距離 / 選択状態 / GameView のフォーカス案内)は
+    // 3D 表示の高さを削っていた(SceneView 136px / GameView 44px)ため、状態はここへ、早見表は「?」へ移した。
+    // 「?」の表記は固定にし、ON の時はボタン色で示す(表記が伸びると右端の状態表示が押し出されるため)。
+    const bool helpOn = m_showViewHelp;
+    if (helpOn) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    }
+    if (ImGui::Button("?")) {
+        m_showViewHelp = !m_showViewHelp;
+    }
+    if (helpOn) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::SetItemTooltip("%s", U8(u8"SceneView に操作早見表とカメラ情報を重ねて表示します"));
+    ImGui::SameLine();
+    if (!m_playing) {
+        ImGui::TextDisabled("EDIT (frozen)");
+    }
+    else if (m_editorPaused) {
+        ImGui::TextDisabled("PAUSED");
+    }
+    else if (m_gameViewFocused) {
+        ImGui::TextDisabled("PLAYING");
+    }
+    else {
+        // フォーカスが外れているとキャラが動かない理由がここで分かるよう目立たせる。
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "PLAYING - click GameView");
+    }
+    // 選択状態は Inspector にも出ているので、ツールバーに収まる時だけ表示する
+    // (狭い画面で右端からはみ出して見えなくなるだけなら出さない)。
+    char selectionText[160] = "";
+    if (m_selected) {
+        const BuildingPiecePlacement& p = m_selected->GetPlacement();
+        std::snprintf(selectionText, sizeof(selectionText), "|  Selected: %s  pos %.0f/%.0f/%.0f  yaw %d",
+            TypeName(p.type), p.position.x, p.position.y, p.position.z, p.yawQuarterTurns);
+    }
+    else if (m_playerSelected) {
+        std::snprintf(selectionText, sizeof(selectionText), "|  Selected: Player");
+    }
+    if (selectionText[0] != '\0') {
+        ImGui::SameLine();
+        const float visibleRight = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        if (ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(selectionText).x <= visibleRight) {
+            ImGui::TextDisabled("%s", selectionText);
+        }
+    }
 
     ImGui::End();
 }
@@ -3051,23 +3139,40 @@ void StageEditorController::DrawSceneViewPanel()
 
     HandleShortcuts(hovered);
 
-    ImGui::Separator();
-    ImGui::TextDisabled("Q hand/pan  W move  E rotate  R scale  |  Alt+LMB orbit  Alt+WASD  MMB / Q+LMB pan  Wheel / RMB zoom  |  ESC cancel drag");
-    ImGui::TextDisabled("W: arrows + plane + screen handles   E: rings (Y active)   R: axis cubes + uniform cube   |   Del  Ctrl+D  Ctrl+C/V");
-    ImGui::TextDisabled("cam dist %.0f  target %.0f/%.0f/%.0f%s",
-        m_camera.distance, m_camera.target.x, m_camera.target.y, m_camera.target.z,
-        imageAreaHovered ? "  [hover]" : "");
-    if (m_selected) {
-        const BuildingPiecePlacement& p = m_selected->GetPlacement();
-        ImGui::Text("Selected: %s  pos %.0f/%.0f/%.0f  yaw %d  size %.0f/%.0f/%.0f",
-            TypeName(p.type), p.position.x, p.position.y, p.position.z, p.yawQuarterTurns,
-            p.size.x, p.size.y, p.size.z);
-    }
-    else if (m_playerSelected) {
-        ImGui::Text("Selected: Player (see Inspector)");
-    }
-    else {
-        ImGui::TextDisabled("No piece selected");
+    // 操作早見表とカメラ情報は、ツールバーの「?」が ON の時だけ画像の左上へ半透明で重ねて描く
+    // (以前は画像の下に 4 行のフッターとして常時表示し、3D 表示の高さを 136px 削っていた)。
+    // 選択状態はツールバーへ移した。
+    if (m_showViewHelp) {
+        char camLine[160];
+        std::snprintf(camLine, sizeof(camLine), "cam dist %.0f  target %.0f/%.0f/%.0f%s",
+            m_camera.distance, m_camera.target.x, m_camera.target.y, m_camera.target.z,
+            imageAreaHovered ? "  [hover]" : "");
+        // 狭い SceneView でも右端で切れないよう、短い行に分けて並べる。
+        const char* lines[] = {
+            "Q hand/pan  W move  E rotate  R scale  |  ESC cancel drag",
+            "Alt+LMB orbit  Alt+WASD  MMB / Q+LMB pan  Wheel / RMB zoom",
+            "W: arrows + plane + screen handles   E: rings (Y active)",
+            "R: axis cubes + uniform cube   |   Del  Ctrl+D  Ctrl+C/V",
+            camLine,
+        };
+        const int lineCount = static_cast<int>(sizeof(lines) / sizeof(lines[0]));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float lineH = ImGui::GetTextLineHeightWithSpacing();
+        const ImVec2 pad(6.0f, 4.0f);
+        float maxW = 0.0f;
+        for (const char* l : lines) {
+            maxW = std::max(maxW, ImGui::CalcTextSize(l).x);
+        }
+        const ImVec2 boxMin(imageMin.x + 4.0f, imageMin.y + 4.0f);
+        const ImVec2 boxMax(boxMin.x + maxW + pad.x * 2.0f,
+            boxMin.y + lineH * static_cast<float>(lineCount) + pad.y * 2.0f);
+        dl->PushClipRect(imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y), true);
+        dl->AddRectFilled(boxMin, boxMax, IM_COL32(0, 0, 0, 150), 4.0f);
+        for (int i = 0; i < lineCount; ++i) {
+            dl->AddText(ImVec2(boxMin.x + pad.x, boxMin.y + pad.y + lineH * static_cast<float>(i)),
+                IM_COL32(230, 230, 230, 255), lines[i]);
+        }
+        dl->PopClipRect();
     }
 
     ImGui::End();
@@ -3094,7 +3199,10 @@ void StageEditorController::DrawGameViewPanel()
     const Vector3 eye = CameraManager::GetActiveCameraPosition();
     const Vector3 lookAt = CameraManager::GetActiveCameraLookat();
     const Matrix4x4 view = DirectX::XMMatrixLookAtLH(eye, lookAt, Vector3(0.0f, 1.0f, 0.0f));
-    const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(45.0f));
+    // [修正5] 垂直 FOV は system/camera.cpp と同じ 50 度(Fortnite 参照値)。
+    //  アスペクトは GameView パネル自身の縦横比を使っているので、
+    //  縦方向の画角＝キャラの写り方は実ゲームと一致する。
+    const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(50.0f));
 
     EnsureTarget(m_gameTarget, imageW, imageH);
     RenderWorldInto(m_gameTarget, view, projection, 0);
@@ -3113,16 +3221,7 @@ void StageEditorController::DrawGameViewPanel()
     m_owner.SetGameUiViewport(imageMin.x, imageMin.y, imageSize.x, imageSize.y);
     m_owner.SetGameViewPickCamera(view, projection);
 
-    ImGui::Separator();
-    if (!m_playing) {
-        ImGui::TextDisabled("Press Play to control the character here.");
-    }
-    else if (m_gameViewFocused) {
-        ImGui::TextDisabled("PLAYING - WASD / Jump / RMB look. Click SceneView to keep editing.");
-    }
-    else {
-        ImGui::TextDisabled("Click this panel to control the character.");
-    }
+    // フォーカス案内はツールバーの状態表示へ移した(以前はここに 1 行のフッター、高さ 44px)。
 
     ImGui::End();
 }
@@ -3908,7 +4007,12 @@ void StageEditorController::RequestPlay()
     m_stepFrames = 0;
     m_gizmoDrag.active = false;
     m_bodyDragging = false;
+    // [一時診断] Play 中はカメラ遮蔽掃査を自動記録し、Stop で書き出す。
+    //  依頼者が手動で症状を再現 → Stop → debug_output/camera_probe_log.txt を渡してもらう用途。
+    m_camProbeLogging = true;
+    m_camProbeLogLines.clear();
     AddLog("[StageEditer] Play: running the selected scene in GameView.");
+    AddLog(U8(u8"[StageEditer] カメラ掃査ログ記録中。Stop で debug_output/camera_probe_log.txt に保存します。"));
 }
 
 void StageEditorController::RequestStop()
@@ -3921,6 +4025,28 @@ void StageEditorController::RequestStop()
     m_stepFrames = 0;
     m_maxPanel = MaxPanel::None;
     m_gameViewFocused = false;
+    // [一時診断] Play 中に貯めたカメラ掃査ログを書き出す。
+    if (m_camProbeLogging) {
+        m_camProbeLogging = false;
+        const std::size_t count = m_camProbeLogLines.size();
+        if (count > 0) {
+            std::filesystem::create_directories("debug_output");
+            std::ofstream file("debug_output/camera_probe_log.txt");
+            if (file) {
+                file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit\n";
+                int buriedFrames = 0;   // アームが下限に張り付いた = 何かに強く寄せられたフレーム
+                for (const std::string& l : m_camProbeLogLines) {
+                    file << l << '\n';
+                    if (l.find("arm= 0.55") != std::string::npos) ++buriedFrames;
+                }
+                file << "----\nsamples=" << count
+                     << "  framesAtMinArm=" << buriedFrames << '\n';
+                AddLog(U8(u8"[StageEditer] カメラ掃査ログを debug_output/camera_probe_log.txt に保存しました (")
+                       + std::to_string(count) + U8(u8" frames)。"));
+            }
+        }
+        m_camProbeLogLines.clear();
+    }
     AddLog("[StageEditer] Stop: back to edit. Piece edits kept, StageLayout.txt untouched.");
 }
 
@@ -4435,7 +4561,7 @@ bool StageEditorController::GetGameCameraPose(Vector3& eye, Vector3& forward, fl
         return false;
     }
     forward /= len;
-    fovY = DirectX::XMConvertToRadians(45.0f);   // system/camera.cpp と同じ
+    fovY = DirectX::XMConvertToRadians(50.0f);   // system/camera.cpp と同じ
     const float w = static_cast<float>(Application::GetWidth());
     const float h = static_cast<float>(Application::GetHeight());
     aspect = (h > 0.0f) ? (w / h) : (16.0f / 9.0f);
@@ -4527,6 +4653,7 @@ void StageEditorController::PaletteAddMarker(MarkerKind kind)
     p.type = BuildingType::Floor;
     p.isEditable = false;
     p.isFixedGeometry = true;
+    p.isMarker = true;   // 参照点。歩ける面としては扱わない。
     p.yawQuarterTurns = 0;
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.gridSize = g;
@@ -4970,6 +5097,12 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (m_owner.m_tpsCamera) m_owner.m_tpsCamera->SetPitch(deg * 3.14159265f / 180.0f);
         return "";
     }
+    if (command == "EDITOR_SHOW_VIEW_HELP") {
+        // ツールバー「?」と同じ切り替え(SceneView の操作早見表オーバーレイ)。
+        std::string v; args >> v;
+        m_showViewHelp = (v != "off" && v != "0" && v != "false");
+        return "";
+    }
     if (command == "EDITOR_PAUSE") {
         std::string v; args >> v;
         SetEditorPaused(v != "off" && v != "0" && v != "false");
@@ -4994,12 +5127,116 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             : ("ASSERT_CAMERA_ABOVE_FEET: camY " + std::to_string(camY) + " feetY " + std::to_string(feetY));
     }
     if (command == "ASSERT_CAMERA_DIST_MIN") {
+        // 注視点(Player 真上)から実カメラ位置までの距離。GetLookat() は横オフセット導入で
+        // 常に最大距離になるため使えない(GetPivotPosition を使う)。
         float minDist = 40.0f; args >> minDist;
         if (!m_owner.m_tpsCamera) return "ASSERT_CAMERA_DIST_MIN: no camera";
-        const Vector3 d = m_owner.m_tpsCamera->GetPosition() - m_owner.m_tpsCamera->GetLookat();
+        const Vector3 d = m_owner.m_tpsCamera->GetPosition() - m_owner.m_tpsCamera->GetPivotPosition();
         const float dist = d.Length();
         return (dist >= minDist - 0.5f) ? ""
             : ("ASSERT_CAMERA_DIST_MIN: dist " + std::to_string(dist));
+    }
+    if (command == "ASSERT_CAMERA_SHOULDER_RIGHT") {
+        // 肩越しオフセットの向き検証: カメラが注視点より「カメラ右方向」へずれていること
+        //  (= Player が画面左に寄る)。左手系の符号ミスを機械的に検出する。
+        float minLateral = 5.0f; args >> minLateral;
+        if (!m_owner.m_tpsCamera) return "ASSERT_CAMERA_SHOULDER_RIGHT: no camera";
+        const Vector3 rel = m_owner.m_tpsCamera->GetPosition() - m_owner.m_tpsCamera->GetPivotPosition();
+        const float lateral = rel.Dot(m_owner.m_tpsCamera->GetRight());
+        return (lateral >= minLateral) ? ""
+            : ("ASSERT_CAMERA_SHOULDER_RIGHT: lateral " + std::to_string(lateral)
+                + " want >= " + std::to_string(minLateral));
+    }
+    if (command == "EDITOR_WALK_SURFACE_DUMP") {
+        // [一時診断] x 固定・z を刻んで歩行面の高さを書き出す(階段の継ぎ目の段差調査用)。
+        //  引数: x sampleY z0 z1 samples name
+        float x = 0.0f, sampleY = 0.0f, z0 = 0.0f, z1 = 0.0f;
+        int samples = 100;
+        std::string name;
+        if (!(args >> x >> sampleY >> z0 >> z1 >> samples >> name)) {
+            return "EDITOR_WALK_SURFACE_DUMP: bad args";
+        }
+        samples = std::max(2, std::min(samples, 2000));
+        const float radius = std::max(1.0f, m_owner.m_playerCollisionRadius);
+        std::filesystem::create_directories("debug_output");
+        std::ofstream file("debug_output/" + name + ".txt");
+        if (!file) {
+            return "EDITOR_WALK_SURFACE_DUMP: cannot open file";
+        }
+        file << "z  surfaceY  delta  ideal  lift\n";
+        bool havePrev = false;
+        float prevY = 0.0f;
+        for (int i = 0; i < samples; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(samples - 1);
+            const float z = z0 + (z1 - z0) * t;
+            float surfaceY = 0.0f;
+            if (!m_owner.m_buildingManager.TryGetWalkSurfaceYAt(Vector3(x, sampleY, z), radius, surfaceY)) {
+                file << z << "  (none)\n";
+                havePrev = false;
+                continue;
+            }
+            const float delta = havePrev ? (surfaceY - prevY) : 0.0f;
+            // 理想の 45 度斜面(z=720 で y=0 の直線)からのズレ = 底上げ量。
+            const float ideal = z - 720.0f;
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "%8.2f  %9.3f  %+7.3f  %8.2f  %+7.3f\n",
+                z, surfaceY, delta, ideal, surfaceY - ideal);
+            file << buf;
+            prevY = surfaceY;
+            havePrev = true;
+        }
+        return "";
+    }
+    if (command == "EDITOR_CAM_PROBE_LOG_BEGIN") {
+        // [一時診断] 以降 Update ごとにカメラ遮蔽掃査の内訳を貯める。
+        m_camProbeLogging = true;
+        m_camProbeLogLines.clear();
+        return "";
+    }
+    if (command == "EDITOR_CAM_PROBE_LOG_END") {
+        // [一時診断] 貯めた記録を debug_output/<name>.txt へ書き出す。
+        std::string name; args >> name;
+        if (name.empty()) name = "camera_probe_log";
+        m_camProbeLogging = false;
+        std::filesystem::create_directories("debug_output");
+        std::ofstream file("debug_output/" + name + ".txt");
+        if (!file) {
+            return "EDITOR_CAM_PROBE_LOG_END: cannot open file";
+        }
+        file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit\n";
+        int skippedFrames = 0;
+        int throughFrames = 0;
+        for (const std::string& l : m_camProbeLogLines) {
+            file << l << '\n';
+            if (l.find("SKIPPED_INSIDE=0") == std::string::npos) {
+                ++skippedFrames;
+            }
+            // 階段が掃査対象なのに1つも当たらず、かつ壁/床にも当たっていないフレーム
+            if (l.find("hit=0") != std::string::npos && l.find("considered=0") == std::string::npos) {
+                ++throughFrames;
+            }
+        }
+        file << "----\nsamples=" << m_camProbeLogLines.size()
+             << "  framesWithStairsSkippedInside=" << skippedFrames
+             << "  framesWithNoHitDespiteStairs=" << throughFrames << '\n';
+        m_camProbeLogLines.clear();
+        return "";
+    }
+    if (command == "EDITOR_CAM_DIST_WATCH_BEGIN") {
+        // 以降 Update ごとにカメラ距離の「方向反転回数」を数える(グワングワン検出用)。
+        m_camDistWatching = true;
+        m_camDistWatchReversals = 0;
+        m_camDistWatchSamples = 0;
+        m_camDistWatchLast = m_owner.m_tpsCamera ? m_owner.m_tpsCamera->GetDistance() : 0.0f;
+        m_camDistWatchLastDir = 0;
+        return "";
+    }
+    if (command == "ASSERT_CAM_DIST_REVERSALS_MAX") {
+        int maxRev = 4; args >> maxRev;
+        m_camDistWatching = false;
+        return (m_camDistWatchReversals <= maxRev) ? ""
+            : ("ASSERT_CAM_DIST_REVERSALS_MAX: reversals " + std::to_string(m_camDistWatchReversals)
+                + " over " + std::to_string(m_camDistWatchSamples) + " frames");
     }
     if (command == "ASSERT_CAN_EDIT") {
         int want = 1; args >> want;
@@ -5036,6 +5273,13 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "ASSERT_MIN_FPS") {
         float want = 30.0f; args >> want;
+        // Debug は最適化無しで実測 3 割ほど落ちる(30 ピースで 29 FPS)。
+        // 性能の回帰を見たいのは Develop / Release なので、Debug だけ基準を緩める。
+        // (このアサートは長らく dispatch から漏れて一度も実行されていなかったため、
+        //  しきい値 40 は Debug で検証されたことが無かった。)
+#if !defined(NDEBUG)
+        want *= 0.6f;
+#endif
         const float fps = ImGui::GetIO().Framerate;
         if (fps + 0.5f < want) {
             return "ASSERT_MIN_FPS: got " + std::to_string(fps) + " want " + std::to_string(want);
@@ -5273,6 +5517,15 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             for (std::size_t j = i + 1; j < pieces.size(); ++j) {
                 if (!pieces[j].component) continue;
                 if (pieces[i].placement.type != pieces[j].placement.type) continue;
+                // 壁は「直交する向き同士は別スロット」というのが配置側(SlotAlreadyOccupied)の
+                // 規則。アサートにこの規則が無かったため、同じ位置の直交壁を重複と誤検出していた。
+                // (このアサートは dispatch から漏れていて一度も実行されていなかったので
+                //  この食い違いが表面化していなかった。)
+                if (pieces[i].placement.type == BuildingType::Wall) {
+                    const bool axisI = (std::abs(pieces[i].placement.yawQuarterTurns) % 2) != 0;
+                    const bool axisJ = (std::abs(pieces[j].placement.yawQuarterTurns) % 2) != 0;
+                    if (axisI != axisJ) continue;
+                }
                 const Vector3 d = pieces[i].placement.position - pieces[j].placement.position;
                 if (std::abs(d.x) < tol && std::abs(d.y) < tol && std::abs(d.z) < tol) {
                     return "ASSERT_NO_SLOT_OVERLAP: overlap at ("
@@ -5746,6 +5999,121 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             return anyHole ? "ASSERT_EDITABLE_WALLS_SOLID: a wall still has a hole" : "";
         }
         return anyHole ? "" : "ASSERT_EDITABLE_WALL_HOLE: no wall has a hole";
+    }
+    if (command == "ASSERT_CAMERA_HEAD_ON_SCREEN") {
+        // Player の頭(足元 + 当たり判定の高さ)が画面の縦方向の内側に写っていること。
+        //  「下り階段の終端で腰より下しか写らない」を機械的に検出する。垂直 FOV 50 度 = 上端 +25 度。
+        //  引数: 上端からの余裕(度) [頭頂の足元からの高さ]。
+        //  頭頂の高さは省略時は当たり判定の高さだが、描画モデルは当たり判定より背が高い
+        //  (PlayerPRS Scale 30 で実測 足元+55。当たり判定は 40)。見た目で判定したい時は明示する。
+        float marginDeg = 0.0f; args >> marginDeg;
+        float headHeight = m_owner.m_playerCollisionHeight;
+        float headArg = 0.0f;
+        if (args >> headArg) {   // 読めなかった時に 0 で上書きされないよう一時変数で受ける
+            headHeight = headArg;
+        }
+        if (!m_owner.m_tpsCamera || !m_owner.m_playerObject) return "ASSERT_CAMERA_HEAD_ON_SCREEN: no camera/player";
+        const Vector3 cam = m_owner.m_tpsCamera->GetPosition();
+        const Vector3 feet = m_owner.m_playerObject->GetTransform().GetPosition();
+        const Vector3 head(feet.x, feet.y + headHeight, feet.z);
+        const float yaw = m_owner.m_tpsCamera->GetYaw();
+        const float pitch = m_owner.m_tpsCamera->GetPitch();
+        const Vector3 fwd = m_owner.m_tpsCamera->GetForward();
+        const Vector3 up(-std::sin(pitch) * std::sin(yaw), std::cos(pitch), -std::sin(pitch) * std::cos(yaw));
+        const Vector3 v = head - cam;
+        const float deg = std::atan2(v.Dot(up), v.Dot(fwd)) * 57.2957795f;
+        constexpr float kHalfFovDeg = 25.0f;
+        return (deg <= kHalfFovDeg - marginDeg) ? ""
+            : ("ASSERT_CAMERA_HEAD_ON_SCREEN: head at " + std::to_string(deg) + " deg (top edge "
+                + std::to_string(kHalfFovDeg - marginDeg) + "), pivotY-feet="
+                + std::to_string(m_owner.m_tpsCamera->GetPivotPosition().y - feet.y)
+                + " arm=" + std::to_string(m_owner.m_tpsCamera->GetArmFraction()));
+    }
+    if (command == "ASSERT_CAMERA_NOT_UNDER_STAIRS") {
+        // カメラが階段の踏み面より下(= 階段の裏側。画面がランプ裏面で塞がる)に入っていないこと。
+        //  踏み面は TryGetStairsTopY と同じ理想対角線(ローカルで Y == 奥方向 A)。
+        //  セルの底面より下(高い階段の下の地面など)は正当に居られるので対象外。
+        if (!m_owner.m_tpsCamera) return "ASSERT_CAMERA_NOT_UNDER_STAIRS: no camera";
+        const Vector3 cam = m_owner.m_tpsCamera->GetPosition();
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.component || r.placement.type != BuildingType::Stairs) continue;
+            const float h = std::max(1.0f, r.placement.gridSize) * 0.5f;
+            const Vector3 to = cam - r.placement.position;
+            const float lateral = to.Dot(BuildingManager::GetWallRight(r.placement.yawQuarterTurns));
+            const float along = to.Dot(BuildingManager::GetWallForward(r.placement.yawQuarterTurns));
+            if (std::abs(lateral) > h || std::abs(along) > h) continue;
+            if (to.y < -h) continue;
+            const float treadY = r.placement.position.y + along;
+            if (cam.y < treadY - 1.0f) {
+                return "ASSERT_CAMERA_NOT_UNDER_STAIRS: cam (" + std::to_string(cam.x) + ","
+                    + std::to_string(cam.y) + "," + std::to_string(cam.z) + ") is "
+                    + std::to_string(treadY - cam.y) + " below stairs at ("
+                    + std::to_string(r.placement.position.x) + "," + std::to_string(r.placement.position.y)
+                    + "," + std::to_string(r.placement.position.z) + ")";
+            }
+        }
+        return "";
+    }
+    if (command == "ASSERT_CAMERA_ARM_FRACTION") {
+        // アームの伸び率(0..1)が範囲内にあることを確認する。
+        //  1 人称は廃止したので「モデルが消えていないか」= 寄りすぎていないか を見る。
+        float minFraction = 0.0f, maxFraction = 1.0f;
+        if (!(args >> minFraction >> maxFraction)) {
+            return "ASSERT_CAMERA_ARM_FRACTION: bad args";
+        }
+        if (!m_owner.m_tpsCamera) return "ASSERT_CAMERA_ARM_FRACTION: no camera";
+        const float fraction = m_owner.m_tpsCamera->GetArmFraction();
+        return (fraction >= minFraction && fraction <= maxFraction) ? ""
+            : ("ASSERT_CAMERA_ARM_FRACTION: got " + std::to_string(fraction)
+                + " want [" + std::to_string(minFraction) + ", " + std::to_string(maxFraction) + "]");
+    }
+    if (command == "ASSERT_WALK_SURFACE_Y") {
+        // 指定 XZ 直下の「歩ける面」の高さが expected ± tol にあることを確認する。
+        // 階段頂上 / 継ぎ目で足が浮く(+数u)・ワープする段差を回帰で防ぐ。
+        float x, y, z, expected, tol;
+        if (!(args >> x >> y >> z >> expected >> tol)) {
+            return "ASSERT_WALK_SURFACE_Y: bad args";
+        }
+        const float radius = std::max(1.0f, m_owner.m_playerCollisionRadius);
+        float surfaceY = 0.0f;
+        if (!m_owner.m_buildingManager.TryGetWalkSurfaceYAt(Vector3(x, y, z), radius, surfaceY)) {
+            return "ASSERT_WALK_SURFACE_Y: no surface at ("
+                + std::to_string(x) + "," + std::to_string(z) + ")";
+        }
+        return (std::abs(surfaceY - expected) <= tol) ? ""
+            : ("ASSERT_WALK_SURFACE_Y: got " + std::to_string(surfaceY)
+                + " expected " + std::to_string(expected) + " +/- " + std::to_string(tol));
+    }
+    if (command == "ASSERT_WALK_SURFACE_CONTINUOUS") {
+        // p0→p1 を N 分割して「歩ける面」の高さを標本化し、隣り合う標本の段差が
+        // maxStep を超えないことを確認する(階段頂上・継ぎ目で足が浮く / ワープするのを回帰で防ぐ)。
+        float x0, y0, z0, x1, y1, z1, maxStep;
+        int samples = 12;
+        if (!(args >> x0 >> y0 >> z0 >> x1 >> y1 >> z1 >> samples >> maxStep)) {
+            return "ASSERT_WALK_SURFACE_CONTINUOUS: bad args";
+        }
+        samples = std::max(2, std::min(samples, 200));
+        const float radius = std::max(1.0f, m_owner.m_playerCollisionRadius);
+        bool havePrev = false;
+        float prevY = 0.0f;
+        float worstStep = 0.0f;
+        for (int i = 0; i < samples; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(samples - 1);
+            const Vector3 p(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t);
+            float surfaceY = 0.0f;
+            if (!m_owner.m_buildingManager.TryGetWalkSurfaceYAt(p, radius, surfaceY)) {
+                havePrev = false;   // 面が無い区間はまたいで比較しない
+                continue;
+            }
+            if (havePrev) {
+                worstStep = std::max(worstStep, std::abs(surfaceY - prevY));
+            }
+            prevY = surfaceY;
+            havePrev = true;
+        }
+        return (worstStep <= maxStep) ? ""
+            : ("ASSERT_WALK_SURFACE_CONTINUOUS: worst step " + std::to_string(worstStep)
+                + " > " + std::to_string(maxStep));
     }
 
     return command + ": unknown editor command";

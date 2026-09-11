@@ -8,8 +8,13 @@
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
-constexpr float kPitchMin = -0.15f;
-constexpr float kPitchMax = 1.15f;
+// 見下ろし / 見上げを ±80 度で対称にする(docs/カメラ_仕様書.md §2)。
+//  旧値は見下ろし -0.15rad(=8.6度)しか無く、45度の斜面を下る時にカメラを
+//  背後の斜面より上へ逃がすことが幾何的に不可能だった。これが
+//  「ランプ面へ張り付く / 真っ黒 / 距離が往復する」の主因。
+constexpr float kPitchLimit = 1.40f;   // rad(= 80.2 度)
+constexpr float kPitchMin = -kPitchLimit;
+constexpr float kPitchMax = kPitchLimit;
 }
 
 void TPSCamera::Init()
@@ -22,7 +27,7 @@ void TPSCamera::Update(uint64_t deltatime)
 {
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     UpdateRotationByMouse();
-    UpdateDistanceLerp(deltaSeconds);
+    UpdateArmFraction(deltaSeconds);
     UpdatePivotFollow(deltaSeconds);
     RefreshCameraTransform();
 }
@@ -55,25 +60,25 @@ void TPSCamera::SnapToTarget()
     else {
         m_pivotFollowInitialized = false;
     }
+    // スポーン / ワープ直後はアームの残差も消し、フルの3人称から始める。
+    m_armFraction = 1.0f;
+    m_armFractionTarget = 1.0f;
     RefreshCameraTransform();
 }
 
 void TPSCamera::SetDistance(float distance)
 {
-    // Smoothly approach distance changes through UpdateDistanceLerp.
     m_desiredDistance = std::max(10.0f, distance);
 }
 
-void TPSCamera::SetDistanceLerpSpeed(float unitsPerSecond)
+void TPSCamera::SetLateralOffset(float lateral)
 {
-    m_distanceLerpSpeed = std::max(0.1f, unitsPerSecond);
+    m_lateralOffset = lateral;
 }
 
-void TPSCamera::SetCollisionLimitedDistance(float maxDistance)
+void TPSCamera::SetArmClearFraction(float fraction01)
 {
-    // SetDistance owns the normal minimum. Collision can push the camera closer
-    // in narrow corridors or under low ceilings.
-    m_collisionLimitedDistance = std::max(3.0f, maxDistance);
+    m_armFractionTarget = std::clamp(fraction01, 0.0f, 1.0f);
 }
 
 void TPSCamera::SetTargetOffset(const Vector3& offset)
@@ -144,32 +149,63 @@ void TPSCamera::UpdateRotationByMouse()
     }
 }
 
-Vector3 TPSCamera::GetPivotToCameraDirection() const
+Vector3 TPSCamera::GetForward() const
 {
-    // Match RefreshCameraTransform's forward calculation for scene-side camera rays.
-    const Vector3 forward(
+    return Vector3(
         std::sin(m_yaw) * std::cos(m_pitch),
         std::sin(m_pitch),
         std::cos(m_yaw) * std::cos(m_pitch));
-    return forward * -1.0f;
 }
 
-void TPSCamera::UpdateDistanceLerp(float deltaSeconds)
+Vector3 TPSCamera::GetRight() const
 {
-    // 目標距離 = 希望距離と、衝突で許される上限距離の小さいほう。
-    const float target = std::min(m_desiredDistance, m_collisionLimitedDistance);
+    // yaw だけで回した水平右ベクトル(pitch では傾けない)。
+    return Vector3(std::cos(m_yaw), 0.0f, -std::sin(m_yaw));
+}
 
-    // 以前は衝突上限を「即座に」適用していたため、階段の登坂中など衝突距離が
-    // フレームごとに細かく揺れる状況でカメラがガタついた(グワングワン)。
-    // 近づく側は速め・離れる側はゆっくり、どちらも補間して寄せることで揺れを吸収する。
-    const float speed = (target < m_distance) ? m_collisionPullInSpeed : m_distanceLerpSpeed;
-    const float maxStep = speed * deltaSeconds;
-    if (m_distance < target) {
-        m_distance = std::min(target, m_distance + maxStep);
+Vector3 TPSCamera::ComputePivot() const
+{
+    Vector3 targetPosition(0.0f, 0.0f, 0.0f);
+    if (m_targetTransform) {
+        targetPosition = m_targetTransform->GetPosition();
     }
-    else if (m_distance > target) {
-        m_distance = std::max(target, m_distance - maxStep);
+    Vector3 pivot = targetPosition + m_targetOffset;
+    // 縦だけ減衰追従した値で上書きする(横は Player にぴったり追従)。
+    if (m_pivotFollowInitialized) {
+        pivot.y = m_pivotFollowY;
     }
+    return pivot;
+}
+
+Vector3 TPSCamera::GetDesiredCameraPosition() const
+{
+    // 遮蔽が無い時にカメラが座る点。横オフセットは pivot ではなくカメラ側に付ける
+    // (仕様書 §2.1)。掃査の始点を Player 真上に保てるので、壁際でも始点が地形へ
+    // 入り込まず、かつ横ずれ量ごと衝突判定に含められる。
+    return ComputePivot() - GetForward() * m_desiredDistance + GetRight() * m_lateralOffset;
+}
+
+Vector3 TPSCamera::GetAimOrigin() const
+{
+    // 横オフセットを除いた、アームだけ縮めたカメラ位置。
+    const Vector3 pivot = ComputePivot();
+    const Vector3 straightBack = pivot - GetForward() * m_desiredDistance;
+    return pivot + (straightBack - pivot) * m_armFraction;
+}
+
+void TPSCamera::UpdateArmFraction(float deltaSeconds)
+{
+    // 縮む側は即時。掃査は常に pivot から「フルの位置」へ飛ばしており、
+    // 現在のカメラ位置もアーム長も入力に使わないため、出力が入力へ戻る経路が無い。
+    // ここで縮む側まで補間するとその経路が生まれ、往復(グワングワン)が発生する。
+    if (m_armFractionTarget <= m_armFraction) {
+        m_armFraction = m_armFractionTarget;
+        return;
+    }
+    // 伸びる側だけ時定数付きで戻す(動画実測 0.3〜0.6 秒)。
+    const float k = 1.0f - std::exp(-deltaSeconds / std::max(0.01f, m_armExtendSmoothTime));
+    m_armFraction += (m_armFractionTarget - m_armFraction) * k;
+    m_armFraction = std::clamp(m_armFraction, 0.0f, 1.0f);
 }
 
 void TPSCamera::UpdatePivotFollow(float deltaSeconds)
@@ -186,37 +222,49 @@ void TPSCamera::UpdatePivotFollow(float deltaSeconds)
     }
     // 指数補間で注視点の縦だけをなめらかに追う。階段の 1 段ごとの段差・
     //  ランプ上の微振動・段⇔床の切替段差を吸収する(横は Player に密着のまま)。
-    //  階段はカメラ遮蔽に含めないので、多少縦が遅れてもカメラがランプへ
-    //  めり込まない。よって時定数はしっかり大きめに取ってなめらかさを優先する。
     const bool goingUp = (targetY > m_pivotFollowY);
     const float smoothTime = goingUp ? m_pivotFollowSmoothTimeUp : m_pivotFollowSmoothTimeDown;
     const float k = 1.0f - std::exp(-deltaSeconds / std::max(0.005f, smoothTime));
     m_pivotFollowY += (targetY - m_pivotFollowY) * k;
-    // 落下やワープで大きく離れた時は無理に追わず、一定の遅れに切り詰める。
+    // 遅れの上限を向きで分ける(lag 正 = 注視点が目標より下)。
+    //  上側(下りで注視点が上に残る): 地形の外なので、滑らかさ優先で大きめに許す。
+    //  下側(登りで注視点が下に残る): 注視点が低い = カメラも低い。S キーで後ろ向きに登ると
+    //   カメラが上り側の斜面へ向かってアームも短くなり、頭が画面上端から出て下半身しか写らなかった
+    //   (依頼者ログ: 98 フレーム、注視点は通常より 12〜14 低かった)。歩行面は継ぎ目の段差修正で
+    //   連続になったので、下側の遅れはごく小さく抑える。目標高さは天井判定の調整込みなので天井も尊重される。
     const float lag = targetY - m_pivotFollowY;
-    if (std::abs(lag) > m_pivotFollowMaxLag) {
-        m_pivotFollowY = targetY - std::copysign(m_pivotFollowMaxLag, lag);
+    if (lag > m_pivotFollowMaxLagBelow) {
+        m_pivotFollowY = targetY - m_pivotFollowMaxLagBelow;
     }
+    else if (lag < -m_pivotFollowMaxLag) {
+        m_pivotFollowY = targetY + m_pivotFollowMaxLag;
+    }
+
+    // -----------------------------
+    //  [修正1] 注視点を Player の足元より下へ沈ませない(下側だけの片側クランプ)。
+    //  遅れの向きで危険度がまったく違う:
+    //   ・下り = 注視点は上側へ遅れる → 地形の外なので無害。滑らかさのため許容する。
+    //   ・登り = 注視点は下側へ遅れる → 階段スラブの内部へ潜り込む。
+    //  潜り込むと掃査の始点が地形内部になり、当たり距離ほぼ0 → アームが即0へ潰れ
+    //  (カメラがキャラに貼り付く)、同時にその階段が遮蔽物から外れてカメラが裏側へ
+    //  すり抜ける。実測で登坂中 53% のフレームが足元より下に沈んでいた。
+    //  上側の遅れは触らないので、下り時のなめらかさは失わない。
+    const float feetY = m_targetTransform->GetPosition().y;
+    m_pivotFollowY = std::max(m_pivotFollowY, feetY + m_pivotMinHeightAboveFeet);
 }
 
 void TPSCamera::RefreshCameraTransform()
 {
-    Vector3 targetPosition(0.0f, 0.0f, 0.0f);
-    if (m_targetTransform) {
-        targetPosition = m_targetTransform->GetPosition();
-    }
+    // 横オフセットを入れたのでカメラは pivot を注視しない。よって
+    // 「注視点から位置を逆算」ではなく「位置を先に決めてから前方を見る」順序にする。
+    const Vector3 pivot = ComputePivot();
+    const Vector3 desired = GetDesiredCameraPosition();
 
-    m_lookat = targetPosition + m_targetOffset;
-    // 縦方向だけ減衰追従した値で上書き(横は Player にぴったり合わせる)。
-    if (m_pivotFollowInitialized) {
-        m_lookat.y = m_pivotFollowY;
-    }
+    // 掃査線上を伸び率で進む。横ずれ量も同じ割合で縮むため、寄っても画面上の
+    // Player の位置が破綻しない。
+    m_position = pivot + (desired - pivot) * m_armFraction;
 
-    const Vector3 forward(
-        std::sin(m_yaw) * std::cos(m_pitch),
-        std::sin(m_pitch),
-        std::cos(m_yaw) * std::cos(m_pitch));
-
-    m_position = m_lookat - forward * m_distance;
+    const Vector3 forward = GetForward();
+    m_lookat = m_position + forward * std::max(1.0f, m_desiredDistance);
     m_up = Vector3(0.0f, 1.0f, 0.0f);
 }
