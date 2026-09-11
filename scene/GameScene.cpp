@@ -99,6 +99,8 @@ const Vector3 kTutorialTrenchMin(810.0f, 0.0f, 990.0f);
 const Vector3 kTutorialTrenchMax(1080.0f, 0.0f, 1350.0f);
 const Vector3 kTutorialTrenchRetryPosition(945.0f, 180.0f, 900.0f);
 constexpr float kTutorialPlatformTopY = 180.0f;
+// Cの溝の手前と奥の縁に引く注意色の線(見た目だけの薄い板)。
+const Color kTutorialEdgeStripeColor(0.95f, 0.45f, 0.10f, 1.0f);
 
 // 自動テスト(DebugScript / EditorScript)が前提にしている旧レイアウト用の値。
 // スタート部屋(5x5Grid)の中央セル(2,2)と、Grid(6,11)のゴール。
@@ -739,6 +741,7 @@ void GameScene::CreateStageObjects()
     // 編集可能ピースは StageLayout.txt に保存されないため、ゾーンDの編集壁はコードで置く。
     if (!m_useLegacyTestStage) {
         CreateTutorialEditableWalls();
+        CreateTutorialEdgeStripes();
     }
 
     // 仕様確認用の編集壁4枚(直線通路2枚+曲がり角2枚)は、新ステージ制作のため撤去。
@@ -770,6 +773,35 @@ void GameScene::CreateTutorialEditableWalls()
 {
     for (int gridZ = 17; gridZ <= 19; ++gridZ) {
         PlaceDesignedEditableWall(7, gridZ, 1, 2);
+    }
+}
+
+// -----------------------------
+//  Cの溝の手前と奥の縁に注意色の線を引く。落ち込みは遠くから見えにくいため、
+//  角2を曲がった時に溝の位置が分かるようにする。見た目だけの板で、当たり判定・建築判定には関わらない。
+// -----------------------------
+void GameScene::CreateTutorialEdgeStripes()
+{
+    constexpr float kStripeDepth = 12.0f;
+    constexpr float kStripeHeight = 1.0f;
+    const float centerX = (kTutorialTrenchMin.x + kTutorialTrenchMax.x) * 0.5f;
+    const float width = kTutorialTrenchMax.x - kTutorialTrenchMin.x;
+    // 手前の縁は溝の手前側の床、奥の縁は溝の奥側の床の上に置く。
+    const float stripeZs[] = {
+        kTutorialTrenchMin.z - kStripeDepth * 0.5f,
+        kTutorialTrenchMax.z + kStripeDepth * 0.5f,
+    };
+    for (const float stripeZ : stripeZs) {
+        GameObject* stripe = CreateGameObject("TrenchEdgeStripe");
+        if (!stripe) {
+            continue;
+        }
+        stripe->GetTransform().SetPosition(Vector3(centerX, kTutorialPlatformTopY + kStripeHeight * 0.5f + 0.1f, stripeZ));
+        auto* render = stripe->AddComponent<GroundRenderComponent>();
+        if (render) {
+            render->SetSize(Vector3(width, kStripeHeight, kStripeDepth));
+            render->SetColor(kTutorialEdgeStripeColor);
+        }
     }
 }
 
@@ -5232,6 +5264,15 @@ void GameScene::DrawGoalArrow() const
     }
 
     const Vector3 target = GetGuideTargetPosition();
+    // 目的地のすぐそば(足元に見えている)なら矢印は出さない。
+    if (m_playerObject) {
+        Vector3 toTarget = target - m_playerObject->GetTransform().GetPosition();
+        toTarget.y = 0.0f;
+        const float nearDistance = std::max(1.0f, m_buildGridSpacing) * 1.5f;
+        if (toTarget.LengthSquared() <= nearDistance * nearDistance) {
+            return;
+        }
+    }
     const Vector3 goalTop(target.x, target.y + kStageMarkerHeight * 0.5f, target.z);
     const Vector3 viewPos = Vector3::Transform(goalTop, view);
 
@@ -5241,7 +5282,8 @@ void GameScene::DrawGoalArrow() const
     Vector3 screenPos{};
     DirectX::XMStoreFloat3(&screenPos, projected);
 
-    constexpr float kOnScreenMargin = 40.0f;
+    // 画面内に少しでも映っていれば出さない(端ぎりぎりで目印と矢印が同時に出ないように)。
+    constexpr float kOnScreenMargin = 0.0f;
     if (viewPos.z > 0.0f
         && screenPos.x >= kOnScreenMargin && screenPos.x <= vpW - kOnScreenMargin
         && screenPos.y >= kOnScreenMargin && screenPos.y <= vpH - kOnScreenMargin) {

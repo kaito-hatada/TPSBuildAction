@@ -145,6 +145,16 @@ void Application::TermApp()
  */
 bool Application::InitWnd()
 {
+    // モニターごとの DPI 対応を宣言する。非対応のままだと表示スケール(125% 等)で
+    // Windows が論理解像度(例: 1920x1080 → 1536x864)の画像を引き伸ばして表示するため、
+    // 録画には引き伸ばし前の小さい画像と実座標のマウスカーソルが記録され、カーソルがずれて見えた。
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    // 起動時のウィンドウは従来と同じ見た目の大きさにする(基準サイズ × 表示スケール)。
+    const UINT systemDpi = GetDpiForSystem();
+    m_Width = static_cast<uint32_t>(MulDiv(static_cast<int>(m_Width), static_cast<int>(systemDpi), USER_DEFAULT_SCREEN_DPI));
+    m_Height = static_cast<uint32_t>(MulDiv(static_cast<int>(m_Height), static_cast<int>(systemDpi), USER_DEFAULT_SCREEN_DPI));
+
     // インスタンスハンドルを取得.
     auto hInst = GetModuleHandle(nullptr);
     if (hInst == nullptr)
@@ -183,7 +193,7 @@ bool Application::InitWnd()
     // WS_MINIMIZEBOX/WS_MAXIMIZEBOXを追加する(ドラッグでの可変リサイズは
     // 対象外のため、WS_THICKFRAMEは付けない)。
     auto style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-    AdjustWindowRect(&rc, style, FALSE);
+    AdjustWindowRectExForDpi(&rc, style, FALSE, 0, systemDpi);
 
     // ウィンドウを生成.
     m_hWnd = CreateWindowEx(
@@ -303,6 +313,17 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
                 Renderer::Resize(newWidth, newHeight);
             }
         }
+    }
+    break;
+
+    case WM_DPICHANGED:
+    {
+        // 表示スケールの違うモニターへ移した時は、Windows が提案する大きさへ合わせる
+        // (続く WM_SIZE でスワップチェーンも作り直される)。
+        const RECT* suggested = reinterpret_cast<const RECT*>(lp);
+        SetWindowPos(hWnd, nullptr, suggested->left, suggested->top,
+            suggested->right - suggested->left, suggested->bottom - suggested->top,
+            SWP_NOZORDER | SWP_NOACTIVATE);
     }
     break;
 

@@ -164,8 +164,12 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
             continue;
         }
 
+        // 階段の真下(踏み面よりずっと低い位置)にいる時は対象外にする。そうしないと、
+        // 階段の下の地面から、隣の壁を「階段に埋もれた壁」として素通りできてしまう。
+        constexpr float kStairsUnderMargin = 30.0f;
         float stairsTopY = 0.0f;
-        if (TryGetStairsTopY(stairsRecord.placement, position, radius, stairsTopY)) {
+        if (TryGetStairsTopY(stairsRecord.placement, position, radius, stairsTopY)
+            && position.y >= stairsTopY - kStairsUnderMargin) {
             nearbyStairsSupportTopY = std::max(nearbyStairsSupportTopY, stairsTopY);
         }
     }

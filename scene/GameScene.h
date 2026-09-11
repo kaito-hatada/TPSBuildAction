@@ -245,6 +245,8 @@ private:
     void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns, int gridY = 0);
     // ゾーンD(段階的理解)の編集壁。編集可能ピースは StageLayout.txt に保存されないためコードで置く。
     void CreateTutorialEditableWalls();
+    // ゾーンCの溝の縁に引く注意色の線(見た目だけ)。
+    void CreateTutorialEdgeStripes();
     // 指定 placement(isEditable=true 想定、wallCells/floorCells 込み)の編集ピースを1つ生成する。
     void SpawnEditablePiece(const BuildingPiecePlacement& placement);
 
