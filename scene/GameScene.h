@@ -247,6 +247,8 @@ private:
     void CreateTutorialEditableWalls();
     // ゾーンCの溝の縁に引く注意色の線(見た目だけ)。
     void CreateTutorialEdgeStripes();
+    // ゾーンCの溝の底に敷くとげのトラップ(見た目だけ)。落ちてはいけない場所だと伝える。
+    void CreateTutorialTrenchSpikes();
     // 指定 placement(isEditable=true 想定、wallCells/floorCells 込み)の編集ピースを1つ生成する。
     void SpawnEditablePiece(const BuildingPiecePlacement& placement);
 

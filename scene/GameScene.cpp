@@ -25,6 +25,7 @@
 #include "Component/Player/PlayerControllerComponent.h"
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
+#include "Component/Renderer/SpikeFieldRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingPlacementResolver.h"
 #include "GameObject/Building/BuildingTypes.h"
@@ -101,6 +102,18 @@ const Vector3 kTutorialTrenchRetryPosition(945.0f, 180.0f, 900.0f);
 constexpr float kTutorialPlatformTopY = 180.0f;
 // Cの溝の手前と奥の縁に引く注意色の線(見た目だけの薄い板)。
 const Color kTutorialEdgeStripeColor(0.95f, 0.45f, 0.10f, 1.0f);
+// Cの溝の底(落ちた先)に敷くとげのトラップ(見た目だけ)。
+// 底の地面と同じ見た目だと「降りてもよい場所」に見えるため、素材を変えて
+// 「落ちてはいけない」と分かるようにする。当たり判定・建築判定には関わらない。
+// 地面の上面。地面の位置・厚みを変えても追従するよう、直接書かず計算で出す。
+const float kTutorialGroundTopY = kTutorialGroundPosition.y + kTutorialGroundSize.y * 0.5f;
+constexpr float kTutorialTrenchFloorThickness = 6.0f; // とげの土台(暗い板)の厚み。
+// 溝の深さ(高台180 - 底3 = 約177)の上から見下ろして形が分かる大きさにする。
+constexpr float kTutorialSpikeRadius = 18.0f;
+constexpr float kTutorialSpikeHeight = 70.0f;
+constexpr float kTutorialSpikeSpacing = 50.0f;
+const Color kTutorialTrenchFloorColor(0.16f, 0.13f, 0.12f, 1.0f); // 焦げた鉄板のような暗色。
+const Color kTutorialSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);       // 金属質の明るい灰色。
 
 // 自動テスト(DebugScript / EditorScript)が前提にしている旧レイアウト用の値。
 // スタート部屋(5x5Grid)の中央セル(2,2)と、Grid(6,11)のゴール。
@@ -742,6 +755,7 @@ void GameScene::CreateStageObjects()
     if (!m_useLegacyTestStage) {
         CreateTutorialEditableWalls();
         CreateTutorialEdgeStripes();
+        CreateTutorialTrenchSpikes();
     }
 
     // 仕様確認用の編集壁4枚(直線通路2枚+曲がり角2枚)は、新ステージ制作のため撤去。
@@ -801,6 +815,48 @@ void GameScene::CreateTutorialEdgeStripes()
         if (render) {
             render->SetSize(Vector3(width, kStripeHeight, kStripeDepth));
             render->SetColor(kTutorialEdgeStripeColor);
+        }
+    }
+}
+
+// -----------------------------
+//  Cの溝の底に、とげのトラップを敷く。
+//  溝の底が周りの地面と同じ見た目のままだと「降りて進む道」に見えてしまうため、
+//  底だけ素材を変えて(暗い鉄板+上向きのとげ)「落ちてはいけない」と伝える。
+//  見た目だけのオブジェクトで、当たり判定・建築判定・落下時の戻し処理には一切関わらない
+//  (落下の検知は従来どおり UpdateTutorialGuide の kTutorialTrenchRetryPosition で行う)。
+// -----------------------------
+void GameScene::CreateTutorialTrenchSpikes()
+{
+    const float centerX = (kTutorialTrenchMin.x + kTutorialTrenchMax.x) * 0.5f;
+    const float centerZ = (kTutorialTrenchMin.z + kTutorialTrenchMax.z) * 0.5f;
+    const float width = kTutorialTrenchMax.x - kTutorialTrenchMin.x;
+    const float depth = kTutorialTrenchMax.z - kTutorialTrenchMin.z;
+
+    // とげの土台。地面の上に薄く重ねて置き、溝の底だけ色を変える。
+    // 地面とのZ-fightingを避けるため、地面の上面より上に来るように積む。
+    const float floorTopY = kTutorialGroundTopY + kTutorialTrenchFloorThickness;
+    GameObject* trenchFloor = CreateGameObject("TrenchSpikeFloor");
+    if (trenchFloor) {
+        trenchFloor->GetTransform().SetPosition(
+            Vector3(centerX, floorTopY - kTutorialTrenchFloorThickness * 0.5f, centerZ));
+        auto* render = trenchFloor->AddComponent<GroundRenderComponent>();
+        if (render) {
+            render->SetSize(Vector3(width, kTutorialTrenchFloorThickness, depth));
+            render->SetColor(kTutorialTrenchFloorColor);
+        }
+    }
+
+    // 土台の上に上向きのとげを敷き詰める。Transform位置がとげの根元になる。
+    GameObject* spikes = CreateGameObject("TrenchSpikes");
+    if (spikes) {
+        spikes->GetTransform().SetPosition(Vector3(centerX, floorTopY, centerZ));
+        auto* render = spikes->AddComponent<SpikeFieldRenderComponent>();
+        if (render) {
+            render->SetAreaSize(width, depth);
+            render->SetSpikeSize(kTutorialSpikeRadius, kTutorialSpikeHeight);
+            render->SetSpacing(kTutorialSpikeSpacing);
+            render->SetColor(kTutorialSpikeColor);
         }
     }
 }
