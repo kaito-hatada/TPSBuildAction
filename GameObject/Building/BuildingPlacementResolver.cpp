@@ -523,10 +523,10 @@ bool BuildingPlacementResolver::TryGetPlacementPriorityScore(
     const BuildingPlacementResolverContext& context,
     float& outScore) const
 {
-    if (!context.isPlacementAllowed(placement)) {
-        return false;
-    }
-
+    // 照準の線から離れた候補を先に落とす。配置可否(isPlacementAllowed)は全ピースを
+    // 走査するため重く、全候補に先に掛けると毎フレーム「候補数×ピース数」になっていた
+    // (Debug ビルドで壁・床のプレビュー中に FPS が 20 前後まで落ちていた)。
+    // どちらも満たす必要がある条件なので、順番を入れ替えても選ばれる候補は変わらない。
     const Vector3 toPlacement = placement.position - context.aimOrigin;
     const float forwardDistance = toPlacement.Dot(context.aimDirection);
     if (forwardDistance <= 0.0f) {
@@ -538,6 +538,10 @@ bool BuildingPlacementResolver::TryGetPlacementPriorityScore(
     const float rayDistanceSquared = rayOffset.LengthSquared();
     const float maxRayDistance = placement.gridSize * kAttachmentCandidateRayRangeScale;
     if (rayDistanceSquared > maxRayDistance * maxRayDistance) {
+        return false;
+    }
+
+    if (!context.isPlacementAllowed(placement)) {
         return false;
     }
 

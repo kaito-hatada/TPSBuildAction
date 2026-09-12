@@ -563,7 +563,13 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
             }
 
             topY = floorCellTopY;
-            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kMaxUnassistedStepUp) {
+            // 前フレームで足元が上面以上にあった(上から降りてきた = 通常の着地)なら、段差の制限は掛けない。
+            // 制限は「足元より上の床へ下から引き上げない(ジャンプで1マスの床へ乗れない)」ためのもの。
+            // 上から降りてきた場合まで外すと、階段の途中からジャンプして高台の上へ出た時に、
+            // 高台の床をすり抜けて中へ落ちていた(直近の接地面=階段の途中から20以上高いため)。
+            // ジャンプの最高点は約80で1マス(90)に届かないため、地面からのジャンプで床へ乗れるようにはならない。
+            const bool landingFromAbove = previousPosition.y >= topY;
+            if (!ignoreUnassistedStepGate && !landingFromAbove && (topY - lastGroundedY) > kMaxUnassistedStepUp) {
                 continue;
             }
         }

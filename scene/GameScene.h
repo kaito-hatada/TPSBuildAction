@@ -382,6 +382,12 @@ private:
     bool DoesCurrentStageUseGoal() const;
     // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら溝の手前へ戻す。
     void UpdateTutorialGuide();
+    // とげゾーンに来た時のカメラ演出(1回だけ、とげの方向へ向けて戻す)を更新する。
+    void UpdateTutorialCameraCue(float deltaSeconds);
+    // カメラ演出を今の位置から再生し始める(トリガー到達時と DebugUI の Test から呼ぶ)。
+    void StartTutorialCameraCue();
+    // カメラ演出を止め、止めていた入力を戻す。
+    void StopTutorialCameraCue();
     // 矢印が今指している目的地(未通過の中継地点、無ければゴール)。
     Vector3 GetGuideTargetPosition() const;
     bool DoesCurrentStageUseTimeLimit() const;
@@ -688,6 +694,29 @@ private:
     std::size_t m_guideWaypointIndex = 0;
     const float m_defaultGoalReachRadius = 42.0f;
 
+    // ---- とげゾーン(ゾーンC)のカメラ演出: 来た時に1回だけ、溝のとげへカメラを向けて戻す ----
+    // 値は DebugUI(ゲームシーン窓の Camera Cue)で調整し、GameSceneDebugSettings.txt の CameraCue* キーへ保存する。
+    bool m_cameraCueEnabled = true;
+    // 足元がこの箱(ワールド座標)に入ったら再生する。既定は溝(z=990〜)の手前1.5マス(高台の上)。
+    // これより遠い位置で再生すると、溝の手前の縁に隠れてとげが見えない(自走スクショで確認)。
+    Vector3 m_cameraCueTriggerMin{ 810.0f, 150.0f, 860.0f };
+    Vector3 m_cameraCueTriggerMax{ 1080.0f, 260.0f, 990.0f };
+    // カメラを向ける先。既定は溝の底の手前寄り(見下ろす角度を付けて、とげを画面に入れる)。
+    Vector3 m_cameraCueLookTarget{ 945.0f, 0.0f, 1110.0f };
+    float m_cameraCueTurnSeconds = 0.6f;     // 向けるまでの時間
+    float m_cameraCueHoldSeconds = 1.2f;     // 向けたまま止める時間
+    float m_cameraCueReturnSeconds = 0.6f;   // 元の向きへ戻すまでの時間
+    bool m_cameraCueLockInput = true;        // 再生中はプレイヤーの移動・視点操作を止める
+    // 再生状態。m_cameraCuePlayed はステージをやり直すまで true のまま(1回だけ再生する)。
+    bool m_cameraCuePlayed = false;
+    bool m_cameraCueActive = false;
+    bool m_cameraCueSuppressingInput = false;
+    float m_cameraCueElapsed = 0.0f;
+    float m_cameraCueStartYaw = 0.0f;
+    float m_cameraCueStartPitch = 0.0f;
+    float m_cameraCueTargetYaw = 0.0f;
+    float m_cameraCueTargetPitch = 0.0f;
+
     // このY座標以下まで落下したらGameOverにする。
     float m_stageFallDeathY = -400.0f;
 
@@ -746,6 +775,12 @@ private:
     // ===== [一時診断] カメラ遮蔽掃査の毎フレーム状態。原因確定後に撤去する。 =====
     BuildingManager::CameraProbeDebugInfo m_cameraProbeDebug;
     bool m_cameraProbeDebugHit = false;
+    // [一時診断] 直近フレームで建築プレビューの更新(RefreshWallPreview)にかかった時間(マイクロ秒)。
+    double m_debugPreviewMicros = 0.0;
+    // 行動誘導の矢印の点滅用。表示し始めた時刻と最後に描いた時刻(ImGui::GetTime の秒)。
+    // DrawGoalArrow は const のため mutable で持つ。
+    mutable double m_guideArrowShownAt = -1.0;
+    mutable double m_guideArrowLastDrawAt = -1.0;
     float m_cameraProbeDebugClearFraction = 1.0f;
     Vector3 m_cameraProbeDebugPivot = Vector3(0.0f, 0.0f, 0.0f);
     float m_cameraProbeDebugSegmentLength = 0.0f;

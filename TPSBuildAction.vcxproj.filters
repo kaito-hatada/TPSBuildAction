@@ -333,6 +333,9 @@
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Building\BuildingGridRenderComponent.h">
       <Filter>ソース ファイル\Component\Building</Filter>
     </ClInclude>
@@ -570,6 +573,9 @@
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp">

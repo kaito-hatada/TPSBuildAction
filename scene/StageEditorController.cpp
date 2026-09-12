@@ -242,7 +242,8 @@ void StageEditorController::Update(uint64_t deltatime)
         std::snprintf(line, sizeof(line),
             "%5d  player=(%7.1f,%7.1f,%7.1f) pivotY=%8.2f lag=%7.2f  cam=(%7.1f,%7.1f,%7.1f) "
             "yaw=%7.1f pitch=%6.1f  arm=%6.3f target=%6.3f  "
-            "hit=%d seg=%7.2f  stairs(considered=%d hit=%d inside=%d) rectHit=%d",
+            "hit=%d seg=%7.2f  stairs(considered=%d hit=%d inside=%d) rectHit=%d  "
+            "dt=%7.2fms build=%d mode=%d edit=%d pieces=%zu playerPieces=%zu preview=%7.3fms",
             m_frameCounter,
             playerPos.x, playerPos.y, playerPos.z,
             m_owner.m_cameraProbeDebugPivot.y,
@@ -254,7 +255,14 @@ void StageEditorController::Update(uint64_t deltatime)
             m_owner.m_cameraProbeDebugClearFraction,
             m_owner.m_cameraProbeDebugHit ? 1 : 0,
             m_owner.m_cameraProbeDebugSegmentLength,
-            d.stairsConsidered, d.stairsHit, d.stairsInsideOriginSkipped, d.rectHit);
+            d.stairsConsidered, d.stairsHit, d.stairsInsideOriginSkipped, d.rectHit,
+            static_cast<double>(deltatime) / 1000.0,
+            m_owner.m_isBuildingMode ? 1 : 0,
+            static_cast<int>(m_owner.m_buildPieceMode),
+            m_owner.m_isWallEditMode ? 1 : 0,
+            m_owner.m_buildingManager.GetPlacedCount(),
+            m_owner.m_buildingManager.GetPlayerPlacedCount(),
+            m_owner.m_debugPreviewMicros / 1000.0);
         m_camProbeLogLines.emplace_back(line);
     }
 
@@ -4080,7 +4088,7 @@ void StageEditorController::RequestStop()
             std::filesystem::create_directories("debug_output");
             std::ofstream file("debug_output/camera_probe_log.txt");
             if (file) {
-                file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit\n";
+                file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit  dt  build  mode  edit  pieces  playerPieces  preview\n";
                 int buriedFrames = 0;   // アームが下限に張り付いた = 何かに強く寄せられたフレーム
                 for (const std::string& l : m_camProbeLogLines) {
                     file << l << '\n';
@@ -5250,7 +5258,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (!file) {
             return "EDITOR_CAM_PROBE_LOG_END: cannot open file";
         }
-        file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit\n";
+        file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit  dt  build  mode  edit  pieces  playerPieces  preview\n";
         int skippedFrames = 0;
         int throughFrames = 0;
         for (const std::string& l : m_camProbeLogLines) {
@@ -5995,6 +6003,18 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (dx * dx + dz * dz > tol * tol) {
             return command + ": at (" + std::to_string(p.x) + "," + std::to_string(p.z)
                 + ") want (" + std::to_string(x) + "," + std::to_string(z) + ")";
+        }
+        return "";
+    }
+    if (command == "ASSERT_PLAYER_Y") {
+        // プレイヤーの足元の高さが [minY, maxY] に入っているか(着地・床のすり抜けの検証用)。
+        float minY = 0.0f, maxY = 0.0f;
+        if (!(args >> minY >> maxY)) return "ASSERT_PLAYER_Y: bad args";
+        if (!m_owner.m_playerObject) return "ASSERT_PLAYER_Y: no player";
+        const float y = m_owner.m_playerObject->GetTransform().GetPosition().y;
+        if (y < minY || y > maxY) {
+            return "ASSERT_PLAYER_Y: y=" + std::to_string(y)
+                + " want [" + std::to_string(minY) + "," + std::to_string(maxY) + "]";
         }
         return "";
     }

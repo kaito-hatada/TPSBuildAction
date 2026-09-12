@@ -6,6 +6,7 @@
 #include "GameScene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Renderer/SpikeFieldRenderComponent.h"
+#include "Component/Renderer/GoalFlagRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingPlacementResolver.h"
 #include "GameObject/Building/BuildingTypes.h"
@@ -492,6 +494,20 @@ bool GameScene::LoadDebugSettings()
         else if (key == "EditorAutoPauseOnEdit") {
             m_editorAutoPauseOnEdit = value != 0.0f;
         }
+        else if (key == "CameraCueEnabled") { m_cameraCueEnabled = value != 0.0f; }
+        else if (key == "CameraCueLockInput") { m_cameraCueLockInput = value != 0.0f; }
+        else if (key == "CameraCueTriggerMinX") { m_cameraCueTriggerMin.x = value; }
+        else if (key == "CameraCueTriggerMinY") { m_cameraCueTriggerMin.y = value; }
+        else if (key == "CameraCueTriggerMinZ") { m_cameraCueTriggerMin.z = value; }
+        else if (key == "CameraCueTriggerMaxX") { m_cameraCueTriggerMax.x = value; }
+        else if (key == "CameraCueTriggerMaxY") { m_cameraCueTriggerMax.y = value; }
+        else if (key == "CameraCueTriggerMaxZ") { m_cameraCueTriggerMax.z = value; }
+        else if (key == "CameraCueLookX") { m_cameraCueLookTarget.x = value; }
+        else if (key == "CameraCueLookY") { m_cameraCueLookTarget.y = value; }
+        else if (key == "CameraCueLookZ") { m_cameraCueLookTarget.z = value; }
+        else if (key == "CameraCueTurnSeconds") { m_cameraCueTurnSeconds = std::clamp(value, 0.05f, 5.0f); }
+        else if (key == "CameraCueHoldSeconds") { m_cameraCueHoldSeconds = std::clamp(value, 0.0f, 10.0f); }
+        else if (key == "CameraCueReturnSeconds") { m_cameraCueReturnSeconds = std::clamp(value, 0.05f, 5.0f); }
         else if (key == "WallSizeX") {
             m_buildGridSpacing = SnapGridSizeToMultipleOfThree(value);
         }
@@ -540,6 +556,20 @@ bool GameScene::SaveDebugSettings() const
     file << "EditDistance " << m_editDistance << '\n';
     file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
     file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
+    file << "CameraCueEnabled " << (m_cameraCueEnabled ? 1 : 0) << '\n';
+    file << "CameraCueLockInput " << (m_cameraCueLockInput ? 1 : 0) << '\n';
+    file << "CameraCueTriggerMinX " << m_cameraCueTriggerMin.x << '\n';
+    file << "CameraCueTriggerMinY " << m_cameraCueTriggerMin.y << '\n';
+    file << "CameraCueTriggerMinZ " << m_cameraCueTriggerMin.z << '\n';
+    file << "CameraCueTriggerMaxX " << m_cameraCueTriggerMax.x << '\n';
+    file << "CameraCueTriggerMaxY " << m_cameraCueTriggerMax.y << '\n';
+    file << "CameraCueTriggerMaxZ " << m_cameraCueTriggerMax.z << '\n';
+    file << "CameraCueLookX " << m_cameraCueLookTarget.x << '\n';
+    file << "CameraCueLookY " << m_cameraCueLookTarget.y << '\n';
+    file << "CameraCueLookZ " << m_cameraCueLookTarget.z << '\n';
+    file << "CameraCueTurnSeconds " << m_cameraCueTurnSeconds << '\n';
+    file << "CameraCueHoldSeconds " << m_cameraCueHoldSeconds << '\n';
+    file << "CameraCueReturnSeconds " << m_cameraCueReturnSeconds << '\n';
     return true;
 }
 
@@ -740,10 +770,13 @@ void GameScene::CreateStageObjects()
     if (m_goalMarkerObject) {
         m_goalMarkerObject->GetTransform().SetPosition(
             Vector3(m_goalPosition.x, m_goalPosition.y + kStageMarkerHeight * 0.5f, m_goalPosition.z));
-        auto* markerRender = m_goalMarkerObject->AddComponent<GroundRenderComponent>();
-        if (markerRender) {
-            markerRender->SetSize(Vector3(kStageMarkerSize, kStageMarkerHeight, kStageMarkerSize));
-            markerRender->SetColor(kGoalMarkerColor);
+        // ゴールは旗で見せる(台座の板 + 竿 + 布)。台座は以前の目印の板と同じ大きさ・色。
+        auto* flagRender = m_goalMarkerObject->AddComponent<GoalFlagRenderComponent>();
+        if (flagRender) {
+            flagRender->SetBaseSize(kStageMarkerSize, kStageMarkerHeight);
+            flagRender->SetBaseColor(kGoalMarkerColor);
+            // 布をZ方向へ伸ばし、ゾーンDの進行方向(-X)から布の面が正面に見えるようにする。
+            flagRender->SetFacingYaw(DirectX::XM_PIDIV2);
         }
     }
 
@@ -1067,6 +1100,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
         return;
     }
 
+    // とげゾーンのカメラ演出。再生中は上で許可したマウス視点操作と移動入力を止め、カメラの向きを上書きする。
+    UpdateTutorialCameraCue(m_cameraFrameSeconds);
+
     if (m_pendingStageEditerAutoStopForDebug) {
         ++m_stageEditerAutoStopFrameCount;
         if (m_stageEditerAutoStopFrameCount >= 90) {
@@ -1163,7 +1199,11 @@ void GameScene::UpdateBuildingSystem()
         toggleBuildPiece(BuildPieceMode::PlainStairs);
     }
 
+    // [一時診断] プレビュー更新の所要時間を Play→Stop ログ(camera_probe_log)へ出す。
+    const auto previewStart = std::chrono::steady_clock::now();
     RefreshWallPreview();
+    m_debugPreviewMicros = std::chrono::duration<double, std::micro>(
+        std::chrono::steady_clock::now() - previewStart).count();
 
     if (m_isCreateStageMode) {
         // CreateStage Mode中は1/2/3キーでPlain Wall/Floor/Stairsを即座に配置する。
@@ -1786,17 +1826,18 @@ bool GameScene::QuickPlaceStagePiece(BuildPieceMode mode)
 // -----------------------------
 bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const
 {
-    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
-        return false;
-    }
-
     if (!m_playerObject) {
         return false;
     }
 
+    // 安い距離判定を先に行う(下の個数上限・スロット重複・根本判定はどれも全ピースを走査する)。
     Vector3 distance = placement.position - m_playerObject->GetTransform().GetPosition();
     distance.y = 0.0f;
     if (distance.LengthSquared() > m_buildMaxDistance * m_buildMaxDistance) {
+        return false;
+    }
+
+    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
         return false;
     }
 
@@ -2372,6 +2413,9 @@ void GameScene::EnterGameState(GameState newState)
 // -----------------------------
 void GameScene::RestartStage()
 {
+    // カメラ演出は再生中なら止め、やり直し後にもう一度1回だけ再生できるようにする。
+    StopTutorialCameraCue();
+    m_cameraCuePlayed = false;
     ResetPlayerPosition();
     CancelWallEdit();
     m_isBuildingMode = false;
@@ -2444,13 +2488,27 @@ void GameScene::UpdateTutorialGuide()
 
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    // 中継地点は幅3マスの通路の中央にあるため、1.5マス = 角のマスの半分の幅。
     const float reach = gridSize * 1.5f;
     // 先の中継地点へ直接着いた場合も、そこまでまとめて進める。
     for (std::size_t index = m_guideWaypointIndex; index < std::size(kTutorialGuideWaypoints); ++index) {
-        Vector3 offset = playerPosition - kTutorialGuideWaypoints[index];
+        const Vector3& waypoint = kTutorialGuideWaypoints[index];
+        Vector3 offset = playerPosition - waypoint;
         const float offsetY = offset.y;
         offset.y = 0.0f;
-        if (offset.LengthSquared() <= reach * reach && std::abs(offsetY) <= gridSize) {
+        if (std::abs(offsetY) > gridSize) {
+            continue;   // 高台の下など、別の高さにいる間は通過扱いにしない
+        }
+
+        // 手前の区間の進行方向。角の内側を斜めに曲がると中継地点の円に入らないため、
+        // 「進行方向で角のマスの手前の縁を越えた」ことでも通過とみなす。
+        const Vector3& previous = (index == 0) ? kTutorialSpawnPosition : kTutorialGuideWaypoints[index - 1];
+        Vector3 incoming = waypoint - previous;
+        incoming.y = 0.0f;
+        const float incomingLength = incoming.Length();
+        const float along = (incomingLength > 0.0001f) ? offset.Dot(incoming) / incomingLength : -reach * 2.0f;
+
+        if (offset.LengthSquared() <= reach * reach || along >= -reach) {
             m_guideWaypointIndex = index + 1;
         }
     }
@@ -2468,6 +2526,99 @@ void GameScene::UpdateTutorialGuide()
             // Cの進行方向(+Z)はスタート時の向きと同じ。
             m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
         }
+    }
+}
+
+// -----------------------------
+//  とげゾーン(ゾーンC)に来た時に1回だけ、カメラを溝のとげへ向けて元へ戻す演出。
+//  「向ける → 止める → 戻す」の3段階。トリガー範囲・向ける先・時間は DebugUI で調整できる。
+// -----------------------------
+void GameScene::UpdateTutorialCameraCue(float deltaSeconds)
+{
+    if (!m_tpsCamera || !m_playerObject) {
+        return;
+    }
+
+    if (!m_cameraCueActive) {
+        if (!m_cameraCueEnabled || m_cameraCuePlayed || m_useLegacyTestStage || IsFreeBuildStage()
+            || m_gameState != GameState::Playing) {
+            return;
+        }
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        const Vector3& lo = m_cameraCueTriggerMin;
+        const Vector3& hi = m_cameraCueTriggerMax;
+        if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) {
+            return;
+        }
+        StartTutorialCameraCue();
+    }
+
+    m_cameraCueElapsed += std::max(0.0f, deltaSeconds);
+    const float turnSeconds = std::max(0.01f, m_cameraCueTurnSeconds);
+    const float holdSeconds = std::max(0.0f, m_cameraCueHoldSeconds);
+    const float returnSeconds = std::max(0.01f, m_cameraCueReturnSeconds);
+    const float t = m_cameraCueElapsed;
+    if (t >= turnSeconds + holdSeconds + returnSeconds) {
+        StopTutorialCameraCue();   // 元の向きへ戻して終了
+        return;
+    }
+
+    const auto smoothStep = [](float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    };
+    float blend = 1.0f;   // 0 = 元の向き / 1 = とげの方向
+    if (t < turnSeconds) {
+        blend = smoothStep(t / turnSeconds);
+    }
+    else if (t >= turnSeconds + holdSeconds) {
+        blend = 1.0f - smoothStep((t - turnSeconds - holdSeconds) / returnSeconds);
+    }
+
+    // ヨーの差は -π〜π に丸め、近い回り方向で補間する。
+    const float yawDelta = std::atan2(
+        std::sin(m_cameraCueTargetYaw - m_cameraCueStartYaw),
+        std::cos(m_cameraCueTargetYaw - m_cameraCueStartYaw));
+    m_tpsCamera->SetYaw(m_cameraCueStartYaw + yawDelta * blend);
+    m_tpsCamera->SetPitch(m_cameraCueStartPitch + (m_cameraCueTargetPitch - m_cameraCueStartPitch) * blend);
+    m_tpsCamera->SetMouseLookEnabled(false);
+    if (m_cameraCueLockInput) {
+        GameSettings::GetInstance().SetInputSuppressed(true);
+        m_cameraCueSuppressingInput = true;
+    }
+}
+
+void GameScene::StartTutorialCameraCue()
+{
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_cameraCuePlayed = true;
+    m_cameraCueActive = true;
+    m_cameraCueElapsed = 0.0f;
+    m_cameraCueStartYaw = m_tpsCamera->GetYaw();
+    m_cameraCueStartPitch = m_tpsCamera->GetPitch();
+
+    // 注視点から向ける先への方向を、TPSCamera のヨー/ピッチ(前方 = (sinY·cosP, sinP, cosY·cosP))へ直す。
+    const Vector3 toTarget = m_cameraCueLookTarget - m_tpsCamera->GetPivotPosition();
+    const float horizontal = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+    m_cameraCueTargetYaw = (horizontal > 0.001f) ? std::atan2(toTarget.x, toTarget.z) : m_cameraCueStartYaw;
+    // TPSCamera のピッチ上限(約±80°)より内側に収める。
+    m_cameraCueTargetPitch = std::clamp(std::atan2(toTarget.y, std::max(horizontal, 0.001f)), -1.3f, 1.3f);
+}
+
+void GameScene::StopTutorialCameraCue()
+{
+    if (m_cameraCueActive && m_tpsCamera) {
+        m_tpsCamera->SetYaw(m_cameraCueStartYaw);
+        m_tpsCamera->SetPitch(m_cameraCueStartPitch);
+    }
+    m_cameraCueActive = false;
+    m_cameraCueElapsed = 0.0f;
+    if (m_cameraCueSuppressingInput) {
+        GameSettings::GetInstance().SetInputSuppressed(false);
+        m_cameraCueSuppressingInput = false;
     }
 }
 
@@ -3589,7 +3740,7 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_CAN_EDIT" || command == "ASSERT_GUARD_EDIT"
         || command == "ASSERT_PAUSE_MODAL" || command == "ASSERT_MIN_FPS"
         || command == "ASSERT_EDITABLE_COUNT" || command == "ASSERT_NO_SLOT_OVERLAP"
-        || command == "ASSERT_PIECE_ROOTED" || command == "ASSERT_PLAYER_NEAR"
+        || command == "ASSERT_PIECE_ROOTED" || command == "ASSERT_PLAYER_NEAR" || command == "ASSERT_PLAYER_Y"
         || command == "ASSERT_GOAL_NEAR"
         || command == "ASSERT_PIECE_DELTA") {
         // 注: EDITOR_ で始まる EDITOR_CAM_PROBE_LOG_* は先頭の rfind 判定で通る。
@@ -5368,8 +5519,30 @@ void GameScene::DrawGoalArrow() const
     dx /= len;
     dy /= len;
 
+    // 表示中は3秒に1回、「消える→出る」を3回繰り返して点滅させる(目に留まりやすくする)。
+    // 周期の最後の kBlinkCount × kBlinkStepSeconds 秒が点滅区間で、各ステップの前半だけ消す。
+    // 一度隠れてから再び出た時は、出た瞬間から数え直す(出た直後に点滅しないように)。
+    // 「隠れていたか」は、最後に描いてから 0.5 秒以上空いたかで判定する。
+    // (フレーム番号や 0.1 秒で判定すると、FPS が落ちた時やスクリーンショットを撮った
+    //  フレームで「隠れた」と誤判定して周期が毎回リセットされ、点滅しなかった)
+    constexpr double kBlinkPeriodSeconds = 3.0;
+    constexpr int kBlinkCount = 3;
+    constexpr double kBlinkStepSeconds = 0.3;   // 1回の点滅(消える0.15秒 + 出る0.15秒)
+    constexpr double kBlinkOffSeconds = 0.15;
+    constexpr double kHiddenResetSeconds = 0.5;
+    const double now = ImGui::GetTime();
+    if (m_guideArrowLastDrawAt < 0.0 || now - m_guideArrowLastDrawAt > kHiddenResetSeconds) {
+        m_guideArrowShownAt = now;
+    }
+    m_guideArrowLastDrawAt = now;
+    const double phase = std::fmod(now - m_guideArrowShownAt, kBlinkPeriodSeconds);
+    const double blinkStart = kBlinkPeriodSeconds - kBlinkStepSeconds * kBlinkCount;
+    if (phase >= blinkStart && std::fmod(phase - blinkStart, kBlinkStepSeconds) < kBlinkOffSeconds) {
+        return;
+    }
+
     const ImVec2 center(vpX + vpW * 0.5f, vpY + vpH * 0.5f);
-    constexpr float kEdgeMargin = 56.0f;
+    constexpr float kEdgeMargin = 76.0f;
     const float halfW = std::max(1.0f, vpW * 0.5f - kEdgeMargin);
     const float halfH = std::max(1.0f, vpH * 0.5f - kEdgeMargin);
     constexpr float kHuge = 1.0e6f;
@@ -5378,8 +5551,8 @@ void GameScene::DrawGoalArrow() const
         (std::abs(dy) > 0.0001f) ? halfH / std::abs(dy) : kHuge);
     const ImVec2 arrowPos(center.x + dx * scale, center.y + dy * scale);
 
-    constexpr float kArrowHalfLen = 15.0f;
-    constexpr float kArrowHalfWide = 9.0f;
+    constexpr float kArrowHalfLen = 27.0f;
+    constexpr float kArrowHalfWide = 17.0f;
     const ImVec2 tip(arrowPos.x + dx * kArrowHalfLen, arrowPos.y + dy * kArrowHalfLen);
     const ImVec2 baseCenter(arrowPos.x - dx * kArrowHalfLen, arrowPos.y - dy * kArrowHalfLen);
     const ImVec2 perp(-dy * kArrowHalfWide, dx * kArrowHalfWide);
@@ -5388,7 +5561,7 @@ void GameScene::DrawGoalArrow() const
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
     drawList->AddTriangleFilled(tip, baseL, baseR, IM_COL32(242, 204, 38, 235));
-    drawList->AddTriangle(tip, baseL, baseR, IM_COL32(40, 30, 0, 200), 1.5f);
+    drawList->AddTriangle(tip, baseL, baseR, IM_COL32(40, 30, 0, 200), 2.5f);
 }
 
 #pragma endregion
@@ -5811,6 +5984,34 @@ void GameScene::DrawCreateStageDebugWindow()
         // GameSceneDebugSettings.txtのTimeLimitキーへ保存し、再起動後も
         // -/+で調整した秒数を引き継げるようにする。
         SaveDebugSettings();
+    }
+
+    ImGui::Separator();
+
+    // とげゾーンに来た時のカメラ演出。Test で今の位置から再生、Save で GameSceneDebugSettings.txt へ保存する。
+    if (ImGui::TreeNode("Camera Cue (Spike Zone)##CameraCue")) {
+        ImGui::Checkbox("Enabled##CameraCue", &m_cameraCueEnabled);
+        ImGui::SameLine();
+        ImGui::Checkbox("Lock Input##CameraCue", &m_cameraCueLockInput);
+        ImGui::DragFloat3("Trigger Min##CameraCue", &m_cameraCueTriggerMin.x, 5.0f);
+        ImGui::DragFloat3("Trigger Max##CameraCue", &m_cameraCueTriggerMax.x, 5.0f);
+        ImGui::DragFloat3("Look Target##CameraCue", &m_cameraCueLookTarget.x, 5.0f);
+        ImGui::SliderFloat("Turn (s)##CameraCue", &m_cameraCueTurnSeconds, 0.05f, 3.0f);
+        ImGui::SliderFloat("Hold (s)##CameraCue", &m_cameraCueHoldSeconds, 0.0f, 5.0f);
+        ImGui::SliderFloat("Return (s)##CameraCue", &m_cameraCueReturnSeconds, 0.05f, 3.0f);
+        ImGui::Text("Played: %s / Active: %s", m_cameraCuePlayed ? "yes" : "no", m_cameraCueActive ? "yes" : "no");
+        if (ImGui::Button("Test##CameraCue")) {
+            StartTutorialCameraCue();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset Played##CameraCue")) {
+            m_cameraCuePlayed = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Save##CameraCue")) {
+            SaveDebugSettings();
+        }
+        ImGui::TreePop();
     }
 
     ImGui::Separator();
