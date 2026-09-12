@@ -214,7 +214,7 @@ void Renderer::Init()
     light.Direction = Vector4(0.5f, -1.0f, 0.8f, 0.0f);
     light.Direction.Normalize();
     light.Ambient = Color(0.2f, 0.2f, 0.2f, 1.0f);
-    light.Diffuse = Color(1.5f, 1.5f, 1.5f, 1.0f);
+    light.Diffuse = Color(1.0f, 0.97f, 0.92f, 1.0f);
     SetLight(light);
 
     // --- ƒ}ƒeƒŠƒAƒ‹‰Šú‰» ---

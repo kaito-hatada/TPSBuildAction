@@ -107,3 +107,37 @@ float3x3 Inverse3x3(float3x3 m)
          C, b * g - a * h, a * e - b * d
     ) * invDet;
 }
+
+// ---- Added for per-pixel lighting. Append only. Do not edit the lines above. ----
+
+// Interpolants for the lit shaders. PS_IN is deliberately left untouched because
+// GeometryShader.hlsl builds a PS_IN and only fills Position/Diffuse/TexCoord.
+struct PSLIT_IN
+{
+    float4 Position    : SV_POSITION;
+    float4 Diffuse     : COLOR0;
+    float2 TexCoord    : TEXCOORD0;
+    float3 WorldNormal : TEXCOORD1;
+    float3 WorldPos    : TEXCOORD2;
+};
+
+// World-space camera position, derived from the View matrix.
+// Renderer::SetViewMatrix uploads the matrix transposed, so the HLSL logical
+// matrix matches the C++ row-vector matrix and mul(v, M) is the correct order.
+// View is a rigid transform, so the inverse translation is -t * transpose(R).
+float3 GetCameraWorldPosition()
+{
+    float3x3 viewRot   = (float3x3)View;
+    float3   viewTrans = float3(View._41, View._42, View._43);
+    return -mul(viewTrans, transpose(viewRot));
+}
+
+// Inverse-transpose of the world 3x3. Required because Box/Cone/Cylinder are
+// drawn with non-uniform scale; using World directly skews the normals.
+float3x3 GetWorldNormalMatrix()
+{
+    float3x3 m = Inverse3x3(float3x3(World._11, World._12, World._13,
+                                     World._21, World._22, World._23,
+                                     World._31, World._32, World._33));
+    return transpose(m);
+}
