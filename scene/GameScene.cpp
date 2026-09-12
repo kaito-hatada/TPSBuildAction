@@ -5347,10 +5347,18 @@ void GameScene::DrawGoalArrow() const
         return;
     }
 
-    // カメラ背後にある場合は左右反転して手前へ折り返す(off-screenインジケータの定石)。
-    const float sign = (viewPos.z < 0.0f) ? -1.0f : 1.0f;
-    float dx = viewPos.x * sign;
-    float dy = -viewPos.y * sign;   // 画面はYが下向きなので反転
+    // ビュー空間のXYを、射影行列のスケールとビューポートサイズで画面上の方向へ直す。
+    // (x_px ∝ viewPos.x * P11 * vpW / y_px ∝ -viewPos.y * P22 * vpH。Yは画面が下向きなので反転)
+    // 通常はアスペクトが打ち消し合って viewPos.xy とほぼ同じ向きになるが、
+    // GameViewのパネル比と射影のアスペクトがずれても正しく向くよう明示的に掛ける。
+    //
+    // カメラ背後(viewPos.z < 0)でも左右反転してはいけない。
+    // 反転が要るのは透視除算(w<0で像が原点対称に反転する)を経た射影座標であって、
+    // 除算前のビュー空間座標ではない。ビュー空間では「右後ろにある目的地」は
+    // viewPos.x > 0 のままで、右へ回れば正対する = 矢印も右を指すのが正しい。
+    // 以前はここで反転していたため、目的地が背後にある間だけ矢印が真逆を指していた。
+    float dx = viewPos.x * projection._11 * vpW;
+    float dy = -viewPos.y * projection._22 * vpH;
     float len = std::sqrt(dx * dx + dy * dy);
     if (len <= 0.0001f) {
         dx = 0.0f;

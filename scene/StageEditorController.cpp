@@ -2713,14 +2713,38 @@ void StageEditorController::DrawSplitters()
 
 void StageEditorController::DrawDebugInfoPanel()
 {
+    const ImGuiIO& io = ImGui::GetIO();
+    const float fps = std::max(io.Framerate, 0.0001f);
+
+    // GameView 最大化中は Debug Information パネルごと隠れる(レイアウトで w=h=0 にしている)。
+    // 録画・スクショはこのモードで撮るため、FPS が読めるよう GameView の右上へ重ねて出す。
+    // ウィンドウではなく前面ドローリストへ直接描くので、GameView のクリックフォーカスを奪わない。
+    if (m_maxPanel == MaxPanel::GameView) {
+        const PanelRect& g = m_layout.gameView;
+        if (g.w < 1.0f || g.h < 1.0f) { return; }
+
+        char text[64];
+        std::snprintf(text, sizeof(text), "%.1f FPS  /  %.2f ms/frame", fps, 1000.0f / fps);
+
+        constexpr float kPad = 8.0f;      // 背景の内側余白
+        constexpr float kMargin = 10.0f;  // GameView の縁からの距離
+        const ImVec2 textSize = ImGui::CalcTextSize(text);
+        const ImVec2 tl(g.x + g.w - kMargin - textSize.x - kPad * 2.0f, g.y + kMargin);
+        const ImVec2 br(tl.x + textSize.x + kPad * 2.0f, tl.y + textSize.y + kPad * 2.0f);
+
+        ImDrawList* drawList = ImGui::GetForegroundDrawList();
+        drawList->AddRectFilled(tl, br, IM_COL32(0, 0, 0, 140), 4.0f);
+        drawList->AddText(ImVec2(tl.x + kPad, tl.y + kPad), IM_COL32(255, 255, 255, 235), text);
+        return;
+    }
+
     const PanelRect& r = m_layout.debugInfo;
     if (r.w < 1.0f || r.h < 1.0f) { return; }   // 最大化中など、隠すパネルは描かない
     ImGui::SetNextWindowPos(ImVec2(r.x, r.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(r.w, r.h), ImGuiCond_Always);
     ImGui::Begin("Debug Information###StageEditerDebugInfo", nullptr, kPanelFlags);
 
-    const ImGuiIO& io = ImGui::GetIO();
-    ImGui::Text("%.1f FPS  /  %.2f ms/frame", io.Framerate, 1000.0f / io.Framerate);
+    ImGui::Text("%.1f FPS  /  %.2f ms/frame", fps, 1000.0f / fps);
 
     ImGui::End();
 }
