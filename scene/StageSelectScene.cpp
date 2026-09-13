@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
@@ -118,7 +119,8 @@ void StageSelectScene::UpdateSelectionInput()
 
     if (input.CheckKeyBufferTrigger(DIK_ESCAPE)) {
         SoundManager::PlaySE(SeId::UiSelect);
-        LoadingScene::RequestSceneChangeWithLoading("TitleScene");
+        // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+        SceneManager::RequestSceneChange("TitleScene");
         return;
     }
 
@@ -134,6 +136,11 @@ void StageSelectScene::UpdateSelectionInput()
 
     SoundManager::PlaySE(SeId::UiSelect);
     StageSelection::SetSelectedStageId(m_stages[m_selectedIndex].stageId);
+    // 起動時(Debug/Develop)にエディタのフラグが立ったままだと GameScene がエディタとして開くため、
+    // タイトルからの本編の流れでは必ず通常プレイとして始める。
+    StageSelection::ClearStageEditorEditor();
+    StageSelection::ClearStageEditerRuntime();
+    // GameScene はモデル・ステージの読み込みが重いため、ここだけロード画面を挟む。
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
 }
 

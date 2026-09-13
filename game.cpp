@@ -48,8 +48,14 @@ void gameinit()
 	// StageSelection にエディタモードフラグを立てておく(既定編集対象は Tutorial)。
 	// ただし後段の DebugBootScene.txt(AI検証専用フック)が有効な場合は、
 	// DebugScript.txt をそのまま流したいのでエディタモードにはしない。
+#if GAME_ENABLE_DEBUG_UI
 	bool startInStageEditor = true;
 	LoadingScene::SetNextScene("GameScene");
+#else
+	// Release(提出・録画用)はタイトルから始める。エディタは開発用なので開かない。
+	bool startInStageEditor = false;
+	LoadingScene::SetNextScene("TitleScene");
+#endif
 
 #if GAME_ENABLE_DEBUG_UI
 	// DebugBootScene.txtが存在する場合、そこに書かれたScene名から起動する

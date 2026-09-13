@@ -57,6 +57,8 @@
 #endif
 
 #if GAME_ENABLE_GAME_UI
+#include <vector>
+#include "system/ImGuiSystem.h"
 #include "system/imgui/imgui.h"
 #endif
 
@@ -1751,6 +1753,23 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
+    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord });
+
+    // 建築バー: この種類を1度でも置いたら、そのスロットを明るく出す。
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableWall:
+        m_hasPlacedBuildPiece[0] = true;
+        break;
+    case BuildPieceMode::EditableFloor:
+        m_hasPlacedBuildPiece[1] = true;
+        break;
+    case BuildPieceMode::PlainStairs:
+        m_hasPlacedBuildPiece[2] = true;
+        break;
+    default:
+        break;
+    }
+
     RefreshWallPreview();
     SoundManager::PlaySE(SeId::Build);
     return true;
@@ -1761,11 +1780,39 @@ bool GameScene::TryPlacePreviewWall()
 // -----------------------------
 bool GameScene::DeleteLastWall()
 {
-    const bool deleted = m_buildingManager.DestroyLastPlacedPiece();
-    if (deleted) {
+    // 「ひとつ戻す」はプレイヤーが自分で置いたピースだけを新しい順に消す。
+    // 全体の記録の末尾を消すと、置いた物を戻し切った後にステージのピース
+    // (最後に生成されるゾーンDの編集壁など)まで消えてしまうため、置いた履歴から戻す。
+    while (!m_playerPlacedHistory.empty()) {
+        const PlayerPlacedPiece last = m_playerPlacedHistory.back();
+        m_playerPlacedHistory.pop_back();
+
+        // 破壊キー・崩壊・やり直し等で既に無くなったピースは飛ばす。
+        bool alive = false;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component == last.component && record.gameObject && !record.gameObject->IsDestroyRequested()
+                && record.placement.type == last.type
+                && record.placement.gridCoord.x == last.gridCoord.x
+                && record.placement.gridCoord.y == last.gridCoord.y
+                && record.placement.gridCoord.z == last.gridCoord.z) {
+                alive = true;
+                break;
+            }
+        }
+        if (!alive) {
+            continue;
+        }
+
+        if (m_isWallEditMode && m_editTargetWallComponent == last.component) {
+            CancelWallEdit();
+        }
+        m_buildingManager.RemovePiece(last.component);
+        // 消したピースに支えられていた建築は、従来どおりまとめて崩壊させる。
+        m_buildingManager.CollapseUnsupportedPieces();
         RefreshWallPreview();
+        return true;
     }
-    return deleted;
+    return false;
 }
 
 // -----------------------------
@@ -2394,17 +2441,18 @@ void GameScene::EnterGameState(GameState newState)
     }
 
     if (newState == GameState::GameOver && !m_gameOverSceneRequested) {
-        // 0秒到達/落下によるGame Over。既存SceneManager(LoadingScene経由)を
-        // 使ってGameOverSceneへ遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
+        // 0秒到達/落下によるGame Over。GameOverScene は重い読み込みが無いため、
+        // ロード画面を挟まず直接遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
         m_gameOverSceneRequested = true;
-        LoadingScene::RequestSceneChangeWithLoading("GameOverScene");
+        SceneManager::RequestSceneChange("GameOverScene");
     }
     else if (newState == GameState::Clear && !m_gameClearSceneRequested) {
         // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
         // タイマーが実際に減っていた秒数)をStageClearSceneへ引き継いでから遷移する。
         m_gameClearSceneRequested = true;
         StageClearScene::SetClearTimeSeconds(m_stageTimeLimitSeconds - m_stageTimeRemaining);
-        LoadingScene::RequestSceneChangeWithLoading("StageClearScene");
+        // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
+        SceneManager::RequestSceneChange("StageClearScene");
     }
 }
 
@@ -3613,6 +3661,20 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "START_PLAYING") {
         RestartStage();
     }
+    else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE") {
+        // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出を 1=有効 0=無効 にする。
+        int enabled = 1;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else if (command == "GUIDE_ARROW") {
+            m_debugHideGuideArrow = (enabled == 0);
+        }
+        else {
+            m_cameraCueEnabled = (enabled != 0);
+        }
+    }
     else if (command == "SET_BUILD_MODE") {
         ExecuteDebugScriptSetBuildMode(stream);
     }
@@ -4731,6 +4793,172 @@ void GameScene::GetPickViewport(float& originX, float& originY, float& width, fl
     projection = CameraManager::GetProjectionMatrix();
 }
 
+// -----------------------------
+//  操作UI(HUD)の共通描画。文字は ImGuiSystem が「表示するピクセルサイズそのまま」で焼いた
+//  HUDフォントで描き、18pxのフォントを拡大した時のにじみを出さない。寸法はDPI倍率を掛けて整数へ丸める。
+// -----------------------------
+namespace
+{
+using HudFont = ImGuiSystem::HudFont;
+
+// HUDの文言(UTF-8)。漢字を足した時は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す。
+constexpr const char* kHudTextPlace = "\xE7\xBD\xAE\xE3\x81\x8F";                                                     // 置く
+constexpr const char* kHudTextQuit = "\xE3\x82\x84\xE3\x82\x81\xE3\x82\x8B";                                            // やめる
+constexpr const char* kHudTextUndo = "\xE3\x81\xB2\xE3\x81\xA8\xE3\x81\xA4\xE6\x88\xBB\xE3\x81\x99";                    // ひとつ戻す
+constexpr const char* kHudTextSelectCells = "\xE3\x81\xAA\xE3\x81\x9E\xE3\x81\xA3\xE3\x81\xA6\xE9\x81\xB8\xE3\x81\xB6"; // なぞって選ぶ
+constexpr const char* kHudTextResetEdit = "\xE5\x85\x83\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x99";                          // 元に戻す
+constexpr const char* kHudTextEdit = "\xE7\xB7\xA8\xE9\x9B\x86";                                                       // 編集
+constexpr const char* kHudTextDestroy = "\xE3\x81\x93\xE3\x82\x8F\xE3\x81\x99";                                         // こわす
+constexpr const char* kHudTextJump = "\xE3\x82\xB8\xE3\x83\xA3\xE3\x83\xB3\xE3\x83\x97";                                // ジャンプ
+constexpr const char* kHudTextDash = "\xE3\x83\x80\xE3\x83\x83\xE3\x82\xB7\xE3\x83\xA5";                                // ダッシュ
+constexpr const char* kHudTextWall = "\xE5\xA3\x81";                                                                   // 壁
+constexpr const char* kHudTextFloor = "\xE5\xBA\x8A";                                                                  // 床
+constexpr const char* kHudTextStairs = "\xE9\x9A\x8E\xE6\xAE\xB5";                                                     // 階段
+constexpr const char* kHudTextMouseLeft = "\xE5\xB7\xA6\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF";               // 左クリック
+constexpr const char* kHudTextMouseRight = "\xE5\x8F\xB3\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF";              // 右クリック
+constexpr const char* kHudTextMouseWheel = "\xE3\x83\x9B\xE3\x82\xA4\xE3\x83\xBC\xE3\x83\xAB";                          // ホイール
+constexpr const char* kHudTextMouse = "\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9";                                           // マウス
+constexpr const char* kHudTextFreeBuild = "\xE3\x83\x95\xE3\x83\xAA\xE3\x83\xBC\xE3\x83\x93\xE3\x83\xAB\xE3\x83\x89";   // フリービルド
+
+// HUDの寸法(96dpi時のピクセル)。
+constexpr float kHudMargin = 22.0f;      // 画面端からの余白
+constexpr float kHudChipHeight = 36.0f;  // キー+動詞の札の高さ
+constexpr float kHudChipGap = 10.0f;     // 札どうしの間隔
+constexpr float kHudSlotSize = 64.0f;    // 建築バーのスロット1個の大きさ
+constexpr float kHudSlotGap = 12.0f;     // スロットどうしの間隔
+
+// DPI倍率を掛けて整数ピクセルへ丸める(線や文字を半端な位置に置かず、にじませない)。
+float HudPx(float basePixels)
+{
+    return std::round(basePixels * ImGuiSystem::GetHudScale());
+}
+
+ImFont* GetHudFontOrDefault(HudFont font)
+{
+    ImFont* hudFont = ImGuiSystem::GetHudFont(font);
+    return hudFont ? hudFont : ImGui::GetFont();
+}
+
+ImVec2 CalcHudTextSize(HudFont font, const char* text)
+{
+    ImFont* hudFont = GetHudFontOrDefault(font);
+    return hudFont->CalcTextSizeA(hudFont->FontSize, 10000.0f, 0.0f, text);
+}
+
+// HUDの文字を焼いたサイズのまま描く。3D背景に直接置く文字は、読みやすいよう右下へ影を落とす。
+void DrawHudText(ImDrawList* drawList, HudFont font, const ImVec2& pos, ImU32 color, const char* text, bool withShadow)
+{
+    ImFont* hudFont = GetHudFontOrDefault(font);
+    const ImVec2 snapped(std::floor(pos.x), std::floor(pos.y));
+    if (withShadow) {
+        const float offset = std::max(1.0f, HudPx(1.0f));
+        const ImU32 alpha = (color >> IM_COL32_A_SHIFT) & 0xFF;
+        drawList->AddText(hudFont, hudFont->FontSize, ImVec2(snapped.x + offset, snapped.y + offset),
+            IM_COL32(0, 0, 0, alpha * 2 / 3), text);
+    }
+    drawList->AddText(hudFont, hudFont->FontSize, snapped, color, text);
+}
+
+// キー設定の表示名(設定画面向けの長い英大文字)を、キーキャップに収まる短い表記にする。
+std::string GetHudKeyLabel(const InputBinding& binding)
+{
+    if (binding.device == InputBindingDevice::MouseButton) {
+        switch (binding.code) {
+        case 0: return kHudTextMouseLeft;
+        case 1: return kHudTextMouseRight;
+        case 2: return kHudTextMouseWheel;
+        default: return std::string(kHudTextMouse) + std::to_string(binding.code + 1);
+        }
+    }
+
+    struct KeyAlias
+    {
+        const char* settingName;
+        const char* hudName;
+    };
+    static constexpr KeyAlias kAliases[] = {
+        { "LEFT SHIFT", "Shift" }, { "RIGHT SHIFT", "Shift" },
+        { "LEFT CTRL", "Ctrl" }, { "RIGHT CTRL", "Ctrl" },
+        { "LEFT ALT", "Alt" }, { "RIGHT ALT", "Alt" },
+        { "SPACE", "Space" }, { "BACKSPACE", "BackSpace" }, { "ENTER", "Enter" },
+        { "ESC", "Esc" }, { "TAB", "Tab" }, { "CAPS LOCK", "Caps" },
+        { "DELETE", "Del" }, { "INSERT", "Ins" }, { "HOME", "Home" }, { "END", "End" },
+        { "PAGE UP", "PgUp" }, { "PAGE DOWN", "PgDn" },
+        { "UP", "Up" }, { "DOWN", "Down" }, { "LEFT", "Left" }, { "RIGHT", "Right" },
+    };
+    const std::string name = GameSettings::GetBindingDisplayName(binding);
+    for (const KeyAlias& alias : kAliases) {
+        if (name == alias.settingName) {
+            return alias.hudName;
+        }
+    }
+    return name;
+}
+
+// 「キーキャップ(白地に黒文字) + 動詞」の札1枚。
+struct HudKeyChip
+{
+    std::string key;
+    const char* label = "";
+    ImU32 labelColor = IM_COL32(255, 255, 255, 255);
+};
+
+float CalcHudKeyCapWidth(const std::string& key)
+{
+    return std::max(HudPx(26.0f), std::ceil(CalcHudTextSize(HudFont::Small, key.c_str()).x) + HudPx(14.0f));
+}
+
+float CalcHudKeyChipWidth(const HudKeyChip& chip)
+{
+    return HudPx(6.0f) + CalcHudKeyCapWidth(chip.key) + HudPx(8.0f)
+        + std::ceil(CalcHudTextSize(HudFont::Body, chip.label).x) + HudPx(10.0f);
+}
+
+float CalcHudKeyChipRowWidth(const std::vector<HudKeyChip>& chips)
+{
+    float width = 0.0f;
+    for (const HudKeyChip& chip : chips) {
+        width += CalcHudKeyChipWidth(chip);
+    }
+    if (!chips.empty()) {
+        width += HudPx(kHudChipGap) * static_cast<float>(chips.size() - 1);
+    }
+    return width;
+}
+
+// キーキャップを描く(操作ガイドの札と、建築バーのスロット角で共通)。
+void DrawHudKeyCap(ImDrawList* drawList, const ImVec2& topLeft, float height, const std::string& key)
+{
+    const float width = CalcHudKeyCapWidth(key);
+    const ImVec2 p0(std::floor(topLeft.x), std::floor(topLeft.y));
+    const ImVec2 p1(p0.x + width, p0.y + height);
+    drawList->AddRectFilled(p0, p1, IM_COL32(242, 244, 248, 255), HudPx(5.0f));
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Small, key.c_str());
+    DrawHudText(drawList, HudFont::Small,
+        ImVec2(p0.x + (width - textSize.x) * 0.5f, p0.y + (height - textSize.y) * 0.5f),
+        IM_COL32(20, 22, 28, 255), key.c_str(), false);
+}
+
+// 札を1枚描き、その幅を返す。
+float DrawHudKeyChip(ImDrawList* drawList, const ImVec2& topLeft, const HudKeyChip& chip)
+{
+    const float width = CalcHudKeyChipWidth(chip);
+    const float height = HudPx(kHudChipHeight);
+    const ImVec2 p0(std::floor(topLeft.x), std::floor(topLeft.y));
+    drawList->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), IM_COL32(10, 12, 18, 180), HudPx(8.0f));
+
+    const float capHeight = HudPx(26.0f);
+    const ImVec2 capPos(p0.x + HudPx(6.0f), p0.y + std::floor((height - capHeight) * 0.5f));
+    DrawHudKeyCap(drawList, capPos, capHeight, chip.key);
+
+    const ImVec2 labelSize = CalcHudTextSize(HudFont::Body, chip.label);
+    DrawHudText(drawList, HudFont::Body,
+        ImVec2(capPos.x + CalcHudKeyCapWidth(chip.key) + HudPx(8.0f), p0.y + (height - labelSize.y) * 0.5f),
+        chip.labelColor, chip.label, false);
+    return width;
+}
+}
+
 void GameScene::DrawGameUI()
 {
     float vpX, vpY, screenWidth, screenHeight;
@@ -4747,37 +4975,12 @@ void GameScene::DrawGameUI()
             return;
         }
 
-        auto& settings = GameSettings::GetInstance();
-        ImGui::SetNextWindowPos(ImVec2(vpX + 24.0f, vpY + 24.0f), ImGuiCond_Always);
-        ImGui::Begin("##PlayHud", nullptr, kOverlayFlags);
-        ImGui::SetWindowFontScale(1.15f);
+        // 左上はライフ表示用に空けておき、フリービルドの時だけモード名を出す。
+        // 操作の案内は常時の文章ではなく、下中央のガイド・右下の建築バー・照準の近くの札で状況に応じて出す。
         if (IsFreeBuildStage()) {
-            ImGui::Text("FREE BUILD: Build/Edit Check");
-            ImGui::Text("TIME LIMIT: NONE");
+            DrawHudText(ImGui::GetForegroundDrawList(), HudFont::Body,
+                ImVec2(vpX + HudPx(kHudMargin), vpY + HudPx(18.0f)), IM_COL32(255, 255, 255, 235), kHudTextFreeBuild, true);
         }
-        else {
-            ImGui::Text("OBJECTIVE: Reach the GOAL ahead");
-        }
-        ImGui::Text("%s Move / %s Dash / %s Jump",
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::MoveForward)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Sprint)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Jump)));
-        ImGui::Text("%s Wall / %s Floor / %s Stairs (same key again: exit build)",
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildWall)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildFloor)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::BuildStair)));
-        ImGui::Text("%s Place / %s Edit / %s Destroy / %s Undo",
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::ConfirmEdit)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Edit)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::Destroy)),
-            GameSettings::GetBindingDisplayName(settings.GetBinding(InputAction::UndoBuild)));
-        if (m_isWallEditMode) {
-            ImGui::Text("EDIT MODE: ON");
-        }
-        else if (m_isBuildingMode) {
-            ImGui::Text("BUILD MODE: ON");
-        }
-        ImGui::End();
 
         if (DoesCurrentStageUseTimeLimit()) {
             DrawTimerUI();
@@ -4785,6 +4988,7 @@ void GameScene::DrawGameUI()
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
+        DrawControlGuide(DrawBuildBar());
         DrawGoalArrow();
         if (m_isStageEditerRuntime) {
             DrawStageEditerRuntimeUI();
@@ -4810,10 +5014,13 @@ void GameScene::DrawGameUI()
     ImGui::SetNextWindowPos(
         ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::Begin("##StateOverlay", nullptr, kOverlayFlags);
-    ImGui::SetWindowFontScale(2.4f);
+    // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Title));
     ImGui::Text("%s", headline);
-    ImGui::SetWindowFontScale(1.2f);
+    ImGui::PopFont();
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::Text("%s", subline);
+    ImGui::PopFont();
     ImGui::End();
 }
 
@@ -5246,7 +5453,8 @@ void GameScene::DrawConfirmDialogUI()
         ImGui::Text("%s", kUiReturnToTitleConfirm);
         if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
             m_confirmDialog = PauseConfirmDialog::None;
-            LoadingScene::RequestSceneChangeWithLoading("TitleScene");
+            // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+            SceneManager::RequestSceneChange("TitleScene");
         }
         ImGui::SameLine();
         if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
@@ -5307,16 +5515,13 @@ void GameScene::DrawTimerUI()
         ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.13f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::Begin("##StageTimer", nullptr, kOverlayFlags);
 
-    ImFont* font = ImGui::GetFont();
-    constexpr float kLabelFontSize = 18.0f;
-    constexpr float kValueFontSize = 34.0f;
-
+    // 文字は拡大せず、そのサイズで焼いたHUDフォントで描く(にじみ防止)。
     const char* label = "TIME";
-    const ImVec2 labelSize = font->CalcTextSizeA(kLabelFontSize, 10000.0f, 0.0f, label);
+    const ImVec2 labelSize = CalcHudTextSize(HudFont::Small, label);
 
     char valueText[16]{};
     std::snprintf(valueText, sizeof(valueText), "%.1f", m_stageTimeRemaining);
-    const ImVec2 valueSize = font->CalcTextSizeA(kValueFontSize, 10000.0f, 0.0f, valueText);
+    const ImVec2 valueSize = CalcHudTextSize(HudFont::Large, valueText);
 
     const float blockWidth = std::max(labelSize.x, valueSize.x);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -5326,12 +5531,12 @@ void GameScene::DrawTimerUI()
     const bool isUrgent = m_stageTimeRemaining <= 5.0f;
     const ImU32 valueColor = isUrgent ? IM_COL32(255, 90, 90, 255) : IM_COL32(255, 255, 255, 255);
 
-    drawList->AddText(font, kLabelFontSize,
+    DrawHudText(drawList, HudFont::Small,
         ImVec2(origin.x + (blockWidth - labelSize.x) * 0.5f, origin.y),
-        IM_COL32(200, 205, 220, 255), label);
-    drawList->AddText(font, kValueFontSize,
+        IM_COL32(200, 205, 220, 255), label, true);
+    DrawHudText(drawList, HudFont::Large,
         ImVec2(origin.x + (blockWidth - valueSize.x) * 0.5f, origin.y + labelSize.y + 2.0f),
-        valueColor, valueText);
+        valueColor, valueText, true);
 
     ImGui::Dummy(ImVec2(blockWidth, labelSize.y + valueSize.y + 4.0f));
     ImGui::End();
@@ -5374,10 +5579,11 @@ void GameScene::DrawBuildCursor()
 }
 
 // -----------------------------
-//  カーソルが編集可能なピースを指している間、Fキー案内(□にF)を画面中央に表示する。
+//  カーソルが編集可能なピースを指している間、編集キーの札(キーキャップ+「編集」)を
+//  照準の上に表示する。キーはキー設定の現在の割り当てを出す。
 //  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
 //  対象の探索はTryBeginWallEditと同じFindEditablePieceUnderCursor()を使うため、
-//  この案内が出ている時は必ずFキーで実際に編集を開始できる。
+//  この案内が出ている時は必ず編集キーで実際に編集を開始できる。
 // -----------------------------
 void GameScene::DrawEditPrompt()
 {
@@ -5392,36 +5598,28 @@ void GameScene::DrawEditPrompt()
 
     float vpX, vpY, screenWidth, screenHeight;
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
-    // カーソル本体と重ならないよう、画面中央より少し上へ表示する。
-    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f - 46.0f);
 
-    constexpr float kBoxHalfSize = 14.0f;
-    const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);
-    const ImVec2 boxMax(center.x + kBoxHalfSize, center.y + kBoxHalfSize);
-
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(15, 15, 15, 210), 4.0f);
-    drawList->AddRect(boxMin, boxMax, IM_COL32(255, 255, 255, 255), 4.0f, 0, 2.0f);
-
-    const char* label = "F";
-    const ImVec2 textSize = ImGui::CalcTextSize(label);
-    drawList->AddText(
-        ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
-        IM_COL32(255, 255, 255, 255),
-        label);
+    const HudKeyChip chip{ GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Edit)), kHudTextEdit };
+    const float width = CalcHudKeyChipWidth(chip);
+    // カーソル本体(半径18px)と重ならないよう、照準の上へ表示する。
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(
+        vpX + (screenWidth - width) * 0.5f,
+        vpY + screenHeight * 0.5f - kCursorHalfSize - HudPx(8.0f) - HudPx(kHudChipHeight));
+    DrawHudKeyChip(ImGui::GetForegroundDrawList(), topLeft, chip);
 }
 
 // -----------------------------
-//  カーソルが破壊可能なピースを指している間、Xキー案内(□にX)を画面中央に
-//  表示する。デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの
-//  両方で呼び出す。対象の探索はTryDestroyPieceUnderCursorと同じ
-//  FindDestructiblePieceUnderCursor()を使うため、この案内が出ている時は
-//  必ずXキーで実際に破壊できる。
+//  カーソルが破壊可能なピースを指している間、破壊キーの札(キーキャップ+「こわす」)を
+//  照準の下に表示する。キーはキー設定の現在の割り当てを出す。
+//  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
+//  対象の探索はTryDestroyPieceUnderCursorと同じFindDestructiblePieceUnderCursor()を
+//  使うため、この案内が出ている時は必ず破壊キーで実際に破壊できる。
 // -----------------------------
 void GameScene::DrawDestroyPrompt()
 {
     if (m_isWallEditMode) {
-        // 編集中はXキーを受け付けないため、案内も出さない。
+        // 編集中は破壊キーを受け付けないため、案内も出さない。
         return;
     }
 
@@ -5431,23 +5629,172 @@ void GameScene::DrawDestroyPrompt()
 
     float vpX, vpY, screenWidth, screenHeight;
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
-    // Fキー案内(編集)と重ならないよう、画面中央より少し下へ表示する。
-    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f + 24.0f);
 
-    constexpr float kBoxHalfSize = 14.0f;
-    const ImVec2 boxMin(center.x - kBoxHalfSize, center.y - kBoxHalfSize);
-    const ImVec2 boxMax(center.x + kBoxHalfSize, center.y + kBoxHalfSize);
+    const HudKeyChip chip{
+        GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Destroy)),
+        kHudTextDestroy,
+        IM_COL32(255, 150, 150, 255) };
+    const float width = CalcHudKeyChipWidth(chip);
+    // 編集の札(照準の上)と重ならないよう、照準の下へ表示する。
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(
+        vpX + (screenWidth - width) * 0.5f,
+        vpY + screenHeight * 0.5f + kCursorHalfSize + HudPx(8.0f));
+    DrawHudKeyChip(ImGui::GetForegroundDrawList(), topLeft, chip);
+}
+
+// -----------------------------
+//  画面下中央の操作ガイド。通常/建築中/編集中で「今押すと意味のあるキー」だけを出す。
+//  キー名はキー設定の現在の割り当て(GameSettings)から作るため、キーを変えればガイドも変わる。
+// -----------------------------
+void GameScene::DrawControlGuide(float buildBarLeft)
+{
+    auto& settings = GameSettings::GetInstance();
+    const auto keyOf = [&settings](InputAction action) {
+        return GetHudKeyLabel(settings.GetBinding(action));
+    };
+
+    std::vector<HudKeyChip> chips;
+    if (m_isWallEditMode) {
+        // 編集中: 押したままマスをなぞって選び、離すと確定する(UpdateWallEditSystem)。
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextSelectCells });
+        chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
+    }
+    else if (m_isBuildingMode) {
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextPlace });
+        if (!m_isCreateStageMode) {
+            // 建築中と同じ種類の建築キーをもう一度押すと建築をやめる(UpdateBuildingSystem の toggleBuildPiece)。
+            InputAction pieceAction = InputAction::BuildWall;
+            if (m_buildPieceMode == BuildPieceMode::EditableFloor) {
+                pieceAction = InputAction::BuildFloor;
+            }
+            else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
+                pieceAction = InputAction::BuildStair;
+            }
+            chips.push_back({ keyOf(pieceAction), kHudTextQuit });
+        }
+        chips.push_back({ keyOf(InputAction::UndoBuild), kHudTextUndo });
+    }
+    else {
+        chips.push_back({ keyOf(InputAction::Jump), kHudTextJump });
+        chips.push_back({ keyOf(InputAction::Sprint), kHudTextDash });
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const float rowWidth = CalcHudKeyChipRowWidth(chips);
+    const float margin = HudPx(kHudMargin);
+    float left = vpX + (screenWidth - rowWidth) * 0.5f;
+    // エディタの小さいGameView等で右下の建築バーと重なる時は、バーの左側へ寄せる。
+    left = std::min(left, buildBarLeft - HudPx(16.0f) - rowWidth);
+    left = std::max(left, vpX + margin);
+    const float top = vpY + screenHeight - margin - HudPx(kHudChipHeight);
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(15, 15, 15, 210), 4.0f);
-    drawList->AddRect(boxMin, boxMax, IM_COL32(255, 120, 120, 255), 4.0f, 0, 2.0f);
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    float x = left;
+    for (const HudKeyChip& chip : chips) {
+        x += DrawHudKeyChip(drawList, ImVec2(x, top), chip) + HudPx(kHudChipGap);
+    }
+    drawList->PopClipRect();
+}
 
-    const char* label = "X";
-    const ImVec2 textSize = ImGui::CalcTextSize(label);
-    drawList->AddText(
-        ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
-        IM_COL32(255, 160, 160, 255),
-        label);
+// -----------------------------
+//  画面右下の建築バー(壁/床/階段)。建築中の種類を青く強調し、まだ1度も置いていない種類は
+//  暗く出す(キーキャップは押せることが分かるよう常に明るく出す)。戻り値はバーの左端X。
+// -----------------------------
+float GameScene::DrawBuildBar()
+{
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    struct BuildSlot
+    {
+        InputAction action;
+        BuildPieceMode mode;
+        const char* name;
+    };
+    // 並びは m_hasPlacedBuildPiece の添字(0=壁/1=床/2=階段)と一致させる。
+    const BuildSlot slots[] = {
+        { InputAction::BuildWall, BuildPieceMode::EditableWall, kHudTextWall },
+        { InputAction::BuildFloor, BuildPieceMode::EditableFloor, kHudTextFloor },
+        { InputAction::BuildStair, BuildPieceMode::PlainStairs, kHudTextStairs },
+    };
+
+    const float slotSize = HudPx(kHudSlotSize);
+    const float slotGap = HudPx(kHudSlotGap);
+    const float margin = HudPx(kHudMargin);
+    const float barWidth = slotSize * 3.0f + slotGap * 2.0f;
+    const float left = std::floor(vpX + screenWidth - margin - barWidth);
+    const float top = std::floor(vpY + screenHeight - margin - slotSize);
+    const float scale = ImGuiSystem::GetHudScale();
+    const float lineThickness = std::max(1.5f, std::round(2.0f * scale));
+
+    auto& settings = GameSettings::GetInstance();
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    for (int i = 0; i < 3; ++i) {
+        const BuildSlot& slot = slots[i];
+        const ImVec2 p0(left + static_cast<float>(i) * (slotSize + slotGap), top);
+        const ImVec2 p1(p0.x + slotSize, p0.y + slotSize);
+        const bool selected = m_isBuildingMode && !m_isWallEditMode && m_buildPieceMode == slot.mode;
+        const bool bright = selected || m_hasPlacedBuildPiece[static_cast<std::size_t>(i)];
+        const ImU32 contentColor = IM_COL32(255, 255, 255, bright ? 255 : 110);
+
+        drawList->AddRectFilled(p0, p1, selected ? IM_COL32(28, 104, 210, 215) : IM_COL32(10, 12, 18, 175), HudPx(8.0f));
+        if (selected) {
+            drawList->AddRect(p0, p1, IM_COL32(150, 205, 255, 255), HudPx(8.0f), 0, HudPx(3.0f));
+        }
+        else {
+            drawList->AddRect(p0, p1, IM_COL32(255, 255, 255, bright ? 90 : 45), HudPx(8.0f), 0, std::max(1.0f, HudPx(1.5f)));
+        }
+
+        // 種類のアイコン(線画)。スロットの上側40%の高さを中心にする。
+        const ImVec2 c(std::floor(p0.x + slotSize * 0.5f), std::floor(p0.y + slotSize * 0.40f));
+        if (slot.mode == BuildPieceMode::EditableWall) {
+            // 壁: 3x3の編集マスを表す格子
+            const float halfW = std::round(11.0f * scale);
+            const float halfH = std::round(13.0f * scale);
+            drawList->AddRect(ImVec2(c.x - halfW, c.y - halfH), ImVec2(c.x + halfW, c.y + halfH), contentColor, 0.0f, 0, lineThickness);
+            for (int k = 1; k <= 2; ++k) {
+                const float gx = std::round(c.x - halfW + 2.0f * halfW * static_cast<float>(k) / 3.0f);
+                const float gy = std::round(c.y - halfH + 2.0f * halfH * static_cast<float>(k) / 3.0f);
+                drawList->AddLine(ImVec2(gx, c.y - halfH), ImVec2(gx, c.y + halfH), contentColor, 1.0f);
+                drawList->AddLine(ImVec2(c.x - halfW, gy), ImVec2(c.x + halfW, gy), contentColor, 1.0f);
+            }
+        }
+        else if (slot.mode == BuildPieceMode::EditableFloor) {
+            // 床: 斜め上から見た板
+            drawList->AddQuad(
+                ImVec2(c.x - 15.0f * scale, c.y + 7.0f * scale), ImVec2(c.x - 6.0f * scale, c.y - 7.0f * scale),
+                ImVec2(c.x + 15.0f * scale, c.y - 7.0f * scale), ImVec2(c.x + 6.0f * scale, c.y + 7.0f * scale),
+                contentColor, lineThickness);
+        }
+        else {
+            // 階段: 3段の段差
+            const ImVec2 points[] = {
+                ImVec2(c.x - 14.0f * scale, c.y + 12.0f * scale), ImVec2(c.x - 14.0f * scale, c.y + 4.0f * scale),
+                ImVec2(c.x - 5.0f * scale, c.y + 4.0f * scale), ImVec2(c.x - 5.0f * scale, c.y - 4.0f * scale),
+                ImVec2(c.x + 4.0f * scale, c.y - 4.0f * scale), ImVec2(c.x + 4.0f * scale, c.y - 12.0f * scale),
+                ImVec2(c.x + 14.0f * scale, c.y - 12.0f * scale), ImVec2(c.x + 14.0f * scale, c.y + 12.0f * scale),
+            };
+            drawList->AddPolyline(points, static_cast<int>(std::size(points)), contentColor, ImDrawFlags_Closed, lineThickness);
+        }
+
+        // 種類名(スロットの下側)
+        const ImVec2 nameSize = CalcHudTextSize(HudFont::Small, slot.name);
+        DrawHudText(drawList, HudFont::Small,
+            ImVec2(p0.x + (slotSize - nameSize.x) * 0.5f, p1.y - HudPx(4.0f) - nameSize.y),
+            contentColor, slot.name, false);
+
+        // キーキャップ(左上の角に重ねる)
+        DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
+            GetHudKeyLabel(settings.GetBinding(slot.action)));
+    }
+    drawList->PopClipRect();
+    return left - HudPx(6.0f);
 }
 
 // -----------------------------
@@ -5462,6 +5809,11 @@ void GameScene::DrawGoalArrow() const
     if (!DoesCurrentStageUseGoal()) {
         return;
     }
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugHideGuideArrow) {
+        return;
+    }
+#endif
 
     float vpX, vpY, vpW, vpH;
     Matrix4x4 view, projection;
@@ -5987,6 +6339,9 @@ void GameScene::DrawCreateStageDebugWindow()
     }
 
     ImGui::Separator();
+
+    // 資料の Before/After 撮影用。行動誘導の矢印を一時的に消す(保存はしない)。
+    ImGui::Checkbox("Hide Guide Arrow (Screenshot)##GuideArrow", &m_debugHideGuideArrow);
 
     // とげゾーンに来た時のカメラ演出。Test で今の位置から再生、Save で GameSceneDebugSettings.txt へ保存する。
     if (ImGui::TreeNode("Camera Cue (Spike Zone)##CameraCue")) {

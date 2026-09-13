@@ -603,6 +603,19 @@ private:
     void DrawDestroyPrompt();
 
     // -----------------------------
+    //  画面下中央の操作ガイド。通常/建築中/編集中で「今押すと意味のあるキー」だけを
+    //  入れ替えて出す。キー名はキー設定(GameSettings)の現在の割り当てから作る。
+    // -----------------------------
+    void DrawControlGuide(float buildBarLeft);
+
+    // -----------------------------
+    //  画面右下の建築バー(壁/床/階段のスロット)。建築中の種類を強調し、
+    //  まだ1度も置いていない種類は暗く出す(キーキャップだけは常に明るく出す)。
+    //  戻り値はバーの左端X(操作ガイドがバーと重ならないよう位置をずらすのに使う)。
+    // -----------------------------
+    float DrawBuildBar();
+
+    // -----------------------------
     //  行動誘導ピラー用: ゴールが画面内に見えていない間だけ、画面端に
     //  ゴール方向を示す矢印を描画する(ゴール目印自体が見えている間は出さない)。
     // -----------------------------
@@ -692,6 +705,10 @@ private:
     bool m_useLegacyTestStage = false;
     // 行動誘導の矢印が指している中継地点の番号(全て通過するとゴールを指す)。
     std::size_t m_guideWaypointIndex = 0;
+#if GAME_ENABLE_DEBUG_UI
+    // 資料の Before/After 撮影用: 行動誘導の矢印を一時的に消す(Debug/Develop 限定。保存はしない)。
+    bool m_debugHideGuideArrow = false;
+#endif
     const float m_defaultGoalReachRadius = 42.0f;
 
     // ---- とげゾーン(ゾーンC)のカメラ演出: 来た時に1回だけ、溝のとげへカメラを向けて戻す ----
@@ -832,6 +849,19 @@ private:
     // 左半分が建築可能(白)、右半分が建築不可(赤)のUVになっている。
     CTexture m_cursorTexture;
     bool m_cursorTextureReady = false;
+
+    // 建築バー用: 壁/床/階段をそれぞれ1度でも置いたか(置くまではスロットを暗く出す)。
+    std::array<bool, 3> m_hasPlacedBuildPiece = { false, false, false };
+
+    // 「ひとつ戻す」(UndoBuild)用: プレイヤーが自分で置いたピースの履歴(新しいものが末尾)。
+    // ステージのピース(ゾーンDの編集壁など)を消さないよう、全体の記録の末尾ではなくこの履歴から戻す。
+    struct PlayerPlacedPiece
+    {
+        BuildingPieceComponent* component = nullptr;
+        BuildingType type = BuildingType::Wall;
+        BuildingGridCoord gridCoord{};
+    };
+    std::vector<PlayerPlacedPiece> m_playerPlacedHistory;
 
 #if GAME_ENABLE_DEBUG_CAMERA
     bool m_isDebugFreeCameraActive = false;

@@ -10,6 +10,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
@@ -92,11 +93,12 @@ void StageClearScene::UpdateMenuInput()
     SoundManager::PlaySE(SeId::UiSelect);
 
     switch (static_cast<MenuItem>(m_selectedIndex)) {
+    // ステージ選択・タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
     case MenuItem::StageSelect:
-        LoadingScene::RequestSceneChangeWithLoading("StageSelectScene");
+        SceneManager::RequestSceneChange("StageSelectScene");
         break;
     case MenuItem::Title:
-        LoadingScene::RequestSceneChangeWithLoading("TitleScene");
+        SceneManager::RequestSceneChange("TitleScene");
         break;
     default:
         break;

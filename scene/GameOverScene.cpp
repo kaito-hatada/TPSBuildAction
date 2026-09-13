@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
@@ -71,7 +72,8 @@ void GameOverScene::UpdateInput()
     SoundManager::PlaySE(SeId::UiSelect);
     // ステージ選択へ戻す(タイトル/ステージセレクト/ゲームシーンという
     // 既存のScene構成に沿い、そこから再度ゲームシーンへ挑戦してもらう)。
-    LoadingScene::RequestSceneChangeWithLoading("StageSelectScene");
+    // ステージ選択は重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+    SceneManager::RequestSceneChange("StageSelectScene");
 }
 
 void GameOverScene::DrawBackground() const

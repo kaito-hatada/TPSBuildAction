@@ -17,8 +17,8 @@
 //-----------------------------------------------------------------------------
 // Constant Values.
 //-----------------------------------------------------------------------------
-constexpr auto ClassName = TEXT("2026 GM31 ひな形");        //!< ウィンドウクラス名.
-constexpr auto WindowName = TEXT("2026 GM31 ひな形");        //!< ウィンドウ名.
+constexpr auto ClassName = TEXT("TPSBuildAction");        //!< ウィンドウクラス名.
+constexpr auto WindowName = TEXT("TPSBuildAction");        //!< ウィンドウ名.
 
 
 namespace

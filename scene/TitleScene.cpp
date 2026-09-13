@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
@@ -82,7 +83,8 @@ void TitleScene::UpdateMenuInput()
 
     switch (static_cast<MenuItem>(m_selectedIndex)) {
     case MenuItem::StartGame:
-        LoadingScene::RequestSceneChangeWithLoading("StageSelectScene");
+        // ステージ選択は重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+        SceneManager::RequestSceneChange("StageSelectScene");
         break;
     case MenuItem::QuitGame:
         // ウィンドウの閉じるボタン(WM_CLOSE -> DefWindowProcのDestroyWindow -> WM_DESTROY ->

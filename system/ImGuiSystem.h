@@ -6,9 +6,25 @@
 
 #include <d3d11.h>
 
+struct ImFont;
+
 class ImGuiSystem
 {
 public:
+    // -----------------------------
+    //  ゲームHUD用フォント。HUDの文字は表示するピクセルサイズそのままで焼いたフォントで描き、
+    //  18pxのフォントを拡大して描いた時のにじみ(低解像度に見える問題)を防ぐ。
+    //  Small=キーキャップ/スロット名, Body=操作ガイド, Large=タイマー値, Title=Clear/GameOver見出し。
+    //  Large/Title は英数字だけを焼いている(日本語を出す場合は Small/Body を使う)。
+    // -----------------------------
+    enum class HudFont { Small, Body, Large, Title, Count };
+
+    // 焼いたHUDフォントを返す(読み込み失敗時はnullptr)。描画サイズは必ず font->FontSize を使う。
+    static ImFont* GetHudFont(HudFont font);
+
+    // HUDの寸法に掛けるDPI倍率(96dpi=1.0)。HUDフォントもこの倍率で焼いてある。
+    static float GetHudScale();
+
     // ImGui本体を初期化する。
     // ReleaseでもゲームUIで使用するため、DebugUIとは分けて管理する。
     static void Init(ID3D11Device* device, ID3D11DeviceContext* context);

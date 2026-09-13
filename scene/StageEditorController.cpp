@@ -21,7 +21,9 @@
 #include "GameObject/Core/GameObject.h"
 #include "scene/GameScene.h"
 #include "scene/LoadingScene.h"
+#include "scene/StageSelection.h"
 #include "system/BuildConfig.h"
+#include "system/Scene/scenemanager.h"
 #include "system/C3DShape.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
@@ -2878,6 +2880,34 @@ void StageEditorController::DrawToolbar()
     }
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("%s", U8(u8"シーン開始時の状態にすべて戻します（未反映の編集は消えます）"));
+
+    // 録画・通しプレイ用: エディタを閉じて、タイトル→ステージ選択→ゲーム→クリアの本編の流れへ入る。
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_playing);
+    if (ImGui::Button("Title")) {
+        ImGui::OpenPopup(U8(u8"タイトルへ移動###GoToTitle"));
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", U8(u8"エディタを閉じてタイトル画面へ移ります（録画・通しプレイ用）"));
+    if (ImGui::BeginPopupModal(U8(u8"タイトルへ移動###GoToTitle"), nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextUnformatted(U8(u8"エディタを閉じてタイトル画面へ移ります。"));
+        ImGui::TextDisabled("%s", U8(u8"Apply To Stage していない編集は消えます。"));
+        ImGui::TextDisabled("%s", U8(u8"エディタへ戻るには、ゲームを起動し直してください。"));
+        ImGui::Separator();
+        if (ImGui::Button("OK", ImVec2(100.0f, 0.0f))) {
+            // 次に GameScene を開いた時にエディタとして開かないよう、エディタのフラグを下ろす。
+            StageSelection::ClearStageEditorEditor();
+            SceneManager::RequestSceneChange("TitleScene");
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f))) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
     if (ImGui::BeginPopupModal(U8(u8"ステージ配置をリセット###ResetStageLayout"), &m_resetConfirmOpen,
             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(U8(u8"シーン開始時点の配置に全ピースを戻します。"));
