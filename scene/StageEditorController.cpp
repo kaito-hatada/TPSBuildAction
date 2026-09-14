@@ -275,6 +275,14 @@ void StageEditorController::Draw(uint64_t deltatime)
 {
     EnsurePieceIdsAndBaseline();
 
+    // F11: SceneView 最大化トグル、Shift+F11: GameView 最大化トグル。
+    // GameView 最大化中は SceneView(以前はここから HandleShortcuts 経由で判定していた)を
+    // 描画しないため、その中に置くと戻すキーが二度と効かなくなる
+    // (2026-09-14: Shift+F11 で元のサイズに戻せない不具合。ここへ移して毎フレーム独立に判定する)。
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+        ToggleMaximize(ImGui::GetIO().KeyShift ? MaxPanel::GameView : MaxPanel::SceneView);
+    }
+
     if (!m_cameraFramed) {
         FrameCameraToStage();
     }
@@ -3781,6 +3789,26 @@ void StageEditorController::DrawStageManagerInspector()
         m_owner.SaveDebugSettings();
     }
 
+    // ---- ライフ制(既定3。0でゲームオーバー) ----
+    ImGui::SeparatorText("Lives");
+    int lifeStock = m_owner.m_lifeStock;
+    if (ImGui::DragInt("Life Stock", &lifeStock, 0.1f, 1, 9)) {
+        m_owner.m_lifeStock = std::clamp(lifeStock, 1, 9);
+    }
+    const bool lifeStockCommitted = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Now: %d)", m_owner.m_livesRemaining);
+    ImGui::TextDisabled("%s", U8(u8"Play / ReStart で反映"));
+    if (ImGui::Button("ReStart Stage##Lives")) {
+        m_owner.RestartStage();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save Settings##Lives") || lifeStockCommitted) {
+        m_owner.SaveDebugSettings();
+    }
+    // 資料の Before/After 撮影用。OFF でやられた時の死因表示と待ち時間を無くす(従来どおり即座に戻る。保存しない)。
+    ImGui::Checkbox(U8(u8"死因表示 / 待ち時間 (Before-After 撮影用)"), &m_owner.m_deathFeedbackEnabled);
+
     // ---- PlayerSpawn / Goal マーカーの状態 ----
     ImGui::SeparatorText("Markers");
     const BuildingPieceComponent* spawnPiece = nullptr;
@@ -4074,11 +4102,6 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false)) Redo();
 
-    // F3: F11 で SceneView 最大化トグル、Shift+F11 で GameView 最大化トグル
-    // (録画・スクショ用にゲーム画面だけをフルサイズで出したい場合はこちら)。
-    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
-        ToggleMaximize(io.KeyShift ? MaxPanel::GameView : MaxPanel::SceneView);
-    }
 }
 
 void StageEditorController::RequestPlay()

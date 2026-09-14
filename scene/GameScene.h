@@ -65,6 +65,14 @@ public:
         GameOver
     };
 
+    // やられた原因。死ぬ条件を増やす時は、ここと GameScene.cpp の kDeathCauseInfos(表示する文言)に足す。
+    enum class DeathCause
+    {
+        Spike,  // とげ
+        Fall,   // 落下
+        Count
+    };
+
     // -----------------------------
     //  Bキー配置で作るピースの種類。
     // -----------------------------
@@ -380,7 +388,17 @@ private:
     bool HasPlayerFallen() const;
     bool IsFreeBuildStage() const;
     bool DoesCurrentStageUseGoal() const;
-    // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら溝の手前へ戻す。
+    // やられた時の共通処理。ライフを1つ減らし、死因を表示してから respawnPosition へ戻す
+    // (ライフが尽きたらゲームオーバー)。とげ・落下など、死ぬ条件はすべてここを通す。
+    void KillPlayer(DeathCause cause, const Vector3& respawnPosition);
+    // やられた後の待ち時間を進める。待ち時間中は true を返す(ゴール・落下・タイマーの判定を止める)。
+    bool UpdateDeathSequence(float deltaSeconds);
+    void RespawnPlayer();
+    // エディタの PlayerSpawn マーカー(あれば)またはステージ既定のスタート位置。
+    Vector3 GetStageSpawnPosition() const;
+    // ライフ制を使うステージか(フリービルドは使わない)。
+    bool UsesLives() const;
+    // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら、とげにやられた扱いにする。
     void UpdateTutorialGuide();
     // とげゾーンに来た時のカメラ演出(1回だけ、とげの方向へ向けて戻す)を更新する。
     void UpdateTutorialCameraCue(float deltaSeconds);
@@ -582,6 +600,10 @@ private:
     // -----------------------------
     void DrawTimerUI();
 
+    // 左上のライフ(ハート)と、中央上寄りの死因表示(「串刺しになって死んだ」など)。
+    void DrawLifeUI();
+    void DrawDeathMessageUI();
+
     // -----------------------------
     //  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく
     //  正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
@@ -736,6 +758,21 @@ private:
 
     // このY座標以下まで落下したらGameOverにする。
     float m_stageFallDeathY = -400.0f;
+
+    // ---- ライフ制と、やられた時の即時フィードバック ----
+    // ライフの数(既定3)。ゲームシーン窓の Time Limit の下で変更し、GameSceneDebugSettings.txt の LifeStock へ保存する。
+    int m_lifeStock = 3;
+    int m_livesRemaining = 3;
+    // やられてから復活(またはゲームオーバー)までの待ち時間中か。中はゴール・落下・タイマー・建築を止める。
+    bool m_isDying = false;
+    float m_deathElapsed = 0.0f;
+    // 死因の表示(「串刺しになって死んだ」など)の残り秒数。復活した後もしばらく残す。
+    float m_deathMessageRemaining = 0.0f;
+    DeathCause m_lastDeathCause = DeathCause::Spike;
+    Vector3 m_pendingRespawnPosition = Vector3(0.0f, 0.0f, 0.0f);
+    // 資料の Before/After 撮影用: false なら従来どおり表示も待ち時間も無く、その場で戻す
+    // (ゲームシーン窓 / スクリプトの DEATH_FEEDBACK で切り替える。保存はしない)。
+    bool m_deathFeedbackEnabled = true;
 
     // 制限時間(秒)。RestartStageでリセットされるが、実際に減り始めるのは
     // Playerが最初に移動入力(WASD)をした瞬間から(CreateStageウィンドウの

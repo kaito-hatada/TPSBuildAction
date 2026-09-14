@@ -119,6 +119,32 @@ constexpr float kTutorialSpikeSpacing = 50.0f;
 const Color kTutorialTrenchFloorColor(0.16f, 0.13f, 0.12f, 1.0f); // 焦げた鉄板のような暗色。
 const Color kTutorialSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);       // 金属質の明るい灰色。
 
+// ---- ライフ制と、やられた時の即時フィードバック ----
+// 死因ごとの表示文言(HUDの中央上寄り)と、スクリプト(KILL_PLAYER)用の名前。
+// 死ぬ条件を増やす時は GameScene::DeathCause と、ここに1行足す(文言の漢字は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す)。
+struct DeathCauseInfo
+{
+    const char* message;
+    const char* scriptName;
+};
+constexpr DeathCauseInfo kDeathCauseInfos[] = {
+    // 串刺しになって死んだ
+    { "\xE4\xB8\xB2\xE5\x88\xBA\xE3\x81\x97\xE3\x81\xAB\xE3\x81\xAA\xE3\x81\xA3\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "spike" },
+    // 落下して死んだ
+    { "\xE8\x90\xBD\xE4\xB8\x8B\xE3\x81\x97\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "fall" },
+};
+static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
+    "kDeathCauseInfos must have one entry per GameScene::DeathCause");
+constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
+constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
+constexpr int kMaxLifeStock = 9;
+
+const DeathCauseInfo& GetDeathCauseInfo(GameScene::DeathCause cause)
+{
+    const std::size_t index = std::min(static_cast<std::size_t>(cause), std::size(kDeathCauseInfos) - 1);
+    return kDeathCauseInfos[index];
+}
+
 // 自動テスト(DebugScript / EditorScript)が前提にしている旧レイアウト用の値。
 // スタート部屋(5x5Grid)の中央セル(2,2)と、Grid(6,11)のゴール。
 const Vector3 kLegacyTestSpawnPosition(225.0f, kPlayerFootOffset, 225.0f);
@@ -493,6 +519,10 @@ bool GameScene::LoadDebugSettings()
         else if (key == "TimeLimit") {
             m_stageTimeLimitSeconds = std::clamp(value, 1.0f, 300.0f);
         }
+        else if (key == "LifeStock") {
+            m_lifeStock = std::clamp(static_cast<int>(std::lround(value)), 1, kMaxLifeStock);
+            m_livesRemaining = m_lifeStock;
+        }
         else if (key == "EditorAutoPauseOnEdit") {
             m_editorAutoPauseOnEdit = value != 0.0f;
         }
@@ -557,6 +587,7 @@ bool GameScene::SaveDebugSettings() const
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
     file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
+    file << "LifeStock " << m_lifeStock << '\n';
     file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
     file << "CameraCueEnabled " << (m_cameraCueEnabled ? 1 : 0) << '\n';
     file << "CameraCueLockInput " << (m_cameraCueLockInput ? 1 : 0) << '\n';
@@ -1157,8 +1188,8 @@ void GameScene::UpdateBuildingSystem()
 
     ApplyDebugSettings();
 
-    if (m_gameState != GameState::Playing) {
-        // Title/Clear/GameOver中は建築・編集入力を受け付けない。
+    if (m_gameState != GameState::Playing || m_isDying) {
+        // Title/Clear/GameOver中と、やられた後の待ち時間中は建築・編集入力を受け付けない。
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
         }
@@ -2142,8 +2173,16 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
     const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
 
     switch (m_gameState) {
-    case GameState::Playing:
+    case GameState::Playing: {
+        // やられた後の待ち時間中は、ゴール・落下・タイマーを止める(待ち時間の後に復活かゲームオーバー)。
+        const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+        if (UpdateDeathSequence(deltaSeconds)) {
+            break;
+        }
         UpdateTutorialGuide();
+        if (m_isDying) {
+            break;   // 溝のとげにやられた
+        }
         if (IsPlayerNearGoal()) {
             // Goalとタイマーの競合防止: Goal到達を落下判定・タイマー更新より先に
             // 判定し、必ず先にタイマーを止めてからClearへ入る。これにより、
@@ -2152,13 +2191,14 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
             EnterGameState(GameState::Clear);
         }
         else if (HasPlayerFallen()) {
-            m_isStageTimerRunning = false;
-            EnterGameState(GameState::GameOver);
+            // 落下もライフを1つ失ってスタート位置からやり直す(ライフが尽きたらゲームオーバー)。
+            KillPlayer(DeathCause::Fall, GetStageSpawnPosition());
         }
         else {
             UpdateStageTimer(deltatime);
         }
         break;
+    }
     case GameState::Clear:
     case GameState::GameOver:
         if (confirmPressed) {
@@ -2481,6 +2521,12 @@ void GameScene::RestartStage()
     m_gameOverSceneRequested = false;
     m_gameClearSceneRequested = false;
 
+    // ライフを満タンに戻し、やられた後の待ち時間・死因の表示を消す。
+    m_livesRemaining = m_lifeStock;
+    m_isDying = false;
+    m_deathElapsed = 0.0f;
+    m_deathMessageRemaining = 0.0f;
+
     EnterGameState(GameState::Playing);
 }
 
@@ -2512,6 +2558,96 @@ bool GameScene::HasPlayerFallen() const
     }
 
     return m_playerObject->GetTransform().GetPosition().y <= m_stageFallDeathY;
+}
+
+// -----------------------------
+//  やられた時の共通処理。ライフを1つ減らし、死因を表示する間だけ操作を止めてから
+//  respawnPosition へ戻す(UpdateDeathSequence)。ライフが尽きたら待ち時間の後にゲームオーバー。
+// -----------------------------
+void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
+{
+    if (m_isDying || m_gameState != GameState::Playing || !m_playerObject) {
+        return;
+    }
+
+    m_lastDeathCause = cause;
+    m_pendingRespawnPosition = respawnPosition;
+    if (UsesLives()) {
+        m_livesRemaining = std::max(0, m_livesRemaining - 1);
+    }
+    StopTutorialCameraCue();
+    CancelWallEdit();
+
+    const bool outOfLives = UsesLives() && m_livesRemaining <= 0;
+    if (!m_deathFeedbackEnabled && !outOfLives) {
+        // Before 撮影用: 従来どおり、表示も待ち時間も無くその場で戻す。
+        RespawnPlayer();
+        return;
+    }
+
+    m_isDying = true;
+    m_deathElapsed = 0.0f;
+    m_deathMessageRemaining = m_deathFeedbackEnabled ? kDeathMessageSeconds : 0.0f;
+    // 待ち時間中は動けない(建築・編集は UpdateBuildingSystem 側で止める)。
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetEnabled(false);
+    }
+}
+
+bool GameScene::UpdateDeathSequence(float deltaSeconds)
+{
+    m_deathMessageRemaining = std::max(0.0f, m_deathMessageRemaining - deltaSeconds);
+    if (!m_isDying) {
+        return false;
+    }
+
+    m_deathElapsed += std::max(0.0f, deltaSeconds);
+    if (m_deathElapsed < kDeathRespawnDelaySeconds) {
+        return true;
+    }
+
+    if (UsesLives() && m_livesRemaining <= 0) {
+        m_isDying = false;
+        m_isStageTimerRunning = false;
+        EnterGameState(GameState::GameOver);
+        return true;
+    }
+
+    RespawnPlayer();
+    return true;
+}
+
+void GameScene::RespawnPlayer()
+{
+    m_isDying = false;
+    m_deathElapsed = 0.0f;
+    if (!m_playerObject) {
+        return;
+    }
+
+    m_playerObject->GetTransform().SetPosition(m_pendingRespawnPosition);
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(m_pendingRespawnPosition.y);
+    }
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetEnabled(true);
+    }
+    if (m_tpsCamera) {
+        // 本番ステージの復活地点(スタート / Cの溝の手前)はどちらも進行方向がスタート時の向きと同じ。
+        m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
+        m_tpsCamera->SnapToTarget();
+    }
+}
+
+Vector3 GameScene::GetStageSpawnPosition() const
+{
+    return m_hasEditorSpawnOverride ? m_editorSpawnOverride : m_stageSpawnPosition;
+}
+
+bool GameScene::UsesLives() const
+{
+    return DoesCurrentStageUseGoal();
 }
 
 bool GameScene::IsFreeBuildStage() const
@@ -2565,15 +2701,8 @@ void GameScene::UpdateTutorialGuide()
         playerPosition.x > kTutorialTrenchMin.x && playerPosition.x < kTutorialTrenchMax.x
         && playerPosition.z > kTutorialTrenchMin.z && playerPosition.z < kTutorialTrenchMax.z;
     if (insideTrench && playerPosition.y < kTutorialPlatformTopY - gridSize) {
-        m_playerObject->GetTransform().SetPosition(kTutorialTrenchRetryPosition);
-        if (m_playerGroundCollisionComponent) {
-            m_playerGroundCollisionComponent->ResetVerticalVelocity();
-            m_playerGroundCollisionComponent->SetLastGroundedY(kTutorialTrenchRetryPosition.y);
-        }
-        if (m_tpsCamera) {
-            // Cの進行方向(+Z)はスタート時の向きと同じ。
-            m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
-        }
+        // 溝の底(とげ)まで落ちたら、とげにやられた扱いにして溝の手前から復活させる。
+        KillPlayer(DeathCause::Spike, kTutorialTrenchRetryPosition);
     }
 }
 
@@ -3661,8 +3790,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "START_PLAYING") {
         RestartStage();
     }
-    else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE") {
-        // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出を 1=有効 0=無効 にする。
+    else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE" || command == "DEATH_FEEDBACK") {
+        // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出 /
+        // やられた時の死因表示と待ち時間 を 1=有効 0=無効 にする。
         int enabled = 1;
         if (!(stream >> enabled)) {
             m_debugScriptStatus = command + ": bad args";
@@ -3671,8 +3801,63 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         else if (command == "GUIDE_ARROW") {
             m_debugHideGuideArrow = (enabled == 0);
         }
-        else {
+        else if (command == "CAMERA_CUE") {
             m_cameraCueEnabled = (enabled != 0);
+        }
+        else {
+            m_deathFeedbackEnabled = (enabled != 0);
+        }
+    }
+    else if (command == "LIFE_STOCK") {
+        // ライフの数を変える(次の START_PLAYING / やり直しで反映。保存はしない)。
+        int lifeStock = 0;
+        if (!(stream >> lifeStock)) {
+            m_debugScriptStatus = "LIFE_STOCK: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_lifeStock = std::clamp(lifeStock, 1, kMaxLifeStock);
+        }
+    }
+    else if (command == "KILL_PLAYER") {
+        // 指定の死因(spike / fall)でやられた扱いにする。復活地点はスタート位置。
+        std::string causeName;
+        stream >> causeName;
+        bool found = false;
+        for (std::size_t i = 0; i < std::size(kDeathCauseInfos); ++i) {
+            if (causeName == kDeathCauseInfos[i].scriptName) {
+                KillPlayer(static_cast<DeathCause>(i), GetStageSpawnPosition());
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            m_debugScriptStatus = "KILL_PLAYER: bad args";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_LIVES") {
+        int expected = -1;
+        if (!(stream >> expected) || expected != m_livesRemaining) {
+            m_debugScriptStatus = "ASSERT_LIVES: want " + std::to_string(expected)
+                + " got " + std::to_string(m_livesRemaining);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_LIVES: OK";
+        }
+    }
+    else if (command == "ASSERT_GAME_STATE") {
+        std::string expected;
+        stream >> expected;
+        const char* actual = (m_gameState == GameState::Playing) ? "playing"
+            : (m_gameState == GameState::Clear) ? "clear" : "gameover";
+        if (expected != actual) {
+            m_debugScriptStatus = "ASSERT_GAME_STATE: want " + expected + " got " + actual;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_GAME_STATE: OK";
         }
     }
     else if (command == "SET_BUILD_MODE") {
@@ -4985,6 +5170,8 @@ void GameScene::DrawGameUI()
         if (DoesCurrentStageUseTimeLimit()) {
             DrawTimerUI();
         }
+        DrawLifeUI();
+        DrawDeathMessageUI();
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
@@ -5497,6 +5684,91 @@ void GameScene::DrawConfirmDialogUI()
 //  残り時間タイマーUI(画面上部中央、横約50%・縦約13%)を描画する。ゲーム本編の
 //  正式UIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
 // -----------------------------
+// ハートの形(円2つ+下向きの三角)。size はハートの幅。
+static void DrawHudHeart(ImDrawList* drawList, const ImVec2& center, float size, ImU32 color)
+{
+    const float radius = size * 0.28f;
+    drawList->AddCircleFilled(ImVec2(center.x - size * 0.22f, center.y - size * 0.12f), radius, color);
+    drawList->AddCircleFilled(ImVec2(center.x + size * 0.22f, center.y - size * 0.12f), radius, color);
+    drawList->AddTriangleFilled(
+        ImVec2(center.x - size * 0.5f, center.y - size * 0.02f),
+        ImVec2(center.x + size * 0.5f, center.y - size * 0.02f),
+        ImVec2(center.x, center.y + size * 0.45f), color);
+}
+
+// -----------------------------
+//  左上のライフ表示(ハート)。残りは赤、失った分は暗く出す。
+//  死因を表示している間は、いま失ったハートを点滅させて「1つ減った」ことを伝える。
+// -----------------------------
+void GameScene::DrawLifeUI()
+{
+    if (!UsesLives()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const float heartSize = HudPx(30.0f);
+    const float gap = HudPx(8.0f);
+    const float pad = HudPx(8.0f);
+    const float left = vpX + HudPx(kHudMargin);
+    const float top = vpY + HudPx(18.0f);
+    const int total = std::max(m_lifeStock, m_livesRemaining);
+    const float width = total * heartSize + (total - 1) * gap;
+
+    // 3D背景の上でも形が読めるよう、後ろに暗い帯を敷く。
+    drawList->AddRectFilled(ImVec2(left - pad, top - pad), ImVec2(left + width + pad, top + heartSize + pad),
+        IM_COL32(0, 0, 0, 90), HudPx(10.0f));
+
+    const bool blinkLostHeart = m_deathFeedbackEnabled && m_deathMessageRemaining > 0.0f
+        && std::fmod(ImGui::GetTime(), 0.3) < 0.15;
+    for (int i = 0; i < total; ++i) {
+        const ImVec2 center(left + i * (heartSize + gap) + heartSize * 0.5f, top + heartSize * 0.5f);
+        ImU32 color = (i < m_livesRemaining) ? IM_COL32(235, 60, 70, 255) : IM_COL32(70, 70, 80, 200);
+        if (i == m_livesRemaining && blinkLostHeart) {
+            color = IM_COL32(255, 235, 235, 255);
+        }
+        DrawHudHeart(drawList, center, heartSize, color);
+    }
+}
+
+// -----------------------------
+//  やられた時の死因表示(「串刺しになって死んだ」など)。文字だけだと見落とすため、
+//  画面の中央上寄りに赤い帯を敷いて大きく出し、出始めは上から少し落として目を引く。
+// -----------------------------
+void GameScene::DrawDeathMessageUI()
+{
+    if (!m_deathFeedbackEnabled || m_deathMessageRemaining <= 0.0f) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const char* text = GetDeathCauseInfo(m_lastDeathCause).message;
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Large, text);
+    const float shownSeconds = kDeathMessageSeconds - m_deathMessageRemaining;
+    const float fadeIn = std::clamp(shownSeconds / 0.12f, 0.0f, 1.0f);
+    const float fadeOut = std::clamp(m_deathMessageRemaining / 0.5f, 0.0f, 1.0f);
+    const float alpha = std::min(fadeIn, fadeOut);
+
+    const float centerX = vpX + screenWidth * 0.5f;
+    const float centerY = vpY + screenHeight * 0.30f - (1.0f - fadeIn) * HudPx(12.0f);
+    const float padX = HudPx(28.0f);
+    const float padY = HudPx(10.0f);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(centerX - textSize.x * 0.5f - padX, centerY - textSize.y * 0.5f - padY),
+        ImVec2(centerX + textSize.x * 0.5f + padX, centerY + textSize.y * 0.5f + padY),
+        IM_COL32(120, 10, 20, static_cast<int>(170.0f * alpha)), HudPx(8.0f));
+    DrawHudText(drawList, HudFont::Large,
+        ImVec2(centerX - textSize.x * 0.5f, centerY - textSize.y * 0.5f),
+        IM_COL32(255, 255, 255, static_cast<int>(255.0f * alpha)), text, true);
+}
+
 void GameScene::DrawTimerUI()
 {
     if (!DoesCurrentStageUseTimeLimit()) {
@@ -6338,10 +6610,30 @@ void GameScene::DrawCreateStageDebugWindow()
         SaveDebugSettings();
     }
 
+    // ライフの数(既定3)。ReStart で反映し、Save で GameSceneDebugSettings.txt の LifeStock キーへ保存する。
+    ImGui::Text("Life Stock: %d  (Now: %d)", m_lifeStock, m_livesRemaining);
+    if (ImGui::Button("-##LifeStock")) {
+        m_lifeStock = std::max(1, m_lifeStock - 1);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("+##LifeStock")) {
+        m_lifeStock = std::min(kMaxLifeStock, m_lifeStock + 1);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("ReStart##LifeStock")) {
+        RestartStage();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save##LifeStock")) {
+        SaveDebugSettings();
+    }
+
     ImGui::Separator();
 
     // 資料の Before/After 撮影用。行動誘導の矢印を一時的に消す(保存はしない)。
     ImGui::Checkbox("Hide Guide Arrow (Screenshot)##GuideArrow", &m_debugHideGuideArrow);
+    // 資料の Before/After 撮影用。OFF でやられた時の死因表示と待ち時間を無くす(従来の見た目。保存はしない)。
+    ImGui::Checkbox("Death Feedback (Before/After)##DeathFeedback", &m_deathFeedbackEnabled);
 
     // とげゾーンに来た時のカメラ演出。Test で今の位置から再生、Save で GameSceneDebugSettings.txt へ保存する。
     if (ImGui::TreeNode("Camera Cue (Spike Zone)##CameraCue")) {

@@ -1,12 +1,12 @@
 # HANDOFF
 
-更新日: 2026-09-13（夜）
+更新日: 2026-09-14
 
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) / [docs/ライティング改善_実装仕様書.md](docs/ライティング改善_実装仕様書.md)（シェーダーを触る前に必ず読む）
-- ブランチ `hatada`。最新コミット `f3de962`（`origin/hatada` と同期済み）。
-  **§1 の変更はすべて未コミット**（依頼者の実機確認 OK 後にコミットする）。依頼者のローカルファイル（下記）はコミットしない。
+- ブランチ `hatada`。最新コミット `0f2c3c8`（9/13 分：操作UI・HUDフォント・UNDO修正・タイトルからの流れ。依頼者の実機確認 OK 済み。**未 push**）。
+  **§1 の変更は未コミット**（依頼者の実機確認 OK 後にコミットする）。依頼者のローカルファイル（下記）はコミットしない。
 - リモートの `claude/bold-ride-p7c5ld` ブランチは未使用（消すかは依頼者に確認）。
 
 ## 前提（重要）
@@ -14,10 +14,11 @@
 - StageEditer = `GameScene` のサブモード（`scene/StageEditorController.{h,cpp}`）。**Debug/Develop はエディタ（Tutorial）で起動、Release はタイトルで起動**。
 - グリッド 90、`PlayerCollisionRadius 18` / `PlayerCollisionHeight 40`（見た目の身長は約 55）。建築の照準はカメラ位置（`TPSCamera::GetAimOrigin()`）から撃つ。
 - **依頼者のローカルファイル（コミットしない・`git checkout` で戻さない）**: `GameSceneDebugSettings.txt`（カメラ 126/52、TimeLimit 300 など）/ `GameSettings.txt`（キー: 壁 T / 床 V / 階段 R）/
-  `PlayerPRSSettings.txt` / `StageLayout.txt` / `imgui.ini` / `debug_output/camera_probe_log.txt`。**自走テストの前にスクラッチへ控え、後で控えから戻してハッシュで一致を確かめる**。
+  `PlayerPRSSettings.txt` / `StageLayout.txt` / `imgui.ini` / `debug_output/camera_probe_log.txt`。**自走テストの前にスクラッチへ控え、後で控えから戻してハッシュで一致を確かめる**（`imgui.ini` と `camera_probe_log.txt` はテストで必ず書き換わる）。
 - 遊ぶ・FPS確認は Develop。**録画は Release**（Develop の通常プレイはデバッグ窓が出る。Release は Visual Studio から起動＝作業ディレクトリがプロジェクト直下）。
 - CP932 系のファイル（`system/renderer.cpp` / `system/camera.cpp` / `shader/common.hlsl` / `system/AssimpPerse.cpp` / `system/CMeshRenderer.h` / `system/LineDrawer.cpp`）は ASCII 行だけ変え、`git diff --stat` で行数を確かめる。
 - ソースは `/utf-8` 無し。ImGui に渡す日本語の文字列は UTF-8 の `\x` エスケープか `U8(u8"…")` で書く。
+- **HUD に漢字を足す時は `system/ImGuiSystem.cpp` の `kHudKanjiUtf8` にも足す**（無い字は「?」）。HUD フォントは Small/Body/Large が日本語あり、Title は英数字のみ。
 
 ### 本番チュートリアルステージ（1マス=90、座標は `GameScene.cpp` 冒頭の `kTutorial*`）
 
@@ -25,102 +26,103 @@
 |---|---|---|
 | A 視線誘導 | 列0-2 / 行0-8（地面） | スタート (135,0,200)。低い柵（z=270、高さ30）をジャンプ |
 | B 行動誘導 | 行6-8 を+X | 見本の階段（列5）。列6に2段目（grid 6,1,7）を建てて崖（x=630、高さ180）を登る |
-| C 即時FB | 列9-11 を+Z（高台・上面180） | 行11-14 の溝にとげ。床（grid 10,2,11〜）を架けて渡る。手前でカメラ演出 |
+| C 即時FB | 列9-11 を+Z（高台・上面180） | 行11-14 の溝にとげ（落ちると「串刺しになって死んだ」、溝の手前 (945,180,900) から復活）。床（grid 10,2,11〜）を架けて渡る。手前でカメラ演出 |
 | D 段階的理解 | 行17-19 を-X（高台） | x=630 の編集壁3枚（`CreateTutorialEditableWalls()`）を開けた先にゴール (405,180,1665) |
 
-## 1. 今回実装した内容（2026-09-13、未コミット）
+## 1. 今回実装した内容（2026-09-14、未コミット）
 
-1. **操作UI（案C）**（`GameScene::DrawGameUI` ほか）: 左上の英語の常時テキストを廃止。
-   下中央 `DrawControlGuide`（通常＝ジャンプ/ダッシュ、建築中＝置く/やめる/ひとつ戻す、編集中＝なぞって選ぶ/元に戻す/やめる）、
-   右下 `DrawBuildBar`（壁/床/階段。建築中を青、未使用は暗く＝`m_hasPlacedBuildPiece`）、照準の上下に「F 編集」「X こわす」の札。
-   キー名は `GameSettings` の現在の割り当てから作る（`GetHudKeyLabel`）。左上はライフ表示用に空けてある。
-2. **HUD 文字のにじみ対策**: `ImGuiSystem` に HUD 専用フォント（`HudFont::Small/Body/Large/Title` = 15/20/34/48px × DPI倍率、メイリオ UI Bold、オーバーサンプルなし・字送り整数）。
-   **HUD に漢字を足す時は `ImGuiSystem.cpp` の `kHudKanjiUtf8` にも足す**（無い字は「?」）。Large/Title は英数字のみ。タイマー・Clear/GameOver 見出しも切り替え済み。
-3. **「ひとつ戻す」(UndoBuild) がステージのピース（ゾーンDの編集壁など）まで消す不具合を修正**:
-   `GameScene::m_playerPlacedHistory`（`TryPlacePreviewWall` で積む）から新しい順に消す（`DeleteLastWall`）。回帰テスト `UNDO_KEEPS_STAGE_PIECES` 追加。
-   `BuildingManager::DestroyLastPlacedPiece` は呼び出し元が無くなったが残してある。
-4. **資料用スクショの撮影経路**（Debug/Develop 限定）: スクリプトコマンド `GUIDE_ARROW 0|1` / `CAMERA_CUE 0|1`、ゲームシーン窓に「Hide Guide Arrow (Screenshot)」チェック（保存しない）。
-   資料のスライド 8/10/12/14 用スクショ 11枚を `就職作品資料\スクショ素材\` に保存済み（12 の「置けない」は建築数の上限 64 を埋めて撮影）。
-5. **タイトルからの本編の流れ**: Release はタイトルから起動（`game.cpp`）。エディタのツールバーに「Title」ボタン（確認あり・Play 中不可、戻るには再起動）。
-   エディタのフラグ（`StageSelection::IsStageEditorEditor`）が一度も下ろされていなかったため、ステージ選択の決定時と「Title」ボタンで下ろす。
-   **ロード画面は GameScene を開く時だけ**。タイトル⇔ステージ選択、ゴール→クリア、→ゲームオーバー、クリア/ゲームオーバー→ステージ選択・タイトル、ポーズ→タイトルは `SceneManager::RequestSceneChange` で直接。
-6. **ウィンドウタイトル**を「TPSBuildAction」に変更（`Application.cpp` のクラス名・ウィンドウ名）。
+依頼者メモ `ゲームシステム追加メモ.pdf`（Downloads）の 9/20 分のうち、ライフ制・死亡処理・死因表示と、Before/After 撮影の切り替え（B3）。
 
-## 2. 現在正常に動作している内容
+1. **死亡処理を1本化**（`GameScene::KillPlayer(DeathCause, 復活地点)` / `UpdateDeathSequence` / `RespawnPlayer`）。
+   - 死ぬ条件を増やす時は `GameScene::DeathCause` と `GameScene.cpp` の `kDeathCauseInfos`（文言・スクリプト名）に1行ずつ足し、呼ぶ所で `KillPlayer` を呼ぶ。
+   - とげ: 溝の底へ落ちたら（`UpdateTutorialGuide`）とげ扱い → 溝の手前から復活。落下（y ≤ -400）: 以前は即ゲームオーバー → ライフを1つ失ってスタートから。
+   - やられると 1.2 秒動けず（建築・編集・タイマーも止まる）、その後に復活。ライフ 0 なら待ち時間の後にゲームオーバー（通常は GameOverScene、エディタは重ね表示）。時間切れは従来どおり即ゲームオーバー。
+2. **ライフ制**: 既定 3。**StageEditer の Inspector 窓（Hierarchy で StageManager 選択）の Timer の下に「Lives」欄**（Life Stock / Now: n / ReStart Stage / Save Settings）と「死因表示 / 待ち時間 (Before-After 撮影用)」チェックを追加（`StageEditorController::DrawStageManagerInspector`）。
+   Save で `GameSceneDebugSettings.txt` の `LifeStock`。フリービルドは使わない（`UsesLives`）。
+   旧来の `GameScene::DrawCreateStageDebugWindow`（CreateStage 窓）にも同じ項目を残してある（`m_isStageEditorEditor=false` の通常 Debug/Develop プレイ時にしか出ないため。**Debug/Develop の既定起動はエディタ＝Inspector 側が正**）。
+2-1. **Shift+F11 で GameView 最大化を元に戻せない不具合を修正**（2026-09-14 依頼者報告）:
+   `HandleShortcuts` の F11 判定が `DrawSceneViewPanel` 内から呼ばれており、GameView 最大化中は SceneView が描画されず(`rect.w<1`)呼ばれない → 戻すキーが効かなかった。
+   `StageEditorController::Draw` 冒頭(パネル描画より前)で毎フレーム独立に判定するよう移動。ボタン(Restore Shift+F11)は元から機能していた。
+3. **HUD**: 左上にハート（失った分は暗く、やられた直後は失ったハートが点滅）。中央上寄り（高さ 30%）に赤い帯で死因を Large フォントで 2.4 秒表示。
+4. **B3 Before/After**: ゲームシーン窓のチェック「Death Feedback (Before/After)」とスクリプト `DEATH_FEEDBACK 0|1`（OFF = 従来どおり表示も待ち時間も無くその場で戻る。保存しない）。
+5. **スクリプト追加**: `LIFE_STOCK n` / `KILL_PLAYER spike|fall` / `ASSERT_LIVES n` / `ASSERT_GAME_STATE playing|clear|gameover`。回帰テスト `LIVES_AND_DEATH`（EditorScript）。
 
-- 本番チュートリアル（A〜D）を通しでクリアできる。カメラ②（ピッチ±80°・肩越し・126/52）は依頼者の実機で OK。
-- エディタ 6 パネル、ギズモ、スナップ、Undo、Hierarchy、Apply、Shift+F11 の GameView 全幅表示。
-- §1 の 1〜6 はローカルのビルド・回帰テスト・スクショ／画面キャプチャで確認済み（**依頼者の実機確認はまだ** → §5-1）。
-- 前回コミット分（矢印の中継地点・3回点滅、建築プレビュー高速化、高台の床すり抜け修正、とげゾーンのカメラ演出、ゴールの旗）も回帰テストで PASS。
+主な変更ファイル: `scene/GameScene.{h,cpp}`、`scene/StageEditorController.cpp`（Inspector の Lives 欄、F11 最大化トグルの移動）、`system/ImGuiSystem.cpp`（漢字 串刺死落下、Large に日本語）、`EditorScript.txt`。
 
-## 3. 主な変更ファイル（未コミット分）
+## 2. 検証（最終: 2026-09-14 深夜）
 
-- `scene/GameScene.{h,cpp}`: HUD（ガイド・建築バー・札・タイマー）、UNDO の履歴、`GUIDE_ARROW`/`CAMERA_CUE`、クリア/ゲームオーバー/ポーズ→タイトルの直接遷移
-- `system/ImGuiSystem.{h,cpp}`: HUD 専用フォント
-- `scene/StageEditorController.cpp`: ツールバーの「Title」ボタン
-- `scene/TitleScene.cpp` / `StageSelectScene.cpp` / `StageClearScene.cpp` / `GameOverScene.cpp`: 直接遷移、ステージ決定時にエディタのフラグを下ろす
-- `game.cpp`（Release はタイトル起動）、`Application.cpp`（ウィンドウタイトル）、`EditorScript.txt`（`UNDO_KEEPS_STAGE_PIECES`）
-
-## 4. 実施済みのビルド・テスト・検証（最終: 2026-09-13 23:28）
-
-- Debug / Develop / Release x64 ビルド成功（警告は既存の LNK4075＝DirectXTK lib 由来のみ）。exe は通常の出力先で 23:28 版。
-- `EditorScript.txt` **42/42 PASS**（Debug・Develop）、`DebugScript.txt` **218/218 Finished**（Develop）。
-- UNDO: 修正前に FAIL（本番ステージで3回戻すと D の壁 3→0 枚）→ 修正後 PASS。自分で置いた壁は戻せる。
-- HUD の文字: 4倍拡大で輪郭を確認（タイマーの白ピクセル率 9%→70%）。F/X 札・建築中・編集中・小さい GameView をスクショで確認。
-- Release 起動でタイトルが出る、ウィンドウタイトル「TPSBuildAction」、Develop でゴール→クリアが LOADING を挟まないことを画面キャプチャで確認。
-- **未確認**: タイトル→ステージ選択→ゲームのキー操作（DirectInput のため自動化していない）。
+- Debug / Develop / Release x64 ビルド成功（通常の出力先）。
+- `EditorScript.txt` **43/43 PASS**（Debug・Develop、`LIVES_AND_DEATH` を含む）、`DebugScript.txt` **218/218 Finished**（Develop）。
+- 本番ステージで溝へ落とすスクショ（`debug_output/death_spike.png`）: 死因の文字が化けずに出る・ハート 2+点滅1 を確認。
+- Inspector(StageManager) の Lives 欄・死因表示チェックのスクショ確認済み（`debug_output/inspector_lives.png`、gitignore 対象で未コミット）。
+- `EDITOR_MAXIMIZE GameView` → `ASSERT_PANEL_MAXIMIZED GameView` PASS（レイアウトは正しく切り替わる）。
+  **ただし Shift+F11 の実際のキー入力そのものは自動化できていない**（DebugScript/EditorScript は C++ 関数を直接呼ぶ方式で、ImGui へのキー入力イベント注入は無い）。修正はコード読解で原因確定済み（`HandleShortcuts` が `DrawSceneViewPanel` 内呼び出しのため GameView 最大化中は実行されなかった → `Draw()` 冒頭の毎フレーム独立判定へ移動）。**依頼者に実機で GameView 最大化 → Shift+F11 で戻るかの一度だけの確認をお願いする**。
+- ローカルファイルのハッシュ一致を確認済み。`DebugBootScene.txt` なし、`DebugScript.txt` は元のまま。`imgui.ini` は前回セッションのテストで動いた窓位置のまま(ローカルファイルにつき無視して良い)。
+- **未確認**: 依頼者の実機での見え方（文言・位置・待ち時間 1.2 秒の長さ）、落下の文言のスクショ、Shift+F11 の実キー確認（上記）。
 
 ### 自走テストの実行方法（要点）
 
 - **EditorScript**: `TPS_ENABLE_EDITOR_SCRIPT=1` **だけ**立てる。結果は `debug_output/stage_editor_selftest.txt`。別ファイルは `TPS_EDITOR_SCRIPT_FILE=<パス>`。
-- **DebugScript**: `DebugBootScene.txt` に `GameScene`、`TPS_ENABLE_DEBUG_SCRIPT=1`。終わったら `DebugBootScene.txt` を削除。`DebugScript.txt` を差し替えたら必ず戻す。
+- **DebugScript**: `DebugBootScene.txt` に `GameScene`、`TPS_ENABLE_DEBUG_SCRIPT=1`。終わったら `DebugBootScene.txt` を削除。`DebugScript.txt` を差し替えたら必ず戻す。状態は `debug_output/debug_script_status.txt`。
 - 本番ステージで確認する時は `TPS_SCRIPT_USE_STAGE_LAYOUT=1`（既定は旧レイアウト `TestStageLayout.txt`）。高台へは `TELEPORT` を使う。
-- 状態は `debug_output/*_status.txt`。`Finished` でプロセスを終了（自動では閉じない）。`WAIT` はミリ秒。`CAMERA_PITCH` は正の値で上を向く。
+- `Finished` でプロセスを終了（自動では閉じない）。`WAIT` はミリ秒。`CAMERA_PITCH` は正の値で上を向く。
 - **ゲーム窓が他の窓に隠れると Present(vsync) がほぼ進まずスクリプトが止まる** → 起動直後に `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)`（フォーカスは奪わない）。
 - スクショ（`SCREENSHOT` / `EDITOR_SCREENSHOT`）は時間に依存するものは1回の起動で1枚。エディタの GameView 最大化時は (8,128)-(1592,892) を切り抜くと GameView だけになる。
-- PowerShell 5.1 は BOM 無しの .ps1 を ANSI で読む → **.ps1 は ASCII で書く**。MSBuild と `Remove-Item` を1コマンドに書くと保護判定で弾かれる。
+- PowerShell 5.1 は BOM 無しの .ps1 を ANSI で読む → **.ps1 は ASCII で書く**（日本語パスは `[char]0x5C31` などで組み立てる）。MSBuild と `Remove-Item` を1コマンドに書くと保護判定で弾かれる。
 - **ゲームが起動中（LNK1168）でも `/p:OutDir=` で別フォルダへビルドしない**。依頼者に閉じてもらい、通常の出力先でビルドして exe の時刻を確かめる。
-- `ASSERT_MIN_FPS 40` は PC の状態で約 30 FPS に落ちて FAIL することがある（変更前のコードでも同じ）。落ちたら再実行して確かめる。
-- Python は無い。pptx は PowerPoint の COM（読み取り専用で開く）でテキストとスライド画像を書き出せる。
+- `ASSERT_MIN_FPS 40` は PC の状態で約 30 FPS に落ちて FAIL することがある。テスト中に並行してビルドしない。落ちたら再実行して確かめる。
+- Python は無い。PDF は WinRT（`Windows.Data.Pdf`）で PNG にできる。pptx は PowerPoint の COM（読み取り専用で開く）でテキストとスライド画像を書き出せる。
 
-## 5. 未解決の問題
+## 3. 9/20 までの計画（依頼者と合意済み、2026-09-14）
 
-1. **依頼者の実機確認が未実施**: 操作UI（見やすさ・文言・位置）、UNDO 修正、Release でのタイトル→ステージ選択→ゲーム→クリアの流れ（ロード画面が出ない所）。前回コミット分（矢印・カメラ演出・旗・FPS）も最終確認はまだ。
-2. **資料 `就職作品資料\就職作品資料説明_ver1.0.pptx` の文言修正が保留**（依頼者の返事待ち。pptx はまだ変更していない）。提案した主な修正:
-   - 9枚目「行動を**ステージ形状を**促す」→「ステージの形で促す」（明らかな誤り）
-   - 2枚目の口語（「だが」「…すればいいじゃない」「というきっかけです」）、4枚目「長ったらしい」、5枚目「見て欲しい/見て頂きたい」→「見ていただきたい/ご覧いただきたい」
-   - 8枚目の吹き出し「プレイヤーに危ないと伝えづらい...」→「先にある危険（とげ）に気づきにくい…」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」
-   - 表紙に作品名、6枚目「4つのピラー」→「4つの柱（ピラー）」、7枚目「奥行」→「奥行き」、文末の「。」・見出しの番号と空白の統一、3枚目タイトル末尾のタブ
-   - **ジャンル**: 推奨「三人称視点の3D建築アクション」（「TPS」はシューティングと誤解されるので避ける）。別案「3D建築アクションパズル」
-   - 任意: 操作方法のページ、まとめ・今後の課題のページ
+目的: 動画（`Downloads\作品紹介動画.mp4`、46秒）と資料（`就職作品資料説明_ver1.2`）を 9/20 までに更新する。今の動画は「1区画 = 1ピラー」になっておらず、3と4のテロップが同時に出る・置けない（赤）の瞬間が無い・応用の場面が無い、が問題。
+
+依頼者の決定:
+- ステージは**チュートリアル1本**で基礎を伝える構成にする（応用ステージは時間が足りないので今回はしない）。
+- ライフ 0 → ゲームオーバー画面。死ぬ条件は今はとげ・落下だが、**後日増える前提**で作る（§1-1 の形）。
+- **各ゾーンの中身は依頼者が考え、それらをつなぐのを Claude が担当**する。
+- 影は**キャラそのものの影（丸影ではない）と建築の影**＝シャドウマップ。
+- B3（新機能の Before/After 切り替え）は必須。
+
+| 日 | 内容 |
+|---|---|
+| 9/14 | ライフ・死亡処理・死因表示・B3（済み、実機確認待ち） |
+| 9/15 | リスポーン範囲（Pos/Scale を変えられる空オブジェクト）とリスポーン場所。エディタのマーカー種別追加と保存（StageLayout はマーカーを保存していない点も対応）。`kTutorialTrenchRetryPosition` を置き換える |
+| 9/16 | リスポーン演出（キャラ中心にカメラフォーカス・2秒無敵・点滅。無敵はとげのみ、落下は対象外）。シャドウマップ着手（**設計は [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md) に完成済み**。§9 の順に段階ごとに確認） |
+| 9/17 | シャドウマップ仕上げ（キャラ・建築）。ライティング仕様書 §8 の禁止事項を守る |
+| 9/18 | ゾーンをつなぐ（依頼者のゾーン案を 9/17 までにもらう）、空、通しテスト |
+| 9/19 | 依頼者の実機確認 → 録画（Release）・資料スクショ差し替え・資料の文言修正 |
+| 9/20 | 予備 |
+
+空の案（依頼者の返事待ち）: ①明るい昼のグラデーション（推奨）②夕方 ③訓練施設（ホログラム）風。今は `system/renderer.cpp:334` の単色クリア (0.10,0.18,0.55) で、シェーダーの `kSkyColor`（0.45,0.54,0.66）と合っていない。どの案でも両方を揃える。
+
+## 4. 未解決の問題
+
+1. **§1 の依頼者の実機確認が未実施**。
+2. 資料の文言修正の案（`就職作品資料説明_ver1.2.pptx` に対して）: 9枚目「ステージ形で促す」→「ステージの形で促す」、8枚目の吹き出し「カメラが向かないないと」（「ない」が重複）、5枚目「見て頂きたい/ご覧頂きたい」→「見ていただきたい/ご覧いただきたい」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」。9/19 にスクショ差し替えと一緒に行う。
 3. ポーズ/設定画面の文字は拡大描画のままでにじむ（HUD フォントへ切り替えれば直る）。
-4. キャラクターの影が無い（方針未決定: 丸影を推奨 / シャドウマップ）。
-5. ライティング（`66aeb98`）の見た目の好みが未確認。調整は `shader/vertexLightingPS.hlsl` 冒頭の定数。
-6. Play→Stop ログ（`[一時診断]`）が Release でも動く → Debug/Develop 限定にする。
-7. 以前からの課題: 当たり判定（40）と見た目（55）の差／ツールバーが幅1280pxで切れる（「Title」ボタンでさらに少し長くなった）／階段の継ぎ目のうねり／
-   StageLayout に marker と `isEditable` を保存していない／旧 `StageEditerScene` が残っている／建築・編集をゾーンごとにロックしていない／Debug の建築プレビュー中は約33 FPS。
+4. Play→Stop ログ（`[一時診断]`）が Release でも動く → Debug/Develop 限定にする。
+5. 以前からの課題: 当たり判定（40）と見た目（55）の差／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり／
+   StageLayout に marker と `isEditable` を保存していない（9/15 で marker は対応）／旧 `StageEditerScene` が残っている／建築・編集をゾーンごとにロックしていない／Debug の建築プレビュー中は約33 FPS。
+6. `BuildingManager::DestroyLastPlacedPiece` は呼び出し元が無い（残してある）。
 
-## 6. 次に行う作業
+## 5. 次に行う作業
 
-1. 依頼者に §5-1 の実機確認をしてもらう（exe の更新時刻が 23:28 以降か確かめる）。NG は §8 の方法で原因を数値で確定してから直す。
-2. OK なら §1 をコミット（依頼者のローカルファイルは含めない）。push は依頼者に確認。
-3. 資料の修正（§5-2）: 依頼者が採用する案とジャンルを決めたら、pptx に反映する（元ファイルを控えてから編集）。
-4. **依頼者メモの 9/14 以降の内容**（`ゲームシステム追加メモ.pdf`、Downloads）に着手。着手前に仕様の細部を依頼者と詰める:
-   ステージクリア型／ライフ制（既定3、ゲームシーン窓の Time Limit と同じ階層で変更可）／リスポーン範囲の空オブジェクト＋リスポーン場所（`kTutorialTrenchRetryPosition` を置き換え）／
-   「○○にやられた」の即時フィードバック／リスポーン時のカメラフォーカス・2秒無敵・点滅。HUD の左上（ライフ）と中央上寄り（やられた表示）は場所を空けてある。
-5. キャラの影（§5-4）、ポーズ画面の文字（§5-3）。
+1. 依頼者に §1 の実機確認をしてもらう（exe の更新時刻が 9/14 1:56 以降か確かめる）。OK ならコミット（ローカルファイルは含めない）。push は依頼者に確認。
+2. 9/15 分（リスポーン範囲・場所）に着手。着手前に確認: 範囲に入った時点で「最後に入ったリスポーン範囲の場所」から復活でよいか。
+3. 空の案の返事を受けて 9/18 に反映。
 
-## 7. Definition of Done（現時点）
+## 6. Definition of Done（現時点）
 
 - Debug / Develop / Release x64 ビルドが成功する（通常の出力先。exe の更新時刻を確認する）。
-- `EditorScript.txt` が Debug と Develop で全件 PASS（今は 42/42）、`DebugScript.txt` が最後まで Finished（今は 218/218）。
+- `EditorScript.txt` が Debug と Develop で全件 PASS（今は 43/43）、`DebugScript.txt` が最後まで Finished（今は 218/218）。
 - 新しい回帰テストは「修正前に FAIL することを確認済み」。PASS してもスクショで見た目を確認する。
 - 依頼者のローカルファイルと Play→Stop ログが変わっていない。一時ファイル（`DebugBootScene.txt`、差し替えた `DebugScript.txt`）が残っていない。
 - 見た目・操作感は**依頼者の実機で OK** をもらって完了とする。未確認の項目は未確認と明記する。
 
 ---
 
-## 8. 【標準】Play→Stop ログから原因を探る方法
+## 7. 【標準】Play→Stop ログから原因を探る方法
 
 見た目・挙動の不具合は、推測で直さず、依頼者の実プレイのログから数値で原因を確定してから直す。
 

@@ -22,10 +22,11 @@ constexpr float kHudFontBasePixelSizes[kHudFontCount] = { 15.0f, 20.0f, 34.0f, 4
 
 // HUDで使う漢字(UTF-8)。かな・英数字は範囲指定で全て焼くので、HUDの文言に
 // 漢字を足した時はここにも足す(焼いていない字は「?」で表示される)。
-// 置 戻 選 元 編 集 壁 床 階 段 左 右 決 定
+// 置 戻 選 元 編 集 壁 床 階 段 左 右 決 定 / 串 刺 死 落 下(死因の表示)
 constexpr const char kHudKanjiUtf8[] =
     "\xE7\xBD\xAE\xE6\x88\xBB\xE9\x81\xB8\xE5\x85\x83\xE7\xB7\xA8\xE9\x9B\x86\xE5\xA3\x81"
-    "\xE5\xBA\x8A\xE9\x9A\x8E\xE6\xAE\xB5\xE5\xB7\xA6\xE5\x8F\xB3\xE6\xB1\xBA\xE5\xAE\x9A";
+    "\xE5\xBA\x8A\xE9\x9A\x8E\xE6\xAE\xB5\xE5\xB7\xA6\xE5\x8F\xB3\xE6\xB1\xBA\xE5\xAE\x9A"
+    "\xE4\xB8\xB2\xE5\x88\xBA\xE6\xAD\xBB\xE8\x90\xBD\xE4\xB8\x8B";
 
 ImFont* g_hudFonts[kHudFontCount] = {};
 float g_hudScale = 1.0f;
@@ -86,8 +87,10 @@ void AddHudFonts(ImGuiIO& io)
         cfg.OversampleH = 1;
         cfg.OversampleV = 1;
         cfg.PixelSnapH = true;
+        // Large は死因の表示(「串刺しになって死んだ」など)に使うため日本語も焼く。Title は英数字のみ。
         const bool japanese = (i == static_cast<int>(ImGuiSystem::HudFont::Small))
-            || (i == static_cast<int>(ImGuiSystem::HudFont::Body));
+            || (i == static_cast<int>(ImGuiSystem::HudFont::Body))
+            || (i == static_cast<int>(ImGuiSystem::HudFont::Large));
         cfg.GlyphRanges = japanese ? g_hudJapaneseRanges.Data : io.Fonts->GetGlyphRangesDefault();
         g_hudFonts[i] = io.Fonts->AddFont(&cfg);
     }
