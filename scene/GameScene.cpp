@@ -2180,6 +2180,9 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
             break;
         }
         UpdateTutorialGuide();
+        if (!m_isDying) {
+            UpdateRespawnZones();
+        }
         if (m_isDying) {
             break;   // 溝のとげにやられた
         }
@@ -2526,6 +2529,8 @@ void GameScene::RestartStage()
     m_isDying = false;
     m_deathElapsed = 0.0f;
     m_deathMessageRemaining = 0.0f;
+    // チェックポイントも消す(やり直しは最初から)。
+    m_hasCheckpoint = false;
 
     EnterGameState(GameState::Playing);
 }
@@ -2571,7 +2576,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     }
 
     m_lastDeathCause = cause;
-    m_pendingRespawnPosition = respawnPosition;
+    // チェックポイント(リスポーンゾーン)を通過済みなら、死因ごとの既定の戻り先よりそちらを優先する。
+    m_pendingRespawnPosition = m_hasCheckpoint ? m_checkpointRespawnPosition : respawnPosition;
     if (UsesLives()) {
         m_livesRemaining = std::max(0, m_livesRemaining - 1);
     }
@@ -2704,6 +2710,97 @@ void GameScene::UpdateTutorialGuide()
         // 溝の底(とげ)まで落ちたら、とげにやられた扱いにして溝の手前から復活させる。
         KillPlayer(DeathCause::Spike, kTutorialTrenchRetryPosition);
     }
+}
+
+// -----------------------------
+//  リスポーンゾーン(isRespawnZoneなピース)= チェックポイント。Playerの位置がいずれかの範囲
+//  (position±size/2)に入っていたら、その respawnPoint を以後の復活地点として登録する。
+//  範囲に入っても死なない(9/14 依頼者と合意。以前は範囲=即死ゾーンだった)。
+//  ゾーンを追加するだけで済むよう、ここにゾーン固有のコードは書かない。
+// -----------------------------
+void GameScene::UpdateRespawnZones()
+{
+    // UpdateTutorialGuide と違い、ここにチュートリアル固有のハードコード値は無い
+    // (isRespawnZone なピースがあるかどうかだけを見る)ため、m_useLegacyTestStage
+    // (EditorScript/DebugScript が既定で使う旧レイアウト)でも動く必要がある。
+    if (IsFreeBuildStage() || !m_playerObject || m_isDying) {
+        return;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.placement.isRespawnZone) {
+            continue;
+        }
+        const Vector3& c = record.placement.position;
+        Vector3 half = record.placement.size * 0.5f;
+        // Yaw が 90°/270° の時は横幅と奥行きが入れ替わる(エディタの赤い選択枠 PieceHalfExtent と同じ扱い)。
+        if ((std::abs(record.placement.yawQuarterTurns) % 2) != 0) {
+            std::swap(half.x, half.z);
+        }
+        if (playerPosition.x < c.x - half.x || playerPosition.x > c.x + half.x) continue;
+        if (playerPosition.y < c.y - half.y || playerPosition.y > c.y + half.y) continue;
+        if (playerPosition.z < c.z - half.z || playerPosition.z > c.z + half.z) continue;
+
+        // 重なったゾーンは先に見つかった方を使う(毎フレーム上書きするので、今いる範囲が常に反映される)。
+        m_hasCheckpoint = true;
+        m_checkpointRespawnPosition = record.placement.respawnPoint;
+        return;
+    }
+}
+
+bool GameScene::TryGetFloorTopBelow(const Vector3& point, float& outTopY) const
+{
+    constexpr float kEpsilon = 1.0f;   // ちょうど床の上面にある点も「真下」に含める
+    bool found = false;
+    float bestTopY = 0.0f;
+    const auto consider = [&](float topY) {
+        if (topY > point.y + kEpsilon) {
+            return;   // 点より上にある床は対象外
+        }
+        if (!found || topY > bestTopY) {
+            bestTopY = topY;
+            found = true;
+        }
+    };
+
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        const BuildingPiecePlacement& p = record.placement;
+        if (!record.component || p.isMarker) {
+            continue;
+        }
+        if (p.type != BuildingType::Floor && p.type != BuildingType::Stairs) {
+            continue;
+        }
+        Vector3 half = p.size * 0.5f;
+        if ((std::abs(p.yawQuarterTurns) % 2) != 0) {
+            std::swap(half.x, half.z);
+        }
+        if (p.type == BuildingType::Stairs) {
+            // 階段は斜面だが、ここでは 1 マス分の外接箱の上端で近似する(真下に置く用途では十分)。
+            half.y = std::max({ half.x, half.z, p.gridSize * 0.5f });
+        }
+        if (point.x < p.position.x - half.x || point.x > p.position.x + half.x
+            || point.z < p.position.z - half.z || point.z > p.position.z + half.z) {
+            continue;
+        }
+        consider(p.position.y + half.y);
+    }
+
+    // 地面(ステージ全体を覆う装飾用の板)も候補にする。
+    if (m_groundObject && m_groundRenderComponent) {
+        const Vector3 groundPosition = m_groundObject->GetTransform().GetPosition();
+        const Vector3& groundSize = m_groundRenderComponent->GetSize();
+        if (std::abs(point.x - groundPosition.x) <= groundSize.x * 0.5f
+            && std::abs(point.z - groundPosition.z) <= groundSize.z * 0.5f) {
+            consider(groundPosition.y + groundSize.y * 0.5f);
+        }
+    }
+
+    if (found) {
+        outTopY = bestTopY;
+    }
+    return found;
 }
 
 // -----------------------------
@@ -3326,7 +3423,14 @@ bool GameScene::WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacem
         file << static_cast<int>(placement.type) << ' '
             << placement.position.x << ' ' << placement.position.y << ' ' << placement.position.z << ' '
             << placement.size.x << ' ' << placement.size.y << ' ' << placement.size.z << ' '
-            << placement.yawQuarterTurns << '\n';
+            << placement.yawQuarterTurns;
+        // リスポーンゾーンだけ、末尾に任意の追記(RESPAWNZONE rx ry rz)を付ける。
+        // 追記が無い行は今までどおり8トークンなので、旧フォーマットのファイルもそのまま読める。
+        if (placement.isRespawnZone) {
+            file << " RESPAWNZONE " << placement.respawnPoint.x << ' '
+                << placement.respawnPoint.y << ' ' << placement.respawnPoint.z;
+        }
+        file << '\n';
     }
 
     return true;
@@ -3433,18 +3537,39 @@ bool GameScene::LoadStageLayout()
         return false;
     }
 
-    int typeValue = 0;
-    Vector3 position;
-    Vector3 size;
-    int yawQuarterTurns = 0;
+    // 1行ずつ読む(トークンストリームの tellg/seekg で「次の行の先頭を覗いて戻す」方式は、
+    // 実運用の StageLayout ではないパターン(末尾の改行有無など)で稀に読み違える恐れがあったため、
+    // 行の外側へは影響しない istringstream での判定に変更した)。
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream lineStream(line);
+        int typeValue = 0;
+        Vector3 position;
+        Vector3 size;
+        int yawQuarterTurns = 0;
+        if (!(lineStream >> typeValue >> position.x >> position.y >> position.z
+            >> size.x >> size.y >> size.z >> yawQuarterTurns)) {
+            continue;   // 空行・壊れた行は読み飛ばす。
+        }
 
-    while (file >> typeValue >> position.x >> position.y >> position.z
-        >> size.x >> size.y >> size.z >> yawQuarterTurns) {
         BuildingPiecePlacement placement;
         placement.type = static_cast<BuildingType>(std::clamp(typeValue, 0, 2));
         placement.position = position;
         placement.size = size;
         placement.yawQuarterTurns = yawQuarterTurns;
+
+        // 任意の追記(現状はリスポーンゾーンの RESPAWNZONE rx ry rz のみ)。同じ行の中だけを
+        // 見るので、次の行の読み取りには一切影響しない。
+        std::string extraTag;
+        if (lineStream >> extraTag && extraTag == "RESPAWNZONE") {
+            Vector3 respawnPoint;
+            if (lineStream >> respawnPoint.x >> respawnPoint.y >> respawnPoint.z) {
+                placement.isMarker = true;
+                placement.isRespawnZone = true;
+                placement.respawnPoint = respawnPoint;
+            }
+        }
+
         CreateStagePiece(placement);
     }
 
@@ -3820,7 +3945,7 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
     }
     else if (command == "KILL_PLAYER") {
-        // 指定の死因(spike / fall)でやられた扱いにする。復活地点はスタート位置。
+        // 指定の死因(spike / fall)でやられた扱いにする。復活地点はスタート位置(チェックポイント通過済みならそこ)。
         std::string causeName;
         stream >> causeName;
         bool found = false;
@@ -3880,6 +4005,35 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "PLACE_GRID") {
         ExecuteDebugScriptPlaceGrid(stream);
+    }
+    else if (command == "PLACE_RESPAWN_ZONE") {
+        ExecuteDebugScriptPlaceRespawnZone(stream);
+    }
+    else if (command == "SAVE_STAGE_LAYOUT") {
+        if (!SaveStageLayout()) {
+            m_debugScriptStatus = "SAVE_STAGE_LAYOUT: failed";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "RELOAD_STAGE_LAYOUT") {
+        // 保存→再読込の往復検証用。isEditable=false の Plain/マーカー系ピースだけを一旦破棄してから
+        // 読み直す(SaveStageLayout が書き出す対象と同じ集合)。
+        std::vector<BuildingPieceComponent*> toRemove;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component && !record.placement.isEditable) {
+                toRemove.push_back(record.component);
+            }
+        }
+        for (BuildingPieceComponent* component : toRemove) {
+            RemoveStagePiece(component);
+        }
+        if (!LoadStageLayout()) {
+            m_debugScriptStatus = "RELOAD_STAGE_LAYOUT: failed";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_RESPAWN_AT") {
+        ExecuteDebugScriptAssertRespawnAt(stream);
     }
     else if (command == "JUMP") {
         ExecuteDebugScriptJump();
@@ -4247,6 +4401,79 @@ void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
     placement.floorCells = pieceComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
     m_debugScriptStatus = "PLACE_GRID: OK";
+}
+
+// -----------------------------
+//  リスポーンゾーンを直接1つ配置する(StageEditerを介さない検証用)。
+//  PLACE_RESPAWN_ZONE cx cy cz sx sy sz rx ry rz
+// -----------------------------
+void GameScene::ExecuteDebugScriptPlaceRespawnZone(std::istringstream& args)
+{
+    Vector3 center;
+    Vector3 size;
+    Vector3 respawnPoint;
+    if (!(args >> center.x >> center.y >> center.z
+        >> size.x >> size.y >> size.z
+        >> respawnPoint.x >> respawnPoint.y >> respawnPoint.z)) {
+        m_debugScriptStatus = "PLACE_RESPAWN_ZONE: bad args";
+        return;
+    }
+
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Floor;
+    placement.position = center;
+    placement.size = Vector3(std::max(4.0f, size.x), std::max(4.0f, size.y), std::max(4.0f, size.z));
+    placement.isMarker = true;
+    placement.isRespawnZone = true;
+    placement.respawnPoint = respawnPoint;
+
+    if (!CreateStagePiece(placement)) {
+        m_debugScriptStatus = "PLACE_RESPAWN_ZONE: failed";
+        return;
+    }
+    m_debugScriptStatus = "PLACE_RESPAWN_ZONE: OK";
+}
+
+// -----------------------------
+//  (cx,cy,cz)付近のリスポーンゾーンが respawnPoint=(rx,ry,rz) を持つか検証する。
+//  ASSERT_RESPAWN_AT cx cy cz rx ry rz [tol]
+// -----------------------------
+void GameScene::ExecuteDebugScriptAssertRespawnAt(std::istringstream& args)
+{
+    Vector3 center;
+    Vector3 expectedPoint;
+    float tolerance = 5.0f;
+    if (!(args >> center.x >> center.y >> center.z
+        >> expectedPoint.x >> expectedPoint.y >> expectedPoint.z)) {
+        m_debugScriptStatus = "ASSERT_RESPAWN_AT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+    args >> tolerance;   // 任意。無ければ既定値のまま。
+
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.placement.isRespawnZone) {
+            continue;
+        }
+        const Vector3 d = record.placement.position - center;
+        if (d.LengthSquared() > tolerance * tolerance) {
+            continue;
+        }
+        const Vector3 pd = record.placement.respawnPoint - expectedPoint;
+        if (pd.LengthSquared() > tolerance * tolerance) {
+            m_debugScriptStatus = "ASSERT_RESPAWN_AT: respawnPoint mismatch ("
+                + std::to_string(record.placement.respawnPoint.x) + ","
+                + std::to_string(record.placement.respawnPoint.y) + ","
+                + std::to_string(record.placement.respawnPoint.z) + ")";
+            m_debugScriptActive = false;
+            return;
+        }
+        m_debugScriptStatus = "ASSERT_RESPAWN_AT: OK";
+        return;
+    }
+    m_debugScriptStatus = "ASSERT_RESPAWN_AT: no zone near ("
+        + std::to_string(center.x) + "," + std::to_string(center.y) + "," + std::to_string(center.z) + ")";
+    m_debugScriptActive = false;
 }
 
 void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)

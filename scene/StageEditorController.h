@@ -93,7 +93,7 @@ private:
 
     enum class GizmoMode { Translate, Rotate, Scale };
     enum class MaxPanel { None, SceneView, GameView };
-    enum class MarkerKind { None, PlayerSpawn, Goal };
+    enum class MarkerKind { None, PlayerSpawn, Goal, RespawnZone };
 
     // グループ(空の親オブジェクト)。描画されないピボット。子ピース(id)を持ち、
     // 親を W 移動 / E 回転すると子も同じ変換で追従する(伝播方式: 子は今まで通り
@@ -219,6 +219,13 @@ private:
         const Matrix4x4& view, const Matrix4x4& projection,
         const ImVec2& imageMin, float imageW, float imageH,
         float localMouseX, float localMouseY, bool panelHovered);
+    // RespawnZone 選択中、復活地点(respawnPoint)にもう1つ出す移動ギズモ(範囲のギズモと同時表示)。
+    void DrawAndHandleRespawnPointGizmo(
+        const Matrix4x4& view, const Matrix4x4& projection,
+        const ImVec2& imageMin, float imageW, float imageH,
+        float localMouseX, float localMouseY, bool panelHovered);
+    // 選択中の RespawnZone の復活地点を、真下の床/地面の上面へ下ろす。床が無い・対象外なら false。
+    bool DropSelectedRespawnPointToFloor();
 
     void PickPieceAt(float localX, float localY, float imageW, float imageH,
         const Matrix4x4& view, const Matrix4x4& projection);
@@ -438,6 +445,18 @@ private:
     GizmoMode m_gizmoMode = GizmoMode::Translate;
     GizmoDrag m_gizmoDrag;
     int m_gizmoHoverHandle = -1;      // ホバー中のハンドル(描画ハイライト用)
+    // 復活地点ギズモのドラッグ状態(範囲のギズモ m_gizmoDrag とは別に持つ)。
+    struct RespawnPointDrag
+    {
+        bool active = false;
+        int axis = -1;               // 0-2=X/Y/Z 軸 / 3=XZ 平面 / 4=スクリーン(中心)
+        float startMouseX = 0.0f;
+        float startMouseY = 0.0f;
+        Vector3 startPoint;
+        Vector3 startHit;
+    };
+    RespawnPointDrag m_respawnDrag;
+    int m_respawnGizmoHoverHandle = -1;
     bool m_bodyDragging = false;
     bool m_bodyDragUndoPushed = false;
     bool m_handToolActive = false;    // Q: View/Hand ツール(LMB ドラッグでパン、ギズモ非表示)

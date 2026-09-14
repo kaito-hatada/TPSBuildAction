@@ -400,6 +400,13 @@ private:
     bool UsesLives() const;
     // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら、とげにやられた扱いにする。
     void UpdateTutorialGuide();
+    // リスポーンゾーン(isRespawnZoneなピース)= チェックポイント。Playerの位置がいずれかの
+    // 範囲(position±size/2)に入ったら、その respawnPoint を以後の復活地点として登録する(範囲では死なない)。
+    // ステージにゾーンを追加するだけで済むよう、ゾーンごとの個別コードは書かない設計。
+    void UpdateRespawnZones();
+    // point の真下(point.y 以下)で一番高い床/階段(マーカー以外)または地面の上面の高さ。
+    // StageEditer の「真下の床に下ろす」で使う。見つからなければ false。
+    bool TryGetFloorTopBelow(const Vector3& point, float& outTopY) const;
     // とげゾーンに来た時のカメラ演出(1回だけ、とげの方向へ向けて戻す)を更新する。
     void UpdateTutorialCameraCue(float deltaSeconds);
     // カメラ演出を今の位置から再生し始める(トリガー到達時と DebugUI の Test から呼ぶ)。
@@ -509,6 +516,8 @@ private:
     void ExecuteDebugScriptCreateStageMode(std::istringstream& args);
     void ExecuteDebugScriptQuickPlace(std::istringstream& args);
     void ExecuteDebugScriptPlaceGrid(std::istringstream& args);
+    void ExecuteDebugScriptPlaceRespawnZone(std::istringstream& args);
+    void ExecuteDebugScriptAssertRespawnAt(std::istringstream& args);
     void ExecuteDebugScriptBeginEditAt(std::istringstream& args);
     void ExecuteDebugScriptSelectPattern(std::istringstream& args);
     void ExecuteDebugScriptAssertPieceCount(std::istringstream& args);
@@ -770,6 +779,10 @@ private:
     float m_deathMessageRemaining = 0.0f;
     DeathCause m_lastDeathCause = DeathCause::Spike;
     Vector3 m_pendingRespawnPosition = Vector3(0.0f, 0.0f, 0.0f);
+    // 最後に入ったリスポーンゾーン(チェックポイント)の復活地点。登録済みなら、どの死因でもここから復活する。
+    // RestartStage で消す(やり直し・Play し直しは最初から)。
+    bool m_hasCheckpoint = false;
+    Vector3 m_checkpointRespawnPosition = Vector3(0.0f, 0.0f, 0.0f);
     // 資料の Before/After 撮影用: false なら従来どおり表示も待ち時間も無く、その場で戻す
     // (ゲームシーン窓 / スクリプトの DEATH_FEEDBACK で切り替える。保存はしない)。
     bool m_deathFeedbackEnabled = true;

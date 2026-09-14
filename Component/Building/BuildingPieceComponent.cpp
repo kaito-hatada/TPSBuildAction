@@ -10,6 +10,7 @@
 
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
+#include "system/BuildConfig.h"
 #include "system/C3DShape.h"
 #include "system/CTexture.h"
 #include "system/TexturedBoxDrawer.h"
@@ -47,6 +48,65 @@ CTexture& GetPlainFloorTexture()
     }
     return texture;
 }
+
+// リスポーンゾーンの目印を描くか(SetRespawnZoneOverlayVisible)。既定は描かない。
+bool g_respawnZoneOverlayVisible = false;
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  リスポーンゾーン(チェックポイント)の範囲を薄いワイヤーフレームで示す。
+//  authoring 用の見た目で、Debug/Developだけで描く(Release=提出・録画用では呼ばれない)。
+// -----------------------------
+void DrawRespawnZoneWireframe(const Vector3& center, const Vector3& size, const Color& color)
+{
+    const float halfX = size.x * 0.5f;
+    const float halfY = size.y * 0.5f;
+    const float halfZ = size.z * 0.5f;
+    const Vector3 corners[8] = {
+        { center.x - halfX, center.y - halfY, center.z - halfZ }, { center.x + halfX, center.y - halfY, center.z - halfZ },
+        { center.x + halfX, center.y - halfY, center.z + halfZ }, { center.x - halfX, center.y - halfY, center.z + halfZ },
+        { center.x - halfX, center.y + halfY, center.z - halfZ }, { center.x + halfX, center.y + halfY, center.z - halfZ },
+        { center.x + halfX, center.y + halfY, center.z + halfZ }, { center.x - halfX, center.y + halfY, center.z + halfZ },
+    };
+    constexpr int edges[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7},
+    };
+    for (const auto& e : edges) {
+        Segment seg(corners[e[0]], corners[e[1]]);
+        seg.SetWidth(2.0f);
+        seg.Draw(Matrix4x4::Identity, color);
+    }
+}
+
+// -----------------------------
+//  復活地点(respawnPoint)の目印。足元の十字 + 縦の柱 + 範囲の中心から柱の先への細い線。
+//  数値を動かしただけでは場所が分からない(依頼者報告 9/14)ため、範囲と一緒に描く。Debug/Develop限定。
+// -----------------------------
+void DrawRespawnPointMarker(const Vector3& point, const Vector3& zoneCenter, const Color& color)
+{
+    // 足元の十字は地面(y=0)と同じ高さだと床に埋もれて見えないため、少し浮かせる。
+    constexpr float kLift = 3.0f;
+    constexpr float kPoleHeight = 150.0f;
+    constexpr float kCrossHalf = 45.0f;
+    const auto drawLine = [&color](const Vector3& a, const Vector3& b, float width) {
+        Segment seg(a, b);
+        seg.SetWidth(width);
+        seg.Draw(Matrix4x4::Identity, color);
+    };
+    const Vector3 base = point + Vector3(0.0f, kLift, 0.0f);
+    const Vector3 top = point + Vector3(0.0f, kPoleHeight, 0.0f);
+    drawLine(base, top, 6.0f);
+    drawLine(base + Vector3(-kCrossHalf, 0.0f, 0.0f), base + Vector3(kCrossHalf, 0.0f, 0.0f), 6.0f);
+    drawLine(base + Vector3(0.0f, 0.0f, -kCrossHalf), base + Vector3(0.0f, 0.0f, kCrossHalf), 6.0f);
+    // 柱の先の小さな菱形(遠くからでも「点」ではなく目印に見えるように)。
+    constexpr float kTip = 18.0f;
+    drawLine(top + Vector3(-kTip, 0.0f, 0.0f), top + Vector3(0.0f, kTip, 0.0f), 6.0f);
+    drawLine(top + Vector3(0.0f, kTip, 0.0f), top + Vector3(kTip, 0.0f, 0.0f), 6.0f);
+    drawLine(top + Vector3(kTip, 0.0f, 0.0f), top + Vector3(0.0f, -kTip, 0.0f), 6.0f);
+    drawLine(top + Vector3(0.0f, -kTip, 0.0f), top + Vector3(-kTip, 0.0f, 0.0f), 6.0f);
+    drawLine(zoneCenter, top, 2.0f);
+}
+#endif
 
 }
 
@@ -162,6 +222,11 @@ void BuildingPieceComponent::OnUpdate(uint64_t deltatime)
 // -----------------------------
 //  Component基底クラスから呼ばれる描画処理。
 // -----------------------------
+void BuildingPieceComponent::SetRespawnZoneOverlayVisible(bool visible)
+{
+    g_respawnZoneOverlayVisible = visible;
+}
+
 void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
@@ -172,6 +237,25 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 
     GameObject* owner = GetGameObject();
     if (!owner) {
+        return;
+    }
+
+    if (m_placement.isRespawnZone) {
+        // 当たり判定・見た目の対象ではない authoring 用の範囲。実際の判定は
+        // GameScene::UpdateRespawnZones が m_placement の position/size を直接見る。
+#if GAME_ENABLE_DEBUG_UI
+        if (!g_respawnZoneOverlayVisible) {
+            return;   // GameView・通常のゲーム画面では描かない(SceneView だけ)
+        }
+        // Yaw が 90°/270° の時は横幅と奥行きが入れ替わる(判定 GameScene::UpdateRespawnZones と同じ)。
+        Vector3 zoneSize = m_placement.size;
+        if ((std::abs(m_placement.yawQuarterTurns) % 2) != 0) {
+            std::swap(zoneSize.x, zoneSize.z);
+        }
+        // 色: 範囲=紫 / 復活地点=緑。エディタのグリッド(水色)・選択マス(黄)と見分けるため(9/14 依頼者と合意)。
+        DrawRespawnZoneWireframe(m_placement.position, zoneSize, Color(0.78f, 0.40f, 1.00f, 0.95f));
+        DrawRespawnPointMarker(m_placement.respawnPoint, m_placement.position, Color(0.25f, 1.00f, 0.40f, 1.0f));
+#endif
         return;
     }
 

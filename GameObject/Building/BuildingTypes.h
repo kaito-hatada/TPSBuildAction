@@ -66,6 +66,14 @@ struct BuildingPiecePlacement
     // 参照点であって足場ではないため、Playerの支持面判定やカメラの後頭部プローブなど
     // 「歩ける面」を探す処理からは常に除外する。
     bool isMarker = false;
+
+    // trueの場合、リスポーンゾーン(isMarkerも併せて立てる)。Playerがこの範囲(position±size/2)へ
+    // 落ちた/やられた時、respawnPoint から復活する(GameScene::UpdateRespawnZones)。
+    // Debug/Developでは薄いワイヤーフレームで範囲を示し、Release(提出・録画用)では何も描かない
+    // (BuildingPieceComponent::OnDraw)。範囲(position/size)と復活地点(respawnPoint)は
+    // それぞれ独立してエディタで変更できる(復活地点は範囲の中心である必要はない)。
+    bool isRespawnZone = false;
+    Vector3 respawnPoint = Vector3(0.0f, 0.0f, 0.0f);
 };
 
 #pragma endregion

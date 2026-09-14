@@ -455,7 +455,10 @@ void StageEditorController::RenderWorldInto(
         DrawCameraGizmo();   // F10
     }
 
+    // リスポーンゾーンの目印は SceneView だけに描く(GameView は実際のゲーム画面と同じ見た目にする)。
+    BuildingPieceComponent::SetRespawnZoneOverlayVisible(&target == &m_sceneTarget);
     m_owner.DrawGameObjectsForEditor(deltatime);
+    BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 
     if (&target == &m_sceneTarget) {
         // ステージ本体へ反映ウィンドウを開いている間は、保存対象の全ピースを赤枠で示す。
@@ -905,6 +908,10 @@ void StageEditorController::ApplyPlacement(
     // Y の階は「今の position の高さ」から求める(gridCoord.y が古いまま残っていても直す)。
     const bool isWall = (placement.type == BuildingType::Wall);
     const bool isStairs = (placement.type == BuildingType::Stairs);
+    // リスポーンゾーンは足場ではなく「範囲」なので、グリッド線への吸着・足場より下の禁止・
+    // 床との重なり回避(1マス持ち上げ)はかけない。ステージの形に合わせにくくなるため
+    // (9/14 依頼者と合意: 端吸着と Move の丸めだけ残す。Grid/Floor のチェックは明示操作なので従う)。
+    const bool isRespawnZone = placement.isRespawnZone;
     const int derivedLevel = std::max(0, static_cast<int>(std::lround(placement.position.y / g - 0.5f)));
     BuildingGridCoord wallCoord = isWall
         ? m_owner.WorldPositionToGridCoord(placement.position, derivedLevel, placement.yawQuarterTurns)
@@ -918,7 +925,7 @@ void StageEditorController::ApplyPlacement(
     //    Line スナップ中は必ず正しいスロット(壁は線 + セル中心 + 階の中央、階段はセル中心 +
     //    階の中央)へ寄せて、隣のピースと継ぎ目が必ず合うようにする。
     //  - 床: 従来どおり近く(±16%)で少し止まるだけ(自由配置を残す)。
-    if (moveSnap && m_softGridSnap) {
+    if (moveSnap && m_softGridSnap && !isRespawnZone) {
         if (isWall) {
             placement.position = wallSlot;
             placement.gridCoord = wallCoord;
@@ -978,14 +985,16 @@ void StageEditorController::ApplyPlacement(
     }
 
     // 足場より下へは配置させない(ドラッグ / ギズモ / Inspector / スナップ全経由でここを通る)。
-    const float beforeY = placement.position.y;
-    ClampPlacementToPlatform(placement);
-    if (placement.position.y > beforeY + 0.01f) {
-        reason = reason.empty() ? "Clamped to platform level" : (reason + " / clamped to platform");
+    if (!isRespawnZone) {
+        const float beforeY = placement.position.y;
+        ClampPlacementToPlatform(placement);
+        if (placement.position.y > beforeY + 0.01f) {
+            reason = reason.empty() ? "Clamped to platform level" : (reason + " / clamped to platform");
+        }
     }
 
     // 床/階段を、同じセルの別の床/階段と同じ高さに重ねない(地面のチカチカ防止)。
-    if (ResolveFloorStack(placement, piece)) {
+    if (!isRespawnZone && ResolveFloorStack(placement, piece)) {
         reason = reason.empty() ? "Raised above existing floor" : (reason + " / raised above existing floor");
     }
 
@@ -1391,6 +1400,12 @@ void StageEditorController::EnsurePieceIdsAndBaseline()
             if (!m_baselineCaptured) {
                 // 初回 Draw = ロード直後。ここまでに載っている Plain ピースを baseline とする。
                 m_baseline[id] = r.placement;
+            }
+            // StageLayout から復元したリスポーンゾーンは isRespawnZone だけが本体に残っているため、
+            // ここで m_pieceMarkers(エディタ側のブックキーピング)を合わせておく
+            // (PlayerSpawn/Goal は現状ファイルへ保存していないため、ここでは復元できない)。
+            if (r.placement.isRespawnZone) {
+                m_pieceMarkers[id] = MarkerKind::RespawnZone;
             }
         }
         const int id = m_pieceIds[r.component];
@@ -2400,6 +2415,224 @@ void StageEditorController::DrawAndHandleGizmo(
 }
 
 // =============================================================
+//  復活地点のギズモ(RespawnZone 選択中のみ)
+// =============================================================
+// 範囲のギズモとは別に、復活地点(respawnPoint)にも常に移動ギズモを出す(9/14 依頼者と合意:
+// 2つ同時に表示)。呼び出し側で範囲のギズモより先に処理し、こちらに触れている間は範囲のギズモ・
+// 選択・本体ドラッグを止める。ツールバーの Move の丸めだけ効かせ、床への自動着地はしない。
+void StageEditorController::DrawAndHandleRespawnPointGizmo(
+    const Matrix4x4& view, const Matrix4x4& projection,
+    const ImVec2& imageMin, float imageW, float imageH,
+    float localMouseX, float localMouseY, bool panelHovered)
+{
+    m_respawnGizmoHoverHandle = -1;
+    if (!m_selected || m_selectedGroupId != 0 || m_handToolActive
+        || !m_selected->GetPlacement().isRespawnZone) {
+        m_respawnDrag.active = false;
+        return;
+    }
+    const Vector3 c = m_selected->GetPlacement().respawnPoint;
+
+    // 範囲のギズモと同じく画面上で一定の大きさにする(見分けやすいよう少し小さく)。
+    const float ccp = std::cos(m_camera.pitch);
+    const Vector3 camDir(
+        ccp * std::sin(m_camera.yaw), std::sin(m_camera.pitch), ccp * std::cos(m_camera.yaw));
+    const Vector3 eye = m_camera.target + camDir * m_camera.distance;
+    const float eyeDist = std::max(1.0f, (eye - c).Length());
+    const float worldPerPixel = 2.0f * eyeDist * std::tan(kSceneFovYRadians * 0.5f) / std::max(1.0f, imageH);
+    const float handleLen = std::max(1.0f, worldPerPixel * kGizmoScreenPixels * 0.75f);
+
+    ImVec2 centerPx;
+    if (!WorldToPanel(c, view, projection, imageW, imageH, imageMin, centerPx)) {
+        return;
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 mousePx(imageMin.x + localMouseX, imageMin.y + localMouseY);
+
+    const Vector3 axisDir[3] = { Vector3(1.0f, 0.0f, 0.0f), Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 0.0f, 1.0f) };
+    const ImU32 axisCol[3] = { IM_COL32(230, 70, 70, 255), IM_COL32(90, 220, 90, 255), IM_COL32(90, 150, 240, 255) };
+    const ImU32 kHiCol = IM_COL32(255, 220, 60, 255);
+    const ImU32 kMarkCol = IM_COL32(64, 255, 102, 255);   // 復活地点の目印(BuildingPieceComponent)と同じ緑
+
+    ImVec2 tipPx[3];
+    bool tipOk[3] = { false, false, false };
+    for (int a = 0; a < 3; ++a) {
+        tipOk[a] = WorldToPanel(c + axisDir[a] * handleLen, view, projection, imageW, imageH, imageMin, tipPx[a]);
+    }
+    // XZ 平面ハンドル(床に沿って動かす用)。
+    ImVec2 quad[4];
+    bool quadOk = true;
+    {
+        const float pIn = 0.20f, pOut = 0.44f;
+        const Vector3 corner[4] = {
+            c + (axisDir[0] * pIn + axisDir[2] * pIn) * handleLen,
+            c + (axisDir[0] * pOut + axisDir[2] * pIn) * handleLen,
+            c + (axisDir[0] * pOut + axisDir[2] * pOut) * handleLen,
+            c + (axisDir[0] * pIn + axisDir[2] * pOut) * handleLen,
+        };
+        for (int i = 0; i < 4; ++i) {
+            quadOk = quadOk && WorldToPanel(corner[i], view, projection, imageW, imageH, imageMin, quad[i]);
+        }
+    }
+
+    // ホバー: 3=XZ 平面 / 4=スクリーン(中心) / 0-2=軸。範囲のギズモを掴んでいる間は反応しない。
+    int hover = -1;
+    if (!m_respawnDrag.active && !m_gizmoDrag.active && panelHovered && !io.KeyAlt) {
+        if (quadOk && PointInQuad(mousePx, quad)) {
+            hover = 3;
+        }
+        else if (std::abs(mousePx.x - centerPx.x) < kScreenHandlePixels
+            && std::abs(mousePx.y - centerPx.y) < kScreenHandlePixels) {
+            hover = 4;
+        }
+        else {
+            float best = kHandlePickPixels;
+            for (int a = 0; a < 3; ++a) {
+                if (!tipOk[a]) {
+                    continue;
+                }
+                const float dd = PointSegmentDistance(mousePx, centerPx, tipPx[a]);
+                if (dd < best) {
+                    best = dd;
+                    hover = a;
+                }
+            }
+        }
+    }
+    m_respawnGizmoHoverHandle = hover;
+    const int lit = m_respawnDrag.active ? m_respawnDrag.axis : hover;
+
+    // 描画。中心の緑の輪で「復活地点のギズモ」だと分かるようにする。
+    if (quadOk) {
+        const bool on = (lit == 3);
+        dl->AddConvexPolyFilled(quad, 4, on ? IM_COL32(255, 220, 60, 90) : IM_COL32(64, 255, 102, 50));
+        dl->AddPolyline(quad, 4, on ? kHiCol : kMarkCol, ImDrawFlags_Closed, on ? 2.0f : 1.5f);
+    }
+    for (int a = 0; a < 3; ++a) {
+        if (!tipOk[a]) {
+            continue;
+        }
+        const bool on = (lit == a);
+        const ImU32 col = on ? kHiCol : axisCol[a];
+        float dvx = tipPx[a].x - centerPx.x, dvy = tipPx[a].y - centerPx.y;
+        const float dlen = std::max(1.0f, std::sqrt(dvx * dvx + dvy * dvy));
+        dvx /= dlen;
+        dvy /= dlen;
+        const float ah = on ? 12.0f : 10.0f;
+        const float aw = on ? 5.0f : 4.0f;
+        const ImVec2 base(tipPx[a].x - dvx * ah, tipPx[a].y - dvy * ah);
+        dl->AddLine(centerPx, base, col, on ? 3.0f : 2.0f);
+        dl->AddTriangleFilled(
+            tipPx[a],
+            ImVec2(base.x - dvy * aw, base.y + dvx * aw),
+            ImVec2(base.x + dvy * aw, base.y - dvx * aw),
+            col);
+    }
+    {
+        const bool on = (lit == 4);
+        dl->AddCircle(centerPx, kScreenHandlePixels + 4.0f, on ? kHiCol : kMarkCol, 24, 2.5f);
+        dl->AddCircleFilled(centerPx, 3.0f, kMarkCol);
+    }
+
+    const auto applyPoint = [&](Vector3 newPoint) {
+        if (m_moveSnapEnabled) {
+            newPoint = ApplyMoveSnap(newPoint);
+        }
+        BuildingPiecePlacement p = m_selected->GetPlacement();
+        p.respawnPoint = newPoint;
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Respawn Gizmo", "");
+    };
+
+    if (m_respawnDrag.active) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.respawnPoint = m_respawnDrag.startPoint;
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            m_respawnDrag.active = false;
+        }
+        else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_respawnDrag.active = false;
+        }
+        else {
+            const int h = m_respawnDrag.axis;
+            if (h == 3 || h == 4) {
+                Vector3 normal = (h == 4) ? camDir : Vector3(0.0f, 1.0f, 0.0f);
+                normal.Normalize();
+                Vector3 hitNow;
+                if (RayToPlane(localMouseX, localMouseY, imageW, imageH, view, projection,
+                        m_respawnDrag.startPoint, normal, hitNow)) {
+                    applyPoint(m_respawnDrag.startPoint + (hitNow - m_respawnDrag.startHit));
+                }
+            }
+            else if (h >= 0 && h < 3) {
+                ImVec2 cPx, ePx;
+                const bool okC = WorldToPanel(m_respawnDrag.startPoint, view, projection, imageW, imageH, imageMin, cPx);
+                const bool okE = WorldToPanel(m_respawnDrag.startPoint + axisDir[h] * handleLen, view, projection, imageW, imageH, imageMin, ePx);
+                if (okC && okE) {
+                    const float sx = ePx.x - cPx.x;
+                    const float sy = ePx.y - cPx.y;
+                    const float sLen = std::sqrt(sx * sx + sy * sy);
+                    if (sLen > 8.0f) {
+                        const float dxTotal = mousePx.x - m_respawnDrag.startMouseX;
+                        const float dyTotal = mousePx.y - m_respawnDrag.startMouseY;
+                        const float alongPixels = dxTotal * (sx / sLen) + dyTotal * (sy / sLen);
+                        applyPoint(m_respawnDrag.startPoint + axisDir[h] * (alongPixels * (handleLen / sLen)));
+                    }
+                }
+            }
+        }
+    }
+    else if (panelHovered && hover >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt
+             && GuardEditDuringPlay()) {
+        PushUndo();   // ドラッグ開始時に 1 回だけ
+        m_respawnDrag.active = true;
+        m_respawnDrag.axis = hover;
+        m_respawnDrag.startMouseX = mousePx.x;
+        m_respawnDrag.startMouseY = mousePx.y;
+        m_respawnDrag.startPoint = c;
+        m_respawnDrag.startHit = c;
+        if (hover == 3 || hover == 4) {
+            Vector3 normal = (hover == 4) ? camDir : Vector3(0.0f, 1.0f, 0.0f);
+            normal.Normalize();
+            Vector3 h0;
+            if (RayToPlane(localMouseX, localMouseY, imageW, imageH, view, projection, c, normal, h0)) {
+                m_respawnDrag.startHit = h0;
+            }
+        }
+    }
+
+    // ドラッグ中は今の座標をギズモの横に出す。
+    if (m_respawnDrag.active) {
+        const Vector3 p = m_selected->GetPlacement().respawnPoint;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "respawn %.0f / %.0f / %.0f", p.x, p.y, p.z);
+        const ImVec2 tp(centerPx.x + 14.0f, centerPx.y - 28.0f);
+        const ImVec2 ts = ImGui::CalcTextSize(buf);
+        dl->AddRectFilled(ImVec2(tp.x - 4.0f, tp.y - 2.0f), ImVec2(tp.x + ts.x + 4.0f, tp.y + ts.y + 2.0f), IM_COL32(0, 0, 0, 190));
+        dl->AddText(tp, IM_COL32(255, 255, 255, 255), buf);
+    }
+}
+
+bool StageEditorController::DropSelectedRespawnPointToFloor()
+{
+    if (!m_selected || !m_selected->GetPlacement().isRespawnZone) {
+        return false;
+    }
+    BuildingPiecePlacement p = m_selected->GetPlacement();
+    float topY = 0.0f;
+    if (!m_owner.TryGetFloorTopBelow(p.respawnPoint, topY)) {
+        return false;
+    }
+    PushUndo();
+    p.respawnPoint.y = topY;
+    m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+    MarkChanged(m_selected, "Inspector", "Respawn Point dropped to floor");
+    return true;
+}
+
+// =============================================================
 //  ピック / 平面レイ
 // =============================================================
 void StageEditorController::PickPieceAt(
@@ -3186,12 +3419,17 @@ void StageEditorController::DrawSceneViewPanel()
         }
     }
 
+    // 復活地点のギズモ(RespawnZone 選択中のみ)を先に処理する。こちらに触れている/掴んでいる間は
+    // 範囲のギズモ・選択・本体ドラッグを反応させない(2つのギズモが重なっても片方だけが動く)。
+    DrawAndHandleRespawnPointGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered);
+    const bool respawnGizmoBusy = m_respawnDrag.active || (m_respawnGizmoHoverHandle >= 0);
+
     // ギズモ(描画 + 当たり + ドラッグ)
-    DrawAndHandleGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered);
+    DrawAndHandleGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered && !respawnGizmoBusy);
 
     // ギズモを掴んでいない時のみ、クリック=選択 / ドラッグ=本体 XZ 移動。
     // Q(Hand)ツール中はパン専用なので選択も本体ドラッグもしない。
-    const bool gizmoHovered = (m_gizmoHoverHandle >= 0);
+    const bool gizmoHovered = (m_gizmoHoverHandle >= 0) || respawnGizmoBusy;
     if (!m_handToolActive && !m_gizmoDrag.active && !gizmoHovered
         && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt) {
         const bool ctrlHeld = ImGui::GetIO().KeyCtrl;
@@ -3206,7 +3444,7 @@ void StageEditorController::DrawSceneViewPanel()
         }
         m_bodyDragUndoPushed = false;
     }
-    if (!m_handToolActive && m_bodyDragging && !m_gizmoDrag.active && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+    if (!m_handToolActive && m_bodyDragging && !m_gizmoDrag.active && !m_respawnDrag.active && m_selected && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
         if (!CanEditNow()) {
             if (!m_bodyDragUndoPushed) { GuardEditDuringPlay(); }   // 初回だけ案内、以降はドラッグ無効
             m_bodyDragging = false;
@@ -3686,17 +3924,70 @@ void StageEditorController::DrawInspectorPanel()
         return;
     }
 
-    // Marker(none / PlayerSpawn / Goal) ... F11 ステージチェック用
+    // Marker(none / PlayerSpawn / Goal / RespawnZone) ... F11 ステージチェック用
+    MarkerKind mk = MarkerKind::None;
     {
-        MarkerKind mk = MarkerKind::None;
         const auto mit = m_pieceMarkers.find(id);
         if (mit != m_pieceMarkers.end()) mk = mit->second;
-        const char* items[] = { "None", "PlayerSpawn", "Goal" };
+        const char* items[] = { "None", "PlayerSpawn", "Goal", "RespawnZone" };
         int cur = static_cast<int>(mk);
-        if (ImGui::Combo("Marker", &cur, items, 3)) {
+        if (ImGui::Combo("Marker", &cur, items, 4)) {
             PushUndo();
-            m_pieceMarkers[id] = static_cast<MarkerKind>(cur);
+            mk = static_cast<MarkerKind>(cur);
+            m_pieceMarkers[id] = mk;
+            // isMarker/isRespawnZone は実際の判定・保存に使う本体のフラグなので、
+            // Marker の選択に合わせて BuildingPiecePlacement 側も更新する。
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.isMarker = (mk != MarkerKind::None);
+            p.isRespawnZone = (mk == MarkerKind::RespawnZone);
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
             MarkChanged(m_selected, "Inspector", "Marker changed");
+        }
+    }
+
+    if (mk == MarkerKind::RespawnZone) {
+        const BuildingPiecePlacement& current = m_selected->GetPlacement();
+        float respawn[3] = { current.respawnPoint.x, current.respawnPoint.y, current.respawnPoint.z };
+        if (ImGui::DragFloat3("Respawn Point", respawn, 1.0f)) {
+            BuildingPiecePlacement p = current;
+            p.respawnPoint = Vector3(respawn[0], respawn[1], respawn[2]);
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            MarkChanged(m_selected, "Inspector", "");
+        }
+        if (ImGui::IsItemActivated()) { PushUndo(); }
+        ImGui::TextDisabled(U8(u8"チェックポイント: 範囲(下のPosition/Size)に入ると、以後やられた時はこの復活地点から再開"));
+        ImGui::TextDisabled(U8(u8"範囲とは独立して動かせます。範囲に入っても死にません"));
+        ImGui::TextDisabled(U8(u8"SceneView: 紫の枠=範囲 / 緑の十字と柱=復活地点 (GameViewには出ません)"));
+        // 地面(y=0)より下だと SceneView の目印が床に隠れて見えず、復活しても地面へ押し戻される
+        // (9/14 依頼者の操作で Y=-344 になっていた)。落下死の高さ(-400)に近いと復活直後にまた死ぬ。
+        if (current.respawnPoint.y < -1.0f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), U8(u8"復活地点が地面より下です (Y=%.0f)"), current.respawnPoint.y);
+        }
+
+        // 数値だけでは場所が分からないため、見に行く / 置き直すボタンを添える。
+        const auto setRespawnPoint = [&](const Vector3& point) {
+            PushUndo();
+            BuildingPiecePlacement p = m_selected->GetPlacement();
+            p.respawnPoint = point;
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            MarkChanged(m_selected, "Inspector", "Respawn Point");
+        };
+        // Inspector は幅が狭いので、ボタンは横に並べず1行に1つ(全幅)にする。
+        if (ImGui::Button(U8(u8"復活地点へカメラを寄せる"), ImVec2(-1.0f, 0.0f))) {
+            FocusCameraOn(m_selected->GetPlacement().respawnPoint);
+        }
+        if (ImGui::Button(U8(u8"カメラ注視点に置く"), ImVec2(-1.0f, 0.0f))) {
+            setRespawnPoint(m_camera.target);
+        }
+        if (ImGui::Button(U8(u8"範囲の底の中央に戻す"), ImVec2(-1.0f, 0.0f))) {
+            const BuildingPiecePlacement& zone = m_selected->GetPlacement();
+            setRespawnPoint(Vector3(zone.position.x, zone.position.y - zone.size.y * 0.5f + 8.0f, zone.position.z));
+        }
+        // 自動では下ろさない(9/14 依頼者と合意)。必要な時だけこのボタンで真下の床/地面の上面へ。
+        if (ImGui::Button(U8(u8"真下の床に下ろす"), ImVec2(-1.0f, 0.0f))) {
+            if (!DropSelectedRespawnPointToFloor()) {
+                AddLog(StageIssue::Level::Warning, U8(u8"[StageEditer] 復活地点の真下に床が見つかりませんでした。"));
+            }
         }
     }
     ImGui::Separator();
@@ -3705,8 +3996,10 @@ void StageEditorController::DrawInspectorPanel()
     if (ImGui::DragFloat3("Position", pos, 1.0f)) {
         BuildingPiecePlacement p = placement;
         p.position = Vector3(pos[0], pos[1], pos[2]);
-        ClampPlacementToPlatform(p);        // 足場より下は不可
-        ResolveFloorStack(p, m_selected);   // 同じ高さの床/足場に重ねない
+        if (!p.isRespawnZone) {   // リスポーンゾーンは範囲なので補正しない(ApplyPlacement と同じ)
+            ClampPlacementToPlatform(p);        // 足場より下は不可
+            ResolveFloorStack(p, m_selected);   // 同じ高さの床/足場に重ねない
+        }
         m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
         MarkChanged(m_selected, "Inspector", "");
         if (p.isEditable) { m_rootCheckDirty = true; }
@@ -3873,6 +4166,7 @@ void StageEditorController::DrawPalettePanel()
     ImGui::SeparatorText("Marker");
     if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::PlayerSpawn); }
     if (ImGui::Button("Goal", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::Goal); }
+    if (ImGui::Button("RespawnZone", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::RespawnZone); }
 
     ImGui::End();
 }
@@ -4591,6 +4885,10 @@ bool StageEditorController::TryEdgeSnap(
             if (r.placement.isEditable || !r.component || r.component == self) {
                 continue;
             }
+            // 見えないリスポーンゾーンの面へ、壁や床(や他のゾーン)が吸い付かないようにする。
+            if (r.placement.isRespawnZone) {
+                continue;
+            }
             if (r.placement.type != BuildingType::Wall
                 && r.placement.type != BuildingType::Floor
                 && r.placement.type != BuildingType::Stairs) {
@@ -4747,9 +5045,10 @@ void StageEditorController::DrawCameraGizmo() const
 const char* StageEditorController::MarkerName(MarkerKind kind)
 {
     switch (kind) {
-    case MarkerKind::PlayerSpawn: return "PlayerSpawn";
-    case MarkerKind::Goal:        return "Goal";
-    default:                      return "None";
+    case MarkerKind::PlayerSpawn:  return "PlayerSpawn";
+    case MarkerKind::Goal:         return "Goal";
+    case MarkerKind::RespawnZone:  return "RespawnZone";
+    default:                       return "None";
     }
 }
 
@@ -4765,17 +5064,33 @@ void StageEditorController::PaletteAddMarker(MarkerKind kind)
     p.yawQuarterTurns = 0;
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
     p.gridSize = g;
-    p.size = Vector3(g * 0.5f, 12.0f, g * 0.5f);
-    p.wallThickness = 12.0f;
-    Vector3 pos = m_camera.target;
-    pos.x = (std::floor(pos.x / g) + 0.5f) * g;
-    pos.z = (std::floor(pos.z / g) + 0.5f) * g;
-    // PlayerSpawn / Goal が重ならないよう種別ごとに 1 セルずらす。
-    if (kind == MarkerKind::Goal) {
-        pos.x += g;
+
+    if (kind == MarkerKind::RespawnZone) {
+        // リスポーンゾーンは PlayerSpawn/Goal より大きい範囲(3x2x3マス)で始める。
+        // 復活地点(respawnPoint)は範囲の底面中央を既定値にし、Inspector で個別に動かせる。
+        p.isRespawnZone = true;
+        p.size = Vector3(g * 3.0f, g * 2.0f, g * 3.0f);
+        p.wallThickness = p.size.y;
+        Vector3 pos = m_camera.target;
+        pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+        pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+        pos.y = p.size.y * 0.5f;
+        p.position = pos;
+        p.respawnPoint = Vector3(pos.x, 8.0f, pos.z);
     }
-    pos.y = p.size.y * 0.5f;
-    p.position = pos;
+    else {
+        p.size = Vector3(g * 0.5f, 12.0f, g * 0.5f);
+        p.wallThickness = 12.0f;
+        Vector3 pos = m_camera.target;
+        pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+        pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+        // PlayerSpawn / Goal が重ならないよう種別ごとに 1 セルずらす。
+        if (kind == MarkerKind::Goal) {
+            pos.x += g;
+        }
+        pos.y = p.size.y * 0.5f;
+        p.position = pos;
+    }
 
     BuildingPieceComponent* created = m_owner.CreateStagePiece(p);
     if (!created) {
@@ -5712,10 +6027,27 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         std::string t; args >> t;
         if (t == "PlayerSpawn") PaletteAddMarker(MarkerKind::PlayerSpawn);
         else if (t == "Goal") PaletteAddMarker(MarkerKind::Goal);
+        else if (t == "RespawnZone") PaletteAddMarker(MarkerKind::RespawnZone);
         else if (t == "EditableWall") PaletteAdd(BuildingType::Wall, true);
         else if (t == "EditableFloor") PaletteAdd(BuildingType::Floor, true);
         else return "EDITOR_PALETTE_ADD: unknown marker " + t;
         return "";
+    }
+    if (command == "EDITOR_SET_RESPAWN") {
+        if (!m_selected) return "EDITOR_SET_RESPAWN: no selection";
+        BuildingPiecePlacement p = m_selected->GetPlacement();
+        if (!p.isRespawnZone) return "EDITOR_SET_RESPAWN: selection is not a RespawnZone";
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!(args >> x >> y >> z)) return "EDITOR_SET_RESPAWN: bad args";
+        PushUndo();
+        p.respawnPoint = Vector3(x, y, z);
+        m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+        MarkChanged(m_selected, "Script Set Respawn", "");
+        return "";
+    }
+    if (command == "EDITOR_DROP_RESPAWN") {
+        return DropSelectedRespawnPointToFloor()
+            ? "" : "EDITOR_DROP_RESPAWN: no floor below (or selection is not a RespawnZone)";
     }
     if (command == "EDITOR_DELETE") {
         std::string tok;

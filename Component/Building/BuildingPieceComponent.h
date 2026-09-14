@@ -62,6 +62,9 @@ public:
     void ResetFloorCells();
     void SetEditOverlayVisible(bool visible);
     void SetSelectedEditCells(const std::array<bool, 9>& selectedCells);
+    // リスポーンゾーンの目印(紫の枠・緑の復活地点)を描くか。StageEditer の SceneView を描く間だけ true
+    // (GameView・通常のゲーム画面では描かない)。Release では目印自体を描かない。
+    static void SetRespawnZoneOverlayVisible(bool visible);
 
 #pragma endregion
 
