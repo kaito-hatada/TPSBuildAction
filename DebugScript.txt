@@ -99,7 +99,10 @@ TELEPORT 2745 0 2745
 FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_PITCH -20
+# 照準はカメラのアーム長(壁に当たると縮む)を使う。TELEPORT と同じフレームだと前の場所の値が残るので合わせ直す。
+CAMERA_SNAP
 SET_BUILD_MODE EditableFloor
+ASSERT_PREVIEW Floor 30 0 31 0 1
 PLACE
 WAIT 300
 SCREENSHOT floor_build_after_place

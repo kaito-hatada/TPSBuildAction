@@ -366,3 +366,9 @@ FodyWeavers.xsd
 debug_output/
 # Visual Studio Edit-and-Continue temp (non-ASCII path)
 enc_temp_folder/
+
+# プロジェクトのソース・素材なのに、上の VS テンプレートのビルド結果用の規則
+# ([Dd]ebug/ [Oo]bj/ *.obj)に引っかかって除外されていたもの。
+!Component/Debug/
+!assets/**/[Oo]bj/
+!assets/**/*.obj
