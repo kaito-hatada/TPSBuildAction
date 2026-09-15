@@ -844,6 +844,37 @@ BuildingPieceRecord* BuildingManager::FindPieceAlongRay(
     return nearest;
 }
 
+const BuildingPieceRecord* BuildingManager::FindWallAlongRay(
+    const Vector3& origin,
+    const Vector3& direction,
+    float maxDistance,
+    float& outDistance) const
+{
+    const BuildingPieceRecord* nearest = nullptr;
+    float nearestDistance = maxDistance;
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (record.placement.type != BuildingType::Wall || record.placement.isMarker
+            || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
+        for (const CollisionRect& rect : rects) {
+            float hitDistance = nearestDistance;
+            if (TryGetRayHitDistance(rect, origin, direction, nearestDistance, hitDistance)) {
+                nearestDistance = hitDistance;
+                nearest = &record;
+            }
+        }
+    }
+
+    if (nearest) {
+        outDistance = nearestDistance;
+    }
+    return nearest;
+}
+
 const BuildingPieceRecord* BuildingManager::FindDestructiblePieceAlongRay(
     const Vector3& origin,
     const Vector3& direction,

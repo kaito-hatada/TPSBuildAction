@@ -306,6 +306,10 @@ private:
     //  現在の入力状態からプレビュー配置情報を作る。
     // -----------------------------
     BuildingPiecePlacement CreatePreviewPlacement() const;
+    // 置く場所が決まれば true。床はカーソルの先に置ける場所が無い(1マスより遠い・何にも当たらない)と false。
+    bool TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) const;
+    // 床: カーソルが指すマス(キャラの周り1マスまで)。壁越しは不可。壁を狙った時は壁の手前の上側/下側。
+    bool TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlacement) const;
     BuildingPiecePlacement CreateWallPreviewPlacement() const;
     BuildingPiecePlacement CreateGroundWallPlacement() const;
     bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;
@@ -398,6 +402,8 @@ private:
     Vector3 GetStageSpawnPosition() const;
     // ライフ制を使うステージか(フリービルドは使わない)。
     bool UsesLives() const;
+    // 復活直後の無敵中か。B3 の Before(Death Feedback OFF)へ切り替えた時は、残り時間があっても無敵にしない。
+    bool IsRespawnInvincible() const { return m_deathFeedbackEnabled && m_respawnInvincibleRemaining > 0.0f; }
     // 行動誘導の矢印が指す中継地点を進め、Cの溝に落ちたら、とげにやられた扱いにする。
     void UpdateTutorialGuide();
     // リスポーンゾーン(isRespawnZoneなピース)= チェックポイント。Playerの位置がいずれかの
@@ -783,6 +789,9 @@ private:
     // RestartStage で消す(やり直し・Play し直しは最初から)。
     bool m_hasCheckpoint = false;
     Vector3 m_checkpointRespawnPosition = Vector3(0.0f, 0.0f, 0.0f);
+    // 復活直後の無敵の残り秒数(とげのみ無効、落下は対象外)。0 より大きい間はキャラが点滅する。
+    // B3 の After(Death Feedback ON)で復活した時だけ付く。
+    float m_respawnInvincibleRemaining = 0.0f;
     // 資料の Before/After 撮影用: false なら従来どおり表示も待ち時間も無く、その場で戻す
     // (ゲームシーン窓 / スクリプトの DEATH_FEEDBACK で切り替える。保存はしない)。
     bool m_deathFeedbackEnabled = true;
@@ -793,6 +802,11 @@ private:
     // Goal到達時は停止する。
     float m_stageTimeLimitSeconds = 15.0f;
     float m_stageTimeRemaining = m_stageTimeLimitSeconds;
+    // 制限時間(タイマー)を使うか。ライフ制にしたので既定は OFF(9/15 依頼者指定)。
+    // ゲームシーン窓 / StageManager の Inspector で切り替え、GameSceneDebugSettings.txt の TimerEnabled へ保存する。
+    bool m_stageTimerEnabled = false;
+    // 動き出してからの経過秒数(クリアタイム)。タイマーの ON/OFF に関わらず数える。
+    float m_stageElapsedSeconds = 0.0f;
     bool m_isStageTimerRunning = false;
 
     // StageEditer: Play 中(未 Pause)に編集操作をしたら自動で Pause するか。
@@ -874,6 +888,8 @@ private:
     bool m_isBuildGridVisible = true;
     bool m_showPlayerCollision = false;
     bool m_isWallPreviewPlaceable = false;
+    // プレビューを出す場所があるか(床でカーソルの先に置ける場所が無い時は false で、プレビューを隠す)。
+    bool m_wallPreviewHasTarget = true;
     int m_wallYawQuarterTurns = 0;
     bool m_isWallEditMode = false;
     bool m_isSelectingEditCells = false;

@@ -137,6 +137,10 @@ static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene:
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
 constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
 constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
+// リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
+constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)
+constexpr float kRespawnBlinkPeriodSeconds = 0.16f; // 無敵中の点滅の周期(半分の間だけ消える)
+constexpr float kRespawnFocusArmFraction = 0.2f;   // 復活直後のカメラの寄り(アームの長さの割合)。約1秒で元へ引く(9/15 もっと寄る指定で 0.35→0.2)
 constexpr int kMaxLifeStock = 9;
 
 const DeathCauseInfo& GetDeathCauseInfo(GameScene::DeathCause cause)
@@ -205,6 +209,10 @@ constexpr float kMaximumPieceThickness = 80.0f;
 constexpr float kPlacementRearRejectGridScale = 0.15f;
 constexpr float kPlacementWideSideForwardGridScale = 0.35f;
 constexpr float kPlacementWideSideGridScale = 1.35f;
+// 床の置き方(9/15 依頼者指定)の壁越し判定に使う、足元から肩までの高さ。見た目の身長(約55)の8割ほど。
+constexpr float kPlayerShoulderHeight = 45.0f;
+// 空中でこの角度より下を向いていたら「真下」とみなし、階段をキャラの真下に出す(0°=水平。カメラの下限は約−80°)。
+constexpr float kStairsBelowAimPitchDegrees = -60.0f;
 
 // ステージ上のスタート/ゴール目印は薄い板として表示する。
 constexpr float kStageMarkerSize = 48.0f;
@@ -519,6 +527,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "TimeLimit") {
             m_stageTimeLimitSeconds = std::clamp(value, 1.0f, 300.0f);
         }
+        else if (key == "TimerEnabled") {
+            m_stageTimerEnabled = value != 0.0f;
+        }
         else if (key == "LifeStock") {
             m_lifeStock = std::clamp(static_cast<int>(std::lround(value)), 1, kMaxLifeStock);
             m_livesRemaining = m_lifeStock;
@@ -587,6 +598,7 @@ bool GameScene::SaveDebugSettings() const
     file << "BuildMaxDistance " << m_buildMaxDistance << '\n';
     file << "EditDistance " << m_editDistance << '\n';
     file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
+    file << "TimerEnabled " << (m_stageTimerEnabled ? 1 : 0) << '\n';
     file << "LifeStock " << m_lifeStock << '\n';
     file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
     file << "CameraCueEnabled " << (m_cameraCueEnabled ? 1 : 0) << '\n';
@@ -1062,6 +1074,16 @@ void GameScene::OnUpdate(uint64_t deltatime)
     // カメラ距離制限の時間平滑用に、今フレームの秒数を控える(マイクロ秒→秒、上限0.1s)。
     m_cameraFrameSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
 
+    // 復活直後の無敵中はキャラを点滅させる。エディタの Stop・Clear・GameOver 等で
+    // 消えたまま残らないよう、どの経路でも毎フレームここで決め直す。
+    if (m_playerAnimationComponent) {
+        const bool editorPlaying = !m_isStageEditorEditor || !m_editor || m_editor->IsPlaying();
+        const bool blinking = editorPlaying && m_gameState == GameState::Playing && !m_isDying
+            && IsRespawnInvincible();
+        m_playerAnimationComponent->SetModelHidden(blinking
+            && std::fmod(m_respawnInvincibleRemaining, kRespawnBlinkPeriodSeconds) < kRespawnBlinkPeriodSeconds * 0.5f);
+    }
+
     // StageEditer(SceneView/GameView 同時表示エディタ)モードの分岐。
     //  - 常に m_editor->Update() を回す(Play中でも SceneView 編集・カメラ操作を止めない)。
     //  - Play していない間は GameObject 更新を凍結し、ゲーム進行(タイマー/ゴール判定/建築入力)へ
@@ -1354,8 +1376,13 @@ void GameScene::RefreshWallPreview()
     }
 
     m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
-    m_wallPreviewPlacement = CreatePreviewPlacement();
-    m_isWallPreviewPlaceable = IsWallPlacementAllowed(m_wallPreviewPlacement);
+    m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
+    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
+    // 床でカーソルの先に置ける場所が無い時(1マスより遠い・何にも当たらない)は、プレビューを出さない。
+    if (!m_wallPreviewHasTarget) {
+        m_wallPreviewObject->SetActive(false);
+        return;
+    }
 
     m_wallPreviewComponent->SetPlacement(m_wallPreviewPlacement);
     m_wallPreviewComponent->SetColor(m_isWallPreviewPlaceable ? kWallPreviewValidColor : kWallPreviewInvalidColor);
@@ -1377,6 +1404,149 @@ BuildingPiecePlacement GameScene::CreatePreviewPlacement() const
     default:
         return CreateWallPreviewPlacement();
     }
+}
+
+bool GameScene::TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) const
+{
+    // 通常プレイの床だけ、カーソル基準の新しい置き方にする(CreateStage Mode のステージ作りは従来どおり)。
+    const bool isFloorMode = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor);
+    if (isFloorMode && !m_isCreateStageMode) {
+        return TryCreateCursorFloorPlacement(outPlacement);
+    }
+
+    outPlacement = CreatePreviewPlacement();
+    return true;
+}
+
+// -----------------------------
+//  床の置き場所(9/15 依頼者指定)。
+//  ① 届くのはキャラのいるマスとその周り1マス(上下も1段)まで。
+//  ② まずカーソルが指すマスに出す。1マスより遠い／床の高さの面に当たらない時は置けない(false)。
+//  ③ 壁越しには置けない。ただし肩〜頭が壁の上端より上に出ている時は、壁の奥の上端の高さに置く。
+//  ④ カーソルが壁に当たったら、壁の真ん中より下なら手前の下側、上(または見上げている)なら手前の上側。
+// -----------------------------
+bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlacement) const
+{
+    if (!m_playerObject || !m_tpsCamera) {
+        return false;
+    }
+
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float feetY = playerPosition.y - kPlayerFootOffset;
+    const float shoulderY = feetY + kPlayerShoulderHeight;
+    const int playerCellX = static_cast<int>(std::floor(playerPosition.x / gridSize));
+    const int playerCellZ = static_cast<int>(std::floor(playerPosition.z / gridSize));
+    // 足元の段 = 足元以下で一番近い床の高さ。ジャンプ中に四捨五入すると足より上の段になり、
+    // 見下ろしたカーソルが壁より手前のその面に当たってしまうため切り捨てる(床の上面ぴったりの誤差分だけ余裕を持たせる)。
+    constexpr float kStandingLayerEpsilon = 5.0f;
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / gridSize));
+
+    // 照準の線は、肩越しオフセットを除いたカメラ位置から注視点(キャラ)を通ってカーソルの方向へ伸びる。
+    const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const bool lookingUp = aimDirection.y > 0.0f;
+
+    const auto tryMakeFloor = [&](int cellX, int layer, int cellZ) {
+        if (std::abs(cellX - playerCellX) > 1 || std::abs(cellZ - playerCellZ) > 1 || std::abs(layer - standingLayer) > 1) {
+            return false;   // ① キャラの周り1マスより遠い
+        }
+        outPlacement = CreateFloorOrStairsPlacementAtGrid(BuildingType::Floor, BuildingGridCoord{ cellX, layer, cellZ }, 0);
+        return true;
+    };
+
+    // 壁の手前(キャラ側)と奥のマス。壁はグリッド線上にあり、yaw 1/3 は X の線、yaw 0/2 は Z の線。
+    const auto getWallSideCells = [&](const BuildingPiecePlacement& wall, int& nearX, int& nearZ, int& farX, int& farZ) {
+        const BuildingGridCoord& coord = wall.gridCoord;
+        if ((std::abs(wall.yawQuarterTurns) % 2) != 0) {
+            const bool playerOnLowSide = playerPosition.x < static_cast<float>(coord.x) * gridSize;
+            nearX = playerOnLowSide ? coord.x - 1 : coord.x;
+            farX = playerOnLowSide ? coord.x : coord.x - 1;
+            nearZ = coord.z;
+            farZ = coord.z;
+        }
+        else {
+            const bool playerOnLowSide = playerPosition.z < static_cast<float>(coord.z) * gridSize;
+            nearZ = playerOnLowSide ? coord.z - 1 : coord.z;
+            farZ = playerOnLowSide ? coord.z : coord.z - 1;
+            nearX = coord.x;
+            farX = coord.x;
+        }
+    };
+
+    // カーソルが床の高さの面(見下ろし=足元の段 / 見上げ=頭上の段)に当たる距離。
+    const int planeLayer = standingLayer + (lookingUp ? 1 : 0);
+    const float planeY = kBuildingGroundY + static_cast<float>(planeLayer) * gridSize;
+    float planeDistance = -1.0f;
+    if (std::abs(aimDirection.y) > 0.0001f) {
+        const float t = (planeY - aimOrigin.y) / aimDirection.y;
+        if (t > 0.0f) {
+            planeDistance = t;
+        }
+    }
+
+    // ④ 床の面より手前でカーソルが壁に当たったら、その壁を基準にする。
+    //    カメラからキャラまでの間(キャラの後ろ)にある壁は対象外にする。
+    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - m_playerCollisionRadius);
+    const float wallSearchEnd = (planeDistance > 0.0f)
+        ? planeDistance
+        : m_tpsCamera->GetDistance() + gridSize * 3.0f;
+    float wallHitDistance = 0.0f;
+    const BuildingPieceRecord* hitWall = (wallSearchEnd > skipDistance)
+        ? m_buildingManager.FindWallAlongRay(aimOrigin + aimDirection * skipDistance, aimDirection, wallSearchEnd - skipDistance, wallHitDistance)
+        : nullptr;
+    if (hitWall) {
+        const BuildingPiecePlacement& wall = hitWall->placement;
+        int nearX = 0, nearZ = 0, farX = 0, farZ = 0;
+        getWallSideCells(wall, nearX, nearZ, farX, farZ);
+        const float wallBottomY = kBuildingGroundY + static_cast<float>(wall.gridCoord.y) * gridSize;
+        if (shoulderY > wallBottomY + gridSize) {
+            // ③ 例外: 肩〜頭が壁の上端より上に出ている時は、壁の奥の上端の高さに置く。
+            return tryMakeFloor(farX, wall.gridCoord.y + 1, farZ);
+        }
+        const float hitY = aimOrigin.y + aimDirection.y * (skipDistance + wallHitDistance);
+        const bool upperSide = lookingUp || hitY > wallBottomY + gridSize * 0.5f;
+        return tryMakeFloor(nearX, wall.gridCoord.y + (upperSide ? 1 : 0), nearZ);
+    }
+
+    if (planeDistance <= 0.0f) {
+        return false;   // ② 床の高さの面に当たらない(水平に近い)= 置けない
+    }
+
+    const Vector3 planeHit = aimOrigin + aimDirection * planeDistance;
+    const int cellX = static_cast<int>(std::floor(planeHit.x / gridSize));
+    const int cellZ = static_cast<int>(std::floor(planeHit.z / gridSize));
+    int layer = planeLayer;
+
+    // ③ キャラとそのマスの間に壁があれば壁越し。肩の高さで当たれば置けない。
+    //    肩より下だけに当たる(肩〜頭が壁の上端より上に出ている)なら、壁の奥の上端の高さに置く。
+    if (cellX != playerCellX || cellZ != playerCellZ) {
+        Vector3 toTarget(
+            (static_cast<float>(cellX) + 0.5f) * gridSize - playerPosition.x,
+            0.0f,
+            (static_cast<float>(cellZ) + 0.5f) * gridSize - playerPosition.z);
+        const float length = toTarget.Length();
+        if (length > 0.001f) {
+            toTarget.Normalize();
+            float blockDistance = 0.0f;
+            const Vector3 shoulderOrigin(playerPosition.x, shoulderY, playerPosition.z);
+            if (const BuildingPieceRecord* blockingWall = m_buildingManager.FindWallAlongRay(shoulderOrigin, toTarget, length, blockDistance)) {
+                if (lookingUp) {
+                    // ④ 見上げている時は、壁越しではなく手前の上側に出す。
+                    int nearX = 0, nearZ = 0, farX = 0, farZ = 0;
+                    getWallSideCells(blockingWall->placement, nearX, nearZ, farX, farZ);
+                    return tryMakeFloor(nearX, blockingWall->placement.gridCoord.y + 1, nearZ);
+                }
+                return false;
+            }
+            const Vector3 feetOrigin(playerPosition.x, feetY + 5.0f, playerPosition.z);
+            if (const BuildingPieceRecord* lowWall = m_buildingManager.FindWallAlongRay(feetOrigin, toTarget, length, blockDistance)) {
+                layer = lowWall->placement.gridCoord.y + 1;
+            }
+        }
+    }
+
+    return tryMakeFloor(cellX, layer, cellZ);
 }
 
 // -----------------------------
@@ -1401,6 +1571,20 @@ BuildingPiecePlacement GameScene::CreateWallPreviewPlacement() const
 BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type) const
 {
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    // 空中で真下(−60°より下)を向いている時は、階段をキャラの真下のマスに、足元の段で出す
+    // (そのまま着地できる。9/15 依頼者指定)。地面に立っている時は従来どおり1マス先。
+    if (type == BuildingType::Stairs && !m_isCreateStageMode && m_playerObject
+        && m_playerGroundCollisionComponent && !m_playerGroundCollisionComponent->IsGrounded()
+        && CalculateCursorAimDirection().y <= std::sin(DegreesToRadians(kStairsBelowAimPitchDegrees))) {
+        const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        const float feetY = playerPosition.y - kPlayerFootOffset;
+        const BuildingGridCoord belowCoord{
+            static_cast<int>(std::floor(playerPosition.x / gridSize)),
+            static_cast<int>(std::floor((feetY - kBuildingGroundY) / gridSize)),
+            static_cast<int>(std::floor(playerPosition.z / gridSize)) };
+        return CreateFloorOrStairsPlacementAtGrid(
+            type, belowCoord, CalculateYawQuarterTurnsFromForward(CalculateCameraForward()));
+    }
     if (type == BuildingType::Floor) {
         BuildingPiecePlacement attachedPlacement;
         if (TryCreateAttachedFloorPlacement(attachedPlacement)) {
@@ -1714,7 +1898,8 @@ bool GameScene::IsCurrentCursorPlacementValid() const
         return false;
     }
 
-    return IsWallPlacementAllowed(CreatePreviewPlacement());
+    BuildingPiecePlacement placement;
+    return TryCreatePreviewPlacement(placement) && IsWallPlacementAllowed(placement);
 }
 
 // -----------------------------
@@ -1737,8 +1922,8 @@ bool GameScene::TryPlacePreviewWall()
     }
 
     m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
-    m_wallPreviewPlacement = CreatePreviewPlacement();
-    m_isWallPreviewPlaceable = IsWallPlacementAllowed(m_wallPreviewPlacement);
+    m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
+    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
     if (!m_isWallPreviewPlaceable) {
         RefreshWallPreview();
         return false;
@@ -2179,6 +2364,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         if (UpdateDeathSequence(deltaSeconds)) {
             break;
         }
+        m_respawnInvincibleRemaining = std::max(0.0f, m_respawnInvincibleRemaining - deltaSeconds);
         UpdateTutorialGuide();
         if (!m_isDying) {
             UpdateRespawnZones();
@@ -2222,7 +2408,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
 // -----------------------------
 void GameScene::UpdateStageTimer(uint64_t deltatime)
 {
-    if (!DoesCurrentStageUseTimeLimit() || !m_isStageTimerRunning) {
+    if (!m_isStageTimerRunning) {
         return;
     }
 
@@ -2238,6 +2424,11 @@ void GameScene::UpdateStageTimer(uint64_t deltatime)
     }
 
     const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+    // クリアタイムはタイマーの ON/OFF に関わらず数える。OFF の時は残り時間を減らさない(ライフ制のみ)。
+    m_stageElapsedSeconds += deltaSeconds;
+    if (!DoesCurrentStageUseTimeLimit()) {
+        return;
+    }
     m_stageTimeRemaining -= deltaSeconds;
 
     if (m_stageTimeRemaining <= 0.0f) {
@@ -2493,7 +2684,7 @@ void GameScene::EnterGameState(GameState newState)
         // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
         // タイマーが実際に減っていた秒数)をStageClearSceneへ引き継いでから遷移する。
         m_gameClearSceneRequested = true;
-        StageClearScene::SetClearTimeSeconds(m_stageTimeLimitSeconds - m_stageTimeRemaining);
+        StageClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
         // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
         SceneManager::RequestSceneChange("StageClearScene");
     }
@@ -2519,7 +2710,10 @@ void GameScene::RestartStage()
     // 実際に減り始めるのはPlayerが最初にWASDで動き出した瞬間から
     // (UpdateStageTimer側でIsPlayerProvidingMovementInput()を見て制御する)。
     m_stageTimeRemaining = m_stageTimeLimitSeconds;
-    m_isStageTimerRunning = DoesCurrentStageUseTimeLimit();
+    // タイマーを使わない時もクリアタイムを数えるため、ゴールのあるステージでは常に動かす
+    // (残り時間を減らすかどうかは UpdateStageTimer が DoesCurrentStageUseTimeLimit で決める)。
+    m_isStageTimerRunning = DoesCurrentStageUseGoal();
+    m_stageElapsedSeconds = 0.0f;
     m_hasPlayerStartedMoving = false;
     m_gameOverSceneRequested = false;
     m_gameClearSceneRequested = false;
@@ -2531,6 +2725,7 @@ void GameScene::RestartStage()
     m_deathMessageRemaining = 0.0f;
     // チェックポイントも消す(やり直しは最初から)。
     m_hasCheckpoint = false;
+    m_respawnInvincibleRemaining = 0.0f;
 
     EnterGameState(GameState::Playing);
 }
@@ -2572,6 +2767,10 @@ bool GameScene::HasPlayerFallen() const
 void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
 {
     if (m_isDying || m_gameState != GameState::Playing || !m_playerObject) {
+        return;
+    }
+    // 復活直後の無敵中は、とげではやられない(落下は無敵でも防げないので対象外)。
+    if (cause == DeathCause::Spike && IsRespawnInvincible()) {
         return;
     }
 
@@ -2643,7 +2842,13 @@ void GameScene::RespawnPlayer()
         // 本番ステージの復活地点(スタート / Cの溝の手前)はどちらも進行方向がスタート時の向きと同じ。
         m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
         m_tpsCamera->SnapToTarget();
+        if (m_deathFeedbackEnabled) {
+            // キャラへ寄った状態から始め、約1秒で元の距離へ引く(ここから再開、と分かるように)。
+            m_tpsCamera->StartArmFocus(kRespawnFocusArmFraction);
+        }
     }
+    // 無敵・点滅も B3 の After のみ。Before(Death Feedback OFF)は従来どおり何も無し。
+    m_respawnInvincibleRemaining = m_deathFeedbackEnabled ? kRespawnInvincibleSeconds : 0.0f;
 }
 
 Vector3 GameScene::GetStageSpawnPosition() const
@@ -2906,7 +3111,7 @@ Vector3 GameScene::GetGuideTargetPosition() const
 
 bool GameScene::DoesCurrentStageUseTimeLimit() const
 {
-    return !IsFreeBuildStage();
+    return m_stageTimerEnabled && !IsFreeBuildStage();
 }
 
 const char* GameScene::GetCurrentStageDebugName() const
@@ -3896,6 +4101,25 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "CAMERA_PITCH") {
         ExecuteDebugScriptCameraPitch(stream);
     }
+    else if (command == "CAMERA_SNAP") {
+        // 自走検証用: カメラを今の Player 位置へ即座に合わせる(TELEPORT 直後の縦追従の遅れを消す)。
+        if (m_tpsCamera) {
+            m_tpsCamera->SnapToTarget();
+        }
+    }
+    else if (command == "ASSERT_PREVIEW_NONE") {
+        // 床でカーソルの先に置ける場所が無い(1マスより遠い・何にも当たらない)ため、プレビューを出していないか。
+        RefreshWallPreview();
+        if (m_wallPreviewHasTarget) {
+            const BuildingGridCoord& coord = m_wallPreviewPlacement.gridCoord;
+            m_debugScriptStatus = "ASSERT_PREVIEW_NONE: preview at (" + std::to_string(coord.x) + ","
+                + std::to_string(coord.y) + "," + std::to_string(coord.z) + ")";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_PREVIEW_NONE: OK";
+        }
+    }
     else if (command == "CAMERA_DISTANCE" || command == "CAMERA_TARGET_HEIGHT") {
         // 自走検証用: カメラの最大距離 / 注視点の高さを実行中だけ上書きする(設定ファイルへは保存しない)。
         //  建築の照準はカメラ位置から撃つので、プレビュー候補の期待値を持つスクリプトは
@@ -3914,6 +4138,17 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "START_PLAYING") {
         RestartStage();
+    }
+    else if (command == "TIMER_ENABLED") {
+        // 制限時間(タイマー)を 1=使う 0=使わない にする(ゲームシーン窓の Use Timer と同じ。保存はしない)。
+        int enabled = 0;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = "TIMER_ENABLED: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_stageTimerEnabled = (enabled != 0);
+        }
     }
     else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE" || command == "DEATH_FEEDBACK") {
         // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出 /
@@ -3970,6 +4205,32 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
         else {
             m_debugScriptStatus = "ASSERT_LIVES: OK";
+        }
+    }
+    else if (command == "ASSERT_RESPAWN_INVINCIBLE") {
+        // 復活直後の無敵中か(1)/ でないか(0)。
+        int expected = -1;
+        const int actual = IsRespawnInvincible() ? 1 : 0;
+        if (!(stream >> expected) || expected != actual) {
+            m_debugScriptStatus = "ASSERT_RESPAWN_INVINCIBLE: want " + std::to_string(expected)
+                + " got " + std::to_string(actual);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_RESPAWN_INVINCIBLE: OK";
+        }
+    }
+    else if (command == "ASSERT_CAMERA_ARM") {
+        // TPSCamera の今のアームの長さの割合が [min, max] に入っているか(リスポーン時のフォーカスの検証用)。
+        float minFraction = 0.0f, maxFraction = 1.0f;
+        const float actual = m_tpsCamera ? m_tpsCamera->GetArmFraction() : -1.0f;
+        if (!(stream >> minFraction >> maxFraction) || actual < minFraction || actual > maxFraction) {
+            m_debugScriptStatus = "ASSERT_CAMERA_ARM: got " + std::to_string(actual)
+                + " want [" + std::to_string(minFraction) + "," + std::to_string(maxFraction) + "]";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_CAMERA_ARM: OK";
         }
     }
     else if (command == "ASSERT_GAME_STATE") {
@@ -4935,6 +5196,11 @@ void GameScene::ExecuteDebugScriptAssertPreview(std::istringstream& args)
     }
 
     RefreshWallPreview();
+    if (!m_wallPreviewHasTarget) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: no preview (cursor target out of range)";
+        m_debugScriptActive = false;
+        return;
+    }
 
     const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
     const int normalizedExpectedYaw = (expectedYaw % 4 + 4) % 4;
@@ -6817,7 +7083,8 @@ void GameScene::DrawCreateStageDebugWindow()
     ImGui::Separator();
 
     // 制限時間の調整。+/-ボタンで1秒単位、ReStartボタンで即座に反映して
-    // Playing状態を最初から(タイマー含め)やり直す。
+    // Playing状態を最初から(タイマー含め)やり直す。OFF の間はタイマーを表示も計算もしない(ライフ制のみ)。
+    ImGui::Checkbox("Use Timer##TimerEnabled", &m_stageTimerEnabled);
     ImGui::Text("Time Limit: %.0f s", m_stageTimeLimitSeconds);
     if (ImGui::Button("-##TimeLimit")) {
         m_stageTimeLimitSeconds = std::max(1.0f, m_stageTimeLimitSeconds - 1.0f);

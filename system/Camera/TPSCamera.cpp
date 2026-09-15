@@ -81,6 +81,14 @@ void TPSCamera::SetArmClearFraction(float fraction01)
     m_armFractionTarget = std::clamp(fraction01, 0.0f, 1.0f);
 }
 
+void TPSCamera::StartArmFocus(float fraction01)
+{
+    // 今の長さだけを縮める。目標(遮蔽掃査の結果)はそのままなので、UpdateArmFraction の
+    // 「伸びる側は時定数付き」でなめらかに元の距離へ戻る(時定数 0.35 秒で約1秒)。
+    m_armFraction = std::min(m_armFraction, std::clamp(fraction01, 0.0f, 1.0f));
+    RefreshCameraTransform();
+}
+
 void TPSCamera::SetTargetOffset(const Vector3& offset)
 {
     m_targetOffset = offset;

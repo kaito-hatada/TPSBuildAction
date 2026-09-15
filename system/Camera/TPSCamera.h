@@ -44,6 +44,9 @@ public:
     //  この非対称性が「グワングワン往復」を構造的に不可能にする(仕様書 §3)。
     // -----------------------------
     void SetArmClearFraction(float fraction01);
+    // 今のアームの長さを fraction01 まで一気に縮める(リスポーン時のキャラへのフォーカス用)。
+    // 戻りは SetArmClearFraction の「伸びる側は時定数付き」の処理にそのまま任せる。
+    void StartArmFocus(float fraction01);
 
     void SetTargetOffset(const Vector3& offset);
     void SetMouseSensitivity(float sensitivity);

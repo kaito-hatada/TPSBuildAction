@@ -199,6 +199,12 @@ public:
     // -----------------------------
     bool HasClip(PlayerAnimationState state) const;
 
+    // -----------------------------
+    //  モデルの描画だけを止める(アニメーションの更新は続ける)。リスポーン直後の点滅用。
+    // -----------------------------
+    void SetModelHidden(bool hidden) { m_modelHidden = hidden; }
+    bool IsModelHidden() const { return m_modelHidden; }
+
 #pragma endregion
 
 protected:
@@ -364,6 +370,7 @@ private:
     int m_loadedClipCount = 0;
     int m_skinnedVertexCount = 0;
     bool m_animationReady = false;
+    bool m_modelHidden = false;
     bool m_skinShaderReady = false;
     bool m_deferredClipLoadingComplete = true;
     PlayerAnimationState m_deferredClipLoadState = PlayerAnimationState::Count;

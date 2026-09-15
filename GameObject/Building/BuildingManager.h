@@ -117,6 +117,14 @@ public:
         const Vector3& direction,
         float maxDistance);
 
+    // 床建築の照準・壁越し判定用: ray に最初に当たる壁と、その距離を返す。
+    // 当たり判定と同じく、編集で開けた穴(無効セル)は素通りする。
+    const BuildingPieceRecord* FindWallAlongRay(
+        const Vector3& origin,
+        const Vector3& direction,
+        float maxDistance,
+        float& outDistance) const;
+
     // 任意ピース破壊用: originから3D方向directionへ向けたカーソル基準で、
     // 最も手前の破壊可能ピースを1つ探す。Wall/Floor/Stairsを問わず対象にし、
     // isFixedGeometry(ステージ固定ジオメトリ)は対象外にする。

@@ -4068,6 +4068,8 @@ void StageEditorController::DrawStageManagerInspector()
 
     // ---- 制限時間(タイマー) ----
     ImGui::SeparatorText("Timer");
+    // OFF(既定)の間はタイマーを表示も計算もしない(ライフ制のみ)。切り替えたらすぐ保存する。
+    const bool timerToggled = ImGui::Checkbox(U8(u8"タイマーを使う"), &m_owner.m_stageTimerEnabled);
     float timeLimit = m_owner.m_stageTimeLimitSeconds;
     if (ImGui::DragFloat("Time Limit (s)", &timeLimit, 0.5f, 1.0f, 300.0f, "%.0f")) {
         m_owner.m_stageTimeLimitSeconds = std::clamp(timeLimit, 1.0f, 300.0f);
@@ -4078,7 +4080,7 @@ void StageEditorController::DrawStageManagerInspector()
         m_owner.RestartStage();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Save Settings") || timeCommitted) {
+    if (ImGui::Button("Save Settings") || timeCommitted || timerToggled) {
         m_owner.SaveDebugSettings();
     }
 

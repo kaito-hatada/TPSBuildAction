@@ -329,7 +329,7 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
 
-    if (!m_animationReady || !m_animationObject) {
+    if (!m_animationReady || !m_animationObject || m_modelHidden) {
         return;
     }
 
