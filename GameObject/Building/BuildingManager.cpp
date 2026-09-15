@@ -1045,12 +1045,33 @@ bool BuildingManager::IsRootAnchor(const BuildingPiecePlacement& placement) cons
 }
 
 bool BuildingManager::SupportsWithRects(
-    const BuildingPiecePlacement& supporter, const std::vector<CollisionRect>& ra,
-    const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& rb)
+    const BuildingPiecePlacement& supporter, const std::vector<CollisionRect>& supporterRects,
+    const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& supporteeRects)
 {
-    if (ra.empty() || rb.empty()) {
+    if (supporterRects.empty() || supporteeRects.empty()) {
         return false;
     }
+
+    // 階段の当たり矩形はマスの中ほどの薄い板なので、支え合いの判定だけはマスの高さいっぱいの箱として扱う
+    // (階段の上面・上端に接する床を支えられるように)。プレイヤーの当たり判定はこの矩形を使わない。
+    std::vector<CollisionRect> supporterStairs;
+    std::vector<CollisionRect> supporteeStairs;
+    const auto expandStairs = [](const BuildingPiecePlacement& p, const std::vector<CollisionRect>& rects, std::vector<CollisionRect>& out) {
+        out = rects;
+        const float halfCell = std::max(1.0f, p.gridSize) * 0.5f;
+        for (CollisionRect& r : out) {
+            r.halfY = halfCell;
+        }
+    };
+    if (supporter.type == BuildingType::Stairs) {
+        expandStairs(supporter, supporterRects, supporterStairs);
+    }
+    if (supportee.type == BuildingType::Stairs) {
+        expandStairs(supportee, supporteeRects, supporteeStairs);
+    }
+    const std::vector<CollisionRect>& ra = (supporter.type == BuildingType::Stairs) ? supporterStairs : supporterRects;
+    const std::vector<CollisionRect>& rb = (supportee.type == BuildingType::Stairs) ? supporteeStairs : supporteeRects;
+
     if (!AnyBoundsAdjacent(ra, rb)) {
         return false;
     }

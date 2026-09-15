@@ -2,6 +2,7 @@
 #include	"Application.h"
 #include	"system/renderer.h"
 #include	"system/ShadowMap.h"
+#include	"system/SkyRenderer.h"
 #include	"system/BuildConfig.h"
 
 #if GAME_ENABLE_IMGUI
@@ -34,6 +35,9 @@ void gameinit()
 
 	// シャドウマップの初期化(平行光源1枚分)。DirectX初期化直後、シーンより前に行う。
 	ShadowMap::Init();
+
+	// 空(グラデーションと太陽)の初期化。
+	SkyRenderer::Init();
 
 	// ImGui本体の初期化(LoadingSceneの描画に必要な最小限)。
 	// DebugUIだけでなく、ポーズ画面やメニュー画面でも使用する。
@@ -169,6 +173,9 @@ void gamedispose()
 #if GAME_ENABLE_IMGUI
 	ImGuiSystem::Dispose();
 #endif
+
+	// 空の終了処理
+	SkyRenderer::Dispose();
 
 	// シャドウマップの終了処理
 	ShadowMap::Dispose();

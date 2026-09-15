@@ -39,6 +39,7 @@
 #include "system/GameSettings.h"
 #include "system/Scene/scenemanager.h"
 #include "system/ShadowMap.h"
+#include "system/SkyRenderer.h"
 #include "system/Sound/SoundManager.h"
 #include "system/utility.h"
 #include "scene/LoadingScene.h"
@@ -1584,6 +1585,23 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
                 layer = lowWall->placement.gridCoord.y + 1;
             }
         }
+    }
+
+    // 階段の途中に立っていて、その階段の上る側のすぐ先のマスを狙ったら、階段の上面の高さで続けて出す
+    // (9/16 依頼者指定 案②)。横・下る側のマスは足元の段(地面)のまま。
+    if (const BuildingPieceRecord* standingStairs = m_buildingManager.FindPieceAtGrid(
+            BuildingType::Stairs, BuildingGridCoord{ playerCellX, standingLayer, playerCellZ })) {
+        const Vector3 uphill = BuildingManager::GetWallForward(standingStairs->placement.yawQuarterTurns);
+        const int aheadX = playerCellX + static_cast<int>(std::lround(uphill.x));
+        const int aheadZ = playerCellZ + static_cast<int>(std::lround(uphill.z));
+        if (cellX == aheadX && cellZ == aheadZ && layer == standingStairs->placement.gridCoord.y) {
+            layer = standingStairs->placement.gridCoord.y + 1;
+        }
+    }
+
+    // 照準が階段のあるマスに当たったら、階段の中(下)ではなく階段の上面の段に出す(9/16 依頼者指定)。
+    if (m_buildingManager.FindPieceAtGrid(BuildingType::Stairs, BuildingGridCoord{ cellX, layer, cellZ })) {
+        ++layer;
     }
 
     return tryMakeFloor(cellX, layer, cellZ);
@@ -5523,6 +5541,8 @@ void GameScene::OnDraw(uint64_t deltatime)
 
     // Active CameraのView/ProjectionをRendererへ反映する。
     CameraManager::Draw();
+    // 空は世界より先に描く(深度を書かないので、この後に描く物が必ず手前に出る)。
+    SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
     if (m_showPlayerCollision && m_playerObject) {
         Capsule capsule(m_playerCollisionRadius, m_playerCollisionHeight);
         const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();

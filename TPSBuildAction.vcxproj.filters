@@ -225,6 +225,9 @@
     <ClInclude Include="system\ShadowMap.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\SkyRenderer.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\SphereDrawer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -491,6 +494,9 @@
     <ClCompile Include="system\ShadowMap.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
+    <ClCompile Include="system\SkyRenderer.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClCompile Include="system\SphereDrawer.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
@@ -647,6 +653,12 @@
       <Filter>ソース ファイル\shader</Filter>
     </FxCompile>
     <FxCompile Include="shader\vertexLightingPS.hlsl">
+      <Filter>ソース ファイル\shader</Filter>
+    </FxCompile>
+    <FxCompile Include="shader\skyPS.hlsl">
+      <Filter>ソース ファイル\shader</Filter>
+    </FxCompile>
+    <FxCompile Include="shader\skyVS.hlsl">
       <Filter>ソース ファイル\shader</Filter>
     </FxCompile>
     <FxCompile Include="shader\vertexLightingVS.hlsl">

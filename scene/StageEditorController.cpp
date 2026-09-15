@@ -29,6 +29,7 @@
 #include "system/CameraManager.h"
 #include "system/DebugUI.h"
 #include "system/renderer.h"
+#include "system/SkyRenderer.h"
 #include "system/utility.h"
 #include "system/imgui/imgui.h"
 
@@ -449,6 +450,9 @@ void StageEditorController::RenderWorldInto(
     Matrix4x4 projectionCopy = projection;
     Renderer::SetViewMatrix(&viewCopy);
     Renderer::SetProjectionMatrix(&projectionCopy);
+
+    // 空は世界より先に描く(深度を書かないので、グリッド・ピースは必ず手前に出る)。
+    SkyRenderer::Draw(view, projection);
 
     if (&target == &m_sceneTarget) {
         DrawSceneGrid();
