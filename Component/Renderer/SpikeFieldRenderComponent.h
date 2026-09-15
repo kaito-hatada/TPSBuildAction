@@ -66,6 +66,9 @@ public:
     // 実際に配置されたとげの本数を確認する(自走テスト・DebugUI用)。
     std::size_t GetSpikeCount() const { return m_spikes.size(); }
 
+    // とげの影を落とす。
+    bool CastsShadow() const override { return true; }
+
 #pragma endregion
 
 protected:

@@ -81,6 +81,9 @@ public:
     const std::array<bool, 4>& GetFloorCells() const { return m_placement.floorCells; }
     bool IsPreview() const { return m_isPreview; }
 
+    // プレビュー(半透明の仮表示)は影を落とさない。壁・床・階段・編集壁は落とす。
+    bool CastsShadow() const override { return !m_isPreview; }
+
 #pragma endregion
 
 protected:

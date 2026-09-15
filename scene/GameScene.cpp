@@ -38,6 +38,7 @@
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
 #include "system/Scene/scenemanager.h"
+#include "system/ShadowMap.h"
 #include "system/Sound/SoundManager.h"
 #include "system/utility.h"
 #include "scene/LoadingScene.h"
@@ -530,6 +531,34 @@ bool GameScene::LoadDebugSettings()
         else if (key == "TimerEnabled") {
             m_stageTimerEnabled = value != 0.0f;
         }
+        else if (key == "ShadowEnabled") {
+            ShadowMap::GetSettings().enabled = value != 0.0f;
+        }
+        else if (key == "ShadowMapSize") {
+            int size = static_cast<int>(std::lround(value));
+            if (size >= 3072) size = 4096;
+            else if (size >= 1536) size = 2048;
+            else size = 1024;
+            ShadowMap::GetSettings().mapSize = size;
+        }
+        else if (key == "ShadowHalfExtent") {
+            ShadowMap::GetSettings().halfExtent = std::clamp(value, 100.0f, 5000.0f);
+        }
+        else if (key == "ShadowDepthBias") {
+            ShadowMap::GetSettings().depthBias = std::clamp(value, 0.0f, 0.05f);
+        }
+        else if (key == "ShadowSlopeBias") {
+            ShadowMap::GetSettings().slopeBias = std::clamp(value, 0.0f, 20.0f);
+        }
+        else if (key == "ShadowNormalOffset") {
+            ShadowMap::GetSettings().normalOffset = std::clamp(value, 0.0f, 20.0f);
+        }
+        else if (key == "ShadowStrength") {
+            ShadowMap::GetSettings().strength = std::clamp(value, 0.0f, 1.0f);
+        }
+        else if (key == "ShadowEdgeFade") {
+            ShadowMap::GetSettings().edgeFade = std::clamp(value, 0.0f, 1.0f);
+        }
         else if (key == "LifeStock") {
             m_lifeStock = std::clamp(static_cast<int>(std::lround(value)), 1, kMaxLifeStock);
             m_livesRemaining = m_lifeStock;
@@ -599,6 +628,17 @@ bool GameScene::SaveDebugSettings() const
     file << "EditDistance " << m_editDistance << '\n';
     file << "TimeLimit " << m_stageTimeLimitSeconds << '\n';
     file << "TimerEnabled " << (m_stageTimerEnabled ? 1 : 0) << '\n';
+    {
+        const auto& shadow = ShadowMap::GetSettings();
+        file << "ShadowEnabled " << (shadow.enabled ? 1 : 0) << '\n';
+        file << "ShadowMapSize " << shadow.mapSize << '\n';
+        file << "ShadowHalfExtent " << shadow.halfExtent << '\n';
+        file << "ShadowDepthBias " << shadow.depthBias << '\n';
+        file << "ShadowSlopeBias " << shadow.slopeBias << '\n';
+        file << "ShadowNormalOffset " << shadow.normalOffset << '\n';
+        file << "ShadowStrength " << shadow.strength << '\n';
+        file << "ShadowEdgeFade " << shadow.edgeFade << '\n';
+    }
     file << "LifeStock " << m_lifeStock << '\n';
     file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
     file << "CameraCueEnabled " << (m_cameraCueEnabled ? 1 : 0) << '\n';
@@ -3841,6 +3881,8 @@ std::string GameScene::GetActiveStageHierarchyFileName() const
 //    ASSERT_RAY_HIT ox oy oz dx dy dz expected  レイ判定の有無を検証する
 //    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
 //    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
+//    SHADOW 0|1                 シャドウマップの有効/無効を切り替える(保存はしない)
+//    ASSERT_SHADOWED x y z 0|1  指定ワールド座標が影の中かを検証する
 //    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
 //    ASSERT_PLACEMENT_ALLOWED type x y z yaw expected  指定グリッドの配置可否を検証する
 //    DUMP_PREVIEW name          現在の建築プレビュー候補をdebug_output/name.txtへ保存する
@@ -4149,6 +4191,20 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         else {
             m_stageTimerEnabled = (enabled != 0);
         }
+    }
+    else if (command == "SHADOW") {
+        // シャドウマップの有効/無効を切り替える(DebugUIのEnabledチェックと同じ。保存はしない)。
+        int enabled = 0;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = "SHADOW: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            ShadowMap::GetSettings().enabled = (enabled != 0);
+        }
+    }
+    else if (command == "ASSERT_SHADOWED") {
+        ExecuteDebugScriptAssertShadowed(stream);
     }
     else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE" || command == "DEATH_FEEDBACK") {
         // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出 /
@@ -5167,6 +5223,29 @@ void GameScene::ExecuteDebugScriptAssertTimeLimit(std::istringstream& args)
     m_debugScriptStatus = "ASSERT_TIME_LIMIT: OK";
 }
 
+void GameScene::ExecuteDebugScriptAssertShadowed(std::istringstream& args)
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    int expected = 0;
+    if (!(args >> x >> y >> z >> expected)) {
+        m_debugScriptStatus = "ASSERT_SHADOWED: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actual = ShadowMap::DebugIsPointShadowed(Vector3(x, y, z));
+    if (actual != (expected != 0)) {
+        m_debugScriptStatus = std::string("ASSERT_SHADOWED: expected ")
+            + (expected ? "1" : "0")
+            + " actual "
+            + (actual ? "1" : "0");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_SHADOWED: OK";
+}
+
 void GameScene::ExecuteDebugScriptAssertPreview(std::istringstream& args)
 {
     std::string typeName;
@@ -5400,8 +5479,34 @@ void GameScene::CaptureDebugScreenshotIfPending()
 // -----------------------------
 //  本編用Sceneの描画入口。
 // -----------------------------
+// -----------------------------
+//  ShadowMapの影パスを1回実行する。カメラの行列を送る前(OnDrawの先頭)に呼ぶこと。
+//  StageEditer(SceneView/GameView)も同じフレームでこのシャドウマップを共用する。
+// -----------------------------
+void GameScene::RenderShadowPass()
+{
+    if (!m_playerObject) {
+        return;
+    }
+
+    const auto& shadow = ShadowMap::GetSettings();
+    Vector3 focus = m_playerObject->GetTransform().GetPosition();
+    const Vector3 forward = CalculateCameraForward();
+    focus += forward * (shadow.halfExtent * 0.4f);
+
+    if (!ShadowMap::BeginPass(focus)) {
+        return;
+    }
+    DrawShadowCasters(0);
+    ShadowMap::EndPass();
+}
+
 void GameScene::OnDraw(uint64_t deltatime)
 {
+    // 影のパスはカメラの行列を送る前に呼ぶ(以降のCameraManager::Draw/RenderWorldIntoが
+    // 通常のView/Projectionを送り直すため、戻す処理は不要)。
+    RenderShadowPass();
+
     // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、通常のフルスクリーン
     // world 描画・ゲームUIは行わず、m_editor が2つのRenderTargetへ描き分けて ImGui パネルへ出す。
     if (m_isStageEditorEditor && m_editor) {
@@ -6751,6 +6856,34 @@ void GameScene::DrawDebugWindow()
         // LoadingSceneを経由したGameScene再生成を検証する。
         LoadingScene::RequestSceneChangeWithLoading("GameScene");
     }
+
+    if (ImGui::CollapsingHeader("Shadow")) {
+        ShadowMap::Settings& shadow = ShadowMap::GetSettings();
+        ImGui::Checkbox("Enabled##Shadow", &shadow.enabled);
+
+        int mapSizeIndex = (shadow.mapSize >= 4096) ? 2 : (shadow.mapSize >= 2048) ? 1 : 0;
+        const char* mapSizeLabels[] = { "1024", "2048", "4096" };
+        if (ImGui::Combo("Map Size##Shadow", &mapSizeIndex, mapSizeLabels, 3)) {
+            shadow.mapSize = (mapSizeIndex == 2) ? 4096 : (mapSizeIndex == 1) ? 2048 : 1024;
+        }
+
+        ImGui::SliderFloat("Half Extent##Shadow", &shadow.halfExtent, 100.0f, 3000.0f);
+        ImGui::SliderFloat("Depth Bias##Shadow", &shadow.depthBias, 0.0f, 0.01f, "%.5f");
+        ImGui::SliderFloat("Slope Bias##Shadow", &shadow.slopeBias, 0.0f, 10.0f);
+        ImGui::SliderFloat("Normal Offset##Shadow", &shadow.normalOffset, 0.0f, 10.0f);
+        ImGui::SliderFloat("Strength##Shadow", &shadow.strength, 0.0f, 1.0f);
+        ImGui::SliderFloat("Edge Fade##Shadow", &shadow.edgeFade, 0.0f, 1.0f);
+
+        if (ShadowMap::GetSRV()) {
+            ImGui::Text("Shadow Map Preview:");
+            ImGui::Image(reinterpret_cast<ImTextureID>(ShadowMap::GetSRV()), ImVec2(200.0f, 200.0f));
+        }
+
+        if (ImGui::Button("Save##Shadow")) {
+            SaveDebugSettings();
+        }
+    }
+
     ImGui::End();
 }
 
@@ -7339,6 +7472,9 @@ void GameScene::DrawSoundDebugWindow()
 // -----------------------------
 void GameScene::OnDispose()
 {
+    // 影を使わない他のSceneへ影響しないよう、GameSceneを抜ける時は必ず無効化する。
+    ShadowMap::DisableSampling();
+
     // Scene破棄後にカーソル非表示/固定が残らないよう、Playing中に離脱しても解放する。
     CDirectInput::GetInstance().ReleaseCursorCaptureForFocusLoss();
 

@@ -205,6 +205,9 @@ public:
     void SetModelHidden(bool hidden) { m_modelHidden = hidden; }
     bool IsModelHidden() const { return m_modelHidden; }
 
+    // キャラ本体の影を落とす。
+    bool CastsShadow() const override { return true; }
+
 #pragma endregion
 
 protected:

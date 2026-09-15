@@ -321,6 +321,11 @@ private:
     bool IsPlacementInPlayerForwardBuildArea(const BuildingPiecePlacement& placement) const;
 
     // -----------------------------
+    //  ShadowMapの影パスを1回実行する(OnDrawの先頭、カメラ行列を送る前に呼ぶ)。
+    // -----------------------------
+    void RenderShadowPass();
+
+    // -----------------------------
     //  Active Cameraから水平な建築方向を作る。
     // -----------------------------
     Vector3 CalculateCameraForward() const;
@@ -534,6 +539,7 @@ private:
     void ExecuteDebugScriptAssertRayHit(std::istringstream& args);
     void ExecuteDebugScriptAssertStage(std::istringstream& args);
     void ExecuteDebugScriptAssertTimeLimit(std::istringstream& args);
+    void ExecuteDebugScriptAssertShadowed(std::istringstream& args);
     void ExecuteDebugScriptAssertPreview(std::istringstream& args);
     void ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args);
     void ApplyDebugStageOverrideIfPresent();

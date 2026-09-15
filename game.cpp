@@ -1,6 +1,7 @@
 ﻿#include	"game.h"
 #include	"Application.h"
 #include	"system/renderer.h"
+#include	"system/ShadowMap.h"
 #include	"system/BuildConfig.h"
 
 #if GAME_ENABLE_IMGUI
@@ -30,6 +31,9 @@ void gameinit()
 {
 	// レンダラの初期化
 	Renderer::Init();
+
+	// シャドウマップの初期化(平行光源1枚分)。DirectX初期化直後、シーンより前に行う。
+	ShadowMap::Init();
 
 	// ImGui本体の初期化(LoadingSceneの描画に必要な最小限)。
 	// DebugUIだけでなく、ポーズ画面やメニュー画面でも使用する。
@@ -165,6 +169,9 @@ void gamedispose()
 #if GAME_ENABLE_IMGUI
 	ImGuiSystem::Dispose();
 #endif
+
+	// シャドウマップの終了処理
+	ShadowMap::Dispose();
 
 	// レンダラの終了処理
 	Renderer::Dispose();

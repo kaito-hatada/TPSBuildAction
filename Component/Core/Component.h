@@ -74,6 +74,16 @@ public:
 
 #pragma endregion
 
+// -----------------------------
+//  影(ShadowMap)関連の処理をまとめる。
+// -----------------------------
+#pragma region 影
+
+    // 影のパス(ShadowMap)で描くか。影を落とすComponentだけtrueを返す。
+    virtual bool CastsShadow() const { return false; }
+
+#pragma endregion
+
 protected:
 
 // -----------------------------

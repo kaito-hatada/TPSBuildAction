@@ -117,6 +117,14 @@ void SceneBase::DrawGameObjects(uint64_t deltatime)
     }
 }
 
+void SceneBase::DrawShadowCasters(uint64_t deltatime)
+{
+    // GameObject自身がActive/Destroy状態とCastsShadow()を見て、影を落とすComponentだけを描画する。
+    for (auto& gameObject : m_gameObjects) {
+        gameObject->DrawShadowCasters(deltatime);
+    }
+}
+
 void SceneBase::DestroyRequestedGameObjects()
 {
     // Update中にvectorを直接変更しないため、Destroy予約済みだけをここでまとめて取り除く。

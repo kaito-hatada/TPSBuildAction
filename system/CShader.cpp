@@ -1,6 +1,7 @@
 #include	"CShader.h"
 #include	"dx11helper.h"
 #include	"renderer.h"
+#include	"ShadowMap.h"
 
 void CShader::Create(std::string vs, std::string ps, std::string gs)
 {
@@ -80,7 +81,7 @@ void CShader::SetGPU() {
 	devicecontext = Renderer::GetDeviceContext();
 
 	devicecontext->VSSetShader(m_pVertexShader.Get(), nullptr, 0);		// 頂点シェーダーをセット
-	devicecontext->PSSetShader(m_pPixelShader.Get(), nullptr, 0);		// ピクセルシェーダーをセット
+	devicecontext->PSSetShader(ShadowMap::IsInPass() ? nullptr : m_pPixelShader.Get(), nullptr, 0);		// ピクセルシェーダーをセット
 	devicecontext->GSSetShader(m_pGeometryShader.Get(), nullptr, 0);	// ジオメトリシェーダーをセット
 	devicecontext->IASetInputLayout(m_pVertexLayout.Get());				// 頂点レイアウトセット
 }

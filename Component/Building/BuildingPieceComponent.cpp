@@ -13,6 +13,7 @@
 #include "system/BuildConfig.h"
 #include "system/C3DShape.h"
 #include "system/CTexture.h"
+#include "system/ShadowMap.h"
 #include "system/TexturedBoxDrawer.h"
 
 #pragma endregion
@@ -320,7 +321,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 m_box->SetSize(drawWidth, drawHeight, drawDepth);
                 m_box->Draw(cellWorld, m_color);
 
-                if (m_showEditOverlay) {
+                if (m_showEditOverlay && !ShadowMap::IsInPass()) {
                     // Floor edit uses the same center-marker language as wall edit:
                     // cyan = selectable, gray = currently selected. Draw it on both
                     // sides so editing remains readable from above or below.
@@ -378,7 +379,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             const Matrix4x4 cellWorld =
                 Matrix4x4::CreateTranslation(localX, localY, 0.0f) * ownerWorld;
 
-            if (m_showEditOverlay) {
+            if (m_showEditOverlay && !ShadowMap::IsInPass()) {
                 // 編集モード中は、白枠(外側)+水色または選択色(内側、少し手前に
                 // 出して白枠と重ならないようにする)の二重描画で、マスごとに
                 // 白枠で囲われた見た目にする。

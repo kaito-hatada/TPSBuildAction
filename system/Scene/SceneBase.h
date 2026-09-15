@@ -40,6 +40,8 @@ protected:
 
     void UpdateGameObjects(uint64_t deltatime);
     void DrawGameObjects(uint64_t deltatime);
+    // ShadowMapの影パス専用。全GameObjectのDrawShadowCastersを呼ぶ。
+    void DrawShadowCasters(uint64_t deltatime);
     void SetGameObjectUpdateEnabled(bool enabled) { m_gameObjectUpdateEnabled = enabled; }
     // StageEditerのように、Scene側が独自のカメラ/RenderTargetでGameObjectを
     // 描き分けたいフレームでは、SceneBaseの自動一括描画を止められるようにする。

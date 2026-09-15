@@ -57,6 +57,16 @@ public:
 
 #pragma endregion
 
+// -----------------------------
+//  Component基底クラスからオーバーライドする関数をまとめる。
+// -----------------------------
+#pragma region オーバーライド
+
+    // ゴールの旗の影を落とす。
+    bool CastsShadow() const override { return true; }
+
+#pragma endregion
+
 protected:
 
     void OnInitialize() override;

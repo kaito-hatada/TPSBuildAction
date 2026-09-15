@@ -76,6 +76,8 @@ public:
     void Initialize();
     void Update(uint64_t deltatime);
     void Draw(uint64_t deltatime);
+    // ShadowMapの影パス専用。CastsShadow()がtrueのComponentだけ描画する。
+    void DrawShadowCasters(uint64_t deltatime);
     void Shutdown();
 
     void Destroy();

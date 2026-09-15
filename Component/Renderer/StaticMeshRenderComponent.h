@@ -75,6 +75,9 @@ public:
     // -----------------------------
     bool HasRenderer() const { return m_hasRenderer; }
 
+    // 置いたモデルの影を落とす。
+    bool CastsShadow() const override { return true; }
+
 #pragma endregion
 
 protected:

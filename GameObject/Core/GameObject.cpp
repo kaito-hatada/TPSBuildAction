@@ -81,6 +81,24 @@ void GameObject::Draw(uint64_t deltatime)
 }
 
 // -----------------------------
+//  GameObjectを影のパス(ShadowMap)用に描画する。
+// -----------------------------
+void GameObject::DrawShadowCasters(uint64_t deltatime)
+{
+    // Active=false、未初期化、Destroy予約済みのGameObjectは描画しない。
+    if (!m_initialized || !m_active || m_destroyRequested) {
+        return;
+    }
+
+    for (auto& component : m_components) {
+        if (component->CastsShadow()) {
+            // Enabled判定はComponent::Draw側で行われる。
+            component->Draw(deltatime);
+        }
+    }
+}
+
+// -----------------------------
 //  GameObjectを終了する。
 // -----------------------------
 void GameObject::Shutdown()

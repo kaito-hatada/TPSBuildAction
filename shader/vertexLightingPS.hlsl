@@ -3,6 +3,54 @@
 Texture2D    g_Texture      : register(t0);
 SamplerState g_SamplerState : register(s0);
 
+// ---- Shadow map (directional light). Slots t1 / s1 / b7 are otherwise unused. ----
+cbuffer ShadowBuffer : register(b7)
+{
+    matrix LightViewProj;
+    float4 ShadowParams0;   // x = enabled, y = depth bias, z = normal offset, w = strength
+    float4 ShadowParams1;   // x = texel size in UV, y = edge fade start
+};
+Texture2D<float>       g_ShadowMap     : register(t1);
+SamplerComparisonState g_ShadowSampler : register(s1);
+
+// 1 = fully lit, 0 = fully shadowed. Returns 1 when shadows are off (t1 may be unbound).
+float SampleShadow(float3 worldPos, float3 N, float ndotl)
+{
+    if (ShadowParams0.x < 0.5)
+    {
+        return 1.0;
+    }
+
+    // Push the lookup point off the surface; more at grazing angles where acne appears.
+    float3 p  = worldPos + N * ShadowParams0.z * (1.0 - ndotl * 0.5);
+    float4 lp = mul(float4(p, 1.0), LightViewProj);
+    lp.xyz /= lp.w;
+    float2 uv = float2(lp.x * 0.5 + 0.5, -lp.y * 0.5 + 0.5);
+    if (any(uv < 0.0) || any(uv > 1.0) || lp.z > 1.0)
+    {
+        return 1.0;
+    }
+
+    float depth = lp.z - ShadowParams0.y;
+    float texel = ShadowParams1.x;
+    float lit = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+    {
+        [unroll] for (int x = -1; x <= 1; ++x)
+        {
+            lit += g_ShadowMap.SampleCmpLevelZero(g_ShadowSampler, uv + float2(x, y) * texel, depth);
+        }
+    }
+    lit /= 9.0;
+
+    // Fade out near the edge of the shadow area so its border is not visible.
+    float2 edge = abs(uv - 0.5) * 2.0;
+    float  fade = saturate((max(edge.x, edge.y) - ShadowParams1.y) / max(1e-3, 1.0 - ShadowParams1.y));
+    lit = lerp(lit, 1.0, fade);
+
+    return lerp(1.0, lit, ShadowParams0.w);
+}
+
 // ---------------------------------------------------------------------------
 // Look tuning. These are the only numbers to touch when adjusting the picture.
 // ---------------------------------------------------------------------------
@@ -70,7 +118,8 @@ float4 main(in PSLIT_IN In) : SV_Target
     float  rim     = pow(1.0 - saturate(dot(N, V)), kRimPower) * kRimStrength;
     float3 rimTerm = SrgbToLinear(kSkyColor) * rim;
 
-    float3 lit = diffuse + ambient + specular + rimTerm + SrgbToLinear(Material.Emission.rgb);
+    float  shadow = SampleShadow(In.WorldPos, N, ndotl);
+    float3 lit = (diffuse + specular) * shadow + ambient + rimTerm + SrgbToLinear(Material.Emission.rgb);
 
     return float4(LinearToSrgb(lit), baseColor.a);
 }
