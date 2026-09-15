@@ -260,6 +260,11 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         return;
     }
 
+    // プレビュー(半透明)は、置けない所(既存のピースと同じ位置)にも赤で出る。面がぴったり重なると
+    // 奥行きの取り合いで縞にちらつくので、プレビューだけ厚み方向を少し膨らませて既存の面より外側に描く。
+    constexpr float kPreviewInflate = 2.0f;
+    const float previewPad = m_isPreview ? kPreviewInflate : 0.0f;
+
     if (!m_placement.isEditable) {
         // ステージ用のただの壁/Floor/Stairsは、3x3分割せず継ぎ目のない1つの箱として描画する。
         const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
@@ -282,17 +287,17 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 
         if (plainTexture && plainTexture->GetSRV()) {
             const Matrix4x4 scale = Matrix4x4::CreateScale(
-                std::max(1.0f, m_placement.size.x),
-                std::max(1.0f, m_placement.size.y),
-                std::max(1.0f, drawDepth));
+                std::max(1.0f, m_placement.size.x) + previewPad,
+                std::max(1.0f, m_placement.size.y) + previewPad,
+                std::max(1.0f, drawDepth) + previewPad);
             TexturedBoxDrawerDraw(scale * ownerWorld, Color(1.0f, 1.0f, 1.0f, 1.0f), *plainTexture);
             return;
         }
 
         m_box->SetSize(
-            std::max(1.0f, m_placement.size.x),
-            std::max(1.0f, m_placement.size.y),
-            std::max(1.0f, drawDepth));
+            std::max(1.0f, m_placement.size.x) + previewPad,
+            std::max(1.0f, m_placement.size.y) + previewPad,
+            std::max(1.0f, drawDepth) + previewPad);
         m_box->Draw(ownerWorld, m_color);
         return;
     }
@@ -303,7 +308,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         const float cellWidth = std::max(1.0f, m_placement.size.x * 0.5f);
         const float cellDepth = std::max(1.0f, m_placement.size.z * 0.5f);
         const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
-        const float drawHeight = std::max(1.0f, m_placement.size.y);
+        const float drawHeight = std::max(1.0f, m_placement.size.y) + previewPad;
         const float drawDepth = std::max(1.0f, cellDepth - 2.0f);
 
         for (int row = 0; row < 2; ++row) {
@@ -365,7 +370,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     const float cellHeight = std::max(1.0f, m_placement.size.y / 3.0f);
     const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
     const float drawHeight = std::max(1.0f, cellHeight - 2.0f);
-    const float drawDepth = std::max(1.0f, m_placement.size.z);
+    const float drawDepth = std::max(1.0f, m_placement.size.z) + previewPad;
 
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
