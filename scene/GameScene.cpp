@@ -7592,6 +7592,34 @@ void GameScene::DrawPlayerInformationWindow()
 //  Player Information ウィンドウ(Debug 限定)と StageEditer の Inspector
 //  (全構成でコンパイル)で共用するため、この関数はガード外に置く。
 // -----------------------------
+namespace
+{
+// ImGui のラベルは英語のままにして、説明だけ日本語のツールチップで出す
+// (9/18 依頼者指定「英語で何が書いてあるか分からない」)。
+// ソースは UTF-8 BOM 付きなので u8"" を char* として渡す。
+inline const char* U8(const char8_t* s) { return reinterpret_cast<const char*>(s); }
+
+// 直前に描いた項目にマウスを載せている間、日本語の説明を出す。
+void ItemTooltipJa(const char8_t* text)
+{
+    if (!ImGui::IsItemHovered()) {
+        return;
+    }
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+    ImGui::TextUnformatted(U8(text));
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+// 見出し + スライダー + 直接入力の3つに同じ説明を付ける時に使う。
+void LabelWithTooltipJa(const char* label, const char8_t* text)
+{
+    ImGui::TextUnformatted(label);
+    ItemTooltipJa(text);
+}
+}
+
 void GameScene::DrawPlayerParametersEditor()
 {
     if (!m_playerObject) {
@@ -7600,6 +7628,9 @@ void GameScene::DrawPlayerParametersEditor()
     }
 
     TransformComponent& transform = m_playerObject->GetTransform();
+
+    // ツールチップに気づいてもらえないと意味がないので、入口に一行だけ出しておく。
+    ImGui::TextDisabled(U8(u8"? 項目にマウスを載せると日本語の説明が出ます"));
 
     if (ImGui::CollapsingHeader("PRS", ImGuiTreeNodeFlags_DefaultOpen)) {
         Vector3 position = transform.GetPosition();
@@ -7617,6 +7648,7 @@ void GameScene::DrawPlayerParametersEditor()
         if (ImGui::DragFloat3("Position", positionValues, 1.0f, -1000.0f, 1000.0f)) {
             transform.SetPosition(Vector3(positionValues[0], positionValues[1], positionValues[2]));
         }
+        ItemTooltipJa(u8"キャラの座標(X / Y / Z)。Y は足元の高さ。");
         if (ImGui::DragFloat3("Rotation", rotationValues, 1.0f, -360.0f, 360.0f)) {
             transform.SetRotation(Vector3(
                 DegreesToRadians(rotationValues[0]),
@@ -7626,26 +7658,36 @@ void GameScene::DrawPlayerParametersEditor()
         if (ImGui::DragFloat3("Scale", scaleValues, 0.1f, 0.01f, 100.0f)) {
             transform.SetScale(Vector3(scaleValues[0], scaleValues[1], scaleValues[2]));
         }
+        ItemTooltipJa(u8"モデルの表示倍率。当たり判定の大きさは Collision 欄で別に決まる。");
 
         if (ImGui::Button("Save PRS") && m_playerTransformDebugComponent) {
             m_playerTransformDebugComponent->SaveCurrentTransformToFile();
         }
+        ItemTooltipJa(u8"今の 位置 / 回転 / 大きさ を PlayerPRSSettings.txt に保存する。");
         ImGui::SameLine();
         if (ImGui::Button("Load PRS") && m_playerTransformDebugComponent) {
             m_playerTransformDebugComponent->LoadTransformFromFileIfExists();
         }
+        ItemTooltipJa(u8"保存してある 位置 / 回転 / 大きさ を読み込む。");
         ImGui::SameLine();
         if (ImGui::Button("Reset PRS") && m_playerTransformDebugComponent) {
             m_playerTransformDebugComponent->ResetTransformToInitialValue();
         }
+        ItemTooltipJa(u8"位置 / 回転 / 大きさ を初期値へ戻す。");
     }
 
     if (ImGui::CollapsingHeader("Movement", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
         changed |= ImGui::SliderFloat("Move Speed", &m_playerMoveSpeed, 1.0f, 600.0f);
+        ItemTooltipJa(u8"歩く速さ(1 秒あたりの移動量)。");
         changed |= ImGui::SliderFloat("Sprint Speed", &m_playerSprintSpeed, 1.0f, 900.0f);
+        ItemTooltipJa(u8"ダッシュ(Shift)中の速さ。歩く速さより遅くはできない。");
         changed |= ImGui::SliderFloat("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f deg");
+        ItemTooltipJa(
+            u8"カメラの向きと移動方向の角度差がこの範囲の間は、キャラの向きを変えない「遊び」。"
+            u8"大きくするほど、細かい方向転換でキャラが向き直らなくなる。");
         changed |= ImGui::SliderFloat("Yaw Follow Turn Speed", &m_playerYawFollowTurnSpeedDegrees, 30.0f, 1440.0f, "%.1f deg/s");
+        ItemTooltipJa(u8"遊びを超えた時に、キャラが目標の向きへ回る速さ(1 秒あたりの角度)。");
         if (changed) {
             ApplyPlayerDebugParameters();
         }
@@ -7654,8 +7696,13 @@ void GameScene::DrawPlayerParametersEditor()
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
         changed |= ImGui::SliderFloat("Mouse Sensitivity", &m_tpsMouseSensitivity, 0.0001f, 0.02f, "%.4f");
+        ItemTooltipJa(u8"マウスを動かした時のカメラの回りやすさ。");
         changed |= ImGui::SliderFloat("Camera Distance", &m_tpsCameraDistance, 60.0f, 500.0f);
+        ItemTooltipJa(
+            u8"カメラをキャラからどれだけ離すか(最大距離)。"
+            u8"建築や壁に当たると自動で縮む。建築の照準はカメラ位置から撃つので、この値で狙いも変わる。");
         changed |= ImGui::SliderFloat("Camera Height", &m_tpsCameraTargetHeight, 10.0f, 160.0f);
+        ItemTooltipJa(u8"カメラが見る注視点の高さ(足元からの高さ)。");
 
         // マウスを動かさずにCamera Yawだけを直接操作できるデバッグ用スライダー。
         // 値は保存しない(その場でCameraへ書き込むだけの、いじり用のライブ値)。
@@ -7665,6 +7712,8 @@ void GameScene::DrawPlayerParametersEditor()
             if (ImGui::SliderFloat("Camera Yaw (Debug)", &cameraYawDegrees, -180.0f, 180.0f, "%.1f deg")) {
                 m_tpsCamera->SetYaw(DegreesToRadians(cameraYawDegrees));
             }
+            ItemTooltipJa(
+                u8"マウスを動かさずにカメラの向きだけを変える検証用。この値は保存しない。");
         }
 
         if (changed) {
@@ -7675,7 +7724,11 @@ void GameScene::DrawPlayerParametersEditor()
     if (ImGui::CollapsingHeader("Jump", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
         changed |= ImGui::SliderFloat("Jump Power", &m_playerJumpPower, 0.0f, 1200.0f);
+        ItemTooltipJa(
+            u8"ジャンプした瞬間の上向きの速さ。跳べる高さは この値 と Gravity で決まる"
+            u8"(今の設定で頂点は約 90 = 1 マス分)。");
         changed |= ImGui::SliderFloat("Gravity", &m_playerGravity, 0.0f, 2400.0f);
+        ItemTooltipJa(u8"1 秒あたりに加わる下向きの速さ。大きいほど早く落ちる。");
         if (changed) {
             ApplyPlayerDebugParameters();
         }
@@ -7683,49 +7736,106 @@ void GameScene::DrawPlayerParametersEditor()
 
     if (ImGui::CollapsingHeader("Collision", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
+        constexpr const char8_t* kRadiusTip =
+            u8"体の当たり判定の半径。壁や建築にぶつかる体の太さ。既定は 18。";
+        constexpr const char8_t* kHeightTip =
+            u8"体の当たり判定の高さ(足元から)。既定は 40。"
+            u8"見た目の身長は約 55 なので、頭の 15 ぶんは体の判定に入っていない。"
+            u8"その差は Visual Height Line Visible で見える。";
+        constexpr const char8_t* kMarginTip =
+            u8"足場判定の余裕。床や階段の縁から、これだけ外へはみ出しても立っていられる。"
+            u8"小さくするほど縁で落ちやすくなる。既定は 18。"
+            u8"編集で開けた 1 マスの穴(45)で落ちる範囲は「45 - この値 x 2」。"
+            u8"Foot Support Circle Visible で足元に緑の円として見える。";
+        constexpr const char8_t* kStepUpTip =
+            u8"階段を歩いて登れる段差の上限。直近で接地していた面から見て、"
+            u8"これより高い踏み面へは歩いて入れない(地面からジャンプしただけでは"
+            u8"階段の上に乗れない)。既定は 30。"
+            u8"Ground / Step Line Visible のピンクの線がこの高さ。";
+
         changed |= ImGui::SliderFloat("Collision Radius", &m_playerCollisionRadius, 1.0f, 120.0f);
+        ItemTooltipJa(kRadiusTip);
         changed |= ImGui::SliderFloat("Collision Height", &m_playerCollisionHeight, 1.0f, 300.0f);
+        ItemTooltipJa(kHeightTip);
 
         // 調整用の値は「スライダー」と「直接入力」の2段で出す(9/17 依頼者指定)。
         ImGui::Separator();
-        ImGui::TextUnformatted("Foot Support Margin");
+        LabelWithTooltipJa("Foot Support Margin", kMarginTip);
         changed |= ImGui::SliderFloat("##FootSupportMarginSlider", &m_playerFootSupportMargin, 0.0f, 45.0f, "%.1f");
+        ItemTooltipJa(kMarginTip);
         changed |= ImGui::InputFloat("##FootSupportMarginInput", &m_playerFootSupportMargin, 1.0f, 5.0f, "%.1f");
-        ImGui::TextUnformatted("Stairs Step Up Height");
+        ItemTooltipJa(kMarginTip);
+        LabelWithTooltipJa("Stairs Step Up Height", kStepUpTip);
         changed |= ImGui::SliderFloat("##StairsStepUpSlider", &m_playerStairsStepUpHeight, 0.0f, 90.0f, "%.1f");
+        ItemTooltipJa(kStepUpTip);
         changed |= ImGui::InputFloat("##StairsStepUpInput", &m_playerStairsStepUpHeight, 1.0f, 5.0f, "%.1f");
+        ItemTooltipJa(kStepUpTip);
 
         ImGui::Separator();
         changed |= ImGui::Checkbox("Collision Visible", &m_showPlayerCollision);
+        ItemTooltipJa(u8"体の当たり判定(半径 x 高さ)を黄色い半透明のカプセルで表示する。");
         changed |= ImGui::Checkbox("Foot Support Circle Visible", &m_showPlayerSupportCircle);
+        ItemTooltipJa(
+            u8"足場判定の円を、足元に緑の円盤で表示する。半径は上の Foot Support Margin。"
+            u8"床や階段の縁からどれだけはみ出して立てるかが目で見える。");
         changed |= ImGui::Checkbox("Head Circle Visible", &m_showPlayerHeadCircle);
+        ItemTooltipJa(
+            u8"頭の円を水色の球で表示する(半径 10・足元から 55)。"
+            u8"床の板に頭をぶつける判定だけに使う専用の円で、体の当たり判定とは別。");
         changed |= ImGui::Checkbox("Visual Height Line Visible", &m_showPlayerVisualHeightLine);
+        ItemTooltipJa(
+            u8"高さの基準線を 2 本出す。オレンジ = 見た目の身長 55、"
+            u8"うすいオレンジ = 体の当たり判定の上端 40。"
+            u8"この 2 本の差が「見た目では当たっているのに通り抜ける」原因。");
         changed |= ImGui::Checkbox("Ground / Step Line Visible", &m_showPlayerStepLine);
+        ItemTooltipJa(
+            u8"高さの基準線を 2 本出す。紫 = 直近で接地していた面、"
+            u8"ピンク = 歩いて登れる段差の上限(接地面 + Stairs Step Up Height)。"
+            u8"ピンクの線が階段の斜面と交わる所が「ここまでは歩いて乗れる」の境目。"
+            u8"線は隣のマスまで届く 1 マス分の大きさで描く。");
         if (changed) {
             ApplyPlayerDebugParameters();
         }
         ImGui::Text("Building Collision: %s",
             (m_playerBuildingCollisionComponent && m_playerBuildingCollisionComponent->WasResolvedLastFrame()) ? "ON" : "OFF");
+        ItemTooltipJa(u8"このフレームで建築に当たって押し戻されたかどうか。");
 
         // 比較用: すでに詰め終わっていて、コードに直書きしている値をここに全部出す
         // (9/17 依頼者指定「調整済みの数値は Inspector で絶対に見えるようにする」)。
         ImGui::Separator();
         ImGui::TextUnformatted("Tuned values (read only)");
+        ItemTooltipJa(
+            u8"すでに詰め終わっている数値の一覧。上の調整値と見比べる用で、ここからは変更できない。");
         ImGui::Text("Body radius x height : %.1f x %.1f", m_playerCollisionRadius, m_playerCollisionHeight);
+        ItemTooltipJa(u8"体の当たり判定の 半径 x 高さ。");
         ImGui::Text("Head circle radius   : %.1f", BuildingManager::kPlayerHeadRadius);
+        ItemTooltipJa(u8"床の板に頭をぶつける判定だけに使う、頭の円の半径。");
         ImGui::Text("Head top height      : %.1f (visual height)", BuildingManager::kPlayerHeadTopHeight);
+        ItemTooltipJa(u8"足元から頭の上まで = 見た目の身長。体の当たり判定の高さ(40)とは別。");
         ImGui::Text("Foot support margin  : %.1f (default %.1f)", m_playerFootSupportMargin, 18.0f);
+        ItemTooltipJa(u8"いま効いている足場判定の余裕と、その既定値。");
         ImGui::Text("Stairs step up       : %.1f (default %.1f)",
             m_playerStairsStepUpHeight, BuildingManager::kStairsStepUpHeight);
+        ItemTooltipJa(u8"いま効いている「階段を歩いて登れる段差の上限」と、その既定値。");
         ImGui::Text("Grid size            : %.1f", m_buildGridSpacing);
+        ItemTooltipJa(u8"建築 1 マスの大きさ。1 マス = 壁 1 枚 = 編集 3x3 セル。");
         ImGui::Text("Edit cell (grid / 3) : %.1f", m_buildGridSpacing / 3.0f);
+        ItemTooltipJa(u8"編集で抜ける 1 セルの大きさ(グリッドの 1/3)。床の穴の大きさの基準。");
         ImGui::Text("Wall thickness       : %.1f", m_wallThickness);
+        ItemTooltipJa(u8"壁の厚み。");
         ImGui::Text("Floor thickness      : %.1f", m_floorThickness);
+        ItemTooltipJa(u8"床の板の厚み。頭がぶつかる板の下面の高さに効く。");
         ImGui::Text("Stairs thickness     : %.1f", m_stairsThickness);
+        ItemTooltipJa(u8"階段の板の厚み。");
         ImGui::Text("Jump power / gravity : %.1f / %.1f", m_playerJumpPower, m_playerGravity);
+        ItemTooltipJa(u8"ジャンプの初速と重力。跳べる高さはこの 2 つで決まる。");
         ImGui::Text("Move / sprint speed  : %.1f / %.1f", m_playerMoveSpeed, m_playerSprintSpeed);
+        ItemTooltipJa(u8"歩く速さと、ダッシュ(Shift)の速さ。");
         if (m_playerGroundCollisionComponent) {
             ImGui::Text("Last grounded Y      : %.1f", m_playerGroundCollisionComponent->GetLastGroundedY());
+            ItemTooltipJa(
+                u8"直近で接地していた面の高さ。階段の段差判定(Stairs Step Up Height)の基準になる値で、"
+                u8"歩いて登っている間は毎フレーム更新される。");
         }
     }
 
@@ -7733,11 +7843,14 @@ void GameScene::DrawPlayerParametersEditor()
         if (ImGui::Button("Reset Position")) {
             ResetPlayerPosition();
         }
+        ItemTooltipJa(u8"キャラをステージのスタート地点へ戻す。");
         ImGui::InputFloat3("Teleport", &m_playerTeleportPosition.x);
+        ItemTooltipJa(u8"飛ばしたい座標(X / Y / Z)。入力しただけでは動かず、右のボタンで実行する。");
         ImGui::SameLine();
         if (ImGui::Button("Apply Teleport")) {
             TeleportPlayerToDebugPosition();
         }
+        ItemTooltipJa(u8"左に入力した座標へキャラを瞬間移動させる。");
     }
 
     ImGui::Separator();
@@ -7746,12 +7859,16 @@ void GameScene::DrawPlayerParametersEditor()
     if (ImGui::Button("Save Player Settings")) {
         SaveDebugSettings();
     }
+    ItemTooltipJa(
+        u8"このウィンドウで調整した値を GameSceneDebugSettings.txt へ保存する。"
+        u8"押すまでは保存されないので、いじって気に入らなければ押さずに戻せる。");
     ImGui::SameLine();
     if (ImGui::Button("Load Player Settings")) {
         if (LoadDebugSettings()) {
             ApplyDebugSettings();
         }
     }
+    ItemTooltipJa(u8"保存してある値を読み込んで、今の調整を上書きする。");
 }
 
 #if GAME_ENABLE_DEBUG_UI
