@@ -24,6 +24,31 @@ class Box;
 
 #pragma endregion
 
+// -----------------------------
+//  ピースに貼るテクスチャの種類。素材は2枚(ステージ素材1枚 / 建築素材1枚)だけを
+//  使い回し、壁・床・階段のどれもこの2枚から選ぶ。
+//   Auto  … isEditable で決める(編集できる壁/床=建築素材、それ以外=ステージ素材)
+//   Stage … ステージ素材(Stage_Common.png)
+//   Build … 建築素材(Build_Wood.png)。通常プレイで Player が置いた階段/床もこれ
+// -----------------------------
+enum class BuildingMaterialKind
+{
+    Auto,
+    Stage,
+    Build,
+};
+
+// -----------------------------
+//  配置プレビューの見た目。
+//   Placeable … 置いた時のテクスチャ + 半透明の水色
+//   Blocked   … テクスチャ無しの赤い板(カーソルの先に同じ種類のピースが無い時)
+// -----------------------------
+enum class BuildingPreviewStyle
+{
+    Placeable,
+    Blocked,
+};
+
 class BuildingPieceComponent final : public Component
 {
 public:
@@ -55,6 +80,13 @@ public:
     void SetType(BuildingType type);
     void SetSize(const Vector3& size);
     void SetColor(const Color& color);
+    // 貼るテクスチャの種類。通常プレイで Player が置いた Plain Floor/Stairs は
+    // isEditable=false だが建築素材にしたいため、生成側から Build を指定する。
+    void SetMaterialKind(BuildingMaterialKind kind);
+    // プレビューの見た目(置ける=テクスチャ+水色 / 置けない=赤い板)。
+    void SetPreviewStyle(BuildingPreviewStyle style);
+    // 建築を構えている時、カーソルが当たっている同じ種類のピースを赤く見せる。
+    void SetAimed(bool aimed);
     void SetPreview(bool preview);
     void SetWallCells(const std::array<bool, 9>& wallCells);
     void ResetWallCells();
@@ -119,6 +151,9 @@ private:
     Color m_editCellColor = Color(0.35f, 0.80f, 0.95f, 0.90f);
     Color m_selectedCellColor = Color(0.80f, 0.80f, 0.80f, 0.90f);
     Color m_editBorderColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
+    BuildingMaterialKind m_materialKind = BuildingMaterialKind::Auto;
+    BuildingPreviewStyle m_previewStyle = BuildingPreviewStyle::Blocked;
+    bool m_isAimed = false;
     bool m_isPreview = false;
     bool m_showEditOverlay = false;
     std::array<bool, 9> m_selectedEditCells = {

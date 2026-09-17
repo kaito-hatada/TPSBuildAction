@@ -18,6 +18,16 @@ public:
 		CreateIndex();
 	}
 
+	// 面ごとのUVを、テクスチャ内の部分矩形(uvOffset〜uvOffset+uvScale)へ収める。
+	// 建築ピースは1枚のテクスチャを3x3(壁)/2x2(床)のマスへ分けて貼るため、
+	// マスごとに対応する部分だけをサンプリングして1枚の板に見せる。
+	void SetUVRect(const Vector2& uvOffset, const Vector2& uvScale)
+	{
+		m_uvOffset = uvOffset;
+		m_uvScale = uvScale;
+		CreateVertex();
+	}
+
 	void CreateVertex()
 	{
 		m_vertices.clear();
@@ -62,7 +72,9 @@ public:
 				vertex.Position = corners[i];
 				vertex.Normal = face.normal;
 				vertex.Diffuse = Color(1.0f, 1.0f, 1.0f, 1.0f);
-				vertex.TexCoord = uv[i];
+				vertex.TexCoord = Vector2(
+					m_uvOffset.x + uv[i].x * m_uvScale.x,
+					m_uvOffset.y + uv[i].y * m_uvScale.y);
 				m_vertices.emplace_back(vertex);
 			}
 		}
@@ -87,4 +99,6 @@ private:
 	float m_lengthx = 0.0f;
 	float m_lengthy = 0.0f;
 	float m_lengthz = 0.0f;
+	Vector2 m_uvOffset = Vector2(0.0f, 0.0f);
+	Vector2 m_uvScale = Vector2(1.0f, 1.0f);
 };

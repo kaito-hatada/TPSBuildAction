@@ -19,35 +19,77 @@
 #pragma endregion
 
 // -----------------------------
-//  PlainWall/PlainFloorの正式テクスチャ。全ピースで共有するため、
-//  ここで1度だけ読み込んでキャッシュする(ピース1つごとに個別ロードしない)。
+//  テクスチャは「ステージ素材1枚」「建築素材1枚」の2枚だけを全ピースで使い回す。
+//  壁/床/階段のどれも同じ画像を貼り、種類ごとに別テクスチャを持たない
+//  (差し替えたい時はこの2ファイルを置き換えるだけで全体が変わる)。
+//  読み込みは1度だけ行ってキャッシュする(ピース1つごとに個別ロードしない)。
 // -----------------------------
 namespace
 {
 
-constexpr const char* kPlainWallTexturePath = "assets/texture/Stage_PlainWall.png";
-constexpr const char* kPlainFloorTexturePath = "assets/texture/Stage_PlainFloor.png";
+constexpr const char* kStageTexturePath = "assets/texture/Stage_Common.png";
+constexpr const char* kBuildTexturePath = "assets/texture/Build_Wood.png";
 
-CTexture& GetPlainWallTexture()
+CTexture& GetStageTexture()
 {
     static CTexture texture;
     static bool loaded = false;
     if (!loaded) {
         loaded = true;
-        texture.Load(std::string(kPlainWallTexturePath));
+        texture.Load(std::string(kStageTexturePath));
     }
     return texture;
 }
 
-CTexture& GetPlainFloorTexture()
+CTexture& GetBuildTexture()
 {
     static CTexture texture;
     static bool loaded = false;
     if (!loaded) {
         loaded = true;
-        texture.Load(std::string(kPlainFloorTexturePath));
+        texture.Load(std::string(kBuildTexturePath));
     }
     return texture;
+}
+
+// このピースに貼るテクスチャと、それが建築素材(木)かどうか。
+// texture が nullptr の時は読み込めていない＝単色描画へ落とす。
+struct ResolvedPieceMaterial
+{
+    CTexture* texture = nullptr;
+    bool isBuildMaterial = false;
+};
+
+// -----------------------------
+//  Auto の時は isEditable で決める(編集できる壁/床 = 建築素材)。
+// -----------------------------
+ResolvedPieceMaterial ResolvePieceMaterial(BuildingMaterialKind kind, bool isEditable)
+{
+    ResolvedPieceMaterial resolved;
+    resolved.isBuildMaterial = (kind == BuildingMaterialKind::Build)
+        || (kind == BuildingMaterialKind::Auto && isEditable);
+    CTexture& texture = resolved.isBuildMaterial ? GetBuildTexture() : GetStageTexture();
+    resolved.texture = texture.GetSRV() ? &texture : nullptr;
+    return resolved;
+}
+
+// プレビュー(置ける時)に重ねる水色と、その半透明度。
+const Color kPreviewTintColor(0.30f, 0.80f, 0.95f, 0.55f);
+constexpr float kPreviewAlpha = 0.62f;
+
+// 建築を構えている時、カーソルが当たっている同じ種類のピースに重ねる赤。
+const Color kAimedTintColor(0.92f, 0.20f, 0.15f, 0.45f);
+
+// 太陽に背を向けた面の暗さ(建築の木のみ)。1.0 で表と同じ明るさ。
+constexpr float kBuildBackFaceShade = 0.55f;
+
+// 編集モードのマス目印の大きさ(マスに対する割合)と、半透明度。
+constexpr float kEditMarkerScaleWall = 0.78f;
+constexpr float kEditMarkerAlpha = 0.55f;
+
+Color WithAlpha(const Color& color, float alpha)
+{
+    return Color(color.x, color.y, color.z, alpha);
 }
 
 // リスポーンゾーンの目印を描くか(SetRespawnZoneOverlayVisible)。既定は描かない。
@@ -159,6 +201,21 @@ void BuildingPieceComponent::SetColor(const Color& color)
     m_color = color;
 }
 
+void BuildingPieceComponent::SetMaterialKind(BuildingMaterialKind kind)
+{
+    m_materialKind = kind;
+}
+
+void BuildingPieceComponent::SetPreviewStyle(BuildingPreviewStyle style)
+{
+    m_previewStyle = style;
+}
+
+void BuildingPieceComponent::SetAimed(bool aimed)
+{
+    m_isAimed = aimed;
+}
+
 void BuildingPieceComponent::SetPreview(bool preview)
 {
     m_isPreview = preview;
@@ -265,6 +322,31 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     constexpr float kPreviewInflate = 2.0f;
     const float previewPad = m_isPreview ? kPreviewInflate : 0.0f;
 
+    // このピースの素材(ステージの石 or 建築の木)と、上から混ぜる色。
+    //  プレビュー(置ける)   … 置いた時のテクスチャ + 半透明の水色
+    //  カーソルが当たっている … 赤(何があるか分かるようテクスチャは残す)
+    // 置けないプレビューだけは今までどおりテクスチャ無しの赤い板で描く。
+    const ResolvedPieceMaterial material = ResolvePieceMaterial(m_materialKind, m_placement.isEditable);
+    const bool isBlockedPreview = m_isPreview && (m_previewStyle == BuildingPreviewStyle::Blocked);
+    CTexture* pieceTexture = isBlockedPreview ? nullptr : material.texture;
+    const float pieceAlpha = m_isPreview ? kPreviewAlpha : 1.0f;
+
+    const auto makeDrawParams = [&](const Vector2& uvOffset, const Vector2& uvScale) {
+        TexturedBoxDrawParams params;
+        params.uvOffset = uvOffset;
+        params.uvScale = uvScale;
+        params.shadeBackFace = material.isBuildMaterial;
+        params.backFaceShade = kBuildBackFaceShade;
+        if (m_isPreview) {
+            params.tint = kPreviewTintColor;
+        }
+        else if (m_isAimed) {
+            params.tint = kAimedTintColor;
+        }
+        return params;
+    };
+    const Color pieceDrawColor(1.0f, 1.0f, 1.0f, pieceAlpha);
+
     if (!m_placement.isEditable) {
         // ステージ用のただの壁/Floor/Stairsは、3x3分割せず継ぎ目のない1つの箱として描画する。
         const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
@@ -275,22 +357,17 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             ? m_placement.size.z / std::cos(PI * 0.25f)
             : m_placement.size.z;
 
-        // PlainWall/PlainFloorは正式なステージテクスチャを実際に貼って描画する
-        // (Stairsは今回のステージで未使用のため、これまで通り単色で描く)。
-        CTexture* plainTexture = nullptr;
-        if (m_placement.type == BuildingType::Wall) {
-            plainTexture = &GetPlainWallTexture();
-        }
-        else if (m_placement.type == BuildingType::Floor) {
-            plainTexture = &GetPlainFloorTexture();
-        }
-
-        if (plainTexture && plainTexture->GetSRV()) {
+        // 壁/床/階段のどれも同じ1枚のテクスチャを貼る(ステージ素材 or 建築素材)。
+        if (pieceTexture) {
             const Matrix4x4 scale = Matrix4x4::CreateScale(
                 std::max(1.0f, m_placement.size.x) + previewPad,
                 std::max(1.0f, m_placement.size.y) + previewPad,
                 std::max(1.0f, drawDepth) + previewPad);
-            TexturedBoxDrawerDraw(scale * ownerWorld, Color(1.0f, 1.0f, 1.0f, 1.0f), *plainTexture);
+            TexturedBoxDrawerDraw(
+                scale * ownerWorld,
+                pieceDrawColor,
+                *pieceTexture,
+                makeDrawParams(Vector2(0.0f, 0.0f), Vector2(1.0f, 1.0f)));
             return;
         }
 
@@ -304,12 +381,42 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 
     const Matrix4x4 ownerWorld = owner->GetTransform().GetWorldMatrix();
 
+    // 編集できる壁/床も、マス(3x3 / 2x2)ごとに同じテクスチャの対応する部分を貼って
+    // 「1枚の板」に見せる。編集モード中もテクスチャは貼ったまま、上から水色の目印を重ねる。
+    CTexture* cellTexture = pieceTexture;
+
+    // マスの隙間。単色の時はマスの区切りを見せるため広め、テクスチャの時は1枚の板に
+    // 見せるためほぼ詰める(0にすると隣のマスと面が完全に重なってちらつくため残す)。
+    const float cellGap = cellTexture ? 0.5f : 2.0f;
+
+    // まだ1マスも抜いていないピースは、マスに分けず継ぎ目のない1つの箱として描く
+    // (テクスチャが1枚の板に見え、描画回数も9回/4回→1回になる)。
+    // 編集モード中はマスごとの目印を出すので、この短縮は使わない。
+    if (cellTexture && !m_showEditOverlay) {
+        const bool isWall = (m_placement.type != BuildingType::Floor);
+        const bool isIntact = isWall
+            ? std::all_of(m_placement.wallCells.begin(), m_placement.wallCells.end(), [](bool on) { return on; })
+            : std::all_of(m_placement.floorCells.begin(), m_placement.floorCells.end(), [](bool on) { return on; });
+        if (isIntact) {
+            const Matrix4x4 scale = Matrix4x4::CreateScale(
+                std::max(1.0f, m_placement.size.x) + previewPad,
+                std::max(1.0f, m_placement.size.y) + previewPad,
+                std::max(1.0f, m_placement.size.z) + previewPad);
+            TexturedBoxDrawerDraw(
+                scale * ownerWorld,
+                pieceDrawColor,
+                *cellTexture,
+                makeDrawParams(Vector2(0.0f, 0.0f), Vector2(1.0f, 1.0f)));
+            return;
+        }
+    }
+
     if (m_placement.type == BuildingType::Floor) {
         const float cellWidth = std::max(1.0f, m_placement.size.x * 0.5f);
         const float cellDepth = std::max(1.0f, m_placement.size.z * 0.5f);
-        const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
+        const float drawWidth = std::max(1.0f, cellWidth - cellGap);
         const float drawHeight = std::max(1.0f, m_placement.size.y) + previewPad;
-        const float drawDepth = std::max(1.0f, cellDepth - 2.0f);
+        const float drawDepth = std::max(1.0f, cellDepth - cellGap);
 
         for (int row = 0; row < 2; ++row) {
             for (int column = 0; column < 2; ++column) {
@@ -323,39 +430,42 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 const Matrix4x4 cellWorld =
                     Matrix4x4::CreateTranslation(localX, 0.0f, localZ) * ownerWorld;
 
-                m_box->SetSize(drawWidth, drawHeight, drawDepth);
-                m_box->Draw(cellWorld, m_color);
+                if (cellTexture) {
+                    // テクスチャの左右半分・手前奥半分をマスへ割り当てる(2x2)。
+                    const Matrix4x4 cellScale = Matrix4x4::CreateScale(drawWidth, drawHeight, drawDepth);
+                    TexturedBoxDrawerDraw(
+                        cellScale * cellWorld,
+                        pieceDrawColor,
+                        *cellTexture,
+                        makeDrawParams(
+                            Vector2(static_cast<float>(column) * 0.5f, static_cast<float>(row) * 0.5f),
+                            Vector2(0.5f, 0.5f)));
+                }
+                else {
+                    m_box->SetSize(drawWidth, drawHeight, drawDepth);
+                    m_box->Draw(cellWorld, m_color);
+                }
 
                 if (m_showEditOverlay && !ShadowMap::IsInPass()) {
-                    // Floor edit uses the same center-marker language as wall edit:
-                    // cyan = selectable, gray = currently selected. Draw it on both
-                    // sides so editing remains readable from above or below.
+                    // 編集モードの目印。マスの素材(テクスチャ)は残したまま、その上へ
+                    // 半透明の水色(選択したマスはうすい灰色)をマスいっぱい近くまで重ねる。
+                    // 上下どちらから見ても分かるよう両面に出す。
                     constexpr float kEditOverlaySurfaceGap = 0.5f;
-                    constexpr float kEditBorderThickness = 3.0f;
-                    constexpr float kEditMarkerScale = 0.48f;
-                    constexpr float kEditBorderHeight = 1.0f;
-                    constexpr float kEditInnerHeight = 2.0f;
+                    constexpr float kEditMarkerHeight = 2.0f;
 
-                    const Color drawColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
-                    const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScale);
-                    const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScale);
-                    const float innerWidth = std::max(1.0f, markerWidth - kEditBorderThickness * 2.0f);
-                    const float innerDepth = std::max(1.0f, markerDepth - kEditBorderThickness * 2.0f);
+                    const Color baseColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                    const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
+                    const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
+                    const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScaleWall);
 
                     const auto drawFloorMarker = [&](float sideSign) {
                         const float surfaceY = sideSign * drawHeight * 0.5f;
-                        const float borderCenterY = surfaceY + sideSign * (kEditOverlaySurfaceGap + kEditBorderHeight * 0.5f);
-                        const float innerCenterY = surfaceY + sideSign * (kEditOverlaySurfaceGap + kEditInnerHeight * 0.5f);
-                        const Matrix4x4 borderWorld =
-                            Matrix4x4::CreateTranslation(localX, borderCenterY, localZ) * ownerWorld;
-                        const Matrix4x4 innerWorld =
-                            Matrix4x4::CreateTranslation(localX, innerCenterY, localZ) * ownerWorld;
+                        const float centerY = surfaceY + sideSign * (kEditOverlaySurfaceGap + kEditMarkerHeight * 0.5f);
+                        const Matrix4x4 markerWorld =
+                            Matrix4x4::CreateTranslation(localX, centerY, localZ) * ownerWorld;
 
-                        m_box->SetSize(markerWidth, kEditBorderHeight, markerDepth);
-                        m_box->Draw(borderWorld, m_editBorderColor);
-
-                        m_box->SetSize(innerWidth, kEditInnerHeight, innerDepth);
-                        m_box->Draw(innerWorld, drawColor);
+                        m_box->SetSize(markerWidth, kEditMarkerHeight, markerDepth);
+                        m_box->Draw(markerWorld, drawColor);
                     };
 
                     drawFloorMarker(1.0f);
@@ -368,8 +478,8 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 
     const float cellWidth = std::max(1.0f, m_placement.size.x / 3.0f);
     const float cellHeight = std::max(1.0f, m_placement.size.y / 3.0f);
-    const float drawWidth = std::max(1.0f, cellWidth - 2.0f);
-    const float drawHeight = std::max(1.0f, cellHeight - 2.0f);
+    const float drawWidth = std::max(1.0f, cellWidth - cellGap);
+    const float drawHeight = std::max(1.0f, cellHeight - cellGap);
     const float drawDepth = std::max(1.0f, m_placement.size.z) + previewPad;
 
     for (int row = 0; row < 3; ++row) {
@@ -384,26 +494,36 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             const Matrix4x4 cellWorld =
                 Matrix4x4::CreateTranslation(localX, localY, 0.0f) * ownerWorld;
 
-            if (m_showEditOverlay && !ShadowMap::IsInPass()) {
-                // 編集モード中は、白枠(外側)+水色または選択色(内側、少し手前に
-                // 出して白枠と重ならないようにする)の二重描画で、マスごとに
-                // 白枠で囲われた見た目にする。
-                constexpr float kEditBorderThickness = 6.0f;
-                constexpr float kEditInnerDepthBias = 2.0f;
-
-                const Color drawColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
-                const float innerWidth = std::max(1.0f, drawWidth - kEditBorderThickness * 2.0f);
-                const float innerHeight = std::max(1.0f, drawHeight - kEditBorderThickness * 2.0f);
-
-                m_box->SetSize(drawWidth, drawHeight, drawDepth);
-                m_box->Draw(cellWorld, m_editBorderColor);
-
-                m_box->SetSize(innerWidth, innerHeight, drawDepth + kEditInnerDepthBias);
-                m_box->Draw(cellWorld, drawColor);
+            if (cellTexture) {
+                // 1枚のテクスチャを3x3のマスへ割り当て、編集で抜いたマスだけが欠けて見えるようにする。
+                constexpr float kCellUV = 1.0f / 3.0f;
+                const Matrix4x4 cellScale = Matrix4x4::CreateScale(drawWidth, drawHeight, drawDepth);
+                TexturedBoxDrawerDraw(
+                    cellScale * cellWorld,
+                    pieceDrawColor,
+                    *cellTexture,
+                    makeDrawParams(
+                        Vector2(static_cast<float>(column) * kCellUV, static_cast<float>(row) * kCellUV),
+                        Vector2(kCellUV, kCellUV)));
             }
             else {
                 m_box->SetSize(drawWidth, drawHeight, drawDepth);
                 m_box->Draw(cellWorld, m_color);
+            }
+
+            if (m_showEditOverlay && !ShadowMap::IsInPass()) {
+                // 編集モードの目印。マスの素材(テクスチャ)はそのまま見せて、その上へ
+                // 半透明の水色(なぞって選んだマスはうすい灰色)をマスの約8割の大きさで重ねる。
+                // 厚みを少し足して、壁の表からも裏からも見えるようにする。
+                constexpr float kEditMarkerDepthBias = 2.0f;
+
+                const Color baseColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
+                const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
+                const float markerHeight = std::max(1.0f, drawHeight * kEditMarkerScaleWall);
+
+                m_box->SetSize(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias);
+                m_box->Draw(cellWorld, drawColor);
             }
         }
     }

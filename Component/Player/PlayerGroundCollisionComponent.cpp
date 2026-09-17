@@ -155,6 +155,10 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
         return;
     }
 
+    // 注: 階段の上の床をすり抜ける問題(9/16 依頼者指定 ⑤)は、ここで支持面を頭打ちにすると
+    // 「頭が床にめり込んだまま前進して階段の下へ落ちる」ため、
+    // BuildingManager::ResolvePlayerCollision の「頭の高さの床の板は体でぶつかる」判定で止める。
+
     const float playerFootY = playerPosition.y - m_footOffset;
 
     if (playerFootY <= supportTopY) {

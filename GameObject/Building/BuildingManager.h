@@ -57,6 +57,18 @@ public:
     bool CanPlace(const BuildingPiecePlacement& placement) const;
     bool ResolvePlayerCollision(Vector3& position, float radius, float height) const;
     bool ResolvePlayerCeilingCollision(Vector3& position, const Vector3& previousPosition, float radius, float height) const;
+    // 床の板に頭を当てる時だけ使う値(9/17 依頼者確定)。体の当たり判定(半径18・高さ40)は変えない。
+    // 体の半径で見ると編集で開けた穴の下でも隣の板に反応してしまうため、頭は小さい円で見る。
+    static constexpr float kPlayerHeadRadius = 10.0f;      // 頭の円の半径(見た目の頭とほぼ同じ)
+    static constexpr float kPlayerHeadTopHeight = 55.0f;   // 足元から頭の上まで(見た目の身長)
+    // 頭の円が床の板の中に入っているか(階段の上の床をすり抜けない・頭がめり込まないための判定)。
+    // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)。
+    static constexpr float kStairsStepUpHeight = 30.0f;
+    // 体が入ってはいけない位置か(床の板に頭が入る / 階段の斜面が体に掛かる)。押し出さず
+    // 「入る向きの動きだけ打ち消す」ために、位置の可否だけを返す。
+    bool IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const;
+    // 体がピースの中へ食い込んでいるか(自走検証用のすり抜け検出。乗っているだけでは true にしない)。
+    bool IsBodyInsidePiece(const Vector3& position, float radius, float height) const;
     // ignoreUnassistedStepGateがfalseの間、lastGroundedYから見て一定量を超える
     // 上昇が必要なPlain Floor(平らな床)は候補から除外する(ジャンプだけで
     // 壁1マス分上の床へ届かないようにするための制限。Stairsはこの制限の対象外)。

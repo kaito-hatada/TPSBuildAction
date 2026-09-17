@@ -16,6 +16,7 @@
 
 #include "Application.h"
 #include "Component/Building/BuildingPieceComponent.h"
+#include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Core/GameObject.h"
@@ -5514,6 +5515,18 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (!(args >> x >> y >> z)) return "EDITOR_PLAYER_TELEPORT: bad args";
         if (!m_owner.m_playerObject) return "EDITOR_PLAYER_TELEPORT: no player";
         m_owner.m_playerObject->GetTransform().SetPosition(Vector3(x, y, z));
+        // 歩ける面の上へ飛ばした時だけ、そこを「直近の接地面」として扱う(階段へ登れる高さの
+        // 基準がワープ前の高さのままだと、飛ばした先で動けなくなるため)。空中へ飛ばした時は
+        // 変えない(高い床へ下から乗れない制限を検証するテストの前提を保つ)。
+        if (m_owner.m_playerGroundCollisionComponent) {
+            float surfaceY = 0.0f;
+            const float radius = std::max(1.0f, m_owner.m_playerCollisionRadius);
+            if (m_owner.m_buildingManager.TryGetWalkSurfaceYAt(Vector3(x, y, z), radius, surfaceY)
+                && std::abs(surfaceY - y) <= 2.0f) {
+                m_owner.m_playerGroundCollisionComponent->ResetVerticalVelocity();
+                m_owner.m_playerGroundCollisionComponent->SetLastGroundedY(y);
+            }
+        }
         return "";
     }
     if (command == "EDITOR_CAMERA_YAW") {

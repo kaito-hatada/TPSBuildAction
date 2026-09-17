@@ -1,32 +1,23 @@
 # HANDOFF
 
-更新日: 2026-09-16（深夜）
+更新日: 2026-09-17
 
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) / [docs/ライティング改善_実装仕様書.md](docs/ライティング改善_実装仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
-- ブランチ `hatada`。最新コミット `e1d990a`（空・階段の上に床・階段の上る側の先の床。依頼者の実機確認 OK）、その前が `8d9bdf2`（clone できない問題・DebugScript の修正）、`204736f`（シャドウマップ）。**すべて `origin/hatada` へ push 済み**（2026-09-16）。このファイル内の「未コミット」「ステージ済み」「実機確認待ち」の記述はすべて解消済み。
-- **赤い床プレビューのちらつき（z-fighting）を修正・未コミット**（2026-09-16）: 置けない所（既存のピースと同じ位置）に出る赤いプレビューが、既存のピースと面がぴったり重なって奥行きを取り合い、フレームごとに縞・消える、を繰り返していた。`BuildingPieceComponent::OnDraw` で、プレビューの時だけ厚み方向を 2 膨らませて描く（ステージ用ピースは縦横奥行きすべて、編集可能な床は厚み、編集可能な壁は奥行きだけ。マスの隙間の見た目は変えない）。当たり判定・配置判定には影響しない。検証: 足場の上に赤いプレビューを出して 0.17 秒間隔でスクショ2枚（修正前は1枚目が縞・2枚目は床に隠れて見えない → 修正後は2枚とも均一な赤）。画素を自動比較する仕組みは無いので回帰テストは追加していない。Debug/Develop/Release ビルド成功（01:02）、EditorScript **54/54 PASS**（Debug・Develop、PERF 含む）、DebugScript **227/227 Finished**（Develop）。ローカルファイルのハッシュ一致・`DebugBootScene.txt` なし。見た目は依頼者の実機確認待ち。
-- **空（案①明るい昼のグラデーション）を実装済み・未コミット**（依頼者の実機確認待ち）: `system/SkyRenderer.{h,cpp}`（新規・BOM 付き）と `shader/skyVS.hlsl`/`skyPS.hlsl`（新規・ASCII）。画面全体の三角形1枚に、視線の向きから「地平線の白っぽい水色→真上の青、地平線より下は薄い霞」と太陽（ライトの逆向き、柔らかい光＋小さな円）を描く。深度は書かない。呼び出しは通常プレイ = `GameScene::OnDraw` の `CameraManager::Draw` 直後、エディタ = `StageEditorController::RenderWorldInto` の塗りつぶし直後（SceneView/GameView 両方）。`game.cpp` で Init/Dispose。**色は `skyPS.hlsl` 先頭の定数**（実行時コンパイルなのでビルド不要で調整できる）。`renderer.cpp` の塗りつぶし色（CP932）は触っていない。検証: Debug/Develop/Release ビルド成功、EditorScript 52/52（Debug・Develop）、DebugScript 227/227（Develop）、スクショで GameView・SceneView・通常プレイに空が出ることを確認。§5-2 と §6-2 はこれで対応済み。
-- **階段の上に床を置けるように修正・未コミット**（2026-09-16 依頼者指定、実機確認待ち）: ① 床のプレビューは足元の段で高さを決めるため、階段の途中では常に階段の下（地面の段）に出ていた → `GameScene::TryCreateCursorFloorPlacement` の最後で、照準のマスに階段があれば1段上（階段の上面）にする。② 階段の当たり矩形はマス中ほどの薄い板（厚さ=階段の厚さ）なので、上面の床と「接している」とみなされず根元判定で置けなかった → `BuildingManager::SupportsWithRects` の中だけ、階段をマスの高さいっぱいの箱として扱う（プレイヤーの当たり判定・カメラ判定の矩形は変えていない。これで階段の上端に接する床・壁も支えられる）。回帰テスト `STAIRS_FLOOR_ON_TOP`（EditorScript 末尾。修正前は `ASSERT_PLACEMENT_ALLOWED Floor 30 1 30` が NG・プレビューは (30,0,30) だったことを確認済み）。検証: Debug ビルド成功、EditorScript 52件 PASS（新テストはテスト行を直した後に単独で PASS）、DebugScript 227/227（Debug）。
-- **階段の上る側の先のマスも上面の高さで続くように（案②、2026-09-16 依頼者選択）・未コミット**: `TryCreateCursorFloorPlacement` で、キャラが階段の途中に立っていて（キャラのマス・足元の段に階段がある）、照準がその階段の上る側（`BuildingManager::GetWallForward(yaw)`、階段は前方向へ低→高）のすぐ先のマスで、そのマスの段が階段の段と同じ時だけ、1段上（階段の上面）にする。横・下る側のマスは従来どおり足元の段。照準が地面の段の面に当たる位置で判定するので、上る側の先に届くのはおおむね -40°〜-60° の見下ろし（浅い角度では自分の階段のマス＝上面、に出る）。回帰テスト `STAIRS_FLOOR_AHEAD`（修正前の exe で `(30,0,31)` に出て FAIL することを確認済み）。
-- 検証（上の2つまとめて）: Debug / Develop / Release ビルド成功（00:41）、EditorScript **54/54 PASS**（Debug・Develop。Develop の PERF 3本＝40 FPS 以上も PASS）、DebugScript **227/227 Finished**（Debug・Develop）。ローカルファイルのハッシュ一致・`DebugBootScene.txt` なし。見た目・操作感は依頼者の実機確認待ち。
+- ブランチ `hatada`。最新コミット `3002767`（`origin/hatada` へ push 済み）。
+- **9/16〜9/17 の建築・当たり判定まわりは全部未コミット**。自動テストは全件 PASS、**依頼者の実機確認が終わり次第コミット・push**。
 
 ## 前提（重要）
 
 - StageEditer = `GameScene` のサブモード（`scene/StageEditorController.{h,cpp}`）。**Debug/Develop はエディタ（Tutorial）で起動、Release はタイトルで起動**。
-- グリッド 90、`PlayerCollisionRadius 18` / `PlayerCollisionHeight 40`（見た目の身長は約 55）。建築の照準はカメラ位置（`TPSCamera::GetAimOrigin()`）から撃つ。**照準はカメラのアーム長（壁に当たると縮む `m_armFraction`）を使う**ので、スクリプトで `TELEPORT` した同じフレームに建築を判定する時は `CAMERA_SNAP` を入れる。
-- **依頼者のローカルファイル（コミットしない・`git checkout` で戻さない）**: `GameSceneDebugSettings.txt`（`LifeStock 5` など依頼者の値）/ `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` / `imgui.ini` / `debug_output/camera_probe_log.txt`。
-  **自走テストの前にスクラッチへ控え、後で控えから戻してハッシュ一致を確かめる**（`imgui.ini` と `camera_probe_log.txt` はテストで必ず書き換わる）。依頼者がゲームを使った後は控えを取り直す。
+- グリッド 90、`PlayerCollisionRadius 18` / `PlayerCollisionHeight 40`（見た目の身長は約 55）。建築の照準はカメラ位置（`TPSCamera::GetAimOrigin()`）から撃つ。`TELEPORT` 直後に建築を判定する時は `CAMERA_SNAP` を入れる。
+- **依頼者のローカルファイル（コミットしない・`git checkout` で戻さない）**: `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` / `imgui.ini` / `debug_output/camera_probe_log.txt`。**自走テストの前にスクラッチへ控え、後で控えから戻してハッシュ一致を確かめる**。依頼者がゲームを使った後は控えを取り直す。
 - 遊ぶ・FPS確認は Develop。**録画は Release**。
-- CP932 系のファイル（`system/renderer.cpp` / `system/camera.cpp` / `shader/common.hlsl` / `system/AssimpPerse.cpp` / `system/CMeshRenderer.h` / `system/LineDrawer.cpp` / `system/CShader.cpp`）は ASCII 行だけ変え、`git diff --stat` で行数を確かめる。
-  **Edit ツールで開くと全体が UTF-8 に書き換わって壊れる**。PowerShell で `[Text.Encoding]::GetEncoding(28591)` のバイト往復置換を使う。
-- 新規 `.cpp/.h` に日本語コメントを入れる時は **UTF-8 BOM 付き**（BOM 無しだと C4819 から構文エラーになる）。
-- ソースは `/utf-8` 無し。ImGui の日本語は `\x` エスケープか `U8(u8"…")`。**HUD に漢字を足す時は `system/ImGuiSystem.cpp` の `kHudKanjiUtf8` にも足す**（HUD フォントは Small/Body/Large が日本語あり、Title は英数字のみ）。
-- 死ぬ条件を増やす時は `GameScene::DeathCause` と `GameScene.cpp` の `kDeathCauseInfos` に1行ずつ足し、`KillPlayer(死因, 復活地点)` を呼ぶ。
-- **スクリプトの未知のコマンドはエラーにならず素通りする**（`ExecuteDebugScriptLine` の最後の else は状態文字列を入れるだけ）。新しいコマンドを使う回帰テストは「期待値を逆にすると FAIL する」ことを必ず確かめる。
-- 外部ライブラリはリポジトリ外の `C:\directxtk` と `C:\assimp\5.2.5`（vcxproj に絶対パス）。`assimp-vc143-mtd.dll` はビルド後処理で `C:\assimp\5.2.5\bin` から exe の隣へコピーされる。
-- `.gitignore` は VS テンプレートのため、`Debug`・`obj` という名前のフォルダや `*.obj` の素材が除外されやすい。末尾に例外（`!Component/Debug/` など）を足してある。新しいフォルダ・素材を足したら `git status` に出るか確かめる。
+- CP932 系のファイル（`system/renderer.cpp` / `system/camera.cpp` / `shader/common.hlsl` / `system/AssimpPerse.cpp` / `system/CMeshRenderer.h` / `system/LineDrawer.cpp` / `system/CShader.cpp`）は ASCII 行だけ変える。**Edit ツールは全体を UTF-8 に書き換えて壊す** → PowerShell で `[Text.Encoding]::GetEncoding(28591)` のバイト往復置換。
+- 新規 `.cpp/.h` に日本語コメントを入れる時は **UTF-8 BOM 付き**。`.hlsl` は ASCII のみ。ImGui の日本語は `\x` エスケープか `U8(u8"…")`。**HUD に漢字を足す時は `system/ImGuiSystem.cpp` の `kHudKanjiUtf8` にも足す**。
+- **スクリプトの未知のコマンドはエラーにならず素通りする**。新しい回帰テストは「修正前の exe、または期待値を逆にした時に FAIL する」ことを確かめる。
+- 外部ライブラリはリポジトリ外の `C:\directxtk` と `C:\assimp\5.2.5`（vcxproj に絶対パス）。
 
 ### 本番チュートリアルステージ（1マス=90、座標は `GameScene.cpp` 冒頭の `kTutorial*`）
 
@@ -34,88 +25,154 @@
 |---|---|---|
 | A 視線誘導 | 列0-2 / 行0-8（地面） | スタート (135,0,200)。低い柵（z=270、高さ30）をジャンプ |
 | B 行動誘導 | 行6-8 を+X | 見本の階段（列5）。列6に2段目を建てて崖（x=630、高さ180）を登る |
-| C 即時FB | 列9-11 を+Z（高台・上面180） | 行11-14 の溝にとげ（落ちると「串刺しになって死んだ」、溝の手前 (945,180,900) から復活）。床を架けて渡る。手前でカメラ演出 |
+| C 即時FB | 列9-11 を+Z（高台・上面180） | 行11-14 の溝にとげ。溝の手前 (945,180,900) から復活。床を架けて渡る |
 | D 段階的理解 | 行17-19 を-X（高台） | x=630 の編集壁3枚を開けた先にゴール (405,180,1665) |
 
-地面（装飾用の板）の上面は y=-3。通路の床の上面は y=0。
+## 1. 今回実装した内容（すべて未コミット）
 
-## 1. 今回実装した内容
+恒久ルールは `CLAUDE.md` §3 に記載済み。**イメージ図で依頼者と合意した内容なので理由なく変えない**。
 
-**シャドウマップ**（コミット `204736f`。仕様書 §9 の 1〜5。依頼者の実機確認 OK）
-- `system/ShadowMap.{h,cpp}`: 平行光源1枚、2048²、範囲 ±1100、テクセル単位スナップ、t1/s1/b7。`game.cpp` で Init/Dispose。
-- `Component::CastsShadow()` → `GameObject/SceneBase::DrawShadowCasters`。true: 建築ピース（プレビュー以外）/キャラ/とげ/旗/StaticMesh。
-- `vertexLightingPS.hlsl`: 3×3 PCF、直接光だけ弱める。`CShader::SetGPU` は影パス中だけ PS を外す。
-- `GameScene::RenderShadowPass()` を `OnDraw` の先頭で1回（エディタの SceneView/GameView も共用）。
-- DebugUI（ゲームシーン窓の `Shadow`）、保存キー `Shadow*`、スクリプト `SHADOW 0|1` / `ASSERT_SHADOWED x y z 0|1`、回帰テスト `SHADOW_BASIC`。
+### (a) 壁をカーソルの所に置く（9/16）
 
-**clone できない問題の修正**（ステージ済み・未コミット）
-- `.gitignore` 末尾に例外を追加: `!Component/Debug/`、`!assets/**/[Oo]bj/`、`!assets/**/*.obj`。
-- これまで除外されていた `Component/Debug/TransformDebugControlComponent.{h,cpp}` と、モデル `assets/model/arrow.obj`・`fairytower/FairyTower.obj`・`tower/Only Tower.obj`・`assets/model/obj/`（obj/mtl/画像 19 件、合計約 6.4MB）を追加。
-- vcxproj の x64 3構成にビルド後処理を追加: `xcopy /Y /D /Q "C:\assimp\5.2.5\bin\assimp-vc143-mtd.dll" "$(OutDir)."`。
+通常プレイの壁は `GameScene::TryCreateCursorWallPlacement`（CreateStage Mode は従来経路）。
 
-**DebugScript 106 行目で止まる問題の修正**（ステージ済み・未コミット）
-- 原因: 97〜106 行目は `TELEPORT` と同じフレームで `PLACE` していた。照準の起点はカメラのアーム長を使うため、前の場所で縮んだ値のまま照準がずれ、床が置かれなかった（ゲーム本体の不具合ではなくテストの書き方の問題。`b032f3b` で `CAMERA_PITCH 0 → -20` にした時から）。
-- 修正: `CAMERA_SNAP` を入れ、`PLACE` の前に `ASSERT_PREVIEW Floor 30 0 31 0 1` を追加（ずれた時に原因が分かる）。
+| 内容 | 仕様 |
+|---|---|
+| 照準の到達距離 | キャラから1マス（90）で打ち切る。1マスより先の壁は掴まない＝遠くに赤プレビューを出さない |
+| 置ける線 | 「今いるマスの前の辺」1本だけ。横は左右1マス（L字に置くため） |
+| 段 | その辺の面と照準が交わる高さ。**接地中は足元の段まで／1段上に積めるのはジャンプ中だけ**。ジャンプ中はカーソルの左右で積む列を選べる |
+| 壁越し | 候補の辺との間に壁があれば、キャラがいるマスの前の辺に戻す（`IsWallBlockedFromPlayer`） |
+| 支え | 壁は**真下**の支えが必要。横に並ぶだけ・角だけ接する支えでは置けない（`SupportsWithRects`） |
+| 階段 | 壁越しには置けない。壁で遮られたらキャラがいるマスに出す |
+| **例外（消さない）** | **階段は壁配置の遮蔽物にしない**。階段のマス越しにも壁を置ける（隣のマスの階段越しも含む）。範囲は上記の1マス以内のまま。テスト `WALL_OVER_STAIRS` が固定 |
+
+### (b) 床の板・階段の当たり判定（9/17）
+
+- **判定は `BuildingManager::IsHeadInsideFloorSlab(position, lastGroundedY)`**（床の板＋階段をまとめた「入ってはいけない位置か」）。止め方は `PlayerBuildingCollisionComponent` で**進もうとした分のうち入る向きの成分だけ打ち消す**（前後・左右を分けて試し、片方が空いていれば縁に沿って滑る。戻り先も入れない時は閉じ込めないよう通す）。
+- **押し出しは採用しない**。試して失敗した3案（同じ轍を踏まないこと）:
+  1. 支持面を頭打ち → 頭が床にめり込んだまま前進して階段の下へ落ちる
+  2. 板から押し出す → 床の板は階段と同じマス全体を覆うので毎フレーム ±36 で飛ばされる
+  3. 直前の「安全な位置」へ戻す → 前も後ろも動けず、離れた位置へ引き戻されて落ちる
+- **床の板**: 頭は「半径10・足元から55（見た目の身長）」の小さい円で見る。体の半径18で見ると編集で開けた穴の下でも隣の板に反応するため。天井判定（ジャンプ）も同じ頭の円なので、ジャンプで頭が床にめり込まない。体の当たり判定（半径18・高さ40）は変えていない。
+- **階段**: 進入不可は「踏み面が **直近で接地していた面 + 30（`kStairsStepUpHeight`）** より高く、かつ **頭（足元+55）** より低い」所だけ。
+  - 踏み面が頭より上 → **階段の下に潜り込める**
+  - 踏み面が登れる高さ以下 → 今までどおり歩いて乗れる
+  - **支持面（`TryGetFloorSupportTopY` / `TryGetFloorSupportTopYAlongMovement`）にも同じ 30 の制限**。横の進入だけ止めても、支持面がジャンプ中の体を持ち上げて階段の上に乗れてしまうため。
+
+### (c) 自走テストの土台（9/17）
+
+- 新コマンド（Debug/Develop 限定）: `WALK dx dz 秒 [dash]`（移動入力の上書き）・`TRACK_BEGIN` / `TRACK_ASSERT maxStep maxFlips minY maxY notInside`（歩いている**全フレーム**を一括検査＝すり抜け・ワープ・押し出し・ガタつき・落下）・`ASSERT_INSIDE_PIECE x y z 0|1`・`ASSERT_BODY_BLOCKED x y z 0|1`。
+- **静止した位置の判定だけでは今回のバグを何度も見逃した**。移動が絡む修正は必ず `WALK` で歩かせて確かめる。
+- `EDITOR_PLAYER_TELEPORT` は**歩ける面の上（±2）へ飛ばした時だけ**「直近の接地面」を更新する（更新しないと飛ばした先で動けず、常に更新すると「高い床へ下から乗れない」テストの前提が壊れる）。
+- エディタでは**編集可能ピースが根元にならない**（`RootMode::StageGeometryOnly`）。編集する床は固定の壁などで支えてから `BEGIN_EDIT_AT` → `SELECT_PATTERN` → `APPLY_EDIT`（支えが無いと崩壊して `floor not found`）。床の編集セル: `floor_one_1`=左手前、`floor_two_left`=左半分（index 0,2）。
+
+### (d) テクスチャを2枚に統一（9/17）
+
+- **素材は2枚だけ**。壁/床/階段のどれも、この2枚のどちらかを貼る。
+  - ステージ素材: `assets/texture/Stage_Common.png`（現在の中身はコンクリート板＝旧 `Stage_PlainFloor.png`）
+  - 建築素材: `assets/texture/Build_Wood.png`（Fortnite 風の木の板。`docs/tools/make_build_wood_texture.ps1` で生成。差し替え自由）
+  - 見た目を変えたい時は**この2ファイルを差し替えるだけ**。旧 `Stage_PlainWall.png` / `Stage_PlainFloor.png` は参照していないが、差し替え候補として残してある。
+- どちらを貼るかは `BuildingPieceComponent::SetMaterialKind`（`Auto` / `Stage` / `Build`）。
+  `Auto` = `isEditable ? 建築素材 : ステージ素材`。**通常プレイで Player が置いたピースだけ生成時に `Build` を指定**する
+  （階段・Plain Floor は `isEditable=false` だが建築素材にしたいため。CreateStage Mode で置く分は `Stage`）。
+- 編集できる壁/床は、**1マスも抜いていない間は継ぎ目のない1つの箱**として描く（テクスチャが1枚の板に見える＋描画が9回/4回→1回）。
+  1マスでも抜くと従来どおりマスごとの描画に戻り、各マスはテクスチャの対応する部分（3x3 / 2x2 の部分矩形 UV）だけを貼る。
+- 部分矩形 UV は `TexturedBoxDrawerDraw(..., uvOffset, uvScale)`（`CTexturedBoxMesh::SetUVRect` + 動的頂点バッファの `Modify`。同じ矩形が続く間は作り直さない）。
+- **プレビューはテクスチャを貼らない**（置ける＝緑／置けない＝赤の半透明のまま）。編集オーバーレイ中も従来どおり単色。
+
+### (e) 建築の見た目3点（9/17 夕・依頼者と合意した仕様）
+
+| 内容 | 仕様 |
+|---|---|
+| 壁の裏側 | 太陽に背を向けた面は**表と同じ色のまま暗くする**（`shader/buildingBoxPS.hlsl`）。以前は空の環境光だけになり青白く＝別の素材に見えていた。**対象は建築（木）のみ**、ステージ（石）は従来どおり |
+| プレビュー（置ける） | **置いた時のテクスチャ + 半透明の水色**。壁・床・階段すべて |
+| プレビュー（置けない） | カーソルの先に**同じ種類**のピースがある → **プレビューを出さず、そのピースを赤く染める**（テクスチャは残るので何があるか分かる）。それ以外（何も無い／種類が違う） → 従来どおり**赤いプレビュー** |
+| 赤くする条件 | **置けない時だけ**／**カーソルが当たっている1つだけ**／壁を持つ→壁、床を持つ→床・地面、階段を持つ→階段（ステージ側も対象）／**編集モード中は対象外**／CreateStage Mode も対象外 |
+| 地面 | 地面は1枚の大きな板なので、**狙っているマス1つ分だけ**赤い板を出す（`GroundAimHighlight`） |
+| 編集モード | マスの**テクスチャは残したまま**、その上に**マスの約8割**の大きさで半透明の水色（なぞって選んだマスはうすい灰色）を重ねる。白いマスは廃止 |
+
+- 実装: `TexturedBoxDrawParams`（UV部分矩形 / 着色 / 裏面の暗さ）→ `shader/buildingBoxPS.hlsl` へ `Material.Emission`=着色、`Material.Specular.x/y`=裏面の暗さ で渡す。
+- `BuildingPieceComponent::SetPreviewStyle` / `SetAimed`、`GameScene::UpdateAimedPieceHighlight` / `ClearAimedPieceHighlight` / `TryShowGroundAimHighlight`。
+- 赤くしたピースのポインタは持ち越さず、**毎フレーム全ピースのフラグを落としてから付け直す**（破棄されたピースを触らないため）。
 
 ## 2. 現在正常に動作している内容
 
-- 9/13〜9/15 の機能すべて: 依頼者の実機確認 OK。
-- シャドウマップ: 依頼者の実機確認 OK（2026-09-15 23時、録画 `TPSBuildAction 2026-09-15 23-23-50.mp4`。既定値のまま: 濃さ 0.75 / 範囲 ±1100 / 2048²）。録画でもアクネ・壁の根元の漏れは見当たらない。
+- コミット済み機能すべて（シャドウマップ・空・階段の上の床・プレビューのちらつき修正 など）: **依頼者の実機確認 OK**。
+- 本番チュートリアル（A〜D）を通しでクリアできる。clone したクリーンな状態でビルド・起動できる。
+- 上記 (a)(b)(c): **自動テスト全件 PASS**。依頼者の実機確認は「階段の下に潜り込める／ジャンプで階段に乗れない／グワングワンしない」まで確認済みの回答待ち。
 
 ## 3. 主な変更ファイル（未コミット分）
 
-`.gitignore`、`TPSBuildAction.vcxproj`、`DebugScript.txt`、`Component/Debug/TransformDebugControlComponent.{h,cpp}`（新規に管理）、`assets/model/` の obj 素材（新規に管理）、`HANDOFF.md`。
+- `scene/GameScene.{h,cpp}` … 壁のカーソル配置（`TryCreateCursorWallPlacement` / `IsWallBlockedFromPlayer`）、階段の壁越し判定、デバッグコマンド（`WALK` / `TRACK_*` / `ASSERT_INSIDE_PIECE` / `ASSERT_BODY_BLOCKED`）
+- `GameObject/Building/BuildingManager.{h,cpp}` … 壁の支え判定、`IsHeadInsideFloorSlab`（床の板＋階段）、`IsBodyInsidePiece`、階段の支持面の段差制限、天井判定の頭の円
+- `Component/Player/PlayerBuildingCollisionComponent.{h,cpp}` … 入る向きの成分だけ打ち消す処理
+- `Component/Player/PlayerControllerComponent.{h,cpp}` … `WALK` 用の移動入力の上書き（dash 込み）
+- `Component/Player/PlayerGroundCollisionComponent.{h,cpp}` … `GetLastGroundedY()` 追加（失敗した頭打ち案のコメントも残してある）
+- `scene/StageEditorController.cpp` … `EDITOR_PLAYER_TELEPORT` の接地面更新
+- `EditorScript.txt` … 壁のテスト群 + **A群（階段8本）/ B群（床5本）/ C群（編集した床4本）**
+- `DebugScript.txt` … 冒頭の壁テストを新ルールへ書き直し
+- `CLAUDE.md` §3 … 恒久ルール追記
+- `Component/Building/BuildingPieceComponent.{h,cpp}` … テクスチャ2枚の使い分け（`BuildingMaterialKind` / `SetMaterialKind`）、マスの部分矩形 UV、無傷なピースの1箱描画
+- `system/CTexturedBoxMesh.h` / `system/TexturedBoxDrawer.{h,cpp}` … 部分矩形 UV 対応
+- `assets/texture/Stage_Common.png` / `assets/texture/Build_Wood.png`（新規）、`docs/tools/make_build_wood_texture.ps1`（新規・木テクスチャ生成）
+- `shader/buildingBoxPS.hlsl`（新規・建築/ステージの箱用。着色と裏面の暗さ）、`TPSBuildAction.vcxproj{,.filters}` へ登録
 
-## 4. 実施済みのビルド・テスト・検証（最終: 9/16 0時頃）
+## 4. 実施済みのビルド・テスト・検証（最終: 9/17 14:02）
 
-- Debug / Develop / Release x64 ビルド成功（通常の出力先）。ビルド後処理で DLL がコピーされることを確認（Develop の DLL を消してからビルド → 復活）。
-- `EditorScript.txt` **52/52 PASS**（Debug・Develop、シャドウマップのコミット時点）。
-- `DebugScript.txt` **227/227 Finished**（Develop）。修正前はコミット済み HEAD でも 106 行目で止まることを別 worktree で確認済み。
-- **ステージ内容から作ったクリーンな worktree（手でファイルを一切足さない）で Develop ビルド成功・起動・DebugScript 227/227 Finished**。
-- ローカルファイルのハッシュ一致・`DebugBootScene.txt` なし。
+- Debug / Develop / Release x64 ビルド成功（通常の出力先）。
+- `EditorScript.txt` **80/80 PASS**（Debug・Develop）。内訳に A群=階段8本（正面から登る／上から降りる／裏から＝階段の下に潜り込める／横から／ダッシュ／ジャンプしながら／2連の継ぎ目／地面からジャンプしても階段に乗れない）、B群=床5本（上を渡る／縁で落ちる／1段上の床の下をくぐる／端すれすれ／落下して乗る）、C群=編集した床4本（穴の上で落ちる／残ったセルの上は落ちない／穴の下は登れてバックできる／残ったセルの下は手前で止まる）。
+- `DebugScript.txt` **235/235 Finished**（Debug・Develop）。
+- 修正前に FAIL することを確認済み: 壁の①〜⑤、階段の裏/横からのすり抜け（A3/A4）、床の板の手前で止まる（`ASSERT_BODY_BLOCKED`）。
+- ローカルファイル5つはハッシュ一致。`DebugBootScene.txt` なし。
+
+### テクスチャ統一（§1 (d)）の検証（9/17 夕）
+
+- Debug / Develop / Release x64 ビルド成功。`DebugScript.txt` **235/235 Finished**（Debug・Develop）、`EditorScript.txt` **80/80 PASS**（Debug）。
+- スクリーンショットで確認（`debug_output/`）: `tex8_wall`（建てた壁＝木の板1枚）/ `tex10_wall_edited`（中央を抜くと真ん中だけ欠ける）/ `tex8_stairs`（Player が置いた階段＝木）/ `tex9_floor`（床＝木）/ `stage_look_concrete` `stage_look_brick`（ステージ素材の候補2種）。
+- 一時的に Develop の `ASSERT_MIN_FPS 40` が 30.01 FPS で落ちたが、**マシンが他の処理（ビルド等）で混んでいた時だけ**で、空いている時に再測定したら PASS（vsync なので 60/30 の2択に落ちる）。テクスチャを全部外しても同じ値だったので、この変更が原因ではない。
+
+### 建築の見た目3点（§1 (e)）の検証（9/17 夜）
+
+- Debug / Develop / Release x64 ビルド成功。`DebugScript.txt` **235/235 Finished**（Debug・Develop）、`EditorScript.txt` **80/80 PASS**（Debug・Develop）。
+- スクリーンショット（`debug_output/`）: `v_preview_ok`（置ける＝木+水色）/ `v2_aimed_built_wall`（建築の壁が赤・木目が見える）/ `v2_aimed_stage_wall`（ステージの石壁が赤）/ `v_aimed_floor`（床を持って地面 → マス1つだけ赤）/ `v_edit`（編集＝木の上に大きい水色マス）/ `v_back`（壁の裏が青白くならず影のように暗い）。
 
 ### 自走テストの要点
 
-- **EditorScript**: `TPS_ENABLE_EDITOR_SCRIPT=1` だけ立てる。結果 `debug_output/stage_editor_selftest.txt`。別ファイルは `TPS_EDITOR_SCRIPT_FILE=<パス>`。**ASSERT が1つ失敗するとその場でスクリプト全体が止まる**。
-- **DebugScript**: `DebugBootScene.txt` に `GameScene`、`TPS_ENABLE_DEBUG_SCRIPT=1`。終わったら `DebugBootScene.txt` を削除、差し替えた `DebugScript.txt` は戻す。状態 `debug_output/debug_script_status.txt`（`Active 0` で終了）。
-- 既定は旧レイアウト `TestStageLayout.txt`（本番は `TPS_SCRIPT_USE_STAGE_LAYOUT=1`）。`WAIT` はミリ秒。
-- 起動直後にゲーム窓を `SetWindowPos(HWND_TOPMOST, …, SWP_NOACTIVATE)`（隠れると FPS が落ちる）。exe はテスト後も開いたままなので、次のビルド前に閉じる（LNK1168）。
-- **LNK1168/LNK1104（exe 使用中）でも別 OutDir へビルドしない**。依頼者のゲームなら閉じてもらう。
-- 変更前のコードと比べたい時は `git worktree add --detach <スクラッチ> <コミット>` で別フォルダに作ってビルドする（別プロジェクトフォルダなので tlog は壊れない）。
-- `ASSERT_MIN_FPS 40`（`PERF_*`）は PC の状態で落ちることがある。テスト中に並行ビルドしない。
-- Python は無い。画像の切り抜きは ffmpeg（PATH に入っている）。PDF は WinRT で PNG 化。動画は CLAUDE.md §4.1。
+- **EditorScript**: `TPS_ENABLE_EDITOR_SCRIPT=1`。結果 `debug_output/stage_editor_selftest.txt`。単独ブロックは `TPS_EDITOR_SCRIPT_FILE=<パス>`。ASSERT が1つ失敗するとスクリプト全体が止まる（落ちるケースを一覧にしたい時は、そのブロックの ASSERT を外した変種ファイルを作って流す）。
+- **DebugScript**: `DebugBootScene.txt` に `GameScene`（BOM なし）、`TPS_ENABLE_DEBUG_SCRIPT=1`。状態 `debug_output/debug_script_status.txt`（`Active 0` で終了）。終わったら削除。
+- 自分で起動した exe は **PID 指定で閉じる**。テストは1本ずつ、テスト中に並行ビルドしない。**exe 使用中（LNK1168）でも別 OutDir へビルドしない**（依頼者のゲームなら閉じてもらう。依頼者から「ビルド時は強制終了して良い」と許可済み）。
+- PowerShell の `Remove-Item Env:\...` は安全チェックに止められる → `$env:X = $null`。`Remove-Item` に MSBuild のパス変数を混ぜない（保護パス扱いで止まる）。
+- Python は無い。画像・動画は ffmpeg（`CLAUDE.md` §4.1）。
 
 ## 5. 未解決の問題
 
-1. 置けない所（既存の床と同じ位置）に出る**赤い床プレビューが既存の床とちらつく（z-fighting）**。影とは無関係。録画に映るので直したい。
-2. 空の案は依頼者の返事待ち（①明るい昼のグラデーション推奨 ②夕方 ③訓練施設風）。今は `system/renderer.cpp:334` の単色 (0.10,0.18,0.55) で、シェーダーの `kSkyColor` と合っていない。夕方にするなら太陽を低くして影を長くする（`renderer.cpp:214`）。
-3. シャドウマップ仕様書 §9-6 の細部（ゾーン D の「穴から光」のスクショなど）は依頼者の録画で問題なしとした。数値調整が必要になったら DebugUI の `Shadow` で。
-4. 資料 `就職作品資料説明_ver1.2.pptx` の文言修正案（9/19 にスクショ差し替えと一緒に）: 9枚目「ステージ形で促す」→「ステージの形で促す」、8枚目「向かないないと」の重複、5枚目「頂き」→「いただき」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」。
+1. **【次の相談】足場判定の余裕を B案へ**: 床の判定はマスぴったり（編集1セル=45）だが、足場判定が**プレイヤーの半径18ぶん**外まで効くため、床の縁から18はみ出して立てる（実測: 16 外＝立てる / 19 外＝落ちる）。その結果 **1マスの穴で実際に落ちる範囲は 45−18×2＝9 しかない**。依頼者は **B案（余裕を半分の9にする＝穴で落ちる範囲27）** を希望。
+   **ただし「値を Inspector（キャラの Debug UI）で調整できるようにしてから決めたい」との要望あり**。→ 次チャットで「キャラの Inspector に足場判定の余裕などの調整項目を増やす」相談から始める。
+2. 壁/階段まわり（§1 (a)(b)）は依頼者の実機確認の最終回答待ち。OK が出たらまとめてコミット・push。
+3. 色の統一: §1 (d)(e) で完了（建築＝木 / ステージ＝石 / プレビュー＝水色 / 狙っている対象＝赤）。**依頼者の実機確認待ち**。
+4. 資料 `就職作品資料説明_ver1.2.pptx` の文言修正（9/19 にスクショ差し替えと一緒に）: 9枚目「ステージ形で促す」→「ステージの形で促す」、8枚目「向かないないと」の重複、5枚目「頂き」→「いただき」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」。
 5. ポーズ/設定画面の文字がにじむ（HUD フォントへ切替で直る）。Play→Stop ログ（`[一時診断]`）が Release でも動く。
-6. 以前からの課題: 当たり判定（40）と見た目（55）の差／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり／StageLayout に PlayerSpawn/Goal の種別を保存していない／旧 `StageEditerScene` が残っている／Debug の建築プレビュー中は約33 FPS。
-7. 小: 階段の上に「真下の床に下ろす」をした時は外接箱の上端で近似している。チェックポイント通過後は、溝のとげでもチェックポイントへ戻る（仕様として伝え済み）。
+6. 以前からの課題: 当たり判定(40)と見た目(55)の差／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり（床→階段の継ぎ目で数フレーム −10 程度沈む）／StageLayout に PlayerSpawn/Goal の種別を保存していない／旧 `StageEditerScene` が残っている／Debug の建築プレビュー中は約33 FPS。
 
 ## 6. 次に行う作業
 
-1. ステージ済みの修正をコミット（依頼者の指示をもらってから）。push するかも確認（`204736f` 以降が未 push）。
-2. 空（§5-2 の ①②③ を依頼者に選んでもらう）。
-3. 赤い床プレビューのちらつき（§5-1）を直す。
-4. 9/18 ゾーンをつなぐ（依頼者のゾーン案を 9/17 までにもらう）・通しテスト → 9/19 依頼者の実機確認・Release で録画・資料差し替え → 9/20 予備。
+1. **キャラの Inspector（Debug UI）に当たり判定まわりの調整項目を足す相談 → 実装**（足場判定の余裕＝現在は半径18 固定、など）。そのうえで B案（余裕9）を依頼者が実機で詰める。
+2. §1 (a)(b)(d) の実機確認の残りを回収 → OK ならまとめてコミット・push。
+   (d) はステージ素材をコンクリート板（既定）／レンガのどちらにするかの返事待ち。差し替えは `Stage_Common.png` を上書きするだけ。木の見た目を変える時は `Build_Wood.png` を差し替える（`docs/tools/make_build_wood_texture.ps1` で調整して再生成も可）。
+3. 9/18 ゾーンをつなぐ・通しテスト（**依頼者のゾーン案が必要**）。
+4. 9/19 実機確認・Release で録画・資料差し替え（§5-4 の文言修正も）→ 9/20 予備。
 
 ## 7. Definition of Done（現時点）
 
 - Debug / Develop / Release x64 ビルドが成功する（通常の出力先。exe の更新時刻を確認）。
-- `EditorScript.txt` が Debug と Develop で全件 PASS（今は **52/52**）、`DebugScript.txt` が最後まで Finished（今は **227/227**）。
-- 新しい回帰テストは「修正前、または期待値を逆にした時に FAIL することを確認済み」。PASS してもスクショで見た目を確認する。
+- `EditorScript.txt` が Debug と Develop で全件 PASS（今は **80/80**）、`DebugScript.txt` が最後まで Finished（今は **235/235**）。
+- 新しい回帰テストは「修正前の exe、または期待値を逆にした時に FAIL することを確認済み」。移動が絡む修正は `WALK` で歩かせたテストにする。
 - 依頼者のローカルファイルと Play→Stop ログが変わっていない。一時ファイル（`DebugBootScene.txt`、差し替えた `DebugScript.txt`）が残っていない。
 - 見た目・操作感は**依頼者の実機で OK** をもらって完了とする。未確認の項目は未確認と明記する。
 
----
-
 ## 8. 【標準】Play→Stop ログから原因を探る方法
 
-1. 依頼者にエディタで Play → 症状 → Stop してもらう。`debug_output/camera_probe_log.txt`（1フレーム1行: player 座標・cam・yaw/pitch・build/edit・pieces など）を**すぐスクラッチに控える**。
-2. 動画があれば ffmpeg でコンタクトシート・個別フレームを作り、時刻とログを突き合わせる（Inspector の数値も読める）。
-3. 症状のフレームを数値で特定（例: 位置が1フレームで大きく跳ぶ所＝復活）。カメラ forward = (sinY·cosP, sinP, cosY·cosP)。
+1. 依頼者にエディタで Play → 症状 → Stop してもらい、`debug_output/camera_probe_log.txt`（1フレーム1行: player 座標・cam・yaw/pitch・build/mode/edit・pieces）を**すぐスクラッチに控える**（次のテスト実行で上書きされる）。
+2. 動画があれば ffmpeg でコンタクトシート・個別フレームを作り、症状のフレームを数値で特定する。カメラ forward = (sinY·cosP, sinP, cosY·cosP)。
+3. 「1フレームで大きく動いた所」を抜き出すと、押し出し・ワープ・ガタつきの原因がすぐ分かる。
 4. 再現する回帰テストを先に書き、修正前に FAIL → 修正 → PASS → 全回帰 → スクショ確認。
-5. ログに必要な値が無ければ推測で補わず、`StageEditorController::Update` の記録に項目を足して取り直す。

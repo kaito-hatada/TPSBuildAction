@@ -6,6 +6,7 @@
 #include	"CTexturedBoxMesh.h"
 #include	"CShader.h"
 #include	"CTexture.h"
+#include	"TexturedBoxDrawer.h"
 
 static CTexturedBoxMesh g_texturedMesh;
 static CMeshRenderer g_texturedRenderer;
@@ -20,9 +21,10 @@ void TexturedBoxDrawerInit()
 	g_texturedMesh.Init(1, 1, 1);
 	g_texturedRenderer.Init(g_texturedMesh);
 
+	// ピクセルシェーダーだけ建築/ステージの箱専用に差し替える(着色・裏面の暗さを扱う)。
 	g_texturedShader.Create(
 		"shader/vertexLightingVS.hlsl",
-		"shader/vertexLightingPS.hlsl");
+		"shader/buildingBoxPS.hlsl");
 
 	MATERIAL mtrl;
 	mtrl.Ambient = Color(1, 1, 1, 1);
@@ -34,12 +36,44 @@ void TexturedBoxDrawerInit()
 	g_texturedMaterial.Create(mtrl);
 }
 
-void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture)
+// 現在頂点バッファに入っているUV矩形。同じ矩形が続く間は頂点を作り直さない
+// (壁1枚=最大9マスなので、マスが切り替わった時だけ24頂点を書き換える)。
+static float g_uvOffsetX = 0.0f;
+static float g_uvOffsetY = 0.0f;
+static float g_uvScaleX = 1.0f;
+static float g_uvScaleY = 1.0f;
+
+static void ApplyUVRect(float offsetX, float offsetY, float scaleX, float scaleY)
 {
+	if (g_uvOffsetX == offsetX && g_uvOffsetY == offsetY &&
+		g_uvScaleX == scaleX && g_uvScaleY == scaleY) {
+		return;
+	}
+
+	g_uvOffsetX = offsetX;
+	g_uvOffsetY = offsetY;
+	g_uvScaleX = scaleX;
+	g_uvScaleY = scaleY;
+
+	g_texturedMesh.SetUVRect(Vector2(offsetX, offsetY), Vector2(scaleX, scaleY));
+	g_texturedRenderer.Modify(g_texturedMesh.GetVertices());
+}
+
+void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture, const TexturedBoxDrawParams& params)
+{
+	ApplyUVRect(params.uvOffset.x, params.uvOffset.y, params.uvScale.x, params.uvScale.y);
+
 	Renderer::SetWorldMatrix(&mtx);
 
 	g_texturedMaterial.SetDiffuse(col);
 	g_texturedMaterial.SetAmbient(col * kTexturedBoxAmbientScale);
+	// buildingBoxPS では Emission = 混ぜる色/割合、Specular.x/y = 裏面を暗くするか/その暗さ。
+	g_texturedMaterial.SetEmission(params.tint);
+	g_texturedMaterial.SetSpecular(Color(
+		params.shadeBackFace ? 1.0f : 0.0f,
+		params.backFaceShade,
+		0.0f,
+		0.0f));
 	g_texturedMaterial.Update();
 	g_texturedMaterial.SetGPU();
 
@@ -47,4 +81,17 @@ void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture)
 	texture.SetGPU();
 
 	g_texturedRenderer.Draw();
+}
+
+void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture)
+{
+	TexturedBoxDrawerDraw(mtx, col, texture, TexturedBoxDrawParams{});
+}
+
+void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture, Vector2 uvOffset, Vector2 uvScale)
+{
+	TexturedBoxDrawParams params;
+	params.uvOffset = uvOffset;
+	params.uvScale = uvScale;
+	TexturedBoxDrawerDraw(mtx, col, texture, params);
 }

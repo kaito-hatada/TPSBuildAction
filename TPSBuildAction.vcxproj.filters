@@ -655,6 +655,9 @@
     <FxCompile Include="shader\vertexLightingPS.hlsl">
       <Filter>ソース ファイル\shader</Filter>
     </FxCompile>
+    <FxCompile Include="shader\buildingBoxPS.hlsl">
+      <Filter>ソース ファイル\shader</Filter>
+    </FxCompile>
     <FxCompile Include="shader\skyPS.hlsl">
       <Filter>ソース ファイル\shader</Filter>
     </FxCompile>

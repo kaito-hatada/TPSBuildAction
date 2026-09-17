@@ -289,6 +289,139 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
 }
 
 // -----------------------------
+//  頭の円(半径10・足元から55)がFloorの板の中に入っているかを返す(9/17 依頼者確定)。
+//  階段の上に床を置いた時に床をすり抜けない・頭がめり込まないようにするための判定。
+//  ・体の半径(18)ではなく頭の円で見るので、編集で開けた穴の下は今までどおり通れる。
+//  ・呼び出し側(PlayerBuildingCollisionComponent)は「入る向きの成分だけ打ち消す」。
+//    押し出すと、めり込み→押し戻しの繰り返しでキャラとカメラが震えるため採用しない。
+//  ・段差として登れる高さ(kBodyBlockMinHeight)より上の板だけを見るので、少し高い床へ
+//    普通に乗る動き・1段上の床の下をくぐる動きは妨げない。
+// -----------------------------
+bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const
+{
+    constexpr float kBodyBlockMinHeight = 20.0f;
+    const float radius = kPlayerHeadRadius;
+    const float feetY = position.y;
+    const float headY = position.y + kPlayerHeadTopHeight;
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (record.placement.isMarker || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        // 階段(斜面)。踏み面が体の高さに掛かる所へは進めない(9/17 依頼者確定)。
+        //  ・踏み面が頭より上 = 階段の下に潜り込めるので通す。
+        //  ・踏み面が「登れる高さ」以下 = そのまま歩いて乗れるので通す。登れる高さの基準は
+        //    直近で接地していた面(lastGroundedY)。これにより、地面からジャンプしても
+        //    階段の高い所へは入れない(=ジャンプで階段の上に乗れない)。
+        if (record.placement.type == BuildingType::Stairs) {
+            const float halfSize = std::max(1.0f, record.placement.gridSize) * 0.5f;
+            const Vector3 right = GetWallRight(record.placement.yawQuarterTurns);
+            const Vector3 forward = GetWallForward(record.placement.yawQuarterTurns);
+            const Vector3 toPlayer = position - record.placement.position;
+            const float lateral = toPlayer.Dot(right);
+            const float along = toPlayer.Dot(forward);
+            if (std::abs(lateral) > halfSize + radius) {
+                continue;
+            }
+
+            // 基準は「直近で接地していた面」。今の足元(ジャンプ中は高くなる)を使うと、
+            // 地面からジャンプしただけで階段の高い所へ乗れてしまう(9/17 依頼者指定②)。
+            const float stepUpBaseY = lastGroundedY + kStairsStepUpHeight;
+            const float solidMinAlong = stepUpBaseY - record.placement.position.y;
+            const float solidMaxAlong = headY - record.placement.position.y;
+            const float clampedMin = std::max(solidMinAlong, -halfSize);
+            const float clampedMax = std::min(solidMaxAlong, halfSize);
+            if (clampedMin >= clampedMax) {
+                continue;   // 登れる高さ、または頭より上(潜り込める)
+            }
+            if (along + radius > clampedMin && along - radius < clampedMax) {
+                return true;
+            }
+            continue;
+        }
+
+        if (record.placement.type != BuildingType::Floor) {
+            continue;
+        }
+
+        for (const CollisionRect& rect : MakeActiveCollisionRects(record.placement)) {
+            const float slabBottomY = rect.center.y - rect.halfY;
+            if (slabBottomY <= feetY + kBodyBlockMinHeight || slabBottomY >= headY) {
+                continue;
+            }
+            if (position.x < rect.center.x - rect.halfX - radius
+                || position.x > rect.center.x + rect.halfX + radius
+                || position.z < rect.center.z - rect.halfZ - radius
+                || position.z > rect.center.z + rect.halfZ + radius) {
+                continue;
+            }
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// -----------------------------
+//  体(半径・高さ)がピースの中へ食い込んでいるかを返す(自走検証用のすり抜け検出)。
+//  乗っている・触れているだけで反応しないよう、めり込み量が kInsideMargin を超えた時だけ true。
+//  階段は踏み面の下へ潜り込んでいる時だけ「中」とみなす(斜面の上を歩くのは正常)。
+// -----------------------------
+bool BuildingManager::IsBodyInsidePiece(const Vector3& position, float radius, float height) const
+{
+    constexpr float kInsideMargin = 6.0f;
+    const float bodyBottomY = position.y + kInsideMargin;
+    const float bodyTopY = position.y + height - kInsideMargin;
+    if (bodyTopY <= bodyBottomY) {
+        return false;
+    }
+
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (record.placement.isMarker || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+
+        if (record.placement.type == BuildingType::Stairs) {
+            const float halfSize = std::max(1.0f, record.placement.gridSize) * 0.5f;
+            const Vector3 toPoint = position - record.placement.position;
+            const float lateral = toPoint.Dot(GetWallRight(record.placement.yawQuarterTurns));
+            const float along = toPoint.Dot(GetWallForward(record.placement.yawQuarterTurns));
+            if (std::abs(lateral) > halfSize - kInsideMargin || std::abs(along) > halfSize - kInsideMargin) {
+                continue;
+            }
+            // 斜面が体を貫いている時だけ「中」とみなす。踏み面より上に立つのも、
+            // 踏み面より下(階段の下に潜り込む)のも正常なので中にはしない。
+            const float treadY = record.placement.position.y + along;
+            const float bodyHeadY = position.y + std::max(height, kPlayerHeadTopHeight);
+            if (treadY > position.y + kInsideMargin && treadY < bodyHeadY - kInsideMargin) {
+                return true;
+            }
+            continue;
+        }
+
+        for (const CollisionRect& rect : MakeActiveCollisionRects(record.placement)) {
+            const float rectBottomY = rect.center.y - rect.halfY;
+            const float rectTopY = rect.center.y + rect.halfY;
+            if (bodyTopY <= rectBottomY || bodyBottomY >= rectTopY) {
+                continue;
+            }
+
+            const float closestX = std::clamp(position.x, rect.center.x - rect.halfX, rect.center.x + rect.halfX);
+            const float closestZ = std::clamp(position.z, rect.center.z - rect.halfZ, rect.center.z + rect.halfZ);
+            const float diffX = position.x - closestX;
+            const float diffZ = position.z - closestZ;
+            const float limit = std::max(0.0f, radius - kInsideMargin);
+            if ((diffX * diffX + diffZ * diffZ) < limit * limit) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// -----------------------------
 //  Playerの頭がFloor/Stairsの下面へ入った時、上方向へのすり抜けを止める。
 // -----------------------------
 bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vector3& previousPosition, float radius, float height) const
@@ -299,6 +432,11 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
 
     bool resolvedAny = false;
     constexpr float kCeilingSkin = 0.5f;
+
+    // ジャンプで頭が板に入らないよう、頭は見た目の身長(55)・小さい円(10)で見る
+    // (9/17 依頼者確定 ①: 当たり判定の高さ40のままだと見た目の頭が15めり込む)。
+    const float headHeight = std::max(height, kPlayerHeadTopHeight);
+    const float headRadius = std::min(radius, kPlayerHeadRadius);
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)
@@ -314,17 +452,17 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
             const float minZ = rect.center.z - rect.halfZ;
             const float maxZ = rect.center.z + rect.halfZ;
 
-            if (position.x < minX - radius
-                || position.x > maxX + radius
-                || position.z < minZ - radius
-                || position.z > maxZ + radius) {
+            if (position.x < minX - headRadius
+                || position.x > maxX + headRadius
+                || position.z < minZ - headRadius
+                || position.z > maxZ + headRadius) {
                 continue;
             }
 
             const float ceilingBottomY = rect.center.y - rect.halfY;
             const float playerBottomY = position.y;
-            const float previousPlayerTopY = previousPosition.y + height;
-            const float playerTopY = position.y + height;
+            const float previousPlayerTopY = previousPosition.y + headHeight;
+            const float playerTopY = position.y + headHeight;
 
             if (playerBottomY >= ceilingBottomY
                 || previousPlayerTopY > ceilingBottomY
@@ -332,13 +470,14 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
                 continue;
             }
 
-            position.y = ceilingBottomY - height - kCeilingSkin;
+            position.y = ceilingBottomY - headHeight - kCeilingSkin;
             resolvedAny = true;
         }
     }
 
     return resolvedAny;
 }
+
 
 // -----------------------------
 //  Playerの足元にあるFloor/Stairsの上面Yを探す。
@@ -381,6 +520,12 @@ bool BuildingManager::TryGetFloorSupportTopY(
         if (record.placement.type == BuildingType::Stairs) {
             // Stairsは斜面のため、位置に応じて連続的に変わる支持高さを求める。
             if (!TryGetStairsTopY(record.placement, position, radius, topY)) {
+                continue;
+            }
+            // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②:
+            // 地面からジャンプしただけで階段の高い所に乗れてしまうのを防ぐ)。歩いて登る間は
+            // lastGroundedY が毎フレーム更新されるので、連続して登る動きは妨げない。
+            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kStairsStepUpHeight) {
                 continue;
             }
         }
@@ -536,6 +681,10 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
 
         if (record.placement.type == BuildingType::Stairs) {
             if (!TryGetStairsTopY(record.placement, position, radius, topY)) {
+                continue;
+            }
+            // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②)。
+            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kStairsStepUpHeight) {
                 continue;
             }
         }
@@ -1097,10 +1246,33 @@ bool BuildingManager::SupportsWithRects(
     if (aMinY > bCenterY + g * 0.4f) {
         return false;
     }
-    // 床/階段は壁を「上辺」から支えない(壁の底辺の高さにある時だけ支える)。
+    // 壁は「真下の支え」だけで立つ(9/16 依頼者指定 ②)。床/階段は壁の底辺の高さにある時だけ支え、
+    // 壁どうしも下に積まれている時だけ支えとみなす。横に並んでいるだけ・ステージ壁の端に
+    // くっついているだけでは、宙に浮いた壁が置けてしまうため支えにしない。
     if (supportee.type == BuildingType::Wall
-        && (supporter.type == BuildingType::Floor || supporter.type == BuildingType::Stairs)) {
+        && (supporter.type == BuildingType::Floor || supporter.type == BuildingType::Stairs
+            || supporter.type == BuildingType::Wall)) {
         if (aMaxY > bMinY + g * 0.3f) {
+            return false;
+        }
+
+        // 壁の向きに沿った重なりが無い(角だけ触れている)支えは認めない。
+        // 斜め下の床の角に触れているだけで、宙に浮いた壁が置けてしまうため。
+        const bool wallRunsAlongZ = (std::abs(supportee.yawQuarterTurns) % 2) != 0;
+        const auto spanRange = [wallRunsAlongZ](const std::vector<CollisionRect>& v, float& outMin, float& outMax) {
+            outMin = 1.0e30f;
+            outMax = -1.0e30f;
+            for (const CollisionRect& r : v) {
+                const float center = wallRunsAlongZ ? r.center.z : r.center.x;
+                const float half = wallRunsAlongZ ? r.halfZ : r.halfX;
+                outMin = std::min(outMin, center - half);
+                outMax = std::max(outMax, center + half);
+            }
+        };
+        float aMinS = 0.0f, aMaxS = 0.0f, bMinS = 0.0f, bMaxS = 0.0f;
+        spanRange(ra, aMinS, aMaxS);
+        spanRange(rb, bMinS, bMaxS);
+        if (std::min(aMaxS, bMaxS) - std::max(aMinS, bMinS) < g * 0.2f) {
             return false;
         }
     }

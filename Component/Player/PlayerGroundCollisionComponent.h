@@ -100,6 +100,8 @@ public:
     //  前の接地面(地面)基準の段差制限で足元の床を無視して落ちないようにする。
     // -----------------------------
     void SetLastGroundedY(float y) { m_lastGroundedY = y; }
+    // 直近で接地していた面の高さ(階段へ登れる高さの基準に使う)。
+    float GetLastGroundedY() const { return m_lastGroundedY; }
 
 #pragma endregion
 

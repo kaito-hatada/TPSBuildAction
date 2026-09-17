@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "Component/Core/Component.h"
+#include "system/commontypes.h"
 
 #pragma endregion
 
@@ -17,6 +18,7 @@
 #pragma region 前方宣言
 
 class BuildingManager;
+class PlayerGroundCollisionComponent;
 
 #pragma endregion
 
@@ -50,6 +52,8 @@ public:
     void SetBuildingManager(const BuildingManager* buildingManager);
     void SetPlayerRadius(float radius);
     void SetPlayerHeight(float height);
+    // 階段へ登れる高さの基準(直近の接地面)を参照するために設定する。
+    void SetGroundCollision(const PlayerGroundCollisionComponent* groundCollisionComponent);
 
 #pragma endregion
 
@@ -83,9 +87,13 @@ private:
 #pragma region メンバー変数
 
     const BuildingManager* m_buildingManager = nullptr;
+    const PlayerGroundCollisionComponent* m_groundCollisionComponent = nullptr;
     float m_playerRadius = 18.0f;
     float m_playerHeight = 40.0f;
     bool m_resolvedLastFrame = false;
+    // 1フレーム前に実際に反映した位置(頭の円が床の板に入る動きを打ち消す時に使う)。
+    Vector3 m_previousPosition = Vector3(0.0f, 0.0f, 0.0f);
+    bool m_hasPreviousPosition = false;
 
 #pragma endregion
 };

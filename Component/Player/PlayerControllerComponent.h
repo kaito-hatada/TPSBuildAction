@@ -9,6 +9,7 @@
 #include <string>
 
 #include "Component/Core/Component.h"
+#include "system/BuildConfig.h"
 #include "system/commontypes.h"
 
 #pragma endregion
@@ -85,6 +86,12 @@ public:
     //  遊びを超えた後、目標方向へ近づく回転速度(度/秒)を設定する。
     // -----------------------------
     void SetYawFollowTurnSpeedDegrees(float degreesPerSecond);
+
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証用: 指定した向きへ、指定秒数のあいだ移動入力が入っているものとして扱う
+    // (DebugScript の WALK。キー入力を再現せず、通常の移動処理をそのまま通す)。
+    void SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash = false);
+#endif
 
 #pragma endregion
 
@@ -213,6 +220,13 @@ private:
 
     // このフレームによじ登り入力が押されたか。
     bool m_climbRequested = false;
+
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証用の移動入力の上書き(残り秒数が 0 より大きい間だけ有効)。
+    Vector3 m_debugMoveDirection = Vector3(0.0f, 0.0f, 0.0f);
+    float m_debugMoveSeconds = 0.0f;
+    bool m_debugMoveDash = false;
+#endif
 
     // Camera(移動入力)方向との角度差がこの値(ラジアン)以下の間は、現在の向きを維持する。
     float m_yawFollowDeadzoneRadians = 0.785398163f; // 45度

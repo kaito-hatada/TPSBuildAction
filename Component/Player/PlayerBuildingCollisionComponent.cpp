@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Core/GameObject.h"
@@ -34,6 +35,14 @@ void PlayerBuildingCollisionComponent::SetPlayerHeight(float height)
     m_playerHeight = std::max(1.0f, height);
 }
 
+// -----------------------------
+//  階段へ登れる高さの基準(直近の接地面)を参照するために設定する。
+// -----------------------------
+void PlayerBuildingCollisionComponent::SetGroundCollision(const PlayerGroundCollisionComponent* groundCollisionComponent)
+{
+    m_groundCollisionComponent = groundCollisionComponent;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -54,9 +63,47 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
     }
 
     Vector3 position = owner->GetTransform().GetPosition();
-    if (m_buildingManager->ResolvePlayerCollision(position, m_playerRadius, m_playerHeight)) {
+    bool resolved = m_buildingManager->ResolvePlayerCollision(position, m_playerRadius, m_playerHeight);
+
+    // 頭の円が床の板に入る位置へは進めないようにする(9/17 依頼者確定: 階段の上に置いた床を
+    // すり抜けない・頭がめり込まない)。めり込んでから押し出すとキャラとカメラが震えるため、
+    // 進もうとした分のうち「板に入る向きの成分だけ」を打ち消す(斜めなら縁に沿って滑る)。
+    const float lastGroundedY = m_groundCollisionComponent ? m_groundCollisionComponent->GetLastGroundedY() : position.y;
+    if (m_hasPreviousPosition && m_buildingManager->IsHeadInsideFloorSlab(position, lastGroundedY)) {
+        // 1フレーム前の位置へ戻す候補。落下は妨げないよう、下がる向きの高さはそのまま使う。
+        Vector3 stay = m_previousPosition;
+        if (position.y < stay.y) {
+            stay.y = position.y;
+        }
+
+        Vector3 keepX = position;
+        keepX.y = stay.y;
+        keepX.z = stay.z;
+        Vector3 keepZ = position;
+        keepZ.y = stay.y;
+        keepZ.x = stay.x;
+
+        if (!m_buildingManager->IsHeadInsideFloorSlab(keepX, lastGroundedY)) {
+            position = keepX;   // X方向の成分は残す(縁に沿って滑る)
+            resolved = true;
+        }
+        else if (!m_buildingManager->IsHeadInsideFloorSlab(keepZ, lastGroundedY)) {
+            position = keepZ;   // Z方向の成分は残す
+            resolved = true;
+        }
+        else if (!m_buildingManager->IsHeadInsideFloorSlab(stay, lastGroundedY)) {
+            position = stay;    // どちらも入る向き = その場で止まる
+            resolved = true;
+        }
+        // 戻り先も板の中(頭上に床を建てられた等)の時は、閉じ込めないようそのまま通す。
+    }
+
+    if (resolved) {
         owner->GetTransform().SetPosition(position);
         m_resolvedLastFrame = true;
     }
+
+    m_previousPosition = position;
+    m_hasPreviousPosition = true;
 }
 

@@ -303,6 +303,17 @@ private:
     void RefreshWallPreview();
 
     // -----------------------------
+    //  建築を構えている間、カーソルの先にある「同じ種類」のピースを赤く見せる。
+    //  置けない時だけ出す(置ける時は水色のプレビューだけ)。壁を持っている時は壁、
+    //  床を持っている時は床/地面、階段を持っている時は階段が対象。
+    //  赤くしている間はプレビューを出さない(何があるかを見せるため)。
+    // -----------------------------
+    void UpdateAimedPieceHighlight();
+    void ClearAimedPieceHighlight();
+    // 地面は1枚の大きな板なので、狙っているマス1つ分だけを赤く見せる。
+    bool TryShowGroundAimHighlight(const Vector3& origin, const Vector3& direction, float maxDistance);
+
+    // -----------------------------
     //  現在の入力状態からプレビュー配置情報を作る。
     // -----------------------------
     BuildingPiecePlacement CreatePreviewPlacement() const;
@@ -310,6 +321,10 @@ private:
     bool TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) const;
     // 床: カーソルが指すマス(キャラの周り1マスまで)。壁越しは不可。壁を狙った時は壁の手前の上側/下側。
     bool TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlacement) const;
+    // 壁: カーソル(照準)の先の、キャラの前の辺に置く(9/16 依頼者指定)。ジャンプ中だけ前の壁の上に積む。
+    bool TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacement) const;
+    // 候補の壁の位置との間に別の壁が挟まっているか(壁越し禁止。階段は遮蔽物にしない)。
+    bool IsWallBlockedFromPlayer(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
     BuildingPiecePlacement CreateWallPreviewPlacement() const;
     BuildingPiecePlacement CreateGroundWallPlacement() const;
     bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;
@@ -523,6 +538,13 @@ private:
     void ExecuteDebugScriptDestroyAt(std::istringstream& args);
     void ExecuteDebugScriptSetBuildMode(std::istringstream& args);
     void ExecuteDebugScriptJump();
+    // 指定した向きへ指定秒数だけ歩かせる(歩行中の当たり判定の自走検証用)。
+    void ExecuteDebugScriptWalk(std::istringstream& args);
+    // 歩いている途中の全フレームをまとめて検査する(すり抜け・押し出し・ガタつき)。
+    void ExecuteDebugScriptTrackBegin();
+    void ExecuteDebugScriptTrackAssert(std::istringstream& args);
+    // 指定座標で体がピースの中に入っているかを検証する。
+    void ExecuteDebugScriptAssertInsidePiece(std::istringstream& args);
     void ExecuteDebugScriptClimb();
     void ExecuteDebugScriptCreateStageMode(std::istringstream& args);
     void ExecuteDebugScriptQuickPlace(std::istringstream& args);
@@ -536,6 +558,8 @@ private:
     void ExecuteDebugScriptAssertPiecePresence(std::istringstream& args, bool expectedPresent);
     void ExecuteDebugScriptAssertFloorSupport(std::istringstream& args);
     void ExecuteDebugScriptAssertCeiling(std::istringstream& args);
+    // 指定座標で体(腰〜頭)が床の板にぶつかって押し戻されるかを検証する。
+    void ExecuteDebugScriptAssertBodyBlocked(std::istringstream& args);
     void ExecuteDebugScriptAssertRayHit(std::istringstream& args);
     void ExecuteDebugScriptAssertStage(std::istringstream& args);
     void ExecuteDebugScriptAssertTimeLimit(std::istringstream& args);
@@ -551,6 +575,10 @@ private:
     std::vector<std::string> m_debugScriptLines;
     std::size_t m_debugScriptIndex = 0;
     bool m_debugScriptActive = false;
+    // TRACK_BEGIN 〜 TRACK_ASSERT: 歩いている途中の全フレームを検査するための記録。
+    static constexpr std::size_t kDebugTrackMaxFrames = 4000;
+    std::vector<Vector3> m_debugTrackPositions;
+    bool m_debugTrackActive = false;
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
     std::string m_debugScriptStatus;
     std::string m_pendingScreenshotName;
@@ -690,6 +718,9 @@ private:
     // 生成結果確認や後続機能の接続に使うComponent参照。所有権はGameObject側が持つ。
     BuildingGridRenderComponent* m_buildGridRenderComponent = nullptr;
     BuildingPieceComponent* m_wallPreviewComponent = nullptr;
+    // 床を持って地面を狙った時に、そのマス1つ分だけ赤く見せるための板。
+    GameObject* m_groundAimHighlightObject = nullptr;
+    BuildingPieceComponent* m_groundAimHighlightComponent = nullptr;
     GroundRenderComponent* m_groundRenderComponent = nullptr;
     PlayerAnimationComponent* m_playerAnimationComponent = nullptr;
     PlayerBuildingCollisionComponent* m_playerBuildingCollisionComponent = nullptr;

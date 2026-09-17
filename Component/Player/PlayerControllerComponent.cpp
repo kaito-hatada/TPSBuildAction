@@ -169,6 +169,12 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     TransformComponent& transform = owner->GetTransform();
 
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugMoveSeconds > 0.0f) {
+        m_debugMoveSeconds -= deltaSeconds;
+    }
+#endif
+
     const Vector3 moveDirection = CalculateCameraRelativeMove();
     const bool isMoving = moveDirection.LengthSquared() > 0.000001f;
 
@@ -185,6 +191,11 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
     m_isDashing = settings.IsActionPressed(InputAction::Sprint);
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
+        m_isDashing = true;   // 自走検証用: WALK の dash 指定
+    }
+#endif
 
     transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
 }
@@ -211,6 +222,13 @@ void PlayerControllerComponent::ResetFrameInputState()
 // -----------------------------
 Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 {
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証用の移動入力の上書き(DebugScript の WALK)。向きはワールド座標でそのまま使う。
+    if (m_debugMoveSeconds > 0.0f) {
+        return NormalizeOrZero(m_debugMoveDirection);
+    }
+#endif
+
     auto& settings = GameSettings::GetInstance();
 
     const Vector3 flatForward = CalculateCameraFlatForward();
@@ -322,3 +340,15 @@ void PlayerControllerComponent::UpdateJumpInput()
 }
 
 #pragma endregion
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  自走検証用: 指定した向きへ、指定秒数のあいだ移動入力が入っているものとして扱う。
+// -----------------------------
+void PlayerControllerComponent::SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash)
+{
+    m_debugMoveDirection = direction;
+    m_debugMoveSeconds = std::max(0.0f, seconds);
+    m_debugMoveDash = dash;
+}
+#endif

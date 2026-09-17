@@ -7,18 +7,25 @@ CAMERA_TARGET_HEIGHT 36.879
 START_PLAYING
 WAIT 300
 
-# 壁配置優先度: 手前と奥の壁が同時に接続候補になる時は、
-# Playerキャラクター正面側にある手前の壁を優先する。
+# 壁はカーソルの所に置く。照準(Ray)はキャラから1マスで打ち切るので、2マス以上先の壁は掴まない
+# (9/16 依頼者指定。以前は最初に当たった壁＝奥の壁にプレビューが出ていた)。
 PLACE_GRID Wall 90 0 90 0 1 0
 PLACE_GRID Wall 90 0 91 0 1 0
 TELEPORT 8145 0 7965
 FACE_YAW 0
 CAMERA_YAW 0
-CAMERA_PITCH 35
+CAMERA_PITCH -12
+CAMERA_SNAP
 SET_BUILD_MODE EditableWall
-ASSERT_PREVIEW Wall 90 0 90 1 1
+ASSERT_PREVIEW Wall 90 0 89 0 1
+CAMERA_PITCH -30
+CAMERA_SNAP
+ASSERT_PREVIEW Wall 90 0 89 0 1
 PLACE
-DESTROY_AT Wall 90 0 90
+ASSERT_PIECE_EXISTS Wall 90 0 89
+# 1マス以内の壁を狙った時だけ、その壁の位置(埋まっているので置けない)
+ASSERT_PREVIEW Wall 90 0 89 0 0
+DESTROY_AT Wall 90 0 89
 DESTROY_AT Wall 90 0 90
 DESTROY_AT Wall 90 0 91
 
@@ -46,18 +53,19 @@ DESTROY_AT Floor 59 1 60
 DESTROY_AT Wall 60 0 60
 DESTROY_AT Wall 61 0 60
 
-# 建築配置優先度: 既存床を照準している時は、Player正面1マスよりも
-# 既存建築のサイド/外周に接続する候補を優先する。
+# 壁を水平に見て置く時は、今いるマスの前の辺(=前にある床の手前の辺)に出す
+# (9/16 カーソル基準に変更。以前は「床の外周に接続する候補を優先」して床の奥の辺に出していた)。
 PLACE_GRID Floor 40 0 40 0 0 1
 TELEPORT 3555 0 3645
 FACE_YAW 1
 CAMERA_YAW 90
 CAMERA_PITCH 0
+CAMERA_SNAP
 SET_BUILD_MODE EditableWall
-ASSERT_PREVIEW Wall 41 0 40 1 1
+ASSERT_PREVIEW Wall 40 0 40 1 1
 PLACE
-ASSERT_PIECE_EXISTS Wall 41 0 40
-DESTROY_AT Wall 41 0 40
+ASSERT_PIECE_EXISTS Wall 40 0 40
+DESTROY_AT Wall 40 0 40
 DESTROY_AT Floor 40 0 40
 
 # 床: 届くのはキャラの周り1マスまで。既存床の隣でも2マス先には出さない。水平(床の面に当たらない)も出さない。
