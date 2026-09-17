@@ -327,7 +327,7 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
 
             // 基準は「直近で接地していた面」。今の足元(ジャンプ中は高くなる)を使うと、
             // 地面からジャンプしただけで階段の高い所へ乗れてしまう(9/17 依頼者指定②)。
-            const float stepUpBaseY = lastGroundedY + kStairsStepUpHeight;
+            const float stepUpBaseY = lastGroundedY + m_stairsStepUpHeight;
             const float solidMinAlong = stepUpBaseY - record.placement.position.y;
             const float solidMaxAlong = headY - record.placement.position.y;
             const float clampedMin = std::max(solidMinAlong, -halfSize);
@@ -525,7 +525,7 @@ bool BuildingManager::TryGetFloorSupportTopY(
             // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②:
             // 地面からジャンプしただけで階段の高い所に乗れてしまうのを防ぐ)。歩いて登る間は
             // lastGroundedY が毎フレーム更新されるので、連続して登る動きは妨げない。
-            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kStairsStepUpHeight) {
+            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > m_stairsStepUpHeight) {
                 continue;
             }
         }
@@ -684,7 +684,7 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
                 continue;
             }
             // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②)。
-            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > kStairsStepUpHeight) {
+            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > m_stairsStepUpHeight) {
                 continue;
             }
         }

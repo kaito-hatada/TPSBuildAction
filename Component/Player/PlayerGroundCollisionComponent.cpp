@@ -73,6 +73,14 @@ void PlayerGroundCollisionComponent::SetPlayerRadius(float radius)
 }
 
 // -----------------------------
+//  足場判定(Floor/Stairsの上面を掴む判定)だけに使う余裕を設定する。
+// -----------------------------
+void PlayerGroundCollisionComponent::SetFootSupportMargin(float margin)
+{
+    m_footSupportMargin = std::max(0.0f, margin);
+}
+
+// -----------------------------
 //  Floor/Stairsの下面判定に使うPlayerの高さを設定する。
 // -----------------------------
 void PlayerGroundCollisionComponent::SetPlayerHeight(float height)
@@ -143,7 +151,7 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 
     if (m_buildingManager) {
         float floorTopY = 0.0f;
-        if (m_buildingManager->TryGetFloorSupportTopYAlongMovement(previousPlayerPosition, playerPosition, m_playerRadius, m_lastGroundedY, false, floorTopY)) {
+        if (m_buildingManager->TryGetFloorSupportTopYAlongMovement(previousPlayerPosition, playerPosition, m_footSupportMargin, m_lastGroundedY, false, floorTopY)) {
             if (!hasSupport || floorTopY > supportTopY) {
                 supportTopY = floorTopY;
                 hasSupport = true;
@@ -203,7 +211,7 @@ bool PlayerGroundCollisionComponent::RequestClimb()
     const Vector3 playerPosition = owner->GetTransform().GetPosition();
 
     float targetTopY = 0.0f;
-    if (!m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_playerRadius, m_lastGroundedY, true, targetTopY)) {
+    if (!m_buildingManager->TryGetFloorSupportTopY(playerPosition, m_footSupportMargin, m_lastGroundedY, true, targetTopY)) {
         return false;
     }
 

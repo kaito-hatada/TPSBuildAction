@@ -74,6 +74,14 @@ public:
     void SetPlayerRadius(float radius);
 
     // -----------------------------
+    //  足場判定(Floor/Stairsの上面を掴む判定)だけに使う余裕を設定する。
+    //  従来は体の半径(18)をそのまま流用していたため、床の縁から18はみ出しても
+    //  立てていた。天井・体の当たり判定は体の半径のままで、この値だけを
+    //  Inspectorから別に調整できるようにする(9/17 依頼者指定)。
+    // -----------------------------
+    void SetFootSupportMargin(float margin);
+
+    // -----------------------------
     //  Floor/Stairsの下面判定に使うPlayerの高さを設定する。
     // -----------------------------
     void SetPlayerHeight(float height);
@@ -165,6 +173,9 @@ private:
 
     // Floor/StairsのXZ判定に使うPlayerの半径。
     float m_playerRadius = 18.0f;
+
+    // 足場判定だけに使う余裕(床の縁からどれだけはみ出して立てるか)。
+    float m_footSupportMargin = 18.0f;
 
     // Floor/Stairsの下面判定に使うPlayerの高さ。
     float m_playerHeight = 40.0f;

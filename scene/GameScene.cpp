@@ -497,6 +497,18 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerCollisionVisible") {
             m_showPlayerCollision = value != 0.0f;
         }
+        else if (key == "PlayerFootSupportMargin") {
+            m_playerFootSupportMargin = std::clamp(value, 0.0f, 120.0f);
+        }
+        else if (key == "PlayerStairsStepUpHeight") {
+            m_playerStairsStepUpHeight = std::clamp(value, 0.0f, 90.0f);
+        }
+        else if (key == "PlayerSupportCircleVisible") {
+            m_showPlayerSupportCircle = value != 0.0f;
+        }
+        else if (key == "PlayerHeadCircleVisible") {
+            m_showPlayerHeadCircle = value != 0.0f;
+        }
         else if (key == "BuildGridVisible") {
             m_isBuildGridVisible = value != 0.0f;
         }
@@ -622,6 +634,10 @@ bool GameScene::SaveDebugSettings() const
     file << "PlayerCollisionRadius " << m_playerCollisionRadius << '\n';
     file << "PlayerCollisionHeight " << m_playerCollisionHeight << '\n';
     file << "PlayerCollisionVisible " << (m_showPlayerCollision ? 1 : 0) << '\n';
+    file << "PlayerFootSupportMargin " << m_playerFootSupportMargin << '\n';
+    file << "PlayerStairsStepUpHeight " << m_playerStairsStepUpHeight << '\n';
+    file << "PlayerSupportCircleVisible " << (m_showPlayerSupportCircle ? 1 : 0) << '\n';
+    file << "PlayerHeadCircleVisible " << (m_showPlayerHeadCircle ? 1 : 0) << '\n';
     file << "BuildGridVisible " << (m_isBuildGridVisible ? 1 : 0) << '\n';
     file << "GridSize " << m_buildGridSpacing << '\n';
     file << "WallThickness " << m_wallThickness << '\n';
@@ -843,7 +859,9 @@ void GameScene::CreateBuildingObjects()
             m_playerGroundCollisionComponent->SetBuildingManager(&m_buildingManager);
             m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
             m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+            m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
         }
+        m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
     }
 }
 
@@ -2015,9 +2033,27 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
     // 層オフセットの対象からは除外する(見上げただけで1段飛ばしになり、
     // 登れない隙間ができてしまうため)。
     const int verticalLayerOffset = (type == BuildingType::Floor) ? CalculateCursorVerticalLayerOffset() : 0;
-    const float layerY = std::round(standingY / gridSize) * gridSize
-        + static_cast<float>(verticalLayerOffset) * gridSize;
-    const int gridY = static_cast<int>(std::round(layerY / gridSize));
+    int gridY = 0;
+    if (m_isCreateStageMode) {
+        // ステージ作りは従来どおり四捨五入(常に地面や床の上に立って組むため差が出ない)。
+        gridY = static_cast<int>(std::round(standingY / gridSize));
+    }
+    else {
+        // 通常プレイは足元の段(切り捨て)に固定する。四捨五入だと地面からジャンプしただけで
+        // 跳躍の頂点が1マスの半分を超えて1段上の層に切り替わり、着地するとキャラの頭上に
+        // 階段/床ができて「階段の下に行く」状態になる(9/17 依頼者指摘)。
+        gridY = static_cast<int>(std::floor((standingY - kBuildingGroundY) / gridSize));
+        // ただし階段の上に立っている間は1段上に出す(登りながら続けて置けるようにするため)。
+        if (type == BuildingType::Stairs) {
+            const int playerCellX = static_cast<int>(std::floor(basePosition.x / gridSize));
+            const int playerCellZ = static_cast<int>(std::floor(basePosition.z / gridSize));
+            if (m_buildingManager.FindPieceAtGrid(
+                    BuildingType::Stairs, BuildingGridCoord{ playerCellX, gridY, playerCellZ }) != nullptr) {
+                ++gridY;
+            }
+        }
+    }
+    gridY += verticalLayerOffset;
     return CreateFloorOrStairsPlacementAtGrid(
         type,
         BuildingGridCoord{ gridX, gridY, gridZ },
@@ -2604,7 +2640,11 @@ void GameScene::ApplyPlayerDebugParameters()
     m_playerGravity = std::clamp(m_playerGravity, 0.0f, 2400.0f);
     m_playerCollisionRadius = std::clamp(m_playerCollisionRadius, 1.0f, 120.0f);
     m_playerCollisionHeight = std::clamp(m_playerCollisionHeight, 1.0f, 300.0f);
+    m_playerFootSupportMargin = std::clamp(m_playerFootSupportMargin, 0.0f, 120.0f);
+    m_playerStairsStepUpHeight = std::clamp(m_playerStairsStepUpHeight, 0.0f, 90.0f);
     m_tpsMouseSensitivity = std::clamp(m_tpsMouseSensitivity, 0.0001f, 0.02f);
+
+    m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
 
     if (m_playerControllerComponent) {
         m_playerControllerComponent->SetMoveSpeed(m_playerMoveSpeed);
@@ -2617,6 +2657,7 @@ void GameScene::ApplyPlayerDebugParameters()
         m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
         m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
         m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+        m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
     }
     if (m_playerBuildingCollisionComponent) {
         m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
@@ -4209,6 +4250,9 @@ std::string GameScene::GetActiveStageHierarchyFileName() const
 //  対応コマンド:
 //    TELEPORT x y z            Playerを指定座標へ瞬間移動する
 //    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
+//    COLLISION_VISIBLE a b c    当たり判定の可視化(体 / 足場判定の円 / 頭の円)を0|1で切り替える
+//    FOOT_SUPPORT_MARGIN value  足場判定の余裕を実行中だけ上書きする(設定ファイルへは保存しない)
+//    STAIRS_STEP_UP_HEIGHT value 階段を歩いて登れる段差の上限を実行中だけ上書きする(同上)
 //    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
 //    CAMERA_TARGET_HEIGHT value TPSCameraの注視点の高さを実行中だけ上書きする(同上)
 //    CAMERA_YAW degrees         TPSCameraのYawを度数で直接設定する(マウス不要)
@@ -4549,6 +4593,36 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
         else {
             m_tpsCameraTargetHeight = std::max(0.0f, value);
+        }
+    }
+    else if (command == "FOOT_SUPPORT_MARGIN" || command == "STAIRS_STEP_UP_HEIGHT") {
+        // 自走検証用: Inspectorで調整できる判定値を実行中だけ上書きする(設定ファイルへは保存しない)。
+        float value = 0.0f;
+        if (!(stream >> value)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            if (command == "FOOT_SUPPORT_MARGIN") {
+                m_playerFootSupportMargin = value;
+            }
+            else {
+                m_playerStairsStepUpHeight = value;
+            }
+            ApplyPlayerDebugParameters();
+        }
+    }
+    else if (command == "COLLISION_VISIBLE") {
+        // 自走検証用: 当たり判定の可視化(体 / 足場判定の円 / 頭の円)を切り替える。
+        int body = 0, support = 0, head = 0;
+        if (!(stream >> body >> support >> head)) {
+            m_debugScriptStatus = "COLLISION_VISIBLE: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_showPlayerCollision = body != 0;
+            m_showPlayerSupportCircle = support != 0;
+            m_showPlayerHeadCircle = head != 0;
         }
     }
     else if (command == "START_PLAYING") {
@@ -5622,7 +5696,7 @@ void GameScene::ExecuteDebugScriptAssertFloorSupport(std::istringstream& args)
     float supportTopY = 0.0f;
     const bool actual = m_buildingManager.TryGetFloorSupportTopY(
         position,
-        m_playerCollisionRadius,
+        m_playerFootSupportMargin,
         position.y,
         true,
         supportTopY);
@@ -6080,10 +6154,27 @@ void GameScene::OnDraw(uint64_t deltatime)
     CameraManager::Draw();
     // 空は世界より先に描く(深度を書かないので、この後に描く物が必ず手前に出る)。
     SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
-    if (m_showPlayerCollision && m_playerObject) {
-        Capsule capsule(m_playerCollisionRadius, m_playerCollisionHeight);
+    if (m_playerObject) {
         const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
-        capsule.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(1.0f, 0.9f, 0.1f, 0.35f));
+        if (m_showPlayerCollision) {
+            Capsule capsule(m_playerCollisionRadius, m_playerCollisionHeight);
+            capsule.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(1.0f, 0.9f, 0.1f, 0.35f));
+        }
+        // 足場判定の円: 床/階段の上面を掴む判定が、足元からどこまで外に効くか(緑の薄い円盤)。
+        if (m_showPlayerSupportCircle) {
+            constexpr float kSupportDiscThickness = 2.0f;
+            Cylinder disc(std::max(0.5f, m_playerFootSupportMargin), kSupportDiscThickness);
+            disc.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(0.2f, 1.0f, 0.5f, 0.45f));
+        }
+        // 頭の円: 床の板に頭を当てる判定だけに使う小さい球(半径10・足元から55)。
+        if (m_showPlayerHeadCircle) {
+            Sphere head(BuildingManager::kPlayerHeadRadius);
+            const Vector3 headCenter(
+                playerPosition.x,
+                playerPosition.y + BuildingManager::kPlayerHeadTopHeight - BuildingManager::kPlayerHeadRadius,
+                playerPosition.z);
+            head.Draw(Matrix4x4::CreateTranslation(headCenter), Color(0.2f, 0.8f, 1.0f, 0.45f));
+        }
     }
     (void)deltatime;
 
@@ -7550,12 +7641,46 @@ void GameScene::DrawPlayerParametersEditor()
         bool changed = false;
         changed |= ImGui::SliderFloat("Collision Radius", &m_playerCollisionRadius, 1.0f, 120.0f);
         changed |= ImGui::SliderFloat("Collision Height", &m_playerCollisionHeight, 1.0f, 300.0f);
+
+        // 調整用の値は「スライダー」と「直接入力」の2段で出す(9/17 依頼者指定)。
+        ImGui::Separator();
+        ImGui::TextUnformatted("Foot Support Margin");
+        changed |= ImGui::SliderFloat("##FootSupportMarginSlider", &m_playerFootSupportMargin, 0.0f, 45.0f, "%.1f");
+        changed |= ImGui::InputFloat("##FootSupportMarginInput", &m_playerFootSupportMargin, 1.0f, 5.0f, "%.1f");
+        ImGui::TextUnformatted("Stairs Step Up Height");
+        changed |= ImGui::SliderFloat("##StairsStepUpSlider", &m_playerStairsStepUpHeight, 0.0f, 90.0f, "%.1f");
+        changed |= ImGui::InputFloat("##StairsStepUpInput", &m_playerStairsStepUpHeight, 1.0f, 5.0f, "%.1f");
+
+        ImGui::Separator();
         changed |= ImGui::Checkbox("Collision Visible", &m_showPlayerCollision);
+        changed |= ImGui::Checkbox("Foot Support Circle Visible", &m_showPlayerSupportCircle);
+        changed |= ImGui::Checkbox("Head Circle Visible", &m_showPlayerHeadCircle);
         if (changed) {
             ApplyPlayerDebugParameters();
         }
         ImGui::Text("Building Collision: %s",
             (m_playerBuildingCollisionComponent && m_playerBuildingCollisionComponent->WasResolvedLastFrame()) ? "ON" : "OFF");
+
+        // 比較用: すでに詰め終わっていて、コードに直書きしている値をここに全部出す
+        // (9/17 依頼者指定「調整済みの数値は Inspector で絶対に見えるようにする」)。
+        ImGui::Separator();
+        ImGui::TextUnformatted("Tuned values (read only)");
+        ImGui::Text("Body radius x height : %.1f x %.1f", m_playerCollisionRadius, m_playerCollisionHeight);
+        ImGui::Text("Head circle radius   : %.1f", BuildingManager::kPlayerHeadRadius);
+        ImGui::Text("Head top height      : %.1f (visual height)", BuildingManager::kPlayerHeadTopHeight);
+        ImGui::Text("Foot support margin  : %.1f (default %.1f)", m_playerFootSupportMargin, 18.0f);
+        ImGui::Text("Stairs step up       : %.1f (default %.1f)",
+            m_playerStairsStepUpHeight, BuildingManager::kStairsStepUpHeight);
+        ImGui::Text("Grid size            : %.1f", m_buildGridSpacing);
+        ImGui::Text("Edit cell (grid / 3) : %.1f", m_buildGridSpacing / 3.0f);
+        ImGui::Text("Wall thickness       : %.1f", m_wallThickness);
+        ImGui::Text("Floor thickness      : %.1f", m_floorThickness);
+        ImGui::Text("Stairs thickness     : %.1f", m_stairsThickness);
+        ImGui::Text("Jump power / gravity : %.1f / %.1f", m_playerJumpPower, m_playerGravity);
+        ImGui::Text("Move / sprint speed  : %.1f / %.1f", m_playerMoveSpeed, m_playerSprintSpeed);
+        if (m_playerGroundCollisionComponent) {
+            ImGui::Text("Last grounded Y      : %.1f", m_playerGroundCollisionComponent->GetLastGroundedY());
+        }
     }
 
     if (ImGui::CollapsingHeader("Debug", ImGuiTreeNodeFlags_DefaultOpen)) {

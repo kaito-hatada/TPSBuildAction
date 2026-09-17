@@ -5,6 +5,7 @@
 // -----------------------------
 #pragma region インクルード
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -62,8 +63,11 @@ public:
     static constexpr float kPlayerHeadRadius = 10.0f;      // 頭の円の半径(見た目の頭とほぼ同じ)
     static constexpr float kPlayerHeadTopHeight = 55.0f;   // 足元から頭の上まで(見た目の身長)
     // 頭の円が床の板の中に入っているか(階段の上の床をすり抜けない・頭がめり込まないための判定)。
-    // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)。
+    // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)の既定値。
     static constexpr float kStairsStepUpHeight = 30.0f;
+    // 上の値は Inspector(キャラの Debug UI)から調整できる(9/17 依頼者指定)。
+    void SetStairsStepUpHeight(float height) { m_stairsStepUpHeight = std::max(0.0f, height); }
+    float GetStairsStepUpHeight() const { return m_stairsStepUpHeight; }
     // 体が入ってはいけない位置か(床の板に頭が入る / 階段の斜面が体に掛かる)。押し出さず
     // 「入る向きの動きだけ打ち消す」ために、位置の可否だけを返す。
     bool IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const;
@@ -295,6 +299,9 @@ private:
 
     std::vector<BuildingPieceRecord> m_pieces;
     unsigned int m_nextObjectNumber = 1;
+
+    // 階段の踏み面まで歩いて乗れる段差の上限。Inspectorから調整できる。
+    float m_stairsStepUpHeight = kStairsStepUpHeight;
     RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
 
     // 根本判定のキャッシュ。ピース追加/削除/移動で無効化する。

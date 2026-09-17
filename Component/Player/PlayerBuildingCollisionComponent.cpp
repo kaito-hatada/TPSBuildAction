@@ -83,6 +83,24 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
         keepZ.y = stay.y;
         keepZ.x = stay.x;
 
+        // 残す成分は「そのXZに立った時の高さ」で頭を見る。1フレーム前の低い高さのまま
+        // 見ると、階段を登る向きの成分でも「その高さなら頭は当たらない」と判定されてしまい、
+        // 板の下へ潜りながら前進して階段の先へ抜けていた(X方向に登る階段でだけ起きていたのは
+        // X成分を先に試すため。Z方向に登る階段では偶然Z成分が落とされていた)。
+        // 9/18 依頼者指摘「階段の上に床があると、床に押し出されて階段の前に行く」。
+        // 横へ滑る成分は階段の高さが変わらないので、これまでどおり縁に沿って滑れる。
+        const auto liftToSurface = [&](Vector3 candidate) {
+            float topY = 0.0f;
+            if (m_buildingManager->TryGetFloorSupportTopY(
+                    candidate, m_playerRadius, lastGroundedY, false, topY)
+                && topY > candidate.y) {
+                candidate.y = topY;
+            }
+            return candidate;
+        };
+        keepX = liftToSurface(keepX);
+        keepZ = liftToSurface(keepZ);
+
         if (!m_buildingManager->IsHeadInsideFloorSlab(keepX, lastGroundedY)) {
             position = keepX;   // X方向の成分は残す(縁に沿って滑る)
             resolved = true;

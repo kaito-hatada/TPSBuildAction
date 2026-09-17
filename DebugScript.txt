@@ -164,6 +164,70 @@ CANCEL_EDIT
 WAIT 300
 SCREENSHOT floor_edit_root_check
 
+
+# 階段/床は「足元の段」に出す。ジャンプ中に1段上へ切り替わると、着地した時に
+# キャラの頭上へ階段ができて下に潜ってしまう(9/17 依頼者指摘「階段の下に行く」)。
+# 修正前の exe ではジャンプ中の候補が (90 1 89) になり、この ASSERT で落ちる。
+PLACE_GRID Floor 90 0 88 0 0 1
+PLACE_GRID Floor 90 0 89 0 0 1
+TELEPORT 8145 0 7965
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -20
+CAMERA_SNAP
+SET_BUILD_MODE PlainStairs
+WAIT 400
+ASSERT_PREVIEW Stairs 90 0 89 0 1
+JUMP
+WAIT 250
+ASSERT_PREVIEW Stairs 90 0 89 0 1
+WAIT 900
+ASSERT_PREVIEW Stairs 90 0 89 0 1
+# 階段の上に立っている間は、次の階段を1段上に続けて置ける(連続設置は維持する)
+PLACE
+WAIT 200
+ASSERT_PIECE_EXISTS Stairs 90 0 89
+TELEPORT 8145 45 8055
+WAIT 200
+ASSERT_PREVIEW Stairs 90 1 90 0 1
+DESTROY_AT Stairs 90 0 89
+# 階段の上に床(天井)がある時は、頭が当たった所で止まる。止まらずに前進すると板の下へ潜り、
+# 階段に沈んで階段の先へ抜けてしまう(9/18 依頼者指摘「床に押し出されて階段の前に行く」)。
+# X方向に登る階段でだけ起きていた(横に残す候補を1フレーム前の低い高さで判定していたため)。
+PLACE_GRID Floor 139 0 88 0 0 1
+PLACE_GRID Stairs 140 0 88 1 0 1
+PLACE_GRID Floor 140 1 88 0 0 1
+PLACE_GRID Floor 141 0 88 0 0 1
+TELEPORT 12555 0 7965
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_PITCH 0
+CAMERA_SNAP
+WAIT 400
+# ① 頭が床に当たる所まで登る
+WALK 1 0 2.0
+WAIT 2300
+# ② そこから押し続けても、足元の高さが階段の途中(20〜45)から動かないこと。
+#    修正前はここで既に階段の先へ抜けて地面(y=0)にいるため、minY=20 で FAIL する。
+TRACK_BEGIN
+WALK 1 0 0.8
+WAIT 1000
+TRACK_ASSERT 20 2 20 45 0
+DESTROY_AT Floor 139 0 88
+DESTROY_AT Stairs 140 0 88
+DESTROY_AT Floor 140 1 88
+DESTROY_AT Floor 141 0 88
+# 足場判定の余裕(Inspector調整値)。床の縁(x=8190)から16外の点は、余裕18なら立てて余裕9なら落ちる。
+ASSERT_FLOOR_SUPPORT 8206 0 7965 1
+FOOT_SUPPORT_MARGIN 9
+ASSERT_FLOOR_SUPPORT 8206 0 7965 0
+ASSERT_FLOOR_SUPPORT 8196 0 7965 1
+FOOT_SUPPORT_MARGIN 18
+ASSERT_FLOOR_SUPPORT 8206 0 7965 1
+STAIRS_STEP_UP_HEIGHT 30
+DESTROY_AT Floor 90 0 88
+DESTROY_AT Floor 90 0 89
+SET_BUILD_MODE EditableWall
 # ===== 既存壁編集4枚通過・タイマー・StageClear 回帰確認 =====
 TELEPORT 225 0 225
 CAMERA_YAW 0

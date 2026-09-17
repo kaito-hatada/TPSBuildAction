@@ -915,6 +915,11 @@ private:
     float m_playerYawFollowTurnSpeedDegrees = 480.0f;
     float m_playerCollisionRadius = 18.0f;
     float m_playerCollisionHeight = 40.0f;
+    // 足場判定(床/階段の上面を掴む判定)だけに使う余裕。従来は体の半径をそのまま
+    // 流用していたので既定値は同じ18。Inspectorで別々に詰められるようにした。
+    float m_playerFootSupportMargin = 18.0f;
+    // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)。
+    float m_playerStairsStepUpHeight = 30.0f;
     Vector3 m_playerTeleportPosition = Vector3(750.0f, 0.0f, 750.0f);
     bool m_isBuildingMode = false;
     bool m_isCreateStageMode = false;
@@ -924,6 +929,10 @@ private:
     float m_stairsThickness = 20.0f;
     bool m_isBuildGridVisible = true;
     bool m_showPlayerCollision = false;
+    // 足場判定の円(足元・半径=m_playerFootSupportMargin)を可視化する。
+    bool m_showPlayerSupportCircle = false;
+    // 床の板の頭当たりに使う頭の円(半径10・足元から55)を可視化する。
+    bool m_showPlayerHeadCircle = false;
     bool m_isWallPreviewPlaceable = false;
     // プレビューを出す場所があるか(床でカーソルの先に置ける場所が無い時は false で、プレビューを隠す)。
     bool m_wallPreviewHasTarget = true;
