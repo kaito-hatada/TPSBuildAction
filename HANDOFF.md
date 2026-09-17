@@ -5,7 +5,7 @@
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) / [docs/ライティング改善_実装仕様書.md](docs/ライティング改善_実装仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
-- ブランチ `hatada`。最新コミット **`612cf31`**（依頼者の実機確認 OK 済み）。**まだ push していない → 次チャットの最初に push 可否を確認する**。
+- ブランチ `hatada`。最新コミット **`bf68312`**（床+階段の当たり判定修正・Inspector 追加。依頼者の実機確認 OK 済み）。**まだ push していない → 次チャットの最初に push 可否を確認する**。
 
 ## 前提（重要）
 
@@ -92,7 +92,7 @@
 - `assets/texture/Stage_Common.png` / `assets/texture/Build_Wood.png`（新規）、`docs/tools/make_build_wood_texture.ps1`（新規）
 - `EditorScript.txt` / `DebugScript.txt` … 壁・階段・床のテスト群。`CLAUDE.md` §3 … 恒久ルール追記
 
-## 4. 実施済みのビルド・テスト・検証（最終: 9/17 夜）
+## 4. 実施済みのビルド・テスト・検証（最終: 9/18）
 
 - **Debug / Develop / Release x64 ビルド成功**（通常の出力先）。
 - **`DebugScript.txt` 299/299 Finished**（Debug・Develop。9/17〜18 に階段の層・足場の余裕・階段の上の床のテストを追加）。
@@ -133,30 +133,28 @@ Player Information > Collision に以下を足した（Debug/Develop 限定。�
 | 種別 | 内容 |
 |---|---|
 | 調整（スライダー＋直接入力の2段） | `Foot Support Margin`（足場判定の余裕。既定18）／`Stairs Step Up Height`（階段を歩いて登れる段差。既定30） |
-| 可視化 | `Foot Support Circle Visible`（足元の緑の円盤・半径＝余裕）／`Head Circle Visible`（頭の水色の球・半径10・足元から55） |
+| 可視化 | `Foot Support Circle Visible`（足元の緑の円盤・半径＝余裕）／`Head Circle Visible`（頭の水色の球・半径10・足元から55）／`Visual Height Line Visible`（見た目の身長55＝オレンジ と 当たり判定の上端40＝うすいオレンジ の2本）／`Ground / Step Line Visible`（直近の接地面＝紫 と 歩いて乗れる段差の上限＝ピンク の2本。階段の斜面と交わる所が境目になるよう1マス分の大きさで描く） |
 | 読み取り専用の一覧 | 体 半径×高さ・頭の円・頭の高さ・足場の余裕・階段の段差・グリッド・編集1セル・壁/床/階段の厚み・ジャンプ力/重力・移動/ダッシュ速度・直近の接地面（依頼者指定「調整済みの数値は必ず見えるようにする」） |
 
-- 値の保存は既存の `Save Player Settings`（`GameSceneDebugSettings.txt`）。キーは `PlayerFootSupportMargin` / `PlayerStairsStepUpHeight` / `PlayerSupportCircleVisible` / `PlayerHeadCircleVisible`。
+- 値の保存は既存の `Save Player Settings`（`GameSceneDebugSettings.txt`）。キーは `PlayerFootSupportMargin` / `PlayerStairsStepUpHeight` / `PlayerSupportCircleVisible` / `PlayerHeadCircleVisible` / `PlayerVisualHeightLineVisible` / `PlayerStepLineVisible`。
 - 実装: 足場の余裕は `PlayerGroundCollisionComponent::SetFootSupportMargin`（**足場判定だけ**に使う。天井・体の押し戻しは体の半径のまま）、階段の段差は `BuildingManager::SetStairsStepUpHeight`。
-- 自走検証用コマンドを追加: `FOOT_SUPPORT_MARGIN value` / `STAIRS_STEP_UP_HEIGHT value` / `COLLISION_VISIBLE body support head`。`ASSERT_FLOOR_SUPPORT` は体の半径ではなく**足場の余裕**を使うようにした。
+- 自走検証用コマンドを追加: `FOOT_SUPPORT_MARGIN value` / `STAIRS_STEP_UP_HEIGHT value` / `COLLISION_VISIBLE body support head [visualHeight stepLine]`（後ろ2つは省略可）。`ASSERT_FLOOR_SUPPORT` は体の半径ではなく**足場の余裕**を使うようにした。
 - 回帰テスト（`DebugScript.txt`）: 床の縁から16外の点が、余裕18なら立てる／余裕9なら落ちる／余裕9でも6外なら立てる、を確認。**余裕が本当に効いている**ことの証明になる。
 
 ## 5. 未解決の問題
 
 1. **【依頼者が実機で詰める】足場判定の余裕**: 床の判定はマスぴったり（編集1セル=45）だが、足場判定が**プレイヤーの半径18ぶん**外まで効くため縁から18はみ出して立てる。その結果 **1マスの穴で落ちる範囲は 45−18×2＝9 しかない**。依頼者は **B案（余裕9＝落ちる範囲27）** を希望。**§4.6 で Inspector から調整・可視化できるようにしたので、実機で値を決めてもらう段階**。決まったら既定値（`GameScene.h` の `m_playerFootSupportMargin`）を書き換える。
-2. **【未確定】可視化 V3/V4**: 「見た目の身長55のライン」「直近の接地面と段差+30のライン」を足すかは依頼者に確認中（図で補足済み）。
-3. 資料 `就職作品資料説明_ver1.2.pptx` の文言修正（9/19 にスクショ差し替えと一緒に）: 9枚目「ステージ形で促す」→「ステージの形で促す」、8枚目「向かないないと」の重複、5枚目「頂き」→「いただき」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」。
-4. ポーズ/設定画面の文字がにじむ（HUD フォントへ切替で直る）。Play→Stop ログ（`[一時診断]`）が Release でも動く。
-5. 以前からの課題: 当たり判定(40)と見た目(55)の差／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり（床→階段で数フレーム −10 程度沈む）／StageLayout に PlayerSpawn/Goal の種別を保存していない／旧 `StageEditerScene` が残っている／Debug の建築プレビュー中は約33 FPS。
+2. 資料 `就職作品資料説明_ver1.2.pptx` の文言修正（9/19 にスクショ差し替えと一緒に）: 9枚目「ステージ形で促す」→「ステージの形で促す」、8枚目「向かないないと」の重複、5枚目「頂き」→「いただき」、10枚目「ゴール方向」→「次に進む方向」、12枚目「建築を置けない/置ける」→「建築できない/できる」。
+3. ポーズ/設定画面の文字がにじむ（HUD フォントへ切替で直る）。Play→Stop ログ（`[一時診断]`）が Release でも動く。
+4. 以前からの課題: 当たり判定(40)と見た目(55)の差／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり（床→階段で数フレーム −10 程度沈む）／StageLayout に PlayerSpawn/Goal の種別を保存していない／旧 `StageEditerScene` が残っている／Debug の建築プレビュー中は約33 FPS。
 
 ## 6. 次に行う作業
 
-1. **`612cf31` を `origin/hatada` へ push**（依頼者に確認してから）。
+1. **未 push のコミットを `origin/hatada` へ push**（依頼者に確認してから）。
 2. **依頼者が Inspector で足場判定の余裕を詰める**（§4.6 で実装済み。B案＝9 が第一候補）。決まった値を `GameScene.h` の既定値へ反映する。
-3. **可視化 V3/V4 を足すか確認**（§5-2）。足すなら「見た目の身長55のライン」「直近の接地面と段差+30のライン」を `GameScene::Draw` の可視化に追加する。
-4. 9/18 ゾーンをつなぐ・通しテスト（**依頼者のゾーン案が必要**）。
-5. 9/19 実機確認・Release で録画・資料差し替え（§5-3 の文言修正も）→ 9/20 予備。
-6. 見た目の微調整は数値1つで変えられる: 裏面の暗さ `kBuildBackFaceShade`、プレビューの水色 `kPreviewTintColor` / `kPreviewAlpha`、狙った対象の赤 `kAimedTintColor`、編集マスの大きさ `kEditMarkerScaleWall` / 濃さ `kEditMarkerAlpha`（`BuildingPieceComponent.cpp`）、地面の赤 `kAimedGroundColor`（`GameScene.cpp`）。
+3. 9/18 ゾーンをつなぐ・通しテスト（**依頼者のゾーン案が必要**）。
+4. 9/19 実機確認・Release で録画・資料差し替え（§5-2 の文言修正も）→ 9/20 予備。
+5. 見た目の微調整は数値1つで変えられる: 裏面の暗さ `kBuildBackFaceShade`、プレビューの水色 `kPreviewTintColor` / `kPreviewAlpha`、狙った対象の赤 `kAimedTintColor`、編集マスの大きさ `kEditMarkerScaleWall` / 濃さ `kEditMarkerAlpha`（`BuildingPieceComponent.cpp`）、地面の赤 `kAimedGroundColor`（`GameScene.cpp`）。
 
 ## 7. Definition of Done（現時点）
 

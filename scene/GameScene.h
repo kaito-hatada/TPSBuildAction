@@ -933,6 +933,10 @@ private:
     bool m_showPlayerSupportCircle = false;
     // 床の板の頭当たりに使う頭の円(半径10・足元から55)を可視化する。
     bool m_showPlayerHeadCircle = false;
+    // 見た目の身長(足元から55)と当たり判定の上端(足元から40)の線を可視化する。
+    bool m_showPlayerVisualHeightLine = false;
+    // 直近の接地面と、階段を歩いて登れる段差の上限(接地面+30)の線を可視化する。
+    bool m_showPlayerStepLine = false;
     bool m_isWallPreviewPlaceable = false;
     // プレビューを出す場所があるか(床でカーソルの先に置ける場所が無い時は false で、プレビューを隠す)。
     bool m_wallPreviewHasTarget = true;

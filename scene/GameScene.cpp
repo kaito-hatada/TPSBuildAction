@@ -509,6 +509,12 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerHeadCircleVisible") {
             m_showPlayerHeadCircle = value != 0.0f;
         }
+        else if (key == "PlayerVisualHeightLineVisible") {
+            m_showPlayerVisualHeightLine = value != 0.0f;
+        }
+        else if (key == "PlayerStepLineVisible") {
+            m_showPlayerStepLine = value != 0.0f;
+        }
         else if (key == "BuildGridVisible") {
             m_isBuildGridVisible = value != 0.0f;
         }
@@ -638,6 +644,8 @@ bool GameScene::SaveDebugSettings() const
     file << "PlayerStairsStepUpHeight " << m_playerStairsStepUpHeight << '\n';
     file << "PlayerSupportCircleVisible " << (m_showPlayerSupportCircle ? 1 : 0) << '\n';
     file << "PlayerHeadCircleVisible " << (m_showPlayerHeadCircle ? 1 : 0) << '\n';
+    file << "PlayerVisualHeightLineVisible " << (m_showPlayerVisualHeightLine ? 1 : 0) << '\n';
+    file << "PlayerStepLineVisible " << (m_showPlayerStepLine ? 1 : 0) << '\n';
     file << "BuildGridVisible " << (m_isBuildGridVisible ? 1 : 0) << '\n';
     file << "GridSize " << m_buildGridSpacing << '\n';
     file << "WallThickness " << m_wallThickness << '\n';
@@ -4250,7 +4258,9 @@ std::string GameScene::GetActiveStageHierarchyFileName() const
 //  対応コマンド:
 //    TELEPORT x y z            Playerを指定座標へ瞬間移動する
 //    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
-//    COLLISION_VISIBLE a b c    当たり判定の可視化(体 / 足場判定の円 / 頭の円)を0|1で切り替える
+//    COLLISION_VISIBLE a b c [d e]
+//                               当たり判定の可視化を0|1で切り替える
+//                               (体 / 足場判定の円 / 頭の円 / 見た目の身長の線 / 接地面と段差の線)
 //    FOOT_SUPPORT_MARGIN value  足場判定の余裕を実行中だけ上書きする(設定ファイルへは保存しない)
 //    STAIRS_STEP_UP_HEIGHT value 階段を歩いて登れる段差の上限を実行中だけ上書きする(同上)
 //    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
@@ -4620,9 +4630,14 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_debugScriptActive = false;
         }
         else {
+            // 見た目の身長の線・接地面/段差の線は省略可(省略時はオフ)。
+            int visualHeight = 0, stepLine = 0;
+            stream >> visualHeight >> stepLine;
             m_showPlayerCollision = body != 0;
             m_showPlayerSupportCircle = support != 0;
             m_showPlayerHeadCircle = head != 0;
+            m_showPlayerVisualHeightLine = visualHeight != 0;
+            m_showPlayerStepLine = stepLine != 0;
         }
     }
     else if (command == "START_PLAYING") {
@@ -6175,6 +6190,35 @@ void GameScene::OnDraw(uint64_t deltatime)
                 playerPosition.z);
             head.Draw(Matrix4x4::CreateTranslation(headCenter), Color(0.2f, 0.8f, 1.0f, 0.45f));
         }
+
+        // 高さの基準線は薄い円盤で描く(足元からの高さが横から見て分かるようにする)。
+        constexpr float kMarkerLineThickness = 1.5f;
+        const auto drawHeightLine = [&](float worldY, float radius, const Color& color) {
+            Cylinder line(std::max(0.5f, radius), kMarkerLineThickness);
+            const Vector3 center(playerPosition.x, worldY - kMarkerLineThickness * 0.5f, playerPosition.z);
+            line.Draw(Matrix4x4::CreateTranslation(center), color);
+        };
+
+        // 見た目の身長(足元から55)と、当たり判定の上端(足元から40)の差を見せる。
+        if (m_showPlayerVisualHeightLine) {
+            const float lineRadius = m_playerCollisionRadius * 1.5f;
+            drawHeightLine(playerPosition.y + BuildingManager::kPlayerHeadTopHeight, lineRadius,
+                Color(1.0f, 0.5f, 0.15f, 0.55f));    // 見た目の身長
+            drawHeightLine(playerPosition.y + m_playerCollisionHeight, lineRadius,
+                Color(1.0f, 0.78f, 0.45f, 0.45f));   // 当たり判定の上端
+        }
+
+        // 直近の接地面と、階段を歩いて登れる段差の上限(接地面+30)。
+        // 階段の斜面と交わる所が「ここまでは歩いて乗れる」の境目になるよう、
+        // 隣のマスへ届く大きさで描く。
+        if (m_showPlayerStepLine && m_playerGroundCollisionComponent) {
+            const float lastGroundedY = m_playerGroundCollisionComponent->GetLastGroundedY();
+            const float lineRadius = std::max(1.0f, m_buildGridSpacing) * 0.5f;
+            drawHeightLine(lastGroundedY, lineRadius,
+                Color(0.75f, 0.35f, 0.95f, 0.40f));   // 直近の接地面
+            drawHeightLine(lastGroundedY + m_playerStairsStepUpHeight, lineRadius,
+                Color(0.95f, 0.25f, 0.65f, 0.45f));   // 歩いて乗れる段差の上限
+        }
     }
     (void)deltatime;
 
@@ -7655,6 +7699,8 @@ void GameScene::DrawPlayerParametersEditor()
         changed |= ImGui::Checkbox("Collision Visible", &m_showPlayerCollision);
         changed |= ImGui::Checkbox("Foot Support Circle Visible", &m_showPlayerSupportCircle);
         changed |= ImGui::Checkbox("Head Circle Visible", &m_showPlayerHeadCircle);
+        changed |= ImGui::Checkbox("Visual Height Line Visible", &m_showPlayerVisualHeightLine);
+        changed |= ImGui::Checkbox("Ground / Step Line Visible", &m_showPlayerStepLine);
         if (changed) {
             ApplyPlayerDebugParameters();
         }
