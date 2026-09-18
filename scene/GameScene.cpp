@@ -6169,6 +6169,21 @@ void GameScene::OnDraw(uint64_t deltatime)
     CameraManager::Draw();
     // 空は世界より先に描く(深度を書かないので、この後に描く物が必ず手前に出る)。
     SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
+    DrawPlayerCollisionGizmos();
+    (void)deltatime;
+
+#if GAME_ENABLE_GAME_UI
+    DrawGameUI();
+#endif
+}
+
+// -----------------------------
+//  当たり判定の可視化。StageEditer は OnDraw を早期 return するため、
+//  ここを SceneView / GameView の描画からも呼ぶ(9/18 依頼者指摘: エディタで
+//  Collision の Visible にチェックを入れても何も出なかった)。
+// -----------------------------
+void GameScene::DrawPlayerCollisionGizmos() const
+{
     if (m_playerObject) {
         const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
         if (m_showPlayerCollision) {
@@ -6220,11 +6235,6 @@ void GameScene::OnDraw(uint64_t deltatime)
                 Color(0.95f, 0.25f, 0.65f, 0.45f));   // 歩いて乗れる段差の上限
         }
     }
-    (void)deltatime;
-
-#if GAME_ENABLE_GAME_UI
-    DrawGameUI();
-#endif
 }
 
 #if GAME_ENABLE_GAME_UI

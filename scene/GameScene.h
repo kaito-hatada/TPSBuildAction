@@ -135,6 +135,11 @@ public:
     // まま所有GameObjectをまとめて描くための入口(protectedなDrawGameObjectsの薄い委譲)。
     void DrawGameObjectsForEditor(uint64_t deltatime) { DrawGameObjects(deltatime); }
 
+    // 当たり判定の可視化(体のカプセル・足場判定の円・頭の円・高さの基準線)。
+    // 通常のフルスクリーン描画と、StageEditer の SceneView / GameView の両方から呼ぶ
+    // (エディタは OnDraw を早期 return するため、ここを呼ばないとチェックが効かない)。
+    void DrawPlayerCollisionGizmos() const;
+
     // エディタの Play / Stop。GameObject更新の凍結解除・再凍結と、Playerのspawn復帰。
     void EnterEditorPlay();
     void ExitEditorPlay();

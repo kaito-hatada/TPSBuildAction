@@ -465,6 +465,11 @@ void StageEditorController::RenderWorldInto(
     m_owner.DrawGameObjectsForEditor(deltatime);
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 
+    // 当たり判定の可視化(Inspector の Collision の Visible 系)。SceneView / GameView の
+    // どちらにも出す。ここで呼ばないと、エディタでは GameScene::OnDraw が早期 return
+    // するためチェックを入れても何も出ない(9/18 依頼者指摘)。
+    m_owner.DrawPlayerCollisionGizmos();
+
     if (&target == &m_sceneTarget) {
         // ステージ本体へ反映ウィンドウを開いている間は、保存対象の全ピースを赤枠で示す。
         if (m_applyModalOpen) {
@@ -5508,6 +5513,19 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "EDITOR_STOP") {
         if (m_playing) RequestStop();
+        return "";
+    }
+    if (command == "COLLISION_VISIBLE") {
+        // 当たり判定の可視化(体 / 足場判定の円 / 頭の円 / 見た目の身長の線 / 接地面と段差の線)。
+        // DebugScript と同じ書式。エディタでも効いていることを検証できるようにする。
+        int body = 0, support = 0, head = 0, visualHeight = 0, stepLine = 0;
+        if (!(args >> body >> support >> head)) return "COLLISION_VISIBLE: bad args";
+        args >> visualHeight >> stepLine;
+        m_owner.m_showPlayerCollision = body != 0;
+        m_owner.m_showPlayerSupportCircle = support != 0;
+        m_owner.m_showPlayerHeadCircle = head != 0;
+        m_owner.m_showPlayerVisualHeightLine = visualHeight != 0;
+        m_owner.m_showPlayerStepLine = stepLine != 0;
         return "";
     }
     if (command == "EDITOR_PLAYER_TELEPORT") {

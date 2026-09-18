@@ -136,6 +136,7 @@ Player Information > Collision に以下を足した（Debug/Develop 限定。�
 | 可視化 | `Foot Support Circle Visible`（足元の緑の円盤・半径＝余裕）／`Head Circle Visible`（頭の水色の球・半径10・足元から55）／`Visual Height Line Visible`（見た目の身長55＝オレンジ と 当たり判定の上端40＝うすいオレンジ の2本）／`Ground / Step Line Visible`（直近の接地面＝紫 と 歩いて乗れる段差の上限＝ピンク の2本。階段の斜面と交わる所が境目になるよう1マス分の大きさで描く） |
 | 読み取り専用の一覧 | 体 半径×高さ・頭の円・頭の高さ・足場の余裕・階段の段差・グリッド・編集1セル・壁/床/階段の厚み・ジャンプ力/重力・移動/ダッシュ速度・直近の接地面（依頼者指定「調整済みの数値は必ず見えるようにする」） |
 
+- **可視化は `GameScene::DrawPlayerCollisionGizmos()` にまとめてある**。`GameScene::OnDraw` は **StageEditer モードだと早期 return する**ため、`StageEditorController::RenderWorldInto` からも呼んでいる（呼ばないとエディタでチェックを入れても何も出ない。9/18 依頼者指摘。既存の `Collision Visible` も同じ理由で効いていなかった）。SceneView / GameView の両方に出る。**今後この種の3D可視化を足す時は、必ず両方の経路に通すこと**。
 - **Player Information の全項目に日本語のツールチップを付けてある**（9/18 依頼者指定「英語で何が書いてあるか分からない」）。ラベルは英語のまま、マウスを載せると日本語の説明が出る。ウィンドウの先頭に「? 項目にマウスを載せると日本語の説明が出ます」の一行を出して気づけるようにしてある。実装は `GameScene.cpp` の `ItemTooltipJa` / `LabelWithTooltipJa`（`U8(u8"…")` を使う。Inspector の既定フォントは `GetGlyphRangesJapanese()` なので日本語はそのまま出る。`kHudKanjiUtf8` への追加は **HUD だけ** 必要で、ここでは不要）。
 - 値の保存は既存の `Save Player Settings`（`GameSceneDebugSettings.txt`）。キーは `PlayerFootSupportMargin` / `PlayerStairsStepUpHeight` / `PlayerSupportCircleVisible` / `PlayerHeadCircleVisible` / `PlayerVisualHeightLineVisible` / `PlayerStepLineVisible`。
 - 実装: 足場の余裕は `PlayerGroundCollisionComponent::SetFootSupportMargin`（**足場判定だけ**に使う。天井・体の押し戻しは体の半径のまま）、階段の段差は `BuildingManager::SetStairsStepUpHeight`。
