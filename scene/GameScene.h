@@ -630,6 +630,8 @@ private:
     std::vector<Vector3> m_debugTrackPositions;
     bool m_debugTrackActive = false;
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
+    // WAIT_CRUSHER / WAIT_GAME_STATE: 条件を満たすまで、このフレームは止めて次のフレームで同じ行を実行し直す。
+    bool m_debugScriptYield = false;
     std::string m_debugScriptStatus;
     std::string m_pendingScreenshotName;
 

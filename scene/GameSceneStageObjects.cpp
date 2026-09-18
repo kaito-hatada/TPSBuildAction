@@ -1132,7 +1132,38 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         }
         // 同じ行を次のフレームでもう一度実行する。
         --m_debugScriptIndex;
-        m_debugScriptWaitRemainingMicroseconds = 1;
+        m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
+        m_debugScriptStatus = command + ": waiting";
+        return true;
+    }
+    if (command == "WAIT_POS") {
+        // WAIT_POS x|y|z >=|<= value timeoutMs: キャラの座標が条件を満たすまで待つ(通しプレイの自走用)。
+        std::string axis, op;
+        float value = 0.0f, timeoutMs = 10000.0f;
+        if (!(args >> axis >> op >> value >> timeoutMs)) { fail(command + ": bad args"); return true; }
+        const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+        const float v = (axis == "x") ? p.x : (axis == "y") ? p.y : p.z;
+        const bool reached = (op == ">=") ? (v >= value) : (v <= value);
+        static std::size_t s_waitLine = static_cast<std::size_t>(-1);
+        static std::chrono::steady_clock::time_point s_waitStart;
+        const auto now = std::chrono::steady_clock::now();
+        if (s_waitLine != m_debugScriptIndex) {
+            s_waitLine = m_debugScriptIndex;
+            s_waitStart = now;
+        }
+        if (reached) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            ok(command);
+            return true;
+        }
+        if (std::chrono::duration<float, std::milli>(now - s_waitStart).count() > timeoutMs) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            fail(command + ": " + axis + "=" + std::to_string(v) + " did not reach " + op + " " + std::to_string(value)
+                + " pos=(" + std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + ")");
+            return true;
+        }
+        --m_debugScriptIndex;
+        m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
         m_debugScriptStatus = command + ": waiting";
         return true;
     }
@@ -1162,7 +1193,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             return true;
         }
         --m_debugScriptIndex;
-        m_debugScriptWaitRemainingMicroseconds = 1;
+        m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
         m_debugScriptStatus = command + ": waiting";
         return true;
     }
@@ -1253,6 +1284,23 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         if (line.empty()) fail(command + ": no object " + name);
         else if (line.find(want) == std::string::npos) fail(command + ": '" + want + "' not in " + line);
         else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_GAME_FPS") {
+        // ASSERT_GAME_FPS min: ImGui の平均フレームレート。Debug は最適化無しなので基準を 0.5 倍に緩める
+        // (性能を見たいのは Develop / Release。エディタの ASSERT_MIN_FPS と同じ考え方)。
+        float want = 60.0f;
+        args >> want;
+#if !defined(NDEBUG)
+        want *= 0.5f;
+#endif
+#if GAME_ENABLE_IMGUI
+        const float fps = ImGui::GetIO().Framerate;
+#else
+        const float fps = 0.0f;
+#endif
+        if (fps + 1.0f < want) fail(command + ": got " + std::to_string(fps) + " want " + std::to_string(want));
+        else m_debugScriptStatus = command + ": OK " + std::to_string(fps);
         return true;
     }
     if (command == "ASSERT_CAMERA_FOV") {

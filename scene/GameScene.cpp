@@ -4631,6 +4631,10 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         if (m_debugScriptWaitRemainingMicroseconds > 0 || !m_pendingScreenshotName.empty()) {
             break;
         }
+        if (m_debugScriptYield) {
+            m_debugScriptYield = false;
+            break;
+        }
     }
 
     // 最後の行で ASSERT が失敗した時に「Finished」で上書きして失敗を隠さない(9/18 発見)。

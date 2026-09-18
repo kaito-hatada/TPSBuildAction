@@ -70,6 +70,15 @@
   - **床の板に頭を当てる判定だけ「頭の円（半径10・足元から55＝見た目の身長）」を使う**（2026-09-17 依頼者確定）。体の当たり判定（半径18・高さ40）は変えない。止め方は「進もうとした分のうち板に入る向きの成分だけ打ち消す」（押し出すとキャラとカメラが震えるので押し出さない）。
   - **例外（ややこしいので消さない）: 階段は壁配置の遮蔽物にしない。** 階段のマス越しにも壁を置ける（隣のマスの階段越しも含む）。ただし置けるのは上記の1マス以内の辺だけで、範囲は広げない。
 
+
+### 3.1 ステージの種類とデータ（2026-09-18 依頼者確定）
+
+- `StageId` は **Tutorial（新チュートリアル）/ Prototype（最初に作ったチュートリアル）/ FreeBuild**。ステージごとの差は `GameScene::GetStageProfile()`（レイアウトのファイル名・objects を使うか・EDITABLE を保存するか）にまとめる。Prototype 専用の処理（`kPrototype*`・`CreatePrototype*`）は Prototype の時だけ動かす。
+- Tutorial のデータは `TutorialStageLayout.txt` と **`TutorialStageLayout.objects.txt`**（`<レイアウト名>.objects.txt`。SPAWN / GOAL / FALL_DEATH_Y / CRUSHER / SPIKES / NOBUILD / GUIDE / CAMCUE / TEXTUI を key=value で1行ずつ）。どちらも**依頼者が調整するファイル**なので、テストで Apply しない・勝手に上書きしない。
+- StageLayout の行末の **`EDITABLE`** は「プレイヤーが編集できるステージのピース」（木目）。`RESPAWNZONE` と順不同。
+- 迫る壁は**壁（Wall）でだけ止まる**（A案）。挟まれたら `DeathCause::Crush`（ハート−1・直前の復活地点へ）。建築禁止は「置けるか」の判定に条件を足すだけで、既存の建築ルールは変えない。
+- エディタの Inspector の数値は**スライダー＋直接入力の2段**、日本語ツールチップ付き。
+
 ## 4. AI自走操作環境（DebugScript）
 
 `DirectInput` を使用しているため、AI による OS レベルのキー入力再現には依存しない。代わりに `DebugScript.txt`（プロジェクトルート）による Debug/Develop 限定の自動操作経路を使う。
@@ -80,6 +89,9 @@
 - 見た目確認が必要な場合は、このスクリプト経由で自動操作しスクリーンショットを取得するフローを優先する（依頼者の手動操作を減らす）。
 - 既存のゲームロジック（Player操作・建築配置・座標変換・当たり判定等）を、AI検証用に別実装しない。既存 private 関数等を安全に呼び出す薄い経路を追加する形で実現する。
 - DebugScript / AI検証機能・ImGui・Screenshot検証等は、原則 Debug/Develop ビルド限定とし、Release バイナリから除外される構成を維持する。
+- 条件を待つコマンド（`WAIT_CRUSHER` / `WAIT_GAME_STATE` / `WAIT_POS`）は、満たすまで**その行で止まり次のフレームでもう一度確かめる**（`m_debugScriptYield`）。時間で進める `WAIT`/`WALK 秒` より FPS に左右されないので、通しのテストはこちらを使う。
+- 「期待値を逆にすると FAIL する」確認は **`EXPECT_FAIL <コマンド>`** の行としてスクリプトに残す。
+- 新チュートリアル／プロトタイプを実レイアウトでテストする時は `DebugStage.txt`（`Tutorial` / `Prototype`）＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1`。スクリプトは `TutorialScript.txt` / `TutorialPlaythroughScript.txt` / `TutorialEditorScript.txt` / `PrototypeScript.txt`。
 
 ### 4.0.1 環境変数ゲート（依頼者の手動プレイに自動操作を混入させないための必須ルール）
 
