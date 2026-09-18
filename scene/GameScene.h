@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "GameObject/Building/BuildingManager.h"
+#include "GameObject/Stage/StageObjects.h"
 #include "system/BuildConfig.h"
 #include "system/CTexture.h"
 #include "system/GameSettings.h"
@@ -70,6 +71,7 @@ public:
     {
         Spike,  // とげ
         Fall,   // 落下
+        Crush,  // 迫る壁に押しつぶされた
         Count
     };
 
@@ -257,11 +259,11 @@ private:
     void CreateDesignedEditableWalls();
     void PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTurns, int gridY = 0);
     // ゾーンD(段階的理解)の編集壁。編集可能ピースは StageLayout.txt に保存されないためコードで置く。
-    void CreateTutorialEditableWalls();
+    void CreatePrototypeEditableWalls();
     // ゾーンCの溝の縁に引く注意色の線(見た目だけ)。
-    void CreateTutorialEdgeStripes();
+    void CreatePrototypeEdgeStripes();
     // ゾーンCの溝の底に敷くとげのトラップ(見た目だけ)。落ちてはいけない場所だと伝える。
-    void CreateTutorialTrenchSpikes();
+    void CreatePrototypeTrenchSpikes();
     // 指定 placement(isEditable=true 想定、wallCells/floorCells 込み)の編集ピースを1つ生成する。
     void SpawnEditablePiece(const BuildingPiecePlacement& placement);
 
@@ -514,6 +516,49 @@ private:
     bool RemoveStagePiece(BuildingPieceComponent* component);
     // StageEditer用: 明示リストを StageLayout.txt 形式で書き出す(Apply の選択反映で使う)。
     bool WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacement>& placements) const;
+
+    // -----------------------------
+    //  ステージオブジェクト(迫る壁・とげ・建築禁止・矢印の中継地点・カメラ演出・テキストUI)。
+    //  実装は scene/GameSceneStageObjects.cpp。仕様は docs/チュートリアルステージ_実装仕様書.md §4。
+    // -----------------------------
+    bool UsesStageObjects() const { return m_stageObjectsActive; }
+    bool PersistsEditablePieces() const;
+    std::string GetActiveStageObjectsFileName() const;
+    void LoadStageObjects();
+    bool SaveStageObjectsFile() const;
+    // SPAWN / GOAL / FALL_DEATH_Y をゲームへ反映する(読み込み時・エディタで変えた時)。
+    void ApplyStageObjectSpawnGoal();
+    // 設定値(m_stageObjects)から、動く物・描く物を作り直す。値を変えたら呼ぶ。
+    void RebuildStageObjectRuntime();
+    void DestroyStageObjectRuntime();
+    // やり直し(RestartStage)で、迫る壁・演出・テキストの状態を最初へ戻す。
+    void ResetStageObjectState();
+    void UpdateCrushers(float deltaSeconds);
+    void ResolvePlayerVsCrushers();
+    void UpdateSpikeFields();
+    void UpdateStageGuide();
+    void UpdateStageCamCues(float deltaSeconds);
+    void StartStageCamCue(int index);
+    void StopStageCamCue();
+    void UpdateTextUi(float deltaSeconds);
+    void UpdateCrusherSlabTransforms(std::size_t index);
+    // 迫る壁の板と重なる・建築禁止の範囲に入る位置には置けない。
+    bool IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& placement) const;
+    // 迫る壁の左右の面(軸方向の座標)。A=マイナス側 / B=プラス側。
+    void GetCrusherFaces(std::size_t index, float& faceA, float& faceB) const;
+    // テキストUIの外接矩形(回転込みの4隅、画面座標)。表示できない時は false。
+    bool ComputeTextUiQuad(int index, float vpX, float vpY, float vpW, float vpH,
+                           float outCorners[8], float& centerX, float& centerY,
+                           float& rotHandleX, float& rotHandleY) const;
+    // テキストUIで使う文字をフォントへ焼くよう頼む(新しい字があれば次のフレームで焼き直す)。
+    void RequestTextUiGlyphs() const;
+#if GAME_ENABLE_GAME_UI
+    void DrawStageTextUi();
+#endif
+#if GAME_ENABLE_DEBUG_UI
+    // 追加のスクリプトコマンド(OBJ_ADD / ASSERT_CRUSHER_PHASE など)。処理したら true。
+    bool ExecuteStageObjectScriptCommand(const std::string& command, std::istringstream& args);
+#endif
 
     // プレイヤーのデバッグ調整 UI 本体(ImGui ウィジェットのみ。Begin/End は呼ばない)。
     // Player Information ウィンドウと、StageEditer の Inspector(プレイヤー選択時)で共用する。
@@ -983,6 +1028,53 @@ private:
         BuildingGridCoord gridCoord{};
     };
     std::vector<PlayerPlacedPiece> m_playerPlacedHistory;
+
+    // ---- ステージオブジェクト(設定値と、動いている状態) ----
+    StageObjectSet m_stageObjects;
+    // このステージで objects ファイル(ギミック・UI)を使っているか。
+    bool m_stageObjectsActive = false;
+    // 自走検証用: 旧テストレイアウトでも編集できるピースを保存する(STAGE_PERSIST_EDITABLE)。
+    bool m_forcePersistEditablePieces = false;
+    std::vector<std::string> m_stageObjectsLog;
+    enum class CrusherPhase { StartDelay, OpenHold, Closing, ClosedHold, Opening, Armed };
+    struct CrusherRuntime
+    {
+        CrusherPhase phase = CrusherPhase::StartDelay;
+        float timer = 0.0f;
+        float offA = 0.0f;   // 中心からマイナス側の板の面までの距離(開=lane/2, 閉=0)
+        float offB = 0.0f;   // 中心からプラス側の板の面までの距離
+        bool stoppedA = false;
+        bool stoppedB = false;
+        GameObject* slabA = nullptr;
+        GameObject* slabB = nullptr;
+        GameObject* stripeA = nullptr;
+        GameObject* stripeB = nullptr;
+    };
+    std::vector<CrusherRuntime> m_crusherRuntime;
+    struct TextUiRuntime
+    {
+        int state = 0;          // 0=待ち 1=フェードイン 2=表示中 3=フェードアウト 4=済み
+        float sinceEnter = 0.0f;
+        float alpha = 0.0f;
+        bool shown = false;     // once 用: 1度でも出したか
+        bool armed = true;      // 範囲を一度出るまで再表示しない
+    };
+    std::vector<TextUiRuntime> m_textUiRuntime;
+    std::vector<GameObject*> m_stageObjectGameObjects;
+    // カメラ演出(汎用版)。
+    int m_stageCueActive = -1;
+    std::vector<bool> m_stageCuePlayed;
+    bool m_stageCueSpawnPending = false;
+    float m_stageCueElapsed = 0.0f;
+    float m_stageCueStartYaw = 0.0f;
+    float m_stageCueStartPitch = 0.0f;
+    float m_stageCueTargetYaw = 0.0f;
+    float m_stageCueTargetPitch = 0.0f;
+    bool m_stageCueSuppressingInput = false;
+    // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
+    bool m_hasDiedSinceRestart = false;
+    // StageEditer: Pause 中の GameView で選んでいるテキストUI(-1=なし)。
+    int m_textUiGizmoSelected = -1;
 
 #if GAME_ENABLE_DEBUG_CAMERA
     bool m_isDebugFreeCameraActive = false;

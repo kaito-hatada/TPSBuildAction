@@ -8,7 +8,8 @@
 // -----------------------------
 enum class StageId
 {
-    Tutorial,
+    Tutorial,   // 新チュートリアル(TutorialStageLayout.txt + .objects.txt)
+    Prototype,  // 最初に作ったチュートリアル(StageLayout.txt。A〜D の4ゾーン)
     FreeBuild
 };
 

@@ -87,6 +87,9 @@ public:
     void SetPreviewStyle(BuildingPreviewStyle style);
     // 建築を構えている時、カーソルが当たっている同じ種類のピースを赤く見せる。
     void SetAimed(bool aimed);
+    // プレビュー・狙っている時以外に、テクスチャの上へ混ぜる色(a=混ぜる割合。0で無着色)。
+    // 迫る壁の板(危険色)と、その縁の注意色の帯で使う。
+    void SetTint(const Color& tint) { m_customTint = tint; }
     void SetPreview(bool preview);
     void SetWallCells(const std::array<bool, 9>& wallCells);
     void ResetWallCells();
@@ -153,6 +156,7 @@ private:
     Color m_editBorderColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
     BuildingMaterialKind m_materialKind = BuildingMaterialKind::Auto;
     BuildingPreviewStyle m_previewStyle = BuildingPreviewStyle::Blocked;
+    Color m_customTint = Color(0.0f, 0.0f, 0.0f, 0.0f);
     bool m_isAimed = false;
     bool m_isPreview = false;
     bool m_showEditOverlay = false;

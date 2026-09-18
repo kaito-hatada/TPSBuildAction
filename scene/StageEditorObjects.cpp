@@ -1,0 +1,1422 @@
+﻿// -----------------------------
+//  StageEditer のうち、ステージオブジェクト(迫る壁・とげ・建築禁止・矢印の中継地点・
+//  カメラ演出・テキストUI)を扱う部分。Palette / Hierarchy / Inspector / SceneView の
+//  移動ハンドル / GameView(Pause 中)のテキストギズモ / Apply / スクリプト。
+//  仕様: docs/チュートリアルステージ_実装仕様書.md §5
+// -----------------------------
+#include "scene/StageEditorController.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+#include "Component/Building/BuildingPieceComponent.h"
+#include "Component/Transform/TransformComponent.h"
+#include "GameObject/Building/BuildingManager.h"
+#include "GameObject/Core/GameObject.h"
+#include "scene/GameScene.h"
+#include "system/C3DShape.h"
+#include "system/Camera/TPSCamera.h"
+#include "system/imgui/imgui.h"
+
+namespace
+{
+inline const char* U8(const char8_t* s) { return reinterpret_cast<const char*>(s); }
+
+constexpr float kPi = 3.14159265358979f;
+constexpr float kObjHandlePixels = 11.0f;
+
+// 種類ごとの表示色(SceneView の枠・ハンドル)。
+Color KindColor(int kind, bool selected)
+{
+    Color c;
+    switch (kind) {
+    case 1: c = Color(1.00f, 0.55f, 0.15f, 1.0f); break;   // 迫る壁 = 橙
+    case 3: c = Color(0.80f, 0.20f, 0.20f, 1.0f); break;   // とげ = 暗赤
+    case 4: c = Color(0.75f, 0.75f, 0.78f, 1.0f); break;   // 建築禁止 = 灰
+    case 5: c = Color(0.30f, 0.60f, 1.00f, 1.0f); break;   // 矢印の中継地点 = 青
+    case 6: c = Color(0.75f, 0.45f, 1.00f, 1.0f); break;   // カメラ演出 = 紫
+    case 7: c = Color(1.00f, 0.45f, 0.80f, 1.0f); break;   // テキストUI = 桃
+    default: c = Color(1.0f, 1.0f, 1.0f, 1.0f); break;
+    }
+    if (!selected) {
+        c = Color(c.x * 0.75f, c.y * 0.75f, c.z * 0.75f, 0.85f);
+    }
+    return c;
+}
+
+void DrawLine3D(const Vector3& a, const Vector3& b, const Color& color, float width)
+{
+    Segment seg(a, b);
+    seg.SetWidth(width);
+    seg.Draw(Matrix4x4::Identity, color);
+}
+
+void DrawWireBox3D(const Vector3& lo, const Vector3& hi, const Color& color, float width)
+{
+    const Vector3 c[8] = {
+        { lo.x, lo.y, lo.z }, { hi.x, lo.y, lo.z }, { hi.x, lo.y, hi.z }, { lo.x, lo.y, hi.z },
+        { lo.x, hi.y, lo.z }, { hi.x, hi.y, lo.z }, { hi.x, hi.y, hi.z }, { lo.x, hi.y, hi.z },
+    };
+    constexpr int e[12][2] = { {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7} };
+    for (const auto& k : e) {
+        DrawLine3D(c[k[0]], c[k[1]], color, width);
+    }
+}
+
+void DrawCircle3D(const Vector3& center, float radius, const Color& color, float width)
+{
+    constexpr int kSegments = 20;
+    for (int i = 0; i < kSegments; ++i) {
+        const float a0 = 2.0f * kPi * static_cast<float>(i) / kSegments;
+        const float a1 = 2.0f * kPi * static_cast<float>(i + 1) / kSegments;
+        DrawLine3D(center + Vector3(std::cos(a0) * radius, 0.0f, std::sin(a0) * radius),
+                   center + Vector3(std::cos(a1) * radius, 0.0f, std::sin(a1) * radius), color, width);
+    }
+}
+
+// 迫る壁の板が動く範囲(開いた位置の外側の面 〜 中心)。
+void CrusherBounds(const CrusherDef& d, Vector3& lo, Vector3& hi)
+{
+    const bool axisX = (d.axis == CrusherAxis::X);
+    const float halfA = d.lane * 0.5f + d.thickness;
+    const float halfL = d.length * 0.5f;
+    const float y0 = d.center.y + 1.0f;
+    const float y1 = y0 + d.height;
+    if (axisX) {
+        lo = Vector3(d.center.x - halfA, y0, d.center.z - halfL);
+        hi = Vector3(d.center.x + halfA, y1, d.center.z + halfL);
+    }
+    else {
+        lo = Vector3(d.center.x - halfL, y0, d.center.z - halfA);
+        hi = Vector3(d.center.x + halfL, y1, d.center.z + halfA);
+    }
+}
+
+bool InsideBoxXZ(const Vector3& p, const Vector3& lo, const Vector3& hi, float margin)
+{
+    return p.x > lo.x - margin && p.x < hi.x + margin && p.z > lo.z - margin && p.z < hi.z + margin
+        && p.y > lo.y - margin && p.y < hi.y + margin;
+}
+
+int KindIndex(int kind) { return kind; }
+}
+
+// =============================================================
+//  選択
+// =============================================================
+
+void StageEditorController::SelectObject(ObjKind kind, int index)
+{
+    if (kind == ObjKind::CrusherTrap) {
+        kind = ObjKind::Crusher;
+    }
+    m_objKind = kind;
+    m_objIndex = index;
+    m_selected = nullptr;
+    m_playerSelected = false;
+    m_stageManagerSelected = false;
+    m_selectedGroupId = 0;
+    m_prevSelectedPiece = nullptr;
+    m_prevPlayerSelected = false;
+    m_prevStageManagerSelected = false;
+    m_prevSelectedGroupId = 0;
+    m_owner.m_textUiGizmoSelected = (kind == ObjKind::Text) ? index : -1;
+}
+
+void StageEditorController::ClearObjectSelection()
+{
+    m_objKind = ObjKind::None;
+    m_objIndex = -1;
+    m_objDragActive = false;
+    m_textDrag.active = false;
+    m_owner.m_textUiGizmoSelected = -1;
+}
+
+void StageEditorController::SyncObjectSelection()
+{
+    // ピース / Player / StageManager / グループのどれかが新しく選ばれたら、オブジェクト選択を外す。
+    const bool otherChanged = (m_selected != m_prevSelectedPiece && m_selected != nullptr)
+        || (m_playerSelected && !m_prevPlayerSelected)
+        || (m_stageManagerSelected && !m_prevStageManagerSelected)
+        || (m_selectedGroupId != 0 && m_selectedGroupId != m_prevSelectedGroupId);
+    if (otherChanged && IsObjectSelected()) {
+        ClearObjectSelection();
+    }
+    m_prevSelectedPiece = m_selected;
+    m_prevPlayerSelected = m_playerSelected;
+    m_prevStageManagerSelected = m_stageManagerSelected;
+    m_prevSelectedGroupId = m_selectedGroupId;
+
+    // 数が変わって範囲外になった選択は外す。
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    std::size_t count = 0;
+    switch (m_objKind) {
+    case ObjKind::Crusher: count = s.crushers.size(); break;
+    case ObjKind::Spikes: count = s.spikes.size(); break;
+    case ObjKind::NoBuild: count = s.noBuilds.size(); break;
+    case ObjKind::Guide: count = s.guides.size(); break;
+    case ObjKind::CamCue: count = s.camCues.size(); break;
+    case ObjKind::Text: count = s.texts.size(); break;
+    default: break;
+    }
+    if (IsObjectSelected() && m_objIndex >= static_cast<int>(count)) {
+        ClearObjectSelection();
+    }
+    m_owner.m_textUiGizmoSelected = (m_objKind == ObjKind::Text) ? m_objIndex : -1;
+}
+
+std::string StageEditorController::ObjectDisplayName(ObjKind kind, int index) const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    switch (kind) {
+    case ObjKind::Crusher:  return (index >= 0 && index < static_cast<int>(s.crushers.size())) ? s.crushers[index].name : "?";
+    case ObjKind::Spikes:   return (index >= 0 && index < static_cast<int>(s.spikes.size())) ? s.spikes[index].name : "?";
+    case ObjKind::NoBuild:  return (index >= 0 && index < static_cast<int>(s.noBuilds.size())) ? s.noBuilds[index].name : "?";
+    case ObjKind::Guide:    return (index >= 0 && index < static_cast<int>(s.guides.size())) ? ("G" + std::to_string(s.guides[index].order)) : "?";
+    case ObjKind::CamCue:   return (index >= 0 && index < static_cast<int>(s.camCues.size())) ? s.camCues[index].name : "?";
+    case ObjKind::Text:     return (index >= 0 && index < static_cast<int>(s.texts.size())) ? s.texts[index].name : "?";
+    default: return "";
+    }
+}
+
+// =============================================================
+//  移動の基準点
+// =============================================================
+
+bool StageEditorController::GetObjectAnchor(ObjKind kind, int index, Vector3& out) const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    const auto boxBottom = [](const Vector3& lo, const Vector3& hi) {
+        return Vector3((lo.x + hi.x) * 0.5f, lo.y, (lo.z + hi.z) * 0.5f);
+    };
+    switch (kind) {
+    case ObjKind::Crusher:
+        if (index < 0 || index >= static_cast<int>(s.crushers.size())) return false;
+        out = s.crushers[index].center;
+        return true;
+    case ObjKind::Spikes:
+        if (index < 0 || index >= static_cast<int>(s.spikes.size())) return false;
+        out = Vector3((s.spikes[index].minX + s.spikes[index].maxX) * 0.5f, s.spikes[index].baseY,
+                      (s.spikes[index].minZ + s.spikes[index].maxZ) * 0.5f);
+        return true;
+    case ObjKind::NoBuild:
+        if (index < 0 || index >= static_cast<int>(s.noBuilds.size())) return false;
+        out = boxBottom(s.noBuilds[index].min, s.noBuilds[index].max);
+        return true;
+    case ObjKind::Guide:
+        if (index < 0 || index >= static_cast<int>(s.guides.size())) return false;
+        out = s.guides[index].pos;
+        return true;
+    case ObjKind::CamCue:
+        if (index < 0 || index >= static_cast<int>(s.camCues.size())) return false;
+        out = s.camCues[index].startOnSpawn ? s.camCues[index].look
+            : boxBottom(s.camCues[index].triggerMin, s.camCues[index].triggerMax);
+        return true;
+    case ObjKind::Text:
+        if (index < 0 || index >= static_cast<int>(s.texts.size())) return false;
+        out = boxBottom(s.texts[index].areaMin, s.texts[index].areaMax);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Vector3& anchor)
+{
+    Vector3 current;
+    if (!GetObjectAnchor(kind, index, current)) {
+        return;
+    }
+    const Vector3 d = anchor - current;
+    StageObjectSet& s = m_owner.m_stageObjects;
+    switch (kind) {
+    case ObjKind::Crusher: {
+        CrusherDef& c = s.crushers[index];
+        c.center += d;
+        c.respawn += d;
+        c.triggerMin += d;
+        c.triggerMax += d;
+        break;
+    }
+    case ObjKind::Spikes: {
+        SpikeDef& p = s.spikes[index];
+        p.minX += d.x; p.maxX += d.x; p.minZ += d.z; p.maxZ += d.z;
+        p.baseY += d.y; p.killY += d.y;
+        break;
+    }
+    case ObjKind::NoBuild: s.noBuilds[index].min += d; s.noBuilds[index].max += d; break;
+    case ObjKind::Guide: s.guides[index].pos += d; break;
+    case ObjKind::CamCue: {
+        CamCueDef& q = s.camCues[index];
+        if (q.startOnSpawn) {
+            q.look += d;
+        }
+        else {
+            q.triggerMin += d; q.triggerMax += d; q.look += d;
+        }
+        break;
+    }
+    case ObjKind::Text: s.texts[index].areaMin += d; s.texts[index].areaMax += d; break;
+    default: break;
+    }
+}
+
+void StageEditorController::OnObjectsEdited()
+{
+    m_owner.m_stageObjectsActive = true;
+    m_owner.RebuildStageObjectRuntime();
+}
+
+void StageEditorController::PushObjectEditUndo()
+{
+    // 値はこのフレームのウィジェットで既に変わっているので、フレーム頭で控えた値を積む。
+    if (m_restoringSnapshot) {
+        return;
+    }
+    EditorSnapshot snap = CaptureSnapshot();
+    snap.objects = m_objectsBeforeEdit;
+    m_undoStack.push_back(snap);
+    if (static_cast<int>(m_undoStack.size()) > kUndoLimit) {
+        m_undoStack.erase(m_undoStack.begin(), m_undoStack.begin() + (m_undoStack.size() - kUndoLimit));
+    }
+    m_redoStack.clear();
+}
+
+// =============================================================
+//  Palette
+// =============================================================
+
+void StageEditorController::PaletteAddObject(ObjKind kind)
+{
+    PushUndo();
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    Vector3 pos = m_camera.target;
+    pos.x = (std::floor(pos.x / g) + 0.5f) * g;
+    pos.z = (std::floor(pos.z / g) + 0.5f) * g;
+    float floorY = 0.0f;
+    if (!m_owner.TryGetFloorTopBelow(Vector3(pos.x, pos.y + g * 3.0f, pos.z), floorY)) {
+        floorY = 0.0f;
+    }
+    pos.y = floorY;
+    StageObjectSet& s = m_owner.m_stageObjects;
+    ObjKind selectKind = kind;
+    int selectIndex = -1;
+
+    switch (kind) {
+    case ObjKind::Crusher:
+    case ObjKind::CrusherTrap: {
+        CrusherDef d;
+        d.name = (kind == ObjKind::CrusherTrap) ? "CrusherTrap" : "Crusher";
+        d.mode = (kind == ObjKind::CrusherTrap) ? CrusherMode::Trap : CrusherMode::Cycle;
+        d.axis = CrusherAxis::X;
+        d.center = pos;
+        d.lane = g * 3.0f;
+        d.length = g * 3.0f;
+        d.height = g * 2.0f;
+        d.thickness = 60.0f;
+        d.closeSpeed = 120.0f;
+        d.openSpeed = 90.0f;
+        d.closedHold = 2.0f;
+        d.openHold = 2.0f;
+        d.startDelay = 0.0f;
+        d.kill = true;
+        // 復活地点 = レーンの手前(-Z 側)1マス。
+        d.respawn = Vector3(pos.x, pos.y, pos.z - d.length * 0.5f - g * 0.5f);
+        // 罠の範囲 = レーンの奥半分。
+        d.triggerMin = Vector3(pos.x - d.lane * 0.5f, pos.y - 30.0f, pos.z);
+        d.triggerMax = Vector3(pos.x + d.lane * 0.5f, pos.y + d.height, pos.z + d.length * 0.5f);
+        s.crushers.push_back(d);
+        selectKind = ObjKind::Crusher;
+        selectIndex = static_cast<int>(s.crushers.size()) - 1;
+        break;
+    }
+    case ObjKind::Spikes: {
+        SpikeDef d;
+        d.name = "SpikeField";
+        d.minX = pos.x - g * 1.5f; d.maxX = pos.x + g * 1.5f;
+        d.minZ = pos.z - g * 1.5f; d.maxZ = pos.z + g * 1.5f;
+        d.baseY = floorY;
+        d.killY = floorY + g * 0.5f;
+        s.spikes.push_back(d);
+        selectIndex = static_cast<int>(s.spikes.size()) - 1;
+        break;
+    }
+    case ObjKind::NoBuild: {
+        NoBuildDef d;
+        d.name = "NoBuildZone";
+        d.min = Vector3(pos.x - g * 1.5f, floorY - 10.0f, pos.z - g * 1.5f);
+        d.max = Vector3(pos.x + g * 1.5f, floorY + g * 4.0f, pos.z + g * 1.5f);
+        s.noBuilds.push_back(d);
+        selectIndex = static_cast<int>(s.noBuilds.size()) - 1;
+        break;
+    }
+    case ObjKind::Guide: {
+        GuideDef d;
+        int maxOrder = 0;
+        for (const GuideDef& e : s.guides) maxOrder = std::max(maxOrder, e.order);
+        d.order = maxOrder + 1;
+        d.pos = pos;
+        d.radius = g * 1.5f;
+        s.guides.push_back(d);
+        selectIndex = static_cast<int>(s.guides.size()) - 1;
+        break;
+    }
+    case ObjKind::CamCue: {
+        CamCueDef d;
+        d.name = "CameraCue";
+        d.startOnSpawn = false;
+        d.triggerMin = Vector3(pos.x - g * 1.5f, floorY - 30.0f, pos.z - g * 1.5f);
+        d.triggerMax = Vector3(pos.x + g * 1.5f, floorY + g * 2.0f, pos.z + g * 1.5f);
+        d.look = Vector3(pos.x, floorY + 60.0f, pos.z + g * 2.0f);
+        s.camCues.push_back(d);
+        selectIndex = static_cast<int>(s.camCues.size()) - 1;
+        break;
+    }
+    case ObjKind::Text: {
+        TextUiDef d;
+        d.name = "TextUI";
+        d.text = reinterpret_cast<const char*>(u8"テキスト");
+        d.posX = 0.5f;
+        d.posY = 0.5f;
+        d.size = 48.0f;
+        d.areaMin = Vector3(pos.x - g * 1.5f, floorY - 30.0f, pos.z - g * 1.5f);
+        d.areaMax = Vector3(pos.x + g * 1.5f, floorY + g * 3.0f, pos.z + g * 1.5f);
+        d.seconds = 3.0f;
+        s.texts.push_back(d);
+        selectIndex = static_cast<int>(s.texts.size()) - 1;
+        break;
+    }
+    default:
+        return;
+    }
+    StageObjectsIO::MakeNamesUnique(s);
+    OnObjectsEdited();
+    SelectObject(selectKind, selectIndex);
+    if (!m_owner.UsesStageObjects() || !m_owner.PersistsEditablePieces()) {
+        AddLog(StageIssue::Level::Warning, U8(u8"[StageEditer] このステージは objects ファイルを読まないため、追加したオブジェクトは保存しても読み込まれません。"));
+    }
+    AddLog(std::string("[StageEditer] Added ") + ObjectDisplayName(selectKind, selectIndex) + ".");
+}
+
+void StageEditorController::DeleteSelectedObject()
+{
+    if (!IsObjectSelected()) {
+        return;
+    }
+    PushUndo();
+    StageObjectSet& s = m_owner.m_stageObjects;
+    const int i = m_objIndex;
+    switch (m_objKind) {
+    case ObjKind::Crusher: s.crushers.erase(s.crushers.begin() + i); break;
+    case ObjKind::Spikes:  s.spikes.erase(s.spikes.begin() + i); break;
+    case ObjKind::NoBuild: s.noBuilds.erase(s.noBuilds.begin() + i); break;
+    case ObjKind::Guide:   s.guides.erase(s.guides.begin() + i); break;
+    case ObjKind::CamCue:  s.camCues.erase(s.camCues.begin() + i); break;
+    case ObjKind::Text:    s.texts.erase(s.texts.begin() + i); break;
+    default: break;
+    }
+    ClearObjectSelection();
+    OnObjectsEdited();
+    AddLog("[StageEditer] Deleted object.");
+}
+
+void StageEditorController::DuplicateSelectedObject()
+{
+    if (!IsObjectSelected()) {
+        return;
+    }
+    PushUndo();
+    StageObjectSet& s = m_owner.m_stageObjects;
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const int i = m_objIndex;
+    int newIndex = -1;
+    switch (m_objKind) {
+    case ObjKind::Crusher: s.crushers.push_back(s.crushers[i]); newIndex = static_cast<int>(s.crushers.size()) - 1; break;
+    case ObjKind::Spikes:  s.spikes.push_back(s.spikes[i]); newIndex = static_cast<int>(s.spikes.size()) - 1; break;
+    case ObjKind::NoBuild: s.noBuilds.push_back(s.noBuilds[i]); newIndex = static_cast<int>(s.noBuilds.size()) - 1; break;
+    case ObjKind::Guide:   s.guides.push_back(s.guides[i]); s.guides.back().order += 1; newIndex = static_cast<int>(s.guides.size()) - 1; break;
+    case ObjKind::CamCue:  s.camCues.push_back(s.camCues[i]); newIndex = static_cast<int>(s.camCues.size()) - 1; break;
+    case ObjKind::Text:    s.texts.push_back(s.texts[i]); newIndex = static_cast<int>(s.texts.size()) - 1; break;
+    default: return;
+    }
+    StageObjectsIO::MakeNamesUnique(s);
+    // 複製は1マス横へずらして重ならないようにする。
+    Vector3 a;
+    if (GetObjectAnchor(m_objKind, newIndex, a)) {
+        MoveObjectAnchorTo(m_objKind, newIndex, a + Vector3(g, 0.0f, 0.0f));
+    }
+    const ObjKind kind = m_objKind;
+    OnObjectsEdited();
+    SelectObject(kind, newIndex);
+}
+
+void StageEditorController::DrawObjectPalette()
+{
+    ImGui::SeparatorText("Gimmick");
+    if (ImGui::Button(U8(u8"Crusher (迫る壁)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Crusher); }
+    ImGui::SetItemTooltip("%s", U8(u8"左右2枚の板と動きを1式で置く。開閉の速さ・止まる時間は Inspector で(左右共通)"));
+    if (ImGui::Button(U8(u8"Crusher Trap (わな)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CrusherTrap); }
+    ImGui::SetItemTooltip("%s", U8(u8"範囲に入った瞬間に閉じる迫る壁"));
+    if (ImGui::Button("Spike Field", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Spikes); }
+    ImGui::SetItemTooltip("%s", U8(u8"とげの範囲。範囲内で killY より下に来たらやられる"));
+    if (ImGui::Button("No Build Zone", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::NoBuild); }
+    ImGui::SetItemTooltip("%s", U8(u8"建築禁止の範囲。近道・抜け道を塞ぐ"));
+    ImGui::SeparatorText("UI");
+    if (ImGui::Button("Text UI", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Text); }
+    ImGui::SetItemTooltip("%s", U8(u8"ゲーム画面に重ねる文字。表示する範囲に入ると出て、時間か範囲外で消える"));
+    ImGui::SeparatorText("Guide");
+    if (ImGui::Button("Guide Point", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Guide); }
+    ImGui::SetItemTooltip("%s", U8(u8"行動誘導の矢印が順に指す中継地点"));
+    if (ImGui::Button("Camera Cue", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CamCue); }
+    ImGui::SetItemTooltip("%s", U8(u8"範囲に入るとカメラを向けて戻す演出(ズーム付き)"));
+}
+
+// =============================================================
+//  Hierarchy
+// =============================================================
+
+void StageEditorController::DrawObjectHierarchy()
+{
+    StageObjectSet& s = m_owner.m_stageObjects;
+    const auto row = [&](ObjKind kind, int index, const std::string& label) {
+        ImGui::PushID(static_cast<int>(kind) * 1000 + index);
+        const bool sel = (m_objKind == kind && m_objIndex == index);
+        if (ImGui::Selectable(label.c_str(), sel)) {
+            SelectObject(kind, index);
+        }
+        if (ImGui::BeginPopupContextItem("##ocx")) {
+            if (!IsObjectSelected() || m_objKind != kind || m_objIndex != index) {
+                SelectObject(kind, index);
+            }
+            if (kind != ObjKind::Guide && ImGui::MenuItem(U8(u8"名前を変える"))) {
+                std::snprintf(m_objRenameBuffer, sizeof(m_objRenameBuffer), "%s", ObjectDisplayName(kind, index).c_str());
+                m_objRenameOpen = true;
+            }
+            if (ImGui::MenuItem(U8(u8"複製"))) { DuplicateSelectedObject(); }
+            if (ImGui::MenuItem(U8(u8"削除"))) { DeleteSelectedObject(); }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    };
+
+    const bool anyGimmick = !s.crushers.empty() || !s.spikes.empty() || !s.noBuilds.empty();
+    if (ImGui::TreeNodeEx("Gimmicks##hObjGim", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) {
+            row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (わな)") : U8(u8"  (迫る壁)")));
+        }
+        for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) row(ObjKind::Spikes, i, s.spikes[i].name + U8(u8"  (とげ)"));
+        for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) row(ObjKind::NoBuild, i, s.noBuilds[i].name + U8(u8"  (建築禁止)"));
+        if (!anyGimmick) ImGui::TextDisabled("%s", U8(u8"(なし)"));
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNodeEx("UI##hObjUi", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) row(ObjKind::Text, i, s.texts[i].name + U8(u8"  (テキスト)"));
+        if (s.texts.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNodeEx("Guide##hObjGuide", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) row(ObjKind::Guide, i, "G" + std::to_string(s.guides[i].order) + U8(u8"  (矢印の中継地点)"));
+        for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) row(ObjKind::CamCue, i, s.camCues[i].name + U8(u8"  (カメラ演出)"));
+        if (s.guides.empty() && s.camCues.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
+        ImGui::TreePop();
+    }
+
+    // 名前の変更(右クリック → 名前を変える)。
+    if (m_objRenameOpen) {
+        ImGui::OpenPopup(U8(u8"名前を変える###ObjRename"));
+        m_objRenameOpen = false;
+    }
+    if (ImGui::BeginPopupModal(U8(u8"名前を変える###ObjRename"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::SetNextItemWidth(240.0f);
+        const bool enter = ImGui::InputText("##objname", m_objRenameBuffer, sizeof(m_objRenameBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
+        if ((enter || ImGui::Button("OK")) && m_objRenameBuffer[0] != '\0' && IsObjectSelected()) {
+            PushUndo();
+            const std::string name = m_objRenameBuffer;
+            switch (m_objKind) {
+            case ObjKind::Crusher: s.crushers[m_objIndex].name = name; break;
+            case ObjKind::Spikes:  s.spikes[m_objIndex].name = name; break;
+            case ObjKind::NoBuild: s.noBuilds[m_objIndex].name = name; break;
+            case ObjKind::CamCue:  s.camCues[m_objIndex].name = name; break;
+            case ObjKind::Text:    s.texts[m_objIndex].name = name; break;
+            default: break;
+            }
+            StageObjectsIO::MakeNamesUnique(s);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(U8(u8"キャンセル"))) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// =============================================================
+//  Inspector(数値は全て「スライダー」と「直接入力」の2段。ラベルは英語、説明は日本語のツールチップ)
+// =============================================================
+
+void StageEditorController::DrawObjectInspector()
+{
+    StageObjectSet& s = m_owner.m_stageObjects;
+    bool changed = false;
+
+    const auto floatField = [&](const char* label, const char8_t* tip, float& v, float lo, float hi, const char* fmt) {
+        ImGui::TextUnformatted(label);
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        ImGui::PushID(label);
+        ImGui::SetNextItemWidth(-1.0f);
+        bool c = ImGui::SliderFloat("##slider", &v, lo, hi, fmt);
+        if (ImGui::IsItemActivated()) PushObjectEditUndo();
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        ImGui::SetNextItemWidth(-1.0f);
+        c |= ImGui::InputFloat("##input", &v, 0.0f, 0.0f, fmt);
+        if (ImGui::IsItemActivated()) PushObjectEditUndo();
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        ImGui::PopID();
+        if (c) {
+            v = std::clamp(v, lo, hi);
+            changed = true;
+        }
+    };
+    const auto vecField = [&](const char* label, const char8_t* tip, Vector3& v, float lo, float hi) {
+        std::string base(label);
+        floatField((base + " X").c_str(), tip, v.x, lo, hi, "%.0f");
+        floatField((base + " Y").c_str(), tip, v.y, -500.0f, 2000.0f, "%.0f");
+        floatField((base + " Z").c_str(), tip, v.z, lo, hi, "%.0f");
+    };
+    const auto boolField = [&](const char* label, const char8_t* tip, bool& v) {
+        bool before = v;
+        if (ImGui::Checkbox(label, &v)) {
+            const bool now = v;
+            v = before;
+            PushObjectEditUndo();
+            v = now;
+            changed = true;
+        }
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+    };
+    const auto nameField = [&](std::string& name) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%s", name.c_str());
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputText("Name##objname", buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue) && buf[0] != '\0') {
+            PushObjectEditUndo();
+            name = buf;
+            StageObjectsIO::MakeNamesUnique(s);
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"名前(Enter で確定)。objects ファイルでこの名前を使う"));
+    };
+
+    ImGui::Checkbox(U8(u8"Keep changes on Stop"), &m_keepObjectChangesOnStop);
+    ImGui::SetItemTooltip("%s", U8(u8"ON: Play 中(Pause 中)に変えた値を Stop しても残す。OFF: Stop で Play 開始時の値へ戻す"));
+    ImGui::SameLine();
+    if (ImGui::SmallButton(U8(u8"複製"))) { DuplicateSelectedObject(); ImGui::TextUnformatted(""); return; }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(U8(u8"削除"))) { DeleteSelectedObject(); return; }
+    ImGui::Separator();
+
+    const int i = m_objIndex;
+    switch (m_objKind) {
+    case ObjKind::Crusher: {
+        CrusherDef& d = s.crushers[i];
+        ImGui::Text("%s", U8(u8"種類 : 迫る壁(左右2枚で1式)"));
+        nameField(d.name);
+        int mode = (d.mode == CrusherMode::Trap) ? 1 : 0;
+        const char* modes[] = { "Cycle", "Trap" };
+        if (ImGui::Combo("Mode", &mode, modes, 2)) { PushObjectEditUndo(); d.mode = mode ? CrusherMode::Trap : CrusherMode::Cycle; changed = true; }
+        ImGui::SetItemTooltip("%s", U8(u8"Cycle=開き切り→閉じる→閉じ切り→開く を繰り返す / Trap=範囲に入った瞬間に閉じる"));
+        int axis = (d.axis == CrusherAxis::Z) ? 1 : 0;
+        const char* axes[] = { "X", "Z" };
+        if (ImGui::Combo("Axis", &axis, axes, 2)) { PushObjectEditUndo(); d.axis = axis ? CrusherAxis::Z : CrusherAxis::X; changed = true; }
+        ImGui::SetItemTooltip("%s", U8(u8"板が動く向き。X なら左右の板が ±X から中心へ迫る"));
+        vecField("Center", u8"レーンの中心(床の高さ)", d.center, -1000.0f, 5000.0f);
+        floatField("Lane", u8"開いた時の左右の面の間隔", d.lane, 90.0f, 900.0f, "%.0f");
+        floatField("Length", u8"レーンの長さ(板の長さ)", d.length, 90.0f, 1800.0f, "%.0f");
+        floatField("Height", u8"板の高さ", d.height, 45.0f, 360.0f, "%.0f");
+        floatField("Thickness", u8"板の厚み", d.thickness, 10.0f, 90.0f, "%.0f");
+        ImGui::SeparatorText(U8(u8"動き(左右共通)"));
+        floatField("Close Speed", u8"閉じる速さ(1秒あたり)", d.closeSpeed, 10.0f, 600.0f, "%.0f");
+        floatField("Open Speed", u8"開く速さ(1秒あたり)", d.openSpeed, 10.0f, 600.0f, "%.0f");
+        floatField("Closed Hold", u8"閉じ切ってから開き始めるまでの秒数", d.closedHold, 0.0f, 10.0f, "%.2f");
+        if (d.mode == CrusherMode::Cycle) {
+            floatField("Open Hold", u8"開き切ってから閉じ始めるまでの秒数", d.openHold, 0.0f, 10.0f, "%.2f");
+            floatField("Start Delay", u8"最初に閉じ始めるまでの待ち(秒)。開始時の演出中に閉じないように", d.startDelay, 0.0f, 30.0f, "%.2f");
+        }
+        boolField("Kill", u8"挟まれたらやられる(OFF なら押されるだけ)", d.kill);
+        vecField("Respawn", u8"やられた時の復活地点(通過したリスポーンゾーンがあればそちらが優先)", d.respawn, -1000.0f, 5000.0f);
+        if (d.mode == CrusherMode::Trap) {
+            ImGui::SeparatorText(U8(u8"わなの範囲"));
+            vecField("Trigger Min", u8"この箱に入った瞬間に閉じる(最小の角)", d.triggerMin, -1000.0f, 5000.0f);
+            vecField("Trigger Max", u8"この箱に入った瞬間に閉じる(最大の角)", d.triggerMax, -1000.0f, 5000.0f);
+        }
+        // 調整の目安(読み取り専用)。
+        ImGui::SeparatorText(U8(u8"目安(読み取り専用)"));
+        const float radius = m_owner.m_playerCollisionRadius;
+        const float crushTime = std::max(0.0f, d.lane * 0.5f - radius) / std::max(1.0f, d.closeSpeed);
+        ImGui::Text(U8(u8"閉じ始めてから潰れるまで : %.2f 秒"), crushTime);
+        ImGui::Text(U8(u8"長さを歩いて抜ける : %.2f 秒"), d.length / std::max(1.0f, m_owner.m_playerMoveSpeed));
+        ImGui::Text(U8(u8"長さをダッシュで抜ける : %.2f 秒"), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));
+        if (i < static_cast<int>(m_owner.m_crusherRuntime.size())) {
+            float a = 0.0f, b = 0.0f;
+            m_owner.GetCrusherFaces(static_cast<std::size_t>(i), a, b);
+            static const char* kPhase[] = { "StartDelay", "OpenHold", "Closing", "ClosedHold", "Opening", "Armed" };
+            ImGui::Text(U8(u8"今の段階 : %s   面の間隔 : %.0f"), kPhase[static_cast<int>(m_owner.m_crusherRuntime[i].phase)], b - a);
+        }
+        break;
+    }
+    case ObjKind::Spikes: {
+        SpikeDef& d = s.spikes[i];
+        ImGui::Text("%s", U8(u8"種類 : とげの範囲"));
+        nameField(d.name);
+        floatField("Min X", u8"範囲の最小 X", d.minX, -1000.0f, 5000.0f, "%.0f");
+        floatField("Min Z", u8"範囲の最小 Z", d.minZ, -1000.0f, 5000.0f, "%.0f");
+        floatField("Max X", u8"範囲の最大 X", d.maxX, -1000.0f, 5000.0f, "%.0f");
+        floatField("Max Z", u8"範囲の最大 Z", d.maxZ, -1000.0f, 5000.0f, "%.0f");
+        floatField("Base Y", u8"とげの根元の高さ", d.baseY, -500.0f, 2000.0f, "%.0f");
+        floatField("Kill Y", u8"範囲内でこれより下に来たらやられる", d.killY, -500.0f, 2000.0f, "%.0f");
+        floatField("Radius", u8"とげ1本の太さ(半径)", d.radius, 2.0f, 60.0f, "%.0f");
+        floatField("Height", u8"とげ1本の高さ", d.height, 5.0f, 200.0f, "%.0f");
+        floatField("Spacing", u8"とげの間隔(広いと本数が減って軽くなる)", d.spacing, 10.0f, 200.0f, "%.0f");
+        if (d.minX > d.maxX) std::swap(d.minX, d.maxX);
+        if (d.minZ > d.maxZ) std::swap(d.minZ, d.maxZ);
+        break;
+    }
+    case ObjKind::NoBuild: {
+        NoBuildDef& d = s.noBuilds[i];
+        ImGui::Text("%s", U8(u8"種類 : 建築禁止の範囲"));
+        nameField(d.name);
+        vecField("Min", u8"箱の最小の角", d.min, -1000.0f, 5000.0f);
+        vecField("Max", u8"箱の最大の角", d.max, -1000.0f, 5000.0f);
+        break;
+    }
+    case ObjKind::Guide: {
+        GuideDef& d = s.guides[i];
+        ImGui::Text("%s", U8(u8"種類 : 矢印の中継地点(order の順に指す。全部通るとゴール)"));
+        float order = static_cast<float>(d.order);
+        floatField("Order", u8"指す順番", order, 1.0f, 50.0f, "%.0f");
+        d.order = static_cast<int>(std::lround(order));
+        vecField("Position", u8"中継地点の位置(床の高さ)", d.pos, -1000.0f, 5000.0f);
+        floatField("Radius", u8"この半径に入るか、手前の区間の進行方向で縁を越えたら通過", d.radius, 10.0f, 600.0f, "%.0f");
+        break;
+    }
+    case ObjKind::CamCue: {
+        CamCueDef& d = s.camCues[i];
+        ImGui::Text("%s", U8(u8"種類 : カメラ演出(向けて・止めて・戻す + ズーム)"));
+        nameField(d.name);
+        boolField("Start On Spawn", u8"ON: ステージ開始時に再生 / OFF: 範囲に入った時に再生", d.startOnSpawn);
+        if (!d.startOnSpawn) {
+            vecField("Trigger Min", u8"この箱に入ったら再生(最小の角)", d.triggerMin, -1000.0f, 5000.0f);
+            vecField("Trigger Max", u8"この箱に入ったら再生(最大の角)", d.triggerMax, -1000.0f, 5000.0f);
+        }
+        vecField("Look", u8"カメラを向ける先", d.look, -1000.0f, 5000.0f);
+        floatField("Turn", u8"向けるまでの秒数", d.turn, 0.05f, 5.0f, "%.2f");
+        floatField("Hold", u8"向けたまま止める秒数", d.hold, 0.0f, 10.0f, "%.2f");
+        floatField("Return", u8"元の向きへ戻す秒数", d.ret, 0.05f, 5.0f, "%.2f");
+        floatField("Zoom Fov", u8"ズームした時の縦の視野角(度)。50 ならズームしない。小さいほど寄る", d.zoomFov, 5.0f, 50.0f, "%.1f");
+        floatField("Zoom In", u8"視野角を狭め切るまでの秒数(徐々にドアップ)", d.zoomIn, 0.05f, 10.0f, "%.2f");
+        boolField("Lock Input", u8"再生中はプレイヤーの移動・視点操作を止める", d.lock);
+        boolField("Once", u8"1回の挑戦で1度だけ再生する", d.once);
+        break;
+    }
+    case ObjKind::Text: {
+        TextUiDef& d = s.texts[i];
+        ImGui::Text("%s", U8(u8"種類 : テキストUI(ゲーム画面に重ねる2D文字)"));
+        nameField(d.name);
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), "%s", d.text.c_str());
+        if (ImGui::InputTextMultiline("Text##objtext", buf, sizeof(buf), ImVec2(-1.0f, 60.0f))) {
+            if (d.text == buf) {
+                // 変化なし
+            }
+            else {
+                // 1文字目の入力で Undo を積む(以降は同じ編集として扱う)。
+                if (ImGui::IsItemActivated() || m_objectsBeforeEdit.texts.size() == s.texts.size()) {
+                    PushObjectEditUndo();
+                }
+                d.text = buf;
+                changed = true;
+            }
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"表示する文字(改行可)。新しい字は自動でフォントへ焼き直す"));
+        floatField("Pos X", u8"画面の横位置(0=左端 1=右端。文字の中心)。Pause 中の GameView でドラッグでも動かせる", d.posX, 0.0f, 1.0f, "%.3f");
+        floatField("Pos Y", u8"画面の縦位置(0=上端 1=下端。文字の中心)", d.posY, 0.0f, 1.0f, "%.3f");
+        floatField("Size", u8"文字の大きさ(高さ 720 の画面での px)", d.size, 8.0f, 200.0f, "%.0f");
+        floatField("Scale", u8"倍率。GameView の四隅のハンドルでも変えられる", d.scale, 0.1f, 8.0f, "%.2f");
+        floatField("Rotation", u8"回転(度)。GameView の上の丸をドラッグ(Shift で 15° 刻み)", d.rot, -180.0f, 180.0f, "%.1f");
+        float col[4] = { d.color.x, d.color.y, d.color.z, d.color.w };
+        if (ImGui::ColorEdit4("Color##objcolor", col)) {
+            if (ImGui::IsItemActivated()) PushObjectEditUndo();
+            d.color = Color(col[0], col[1], col[2], col[3]);
+            changed = true;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"文字の色と不透明度"));
+        boolField("Shadow", u8"文字の右下に黒い影を付ける", d.shadow);
+        ImGui::SeparatorText(U8(u8"表示する範囲と時間"));
+        vecField("Area Min", u8"プレイヤーがこの箱に入ると表示(最小の角)。大きさ0なら常に表示", d.areaMin, -1000.0f, 5000.0f);
+        vecField("Area Max", u8"プレイヤーがこの箱に入ると表示(最大の角)。範囲を出ると消える", d.areaMax, -1000.0f, 5000.0f);
+        floatField("Seconds", u8"範囲に入ってから消えるまでの秒数(0=範囲にいる間ずっと)", d.seconds, 0.0f, 30.0f, "%.2f");
+        floatField("Fade In", u8"出てくる時のフェード(秒)", d.fadeIn, 0.0f, 3.0f, "%.2f");
+        floatField("Fade Out", u8"消える時のフェード(秒)", d.fadeOut, 0.0f, 3.0f, "%.2f");
+        boolField("Once", u8"1回の挑戦で1度だけ出す(やり直すとまた出る)", d.once);
+        if (m_playing) {
+            if (ImGui::Button(U8(u8"今すぐ表示して確かめる"), ImVec2(-1, 0)) && i < static_cast<int>(m_owner.m_textUiRuntime.size())) {
+                auto& r = m_owner.m_textUiRuntime[i];
+                r.state = 1;
+                r.sinceEnter = 0.0f;
+                r.alpha = 0.0f;
+                r.shown = true;
+            }
+        }
+        ImGui::TextDisabled("%s", U8(u8"※ Pause 中は GameView で文字を直接ドラッグ(移動・四隅で拡大縮小・上の丸で回転)"));
+        break;
+    }
+    default:
+        break;
+    }
+
+    if (changed) {
+        OnObjectsEdited();
+    }
+}
+
+// =============================================================
+//  SceneView
+// =============================================================
+
+void StageEditorController::DrawSceneViewObjects() const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    const auto sel = [this](ObjKind k, int i) { return m_objKind == k && m_objIndex == i; };
+    for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) {
+        const CrusherDef& d = s.crushers[i];
+        const bool on = sel(ObjKind::Crusher, i);
+        const Color c = KindColor(1, on);
+        Vector3 lo, hi;
+        CrusherBounds(d, lo, hi);
+        DrawWireBox3D(lo, hi, c, on ? 3.0f : 1.5f);
+        if (d.mode == CrusherMode::Trap) {
+            DrawWireBox3D(d.triggerMin, d.triggerMax, Color(c.x, c.y * 0.6f, c.z, c.w), on ? 2.5f : 1.2f);
+        }
+        DrawLine3D(d.respawn, d.respawn + Vector3(0.0f, 120.0f, 0.0f), Color(0.25f, 1.0f, 0.4f, 1.0f), on ? 5.0f : 3.0f);
+    }
+    for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) {
+        const SpikeDef& d = s.spikes[i];
+        const bool on = sel(ObjKind::Spikes, i);
+        DrawWireBox3D(Vector3(d.minX, d.baseY, d.minZ), Vector3(d.maxX, d.killY, d.maxZ), KindColor(3, on), on ? 3.0f : 1.5f);
+    }
+    for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) {
+        const NoBuildDef& d = s.noBuilds[i];
+        const bool on = sel(ObjKind::NoBuild, i);
+        DrawWireBox3D(d.min, d.max, KindColor(4, on), on ? 3.0f : 1.2f);
+        // 上面に斜線を入れて「禁止」と分かるようにする。
+        const float step = 90.0f;
+        for (float t = step; t < (d.max.x - d.min.x) + (d.max.z - d.min.z); t += step) {
+            const Vector3 a(d.min.x + std::min(t, d.max.x - d.min.x), d.max.y, d.min.z + std::max(0.0f, t - (d.max.x - d.min.x)));
+            const Vector3 b(d.min.x + std::max(0.0f, t - (d.max.z - d.min.z)), d.max.y, d.min.z + std::min(t, d.max.z - d.min.z));
+            DrawLine3D(a, b, KindColor(4, on), 1.0f);
+        }
+    }
+    for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) {
+        const GuideDef& d = s.guides[i];
+        const bool on = sel(ObjKind::Guide, i);
+        DrawCircle3D(d.pos + Vector3(0.0f, 3.0f, 0.0f), d.radius, KindColor(5, on), on ? 3.0f : 1.5f);
+        DrawLine3D(d.pos, d.pos + Vector3(0.0f, 150.0f, 0.0f), KindColor(5, on), on ? 5.0f : 3.0f);
+        if (i + 1 < static_cast<int>(s.guides.size())) {
+            DrawLine3D(d.pos + Vector3(0.0f, 5.0f, 0.0f), s.guides[i + 1].pos + Vector3(0.0f, 5.0f, 0.0f), KindColor(5, false), 1.0f);
+        }
+    }
+    for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) {
+        const CamCueDef& d = s.camCues[i];
+        const bool on = sel(ObjKind::CamCue, i);
+        Vector3 from = m_owner.m_stageSpawnPosition + Vector3(0.0f, 60.0f, 0.0f);
+        if (!d.startOnSpawn) {
+            DrawWireBox3D(d.triggerMin, d.triggerMax, KindColor(6, on), on ? 3.0f : 1.5f);
+            from = (d.triggerMin + d.triggerMax) * 0.5f;
+        }
+        DrawLine3D(from, d.look, KindColor(6, on), on ? 3.0f : 1.5f);
+    }
+    for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) {
+        const TextUiDef& d = s.texts[i];
+        const bool on = sel(ObjKind::Text, i);
+        DrawWireBox3D(d.areaMin, d.areaMax, KindColor(7, on), on ? 3.0f : 1.2f);
+    }
+}
+
+bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, const Matrix4x4& projection,
+    const ImVec2& imageMin, float imageW, float imageH, float localX, float localY, bool hovered)
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(imageMin, ImVec2(imageMin.x + imageW, imageMin.y + imageH), true);
+
+    // 全オブジェクトの基準点に丸いハンドルを出す(クリックで選択、選択中はドラッグで XZ 移動)。
+    struct Handle { ObjKind kind; int index; ImVec2 p; };
+    std::vector<Handle> handles;
+    const auto add = [&](ObjKind kind, std::size_t count) {
+        for (int i = 0; i < static_cast<int>(count); ++i) {
+            Vector3 a;
+            ImVec2 p;
+            if (GetObjectAnchor(kind, i, a) && WorldToPanel(a, view, projection, imageW, imageH, imageMin, p)) {
+                handles.push_back({ kind, i, p });
+            }
+        }
+    };
+    add(ObjKind::Crusher, s.crushers.size());
+    add(ObjKind::Spikes, s.spikes.size());
+    add(ObjKind::NoBuild, s.noBuilds.size());
+    add(ObjKind::Guide, s.guides.size());
+    add(ObjKind::CamCue, s.camCues.size());
+    add(ObjKind::Text, s.texts.size());
+
+    const ImVec2 mouse(imageMin.x + localX, imageMin.y + localY);
+    int hoverIndex = -1;
+    float best = kObjHandlePixels * kObjHandlePixels;
+    for (int h = 0; h < static_cast<int>(handles.size()); ++h) {
+        const float dx = handles[h].p.x - mouse.x;
+        const float dy = handles[h].p.y - mouse.y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= best) {
+            best = d2;
+            hoverIndex = h;
+        }
+    }
+    for (int h = 0; h < static_cast<int>(handles.size()); ++h) {
+        const bool on = (handles[h].kind == m_objKind && handles[h].index == m_objIndex);
+        const Color c = KindColor(static_cast<int>(handles[h].kind), on);
+        const ImU32 col = IM_COL32(static_cast<int>(c.x * 255), static_cast<int>(c.y * 255), static_cast<int>(c.z * 255), 255);
+        const float r = on ? 8.0f : 5.5f;
+        dl->AddCircleFilled(handles[h].p, r, col);
+        dl->AddCircle(handles[h].p, r + 1.5f, (h == hoverIndex) ? IM_COL32(255, 255, 255, 255) : IM_COL32(20, 20, 20, 200), 0, 2.0f);
+        if (on) {
+            const std::string name = ObjectDisplayName(handles[h].kind, handles[h].index);
+            dl->AddText(ImVec2(handles[h].p.x + 10.0f, handles[h].p.y - 8.0f), IM_COL32(255, 255, 255, 255), name.c_str());
+        }
+    }
+    dl->PopClipRect();
+
+    // Delete キー / Ctrl+D(オブジェクト選択中)。
+    if (IsObjectSelected() && hovered && !ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && CanEditNow()) {
+            DeleteSelectedObject();
+            return true;
+        }
+        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false) && CanEditNow()) {
+            DuplicateSelectedObject();
+            return true;
+        }
+    }
+
+    // ドラッグ中: 基準点の高さの水平面へマウスを投影して動かす(Shift 無しは半マス単位に吸着)。
+    if (m_objDragActive) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_objDragActive = false;
+            return true;
+        }
+        Vector3 hit;
+        if (RayToPlane(localX, localY, imageW, imageH, view, projection, m_objDragStartAnchor, Vector3(0.0f, 1.0f, 0.0f), hit)) {
+            Vector3 target = m_objDragStartAnchor + (hit - m_objDragStartHit);
+            target.y = m_objDragStartAnchor.y;
+            if (!ImGui::GetIO().KeyShift) {
+                const float step = std::max(1.0f, m_owner.m_buildGridSpacing) * 0.5f;
+                target.x = std::round(target.x / step) * step;
+                target.z = std::round(target.z / step) * step;
+            }
+            MoveObjectAnchorTo(m_objKind, m_objIndex, target);
+            OnObjectsEdited();
+        }
+        return true;
+    }
+
+    if (hoverIndex < 0 || !hovered || ImGui::GetIO().KeyAlt) {
+        return false;
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const Handle& h = handles[hoverIndex];
+        SelectObject(h.kind, h.index);
+        if (CanEditNow()) {
+            Vector3 anchor;
+            Vector3 hit;
+            if (GetObjectAnchor(h.kind, h.index, anchor)
+                && RayToPlane(localX, localY, imageW, imageH, view, projection, anchor, Vector3(0.0f, 1.0f, 0.0f), hit)) {
+                PushUndo();
+                m_objDragActive = true;
+                m_objDragStartAnchor = anchor;
+                m_objDragStartHit = hit;
+            }
+        }
+    }
+    return true;
+}
+
+// =============================================================
+//  GameView(Pause 中)のテキストUIギズモ
+// =============================================================
+
+void StageEditorController::ApplyTextUiGizmoDrag(int index, int handle, float startX, float startY, float nowX, float nowY,
+    bool snap, const TextUiDef& startDef, float vpX, float vpY, float vpW, float vpH)
+{
+    if (index < 0 || index >= static_cast<int>(m_owner.m_stageObjects.texts.size()) || vpW < 1.0f || vpH < 1.0f) {
+        return;
+    }
+    TextUiDef& d = m_owner.m_stageObjects.texts[index];
+    const float cx = vpX + startDef.posX * vpW;
+    const float cy = vpY + startDef.posY * vpH;
+    switch (handle) {
+    case 1:   // 本体 = 移動
+        d.posX = std::clamp(startDef.posX + (nowX - startX) / vpW, 0.0f, 1.0f);
+        d.posY = std::clamp(startDef.posY + (nowY - startY) / vpH, 0.0f, 1.0f);
+        break;
+    case 2: { // 四隅 = 中心からの距離の比で拡大縮小
+        const float d0 = std::sqrt((startX - cx) * (startX - cx) + (startY - cy) * (startY - cy));
+        const float d1 = std::sqrt((nowX - cx) * (nowX - cx) + (nowY - cy) * (nowY - cy));
+        d.scale = std::clamp(startDef.scale * d1 / std::max(1.0f, d0), 0.1f, 8.0f);
+        break;
+    }
+    case 3: { // 上の丸 = 回転(Shift で 15° 刻み)
+        const float a0 = std::atan2(startY - cy, startX - cx);
+        const float a1 = std::atan2(nowY - cy, nowX - cx);
+        float rot = startDef.rot + (a1 - a0) * 180.0f / kPi;
+        while (rot > 180.0f) rot -= 360.0f;
+        while (rot < -180.0f) rot += 360.0f;
+        if (snap) {
+            rot = std::round(rot / 15.0f) * 15.0f;
+        }
+        d.rot = rot;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void StageEditorController::HandleTextUiGizmo(const ImVec2& imageMin, const ImVec2& imageSize)
+{
+    if (!m_playing || !m_editorPaused || m_owner.m_stageObjects.texts.empty()) {
+        m_textDrag.active = false;
+        return;
+    }
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const bool inImage = mouse.x >= imageMin.x && mouse.x < imageMin.x + imageSize.x
+        && mouse.y >= imageMin.y && mouse.y < imageMin.y + imageSize.y;
+
+    if (m_textDrag.active) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_textDrag.active = false;
+            return;
+        }
+        ApplyTextUiGizmoDrag(m_objIndex, m_textDrag.handle, m_textDrag.startX, m_textDrag.startY, mouse.x, mouse.y,
+            ImGui::GetIO().KeyShift, m_textDrag.startDef, imageMin.x, imageMin.y, imageSize.x, imageSize.y);
+        return;
+    }
+    if (!inImage || !ImGui::IsWindowHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        return;
+    }
+
+    // 選択中のハンドル(四隅・回転)を先に見る。
+    const auto isNearPoint = [&](float x, float y, float r) {
+        return (mouse.x - x) * (mouse.x - x) + (mouse.y - y) * (mouse.y - y) <= r * r;
+    };
+    int handle = 0;
+    int index = -1;
+    if (m_objKind == ObjKind::Text && m_objIndex >= 0) {
+        float q[8], cx = 0.0f, cy = 0.0f, rx = 0.0f, ry = 0.0f;
+        if (m_owner.ComputeTextUiQuad(m_objIndex, imageMin.x, imageMin.y, imageSize.x, imageSize.y, q, cx, cy, rx, ry)) {
+            if (isNearPoint(rx, ry, 11.0f)) { handle = 3; index = m_objIndex; }
+            for (int k = 0; k < 4 && handle == 0; ++k) {
+                if (isNearPoint(q[k * 2], q[k * 2 + 1], 9.0f)) { handle = 2; index = m_objIndex; }
+            }
+        }
+    }
+    // 次に文字の矩形(上に描いた物=後ろの番号から)。
+    if (handle == 0) {
+        for (int t = static_cast<int>(m_owner.m_stageObjects.texts.size()) - 1; t >= 0; --t) {
+            float q[8], cx = 0.0f, cy = 0.0f, rx = 0.0f, ry = 0.0f;
+            if (!m_owner.ComputeTextUiQuad(t, imageMin.x, imageMin.y, imageSize.x, imageSize.y, q, cx, cy, rx, ry)) continue;
+            // 凸四角形の内側判定。
+            bool inside = true;
+            float sign = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                const float ax = q[k * 2], ay = q[k * 2 + 1];
+                const float bx = q[((k + 1) % 4) * 2], by = q[((k + 1) % 4) * 2 + 1];
+                const float cross = (bx - ax) * (mouse.y - ay) - (by - ay) * (mouse.x - ax);
+                const float sgn = (cross >= 0.0f) ? 1.0f : -1.0f;
+                if (sign == 0.0f) sign = sgn;
+                else if (sgn != sign) { inside = false; break; }
+            }
+            if (inside) { handle = 1; index = t; break; }
+        }
+    }
+    if (handle == 0 || index < 0) {
+        return;
+    }
+    SelectObject(ObjKind::Text, index);
+    PushUndo();
+    m_textDrag.active = true;
+    m_textDrag.handle = handle;
+    m_textDrag.startX = mouse.x;
+    m_textDrag.startY = mouse.y;
+    m_textDrag.startDef = m_owner.m_stageObjects.texts[index];
+}
+
+// =============================================================
+//  スタート / ゴールのマーカー(objects ファイルの SPAWN / GOAL と同期)
+// =============================================================
+
+void StageEditorController::EnsureObjectMarkersCreated()
+{
+    if (m_objectMarkersCreated) {
+        return;
+    }
+    m_objectMarkersCreated = true;
+    if (!m_owner.UsesStageObjects()) {
+        return;
+    }
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const auto create = [&](MarkerKind kind, const Vector3& top) {
+        BuildingPiecePlacement p;
+        p.type = BuildingType::Floor;
+        p.isEditable = false;
+        p.isFixedGeometry = true;
+        p.isMarker = true;
+        p.gridSize = g;
+        p.size = Vector3(g * 0.5f, 12.0f, g * 0.5f);
+        p.wallThickness = 12.0f;
+        // マーカーの上面 = スタート/ゴールの足元(PushMarkerOverridesToGame と同じ基準)。
+        p.position = Vector3(top.x, top.y - p.size.y * 0.5f, top.z);
+        if (BuildingPieceComponent* created = m_owner.CreateStagePiece(p)) {
+            const int id = m_nextPieceId++;
+            m_pieceIds[created] = id;
+            m_pieceMarkers[id] = kind;
+        }
+    };
+    if (s.hasSpawn) create(MarkerKind::PlayerSpawn, s.spawnPos);
+    if (s.hasGoal) create(MarkerKind::Goal, s.goalPos);
+}
+
+// =============================================================
+//  Apply
+// =============================================================
+
+int StageEditorController::CountPersistableEditablePieces() const
+{
+    int n = 0;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.component && r.placement.isEditable && r.placement.isFixedGeometry && !r.placement.isMarker) ++n;
+    }
+    return n;
+}
+
+void StageEditorController::AppendEditablePiecesForApply(std::vector<BuildingPiecePlacement>& list) const
+{
+    // ステージの編集できるピース(isFixedGeometry)だけ。Play 中に建てた壁は含めない。穴は保存しない。
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component || !r.placement.isEditable || !r.placement.isFixedGeometry || r.placement.isMarker) {
+            continue;
+        }
+        list.push_back(r.placement);
+    }
+}
+
+bool StageEditorController::IsObjectsDirty() const
+{
+    return m_owner.m_stageObjects != m_objectsBaseline;
+}
+
+void StageEditorController::WriteObjectsForApply()
+{
+    // PlayerSpawn / Goal マーカーの位置を SPAWN / GOAL へ書き戻す。
+    StageObjectSet& s = m_owner.m_stageObjects;
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component) continue;
+        const auto mit = m_pieceMarkers.find(PieceId(r.component));
+        if (mit == m_pieceMarkers.end()) continue;
+        const Vector3 top(r.placement.position.x, r.placement.position.y + r.placement.size.y * 0.5f, r.placement.position.z);
+        if (mit->second == MarkerKind::PlayerSpawn) { s.hasSpawn = true; s.spawnPos = top; }
+        else if (mit->second == MarkerKind::Goal) { s.hasGoal = true; s.goalPos = top; }
+    }
+    if (m_owner.SaveStageObjectsFile()) {
+        m_objectsBaseline = s;
+        AddLog(std::string("[StageEditer] Objects saved: ") + m_owner.GetActiveStageObjectsFileName());
+    }
+    else {
+        AddLog(StageIssue::Level::Error, std::string("[StageEditer] Objects save failed: ") + m_owner.GetActiveStageObjectsFileName());
+    }
+    m_owner.ApplyStageObjectSpawnGoal();
+}
+
+// =============================================================
+//  ステージチェック
+// =============================================================
+
+void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& issues) const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    const auto issue = [&](StageIssue::Level level, const char* code, const std::string& msg, const Vector3& focus) {
+        StageIssue is;
+        is.level = level;
+        is.code = code;
+        is.message = msg;
+        is.focus = focus;
+        issues.push_back(is);
+    };
+    // 復活地点が迫る壁の板の動く範囲に入っていないか。
+    std::vector<std::pair<std::string, Vector3>> points;
+    for (const CrusherDef& d : s.crushers) points.emplace_back(d.name + " respawn", d.respawn);
+    if (s.hasSpawn) points.emplace_back("SPAWN", s.spawnPos);
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isRespawnZone) points.emplace_back("RespawnZone", r.placement.respawnPoint);
+    }
+    for (const CrusherDef& d : s.crushers) {
+        Vector3 lo, hi;
+        CrusherBounds(d, lo, hi);
+        lo.y -= 5.0f;
+        for (const auto& pt : points) {
+            if (InsideBoxXZ(pt.second, lo, hi, 0.0f)) {
+                issue(StageIssue::Level::Error, "OBJ_RESPAWN_IN_CRUSHER", pt.first + U8(u8" が迫る壁 ") + d.name + U8(u8" の動く範囲にあります"), pt.second);
+            }
+        }
+        if (d.mode == CrusherMode::Trap) {
+            const Vector3 size = d.triggerMax - d.triggerMin;
+            if (size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f) {
+                issue(StageIssue::Level::Warning, "OBJ_TRAP_EMPTY", d.name + U8(u8" のわなの範囲が空です"), d.center);
+            }
+        }
+        const float crushTime = std::max(0.0f, d.lane * 0.5f - m_owner.m_playerCollisionRadius) / std::max(1.0f, d.closeSpeed);
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), "%s: %.2fs / walk %.2fs / dash %.2fs", d.name.c_str(), crushTime,
+            d.length / std::max(1.0f, m_owner.m_playerMoveSpeed), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));
+        issue(StageIssue::Level::Info, "OBJ_CRUSHER_TIMING", std::string(U8(u8"迫る壁の目安 ")) + buf, d.center);
+    }
+    for (const TextUiDef& t : s.texts) {
+        if (t.text.empty()) {
+            issue(StageIssue::Level::Error, "OBJ_TEXT_EMPTY", t.name + U8(u8" の文字が空です"), (t.areaMin + t.areaMax) * 0.5f);
+        }
+    }
+    if (m_owner.UsesStageObjects() && s.guides.empty()) {
+        issue(StageIssue::Level::Warning, "OBJ_NO_GUIDE", U8(u8"矢印の中継地点がありません(矢印はゴールだけを指します)"), m_owner.m_stageSpawnPosition);
+    }
+    if (s.hasGoal) {
+        float top = 0.0f;
+        if (!m_owner.TryGetFloorTopBelow(s.goalPos + Vector3(0.0f, 5.0f, 0.0f), top) || std::abs(top - s.goalPos.y) > 10.0f) {
+            issue(StageIssue::Level::Warning, "OBJ_GOAL_NO_FLOOR", U8(u8"ゴールの真下に床がありません"), s.goalPos);
+        }
+    }
+}
+
+// =============================================================
+//  スクリプト
+// =============================================================
+
+bool StageEditorController::ExecuteObjectScriptCommand(const std::string& command, std::istringstream& args, std::string& error)
+{
+    const auto kindFromName = [](const std::string& n) -> ObjKind {
+        if (n == "Crusher") return ObjKind::Crusher;
+        if (n == "CrusherTrap") return ObjKind::CrusherTrap;
+        if (n == "SpikeField" || n == "Spikes") return ObjKind::Spikes;
+        if (n == "NoBuildZone" || n == "NoBuild") return ObjKind::NoBuild;
+        if (n == "TextUI" || n == "Text") return ObjKind::Text;
+        if (n == "GuidePoint" || n == "Guide") return ObjKind::Guide;
+        if (n == "CameraCue" || n == "CamCue") return ObjKind::CamCue;
+        return ObjKind::None;
+    };
+    const auto findByName = [this](const std::string& name, ObjKind& kind, int& index) {
+        const StageObjectSet& s = m_owner.m_stageObjects;
+        for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) if (s.crushers[i].name == name) { kind = ObjKind::Crusher; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) if (s.spikes[i].name == name) { kind = ObjKind::Spikes; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) if (s.noBuilds[i].name == name) { kind = ObjKind::NoBuild; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) if (s.camCues[i].name == name) { kind = ObjKind::CamCue; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) if (s.texts[i].name == name) { kind = ObjKind::Text; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) if ("G" + std::to_string(s.guides[i].order) == name) { kind = ObjKind::Guide; index = i; return true; }
+        return false;
+    };
+
+    if (command == "EDITOR_PALETTE_ADD") {
+        // 既存のピース用(Plain Wall 等)は元の処理へ回す。オブジェクトの名前だけここで受ける。
+        const std::streampos pos = args.tellg();
+        std::string name;
+        args >> name;
+        const ObjKind kind = kindFromName(name);
+        if (kind == ObjKind::None) {
+            args.clear();
+            args.seekg(pos);
+            return false;
+        }
+        if (!GuardEditDuringPlay()) { error = command + ": not editable now"; return true; }
+        PaletteAddObject(kind);
+        return true;
+    }
+    if (command == "EDITOR_OBJ_SELECT") {
+        std::string name;
+        args >> name;
+        ObjKind kind = ObjKind::None;
+        int index = -1;
+        if (!findByName(name, kind, index)) { error = command + ": no object " + name; return true; }
+        SelectObject(kind, index);
+        return true;
+    }
+    if (command == "EDITOR_OBJ_MOVE_TO") {
+        Vector3 p;
+        if (!(args >> p.x >> p.y >> p.z) || !IsObjectSelected()) { error = command + ": bad args or no selection"; return true; }
+        PushUndo();
+        MoveObjectAnchorTo(m_objKind, m_objIndex, p);
+        OnObjectsEdited();
+        return true;
+    }
+    if (command == "EDITOR_OBJ_DELETE") { DeleteSelectedObject(); return true; }
+    if (command == "EDITOR_OBJ_DUPLICATE") { DuplicateSelectedObject(); return true; }
+    if (command == "EDITOR_OBJ_SET") {
+        // EDITOR_OBJ_SET key value(選択中のオブジェクトへ。Undo を積む = Inspector と同じ扱い)
+        std::string key, value;
+        args >> key;
+        std::getline(args, value);
+        const std::size_t st = value.find_first_not_of(" \t");
+        value = (st == std::string::npos) ? std::string() : value.substr(st);
+        if (!IsObjectSelected()) { error = command + ": no selection"; return true; }
+        std::string line;
+        StageObjectSet& s = m_owner.m_stageObjects;
+        const int i = m_objIndex;
+        switch (m_objKind) {
+        case ObjKind::Crusher: line = StageObjectsIO::FormatCrusher(s.crushers[i]); break;
+        case ObjKind::Spikes:  line = StageObjectsIO::FormatSpike(s.spikes[i]); break;
+        case ObjKind::NoBuild: line = StageObjectsIO::FormatNoBuild(s.noBuilds[i]); break;
+        case ObjKind::Guide:   line = StageObjectsIO::FormatGuide(s.guides[i]); break;
+        case ObjKind::CamCue:  line = StageObjectsIO::FormatCamCue(s.camCues[i]); break;
+        case ObjKind::Text:    line = StageObjectsIO::FormatText(s.texts[i]); break;
+        default: break;
+        }
+        StageObjectSet temp;
+        std::string parseError;
+        if (!StageObjectsIO::ParseLine(line + " " + key + "=" + value, temp, parseError)) { error = command + ": " + parseError; return true; }
+        PushUndo();
+        switch (m_objKind) {
+        case ObjKind::Crusher: s.crushers[i] = temp.crushers.front(); break;
+        case ObjKind::Spikes:  s.spikes[i] = temp.spikes.front(); break;
+        case ObjKind::NoBuild: s.noBuilds[i] = temp.noBuilds.front(); break;
+        case ObjKind::Guide:   s.guides[i] = temp.guides.front(); break;
+        case ObjKind::CamCue:  s.camCues[i] = temp.camCues.front(); break;
+        case ObjKind::Text:    s.texts[i] = temp.texts.front(); break;
+        default: break;
+        }
+        OnObjectsEdited();
+        return true;
+    }
+    if (command == "EDITOR_KEEP_OBJ_CHANGES") {
+        int on = 1;
+        args >> on;
+        m_keepObjectChangesOnStop = (on != 0);
+        return true;
+    }
+    if (command == "EDITOR_TEXTUI_SELECT") {
+        std::string name;
+        args >> name;
+        ObjKind kind = ObjKind::None;
+        int index = -1;
+        if (!findByName(name, kind, index) || kind != ObjKind::Text) { error = command + ": no text " + name; return true; }
+        SelectObject(kind, index);
+        return true;
+    }
+    if (command == "EDITOR_TEXTUI_DRAG") {
+        // EDITOR_TEXTUI_DRAG body|corner|rotate dx dy [shift]。GameView のマウス操作と同じ関数で動かす。
+        // Pause していない時はマウスと同じく何もしない。
+        std::string handleName, shift;
+        float dx = 0.0f, dy = 0.0f;
+        if (!(args >> handleName >> dx >> dy)) { error = command + ": bad args"; return true; }
+        args >> shift;
+        if (m_objKind != ObjKind::Text || m_objIndex < 0) { error = command + ": no text selected"; return true; }
+        if (!m_playing || !m_editorPaused) {
+            return true;
+        }
+        const float vpX = m_owner.m_gameUiViewportX, vpY = m_owner.m_gameUiViewportY;
+        const float vpW = m_owner.m_gameUiViewportW, vpH = m_owner.m_gameUiViewportH;
+        float q[8], cx = 0.0f, cy = 0.0f, rx = 0.0f, ry = 0.0f;
+        if (!m_owner.ComputeTextUiQuad(m_objIndex, vpX, vpY, vpW, vpH, q, cx, cy, rx, ry)) { error = command + ": no quad"; return true; }
+        int handle = 1;
+        float sx = cx, sy = cy;
+        if (handleName == "corner") { handle = 2; sx = q[4]; sy = q[5]; }
+        else if (handleName == "rotate") { handle = 3; sx = rx; sy = ry; }
+        const TextUiDef startDef = m_owner.m_stageObjects.texts[m_objIndex];
+        PushUndo();
+        ApplyTextUiGizmoDrag(m_objIndex, handle, sx, sy, sx + dx, sy + dy, shift == "shift", startDef, vpX, vpY, vpW, vpH);
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_OBJECTS_FILE") {
+        // 書き出した objects ファイルを読み直して、今の値と一致するか(保存の往復)。
+        StageObjectSet loaded;
+        std::vector<std::string> log;
+        if (!StageObjectsIO::Load(m_owner.GetActiveStageObjectsFileName(), loaded, log)) { error = command + ": file not found"; return true; }
+        StageObjectSet current = m_owner.m_stageObjects;
+        std::stable_sort(current.guides.begin(), current.guides.end(), [](const GuideDef& a, const GuideDef& b) { return a.order < b.order; });
+        // 書き出しは %.4f なので、比較も同じ精度へ丸めてから行う(読み直した値どうしを比べる)。
+        const std::string tmp = m_owner.GetActiveStageObjectsFileName() + ".cmp";
+        StageObjectsIO::Save(tmp, current);
+        StageObjectSet roundTrip;
+        StageObjectsIO::Load(tmp, roundTrip, log);
+        std::remove(tmp.c_str());
+        if (!(roundTrip == loaded)) { error = command + ": objects file differs from current values"; return true; }
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_LAYOUT_EDITABLE") {
+        // EDITOR_ASSERT_LAYOUT_EDITABLE x y z expected(1=その位置の EDITABLE 行がある)
+        Vector3 p;
+        int expected = 1;
+        if (!(args >> p.x >> p.y >> p.z >> expected)) { error = command + ": bad args"; return true; }
+        std::ifstream file(m_owner.GetActiveStageLayoutFileName());
+        std::string line;
+        bool found = false;
+        while (std::getline(file, line)) {
+            if (line.find("EDITABLE") == std::string::npos) continue;
+            std::istringstream ls(line);
+            int type = 0;
+            Vector3 q;
+            if (ls >> type >> q.x >> q.y >> q.z && (q - p).Length() < 1.0f) { found = true; break; }
+        }
+        if ((found ? 1 : 0) != expected) { error = command + ": expected " + std::to_string(expected); }
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_OBJ_SELECTED") {
+        std::string name;
+        args >> name;
+        const std::string actual = IsObjectSelected() ? ObjectDisplayName(m_objKind, m_objIndex) : std::string("none");
+        if (actual != name) error = command + ": want " + name + " got " + actual;
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_STAGE_ERRORS") {
+        // EDITOR_ASSERT_STAGE_ERRORS n: 直近のステージチェック(EDITOR_STAGE_CHECK)の Error の数。
+        int want = 0;
+        args >> want;
+        int n = 0;
+        std::string first;
+        for (const StageIssue& is : m_lastIssues) {
+            if (is.level == StageIssue::Level::Error) {
+                if (first.empty()) first = is.code + " " + is.message;
+                ++n;
+            }
+        }
+        if (n != want) error = command + ": want " + std::to_string(want) + " got " + std::to_string(n) + " (" + first + ")";
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_MARKER_AT") {
+        // EDITOR_ASSERT_MARKER_AT spawn|goal x y z tol(マーカーの上面の位置)
+        std::string which;
+        Vector3 p;
+        float tol = 1.0f;
+        args >> which >> p.x >> p.y >> p.z >> tol;
+        const MarkerKind want = (which == "goal") ? MarkerKind::Goal : MarkerKind::PlayerSpawn;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (!r.component) continue;
+            const auto mit = m_pieceMarkers.find(PieceId(r.component));
+            if (mit == m_pieceMarkers.end() || mit->second != want) continue;
+            const Vector3 top(r.placement.position.x, r.placement.position.y + r.placement.size.y * 0.5f, r.placement.position.z);
+            if ((top - p).Length() > tol) error = command + ": marker at (" + std::to_string(top.x) + "," + std::to_string(top.y) + "," + std::to_string(top.z) + ")";
+            return true;
+        }
+        error = command + ": no marker";
+        return true;
+    }
+    return false;
+}

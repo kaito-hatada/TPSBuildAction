@@ -1,5 +1,6 @@
 ﻿#include "renderer.h"
 #include "camera.h"
+#include "Camera/CameraFov.h"
 #include "../application.h"
 
 void Camera::Init()
@@ -36,8 +37,8 @@ void Camera::Draw()
 
 	//�v���W�F�N�V�����s��̐���
 	// Vertical FOV. 50 deg matches the Fortnite reference framing (see docs/camera spec).
-	constexpr float kVerticalFovDegrees = 50.0f;
-	constexpr float fieldOfView = DirectX::XMConvertToRadians(kVerticalFovDegrees);    // ����p
+	const float kVerticalFovDegrees = CameraFov::GetDegrees();
+	const float fieldOfView = DirectX::XMConvertToRadians(kVerticalFovDegrees);    // ����p
 	
 	float aspectRatio = static_cast<float>(Application::GetWidth()) / static_cast<float>(Application::GetHeight());	// �A�X�y�N�g��	
 	float nearPlane = 1.0f;       // �j�A�N���b�v

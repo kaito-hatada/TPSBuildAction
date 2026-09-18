@@ -17,7 +17,12 @@ public:
     //  Small=キーキャップ/スロット名, Body=操作ガイド, Large=タイマー値, Title=Clear/GameOver見出し。
     //  Large/Title は英数字だけを焼いている(日本語を出す場合は Small/Body を使う)。
     // -----------------------------
-    enum class HudFont { Small, Body, Large, Title, Count };
+    //  Display=テキストUI(96px。ASCII と RequestHudGlyphs で頼まれた字だけ焼く)。
+    enum class HudFont { Small, Body, Large, Title, Display, Count };
+
+    // テキストUIで使う字を Display フォントへ焼くよう頼む。新しい字があれば次の BeginFrame で焼き直す。
+    static void RequestHudGlyphs(const char* utf8);
+    static bool IsHudGlyphRebuildPending();
 
     // 焼いたHUDフォントを返す(読み込み失敗時はnullptr)。描画サイズは必ず font->FontSize を使う。
     static ImFont* GetHudFont(HudFont font);
@@ -39,6 +44,9 @@ public:
     // ImGui本体を終了する。
     // Renderer::Dispose() より前に呼び出す。
     static void Dispose();
+
+private:
+    static void BuildFontAtlas();
 };
 
 #endif

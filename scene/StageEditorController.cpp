@@ -26,6 +26,7 @@
 #include "system/BuildConfig.h"
 #include "system/Scene/scenemanager.h"
 #include "system/C3DShape.h"
+#include "system/Camera/CameraFov.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
 #include "system/DebugUI.h"
@@ -90,7 +91,12 @@ bool PointInQuad(const ImVec2& p, const ImVec2 q[4])
 
 const char* StageDisplayName(StageId stageId)
 {
-    return (stageId == StageId::FreeBuild) ? "FreeBuild" : "Tutorial";
+    switch (stageId) {
+    case StageId::FreeBuild: return "FreeBuild";
+    case StageId::Prototype: return "Prototype";
+    case StageId::Tutorial:
+    default:                 return "Tutorial";
+    }
 }
 
 const char* TypeName(BuildingType type)
@@ -276,6 +282,9 @@ void StageEditorController::Update(uint64_t deltatime)
 void StageEditorController::Draw(uint64_t deltatime)
 {
     EnsurePieceIdsAndBaseline();
+    SyncObjectSelection();
+    // Inspector で値を触り始めた時の Undo 用に、このフレームの頭の値を控える。
+    m_objectsBeforeEdit = m_owner.m_stageObjects;
 
     // F11: SceneView 最大化トグル、Shift+F11: GameView 最大化トグル。
     // GameView 最大化中は SceneView(以前はここから HandleShortcuts 経由で判定していた)を
@@ -471,6 +480,8 @@ void StageEditorController::RenderWorldInto(
     m_owner.DrawPlayerCollisionGizmos();
 
     if (&target == &m_sceneTarget) {
+        // ステージオブジェクトの範囲・レーン・復活地点の枠(SceneView だけ)。
+        DrawSceneViewObjects();
         // ステージ本体へ反映ウィンドウを開いている間は、保存対象の全ピースを赤枠で示す。
         if (m_applyModalOpen) {
             for (const ApplyRow& row : m_applyRows) {
@@ -1398,6 +1409,12 @@ void StageEditorController::PasteClipboard()
 // =============================================================
 void StageEditorController::EnsurePieceIdsAndBaseline()
 {
+    if (!m_baselineCaptured) {
+        // objects ファイルの SPAWN / GOAL からマーカーを作る(baseline に入れて「追加」扱いにしない)。
+        EnsureObjectMarkersCreated();
+        m_objectsBaseline = m_owner.m_stageObjects;
+        m_objectsBaselineCaptured = true;
+    }
     // 編集ピースはコンポーネントが Play/Stop/Reset/Undo で作り直され id が安定しないため、
     // ここでは扱わない(Hierarchy では gridCoord ベースの表示名にする)。Plain のみ id 管理。
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
@@ -1899,7 +1916,17 @@ void StageEditorController::ConfirmApply()
     // id 昇順(= ロード時のファイル行順)で書き出し、無関係な行の並び替え差分を出さない。
     std::vector<int> ids;
     ids.reserve(output.size());
+    const bool usesObjects = m_owner.UsesStageObjects();
     for (const auto& kv : output) {
+        // objects ファイルを使うステージでは、PlayerSpawn / Goal マーカーは SPAWN / GOAL として
+        // objects 側へ書く(StageLayout に書くと、読み直した時にただの小さな床になってしまう)。
+        if (usesObjects) {
+            const auto mit = m_pieceMarkers.find(kv.first);
+            if (mit != m_pieceMarkers.end()
+                && (mit->second == MarkerKind::PlayerSpawn || mit->second == MarkerKind::Goal)) {
+                continue;
+            }
+        }
         ids.push_back(kv.first);
     }
     std::sort(ids.begin(), ids.end());
@@ -1909,8 +1936,15 @@ void StageEditorController::ConfirmApply()
     for (int id : ids) {
         list.push_back(output[id]);
     }
+    // 編集できるピース(新チュートリアル)。Plain の行の後ろに付けるので、hierarchy の行番号はずれない。
+    if (m_owner.PersistsEditablePieces() && m_applyIncludeEditable) {
+        AppendEditablePiecesForApply(list);
+    }
 
     const bool ok = m_owner.WriteStageLayoutPlacements(list);
+    if (ok && usesObjects && m_applyIncludeObjects) {
+        WriteObjectsForApply();
+    }
     if (!ok) {
         AddLog("[StageEditer] Apply failed: StageLayout.txt was not written.");
         return;
@@ -1962,6 +1996,13 @@ void StageEditorController::ResetToBaseline()
 
     // 編集壁(F で穴を開けられる壁)を無編集状態へ戻す。Play 中に建てた壁も消える。
     m_owner.RestoreEditablePiecesTo(m_baselineEditablePieces);
+
+    // ステージオブジェクトもファイルの内容(最後に読んだ / Apply した値)へ戻す。
+    ClearObjectSelection();
+    if (m_objectsBaselineCaptured && m_owner.m_stageObjects != m_objectsBaseline) {
+        m_owner.m_stageObjects = m_objectsBaseline;
+        m_owner.RebuildStageObjectRuntime();
+    }
 
     // 現存ピース: baseline にあれば placement を戻す / なければ(追加ピース)削除。
     std::vector<BuildingPieceComponent*> toRemove;
@@ -3052,7 +3093,7 @@ void StageEditorController::DrawToolbar()
     const StageId current = m_owner.m_currentStageId;
     ImGui::SetNextItemWidth(120.0f);
     if (ImGui::BeginCombo("##scene", StageDisplayName(current))) {
-        const StageId options[] = { StageId::Tutorial, StageId::FreeBuild };
+        const StageId options[] = { StageId::Tutorial, StageId::Prototype, StageId::FreeBuild };
         for (StageId option : options) {
             const bool sel = (option == current);
             if (ImGui::Selectable(StageDisplayName(option), sel) && option != current) {
@@ -3431,8 +3472,10 @@ void StageEditorController::DrawSceneViewPanel()
 
     // 復活地点のギズモ(RespawnZone 選択中のみ)を先に処理する。こちらに触れている/掴んでいる間は
     // 範囲のギズモ・選択・本体ドラッグを反応させない(2つのギズモが重なっても片方だけが動く)。
-    DrawAndHandleRespawnPointGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered);
-    const bool respawnGizmoBusy = m_respawnDrag.active || (m_respawnGizmoHoverHandle >= 0);
+    // ステージオブジェクトの丸いハンドル(クリックで選択 / ドラッグで移動)を最優先で処理する。
+    const bool objectHandleBusy = HandleSceneViewObjectInput(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered);
+    DrawAndHandleRespawnPointGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered && !objectHandleBusy);
+    const bool respawnGizmoBusy = m_respawnDrag.active || (m_respawnGizmoHoverHandle >= 0) || objectHandleBusy;
 
     // ギズモ(描画 + 当たり + ドラッグ)
     DrawAndHandleGizmo(view, projection, imageMin, imageSize.x, imageSize.y, localX, localY, hovered && !respawnGizmoBusy);
@@ -3540,7 +3583,7 @@ void StageEditorController::DrawGameViewPanel()
     // [修正5] 垂直 FOV は system/camera.cpp と同じ 50 度(Fortnite 参照値)。
     //  アスペクトは GameView パネル自身の縦横比を使っているので、
     //  縦方向の画角＝キャラの写り方は実ゲームと一致する。
-    const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(50.0f));
+    const Matrix4x4 projection = BuildProjectionLH(imageSize.x / imageSize.y, DirectX::XMConvertToRadians(CameraFov::GetDegrees()));
 
     EnsureTarget(m_gameTarget, imageW, imageH);
     RenderWorldInto(m_gameTarget, view, projection, 0);
@@ -3558,6 +3601,9 @@ void StageEditorController::DrawGameViewPanel()
     // カメラ行列も渡す(編集セルのマウス投影は実画面ではなくこの矩形/射影で行う)。
     m_owner.SetGameUiViewport(imageMin.x, imageMin.y, imageSize.x, imageSize.y);
     m_owner.SetGameViewPickCamera(view, projection);
+
+    // Pause 中はテキストUIを直接ドラッグで動かせる(移動・四隅で拡大縮小・上の丸で回転)。
+    HandleTextUiGizmo(imageMin, imageSize);
 
     // フォーカス案内はツールバーの状態表示へ移した(以前はここに 1 行のフッター、高さ 44px)。
 
@@ -3691,6 +3737,9 @@ void StageEditorController::DrawHierarchyPanel()
         }
         pieceRow(r.component, /*renamableId=*/0, PieceDisplayName(id));
     }
+
+    // ステージオブジェクト(Gimmicks / UI / Guide)。
+    DrawObjectHierarchy();
 
     ImGui::SeparatorText(U8(u8"グループ"));
 
@@ -3831,6 +3880,13 @@ void StageEditorController::DrawInspectorPanel()
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
+
+    // ステージオブジェクト(迫る壁・とげ・テキストUI など)を選んでいる場合。
+    if (IsObjectSelected()) {
+        DrawObjectInspector();
+        ImGui::End();
+        return;
+    }
 
     // Hierarchy の "StageManager" を選択している場合は、ステージ全体の設定を出す。
     if (m_stageManagerSelected) {
@@ -4175,6 +4231,8 @@ void StageEditorController::DrawPalettePanel()
     if (ImGui::Button("Editable Floor", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAdd(BuildingType::Floor, true); }
     if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", U8(u8"Play 中に F キーで編集できる床")); }
 
+    DrawObjectPalette();
+
     ImGui::SeparatorText("Marker");
     if (ImGui::Button("PlayerSpawn", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::PlayerSpawn); }
     if (ImGui::Button("Goal", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddMarker(MarkerKind::Goal); }
@@ -4268,6 +4326,17 @@ void StageEditorController::DrawApplyModal()
         ImGui::Text(U8(u8"ピース変更数 : %d"), static_cast<int>(m_applyRows.size()));
         ImGui::Text(U8(u8"グループ / 名前 : %s"),
             m_hierarchyDirty ? U8(u8"変更あり(StageLayout.hierarchy.txt へ保存)") : U8(u8"変更なし"));
+        if (m_owner.PersistsEditablePieces()) {
+            const std::string label = std::string(U8(u8"編集できるピース(")) + std::to_string(CountPersistableEditablePieces())
+                + U8(u8" 個)も保存する##applyEditable");
+            ImGui::Checkbox(label.c_str(), &m_applyIncludeEditable);
+            ImGui::SetItemTooltip("%s", U8(u8"F で穴を開けられる壁/床。Play 中に建てた壁と開けた穴は保存しない"));
+        }
+        if (m_owner.UsesStageObjects()) {
+            const std::string label = std::string(U8(u8"ステージオブジェクト(迫る壁・とげ・テキストUI など)を保存する")) + (IsObjectsDirty() ? U8(u8"  [変更あり]") : "") + "##applyObjects";
+            ImGui::Checkbox(label.c_str(), &m_applyIncludeObjects);
+            ImGui::SetItemTooltip("%s", U8(u8"<レイアウト名>.objects.txt へ書く。スタート/ゴールのマーカーの位置もここへ保存する"));
+        }
         if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
         ImGui::SameLine();
         if (ImGui::SmallButton("Select None")) { for (auto& r : m_applyRows) r.checked = false; }
@@ -4431,6 +4500,12 @@ void StageEditorController::RequestPlay()
 
 void StageEditorController::RequestStop()
 {
+    // Keep changes on Stop が OFF なら、Play 中(Pause 中)に変えたオブジェクトの値を Play 開始時へ戻す。
+    if (!m_keepObjectChangesOnStop && m_hasPlayStartSnapshot && m_owner.m_stageObjects != m_playStartSnapshot.objects) {
+        m_owner.m_stageObjects = m_playStartSnapshot.objects;
+        m_owner.RebuildStageObjectRuntime();
+    }
+    m_textDrag.active = false;
     m_owner.ExitEditorPlay();
     m_playing = false;
     m_playerSelected = false;
@@ -4619,6 +4694,7 @@ StageEditorController::EditorSnapshot StageEditorController::CaptureSnapshot() c
     for (const auto& kv : m_pieceNames) {
         s.pieceNames.emplace_back(kv.first, kv.second);
     }
+    s.objects = m_owner.m_stageObjects;
     return s;
 }
 
@@ -4676,6 +4752,12 @@ void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap, bool inc
     }
 
     m_deletedPieces = snap.deleted;
+
+    // ステージオブジェクトも戻す(値が同じなら作り直さない)。
+    if (m_owner.m_stageObjects != snap.objects) {
+        m_owner.m_stageObjects = snap.objects;
+        m_owner.RebuildStageObjectRuntime();
+    }
 
     if (snap.selectedId != 0) {
         for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
@@ -4979,7 +5061,7 @@ bool StageEditorController::GetGameCameraPose(Vector3& eye, Vector3& forward, fl
         return false;
     }
     forward /= len;
-    fovY = DirectX::XMConvertToRadians(50.0f);   // system/camera.cpp と同じ
+    fovY = DirectX::XMConvertToRadians(CameraFov::GetDegrees());   // system/camera.cpp と同じ(演出のズーム込み)
     const float w = static_cast<float>(Application::GetWidth());
     const float h = static_cast<float>(Application::GetHeight());
     aspect = (h > 0.0f) ? (w / h) : (16.0f / 9.0f);
@@ -5315,6 +5397,7 @@ std::vector<StageEditorController::StageIssue> StageEditorController::RunStageCh
         issues.push_back(is);
     }
 
+    AppendObjectStageIssues(issues);
     return issues;
 }
 
@@ -5502,6 +5585,14 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     // Draw の前にスクリプトが走っても id / baseline が確定しているようにする
     // (スクリプト実行フレームと描画フレームの前後関係に依存しないため)。
     EnsurePieceIdsAndBaseline();
+
+    // ステージオブジェクト(迫る壁・テキストUI など)の操作・検証(StageEditorObjects.cpp)。
+    {
+        std::string objectError;
+        if (ExecuteObjectScriptCommand(command, args, objectError)) {
+            return objectError;
+        }
+    }
 
     // -------- 操作系 --------
     if (command == "EDITOR_EDIT") {

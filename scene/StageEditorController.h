@@ -26,6 +26,7 @@
 #include "scene/StageSelection.h"
 #include "system/CommonTypes.h"
 #include "GameObject/Building/BuildingTypes.h"
+#include "GameObject/Stage/StageObjects.h"
 
 struct ImVec2;
 
@@ -117,6 +118,8 @@ private:
         int selectedId = 0;
         std::vector<SceneGroup> groups;
         std::vector<std::pair<int, std::string>> pieceNames;   // カスタム名(リネーム Undo 用)
+        // ステージオブジェクト(迫る壁・とげ・テキストUI など)の設定値。
+        StageObjectSet objects;
     };
 
     // ステージチェック(F11)の 1 件。code は英数字固定(ASSERT はこれで判定)。
@@ -546,4 +549,84 @@ private:
     bool m_autoPlayDone = false;
     bool m_autoStopDone = false;
     bool m_autoApplyDone = false;
+
+    // =============================================================
+    //  ステージオブジェクト(迫る壁・とげ・建築禁止・矢印・カメラ演出・テキストUI)の編集。
+    //  実装は scene/StageEditorObjects.cpp。仕様: docs/チュートリアルステージ_実装仕様書.md §5
+    // =============================================================
+    enum class ObjKind { None, Crusher, CrusherTrap, Spikes, NoBuild, Guide, CamCue, Text };
+    ObjKind m_objKind = ObjKind::None;   // 選択中の種類(CrusherTrap はパレット用。選択は Crusher)
+    int m_objIndex = -1;
+    // Pause 中に Inspector / GameView で変えた値を、Stop で戻さずに残すか(既定 ON)。
+    bool m_keepObjectChangesOnStop = true;
+    // Inspector の値を触り始める直前の値(Undo に積む元)。
+    StageObjectSet m_objectsBeforeEdit;
+    // 最後に読み込んだ / Apply した objects の内容(Apply ダイアログの「変更あり」判定)。
+    StageObjectSet m_objectsBaseline;
+    bool m_objectsBaselineCaptured = false;
+    bool m_applyIncludeObjects = true;
+    bool m_applyIncludeEditable = true;
+    // 他の選択(ピース / Player / StageManager / グループ)に切り替わったら、オブジェクト選択を外すための控え。
+    const BuildingPieceComponent* m_prevSelectedPiece = nullptr;
+    bool m_prevPlayerSelected = false;
+    bool m_prevStageManagerSelected = false;
+    int m_prevSelectedGroupId = 0;
+    // SceneView でのオブジェクトの移動ドラッグ。
+    bool m_objDragActive = false;
+    Vector3 m_objDragStartHit;
+    Vector3 m_objDragStartAnchor;
+    // GameView のテキストUIギズモのドラッグ。handle: 1=本体(移動) 2=四隅(拡大縮小) 3=回転
+    struct TextGizmoDrag
+    {
+        bool active = false;
+        int handle = 0;
+        float startX = 0.0f;
+        float startY = 0.0f;
+        TextUiDef startDef;
+    };
+    TextGizmoDrag m_textDrag;
+    // 名前の変更(Hierarchy の右クリック → 名前を変える)。
+    bool m_objRenameOpen = false;
+    char m_objRenameBuffer[64] = {};
+
+    bool IsObjectSelected() const { return m_objKind != ObjKind::None && m_objIndex >= 0; }
+    void SelectObject(ObjKind kind, int index);
+    void ClearObjectSelection();
+    // 他の選択へ切り替わったらオブジェクト選択を外す(毎フレーム Draw の先頭で呼ぶ)。
+    void SyncObjectSelection();
+    void PaletteAddObject(ObjKind kind);
+    void DeleteSelectedObject();
+    void DuplicateSelectedObject();
+    std::string ObjectDisplayName(ObjKind kind, int index) const;
+    // 移動の基準点(迫る壁=レーン中心 / 範囲=箱の底面中心 / テキスト=表示範囲の底面中心 …)。
+    bool GetObjectAnchor(ObjKind kind, int index, Vector3& out) const;
+    void MoveObjectAnchorTo(ObjKind kind, int index, const Vector3& anchor);
+    // 値を変えた後に呼ぶ(ゲーム側の動く物・描く物を作り直す)。
+    void OnObjectsEdited();
+    // Inspector で値を触り始めた瞬間に Undo を積む(ImGui の IsItemActivated と組み合わせる)。
+    void PushObjectEditUndo();
+    void DrawObjectHierarchy();
+    void DrawObjectInspector();
+    void DrawObjectPalette();
+    void DrawSceneViewObjects() const;
+    // SceneView のオブジェクト操作(選択中の移動ハンドル)。ハンドルに触れている/掴んでいる間は true。
+    bool HandleSceneViewObjectInput(const Matrix4x4& view, const Matrix4x4& projection,
+        const ImVec2& imageMin, float imageW, float imageH, float localX, float localY, bool hovered);
+    // GameView(Pause 中)のテキストUIギズモ。
+    void HandleTextUiGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
+    // ギズモのドラッグ量をテキストの値へ反映する(マウスとスクリプトで共用)。
+    void ApplyTextUiGizmoDrag(int index, int handle, float startX, float startY, float nowX, float nowY,
+        bool snap, const TextUiDef& startDef, float vpX, float vpY, float vpW, float vpH);
+    // 読み込み時: SPAWN / GOAL から PlayerSpawn / Goal マーカーを作る(ステージオブジェクトを使うステージのみ)。
+    void EnsureObjectMarkersCreated();
+    bool m_objectMarkersCreated = false;
+    // Apply: 編集できるピースと objects ファイルを書く。
+    void AppendEditablePiecesForApply(std::vector<BuildingPiecePlacement>& list) const;
+    void WriteObjectsForApply();
+    bool IsObjectsDirty() const;
+    int CountPersistableEditablePieces() const;
+    // スクリプト(EDITOR_OBJ_* / EDITOR_TEXTUI_* など)。処理したら true。
+    bool ExecuteObjectScriptCommand(const std::string& command, std::istringstream& args, std::string& error);
+    // ステージチェックに足す項目。
+    void AppendObjectStageIssues(std::vector<StageIssue>& issues) const;
 };

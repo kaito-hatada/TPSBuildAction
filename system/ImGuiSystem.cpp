@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <vector>
 
 namespace
@@ -18,15 +19,21 @@ namespace
 constexpr int kHudFontCount = static_cast<int>(ImGuiSystem::HudFont::Count);
 
 // HUD用フォントの基準ピクセルサイズ(96dpi時)。HudFont の並びと一致させる。
-constexpr float kHudFontBasePixelSizes[kHudFontCount] = { 15.0f, 20.0f, 34.0f, 48.0f };
+constexpr float kHudFontBasePixelSizes[kHudFontCount] = { 15.0f, 20.0f, 34.0f, 48.0f, 96.0f };
 
 // HUDで使う漢字(UTF-8)。かな・英数字は範囲指定で全て焼くので、HUDの文言に
 // 漢字を足した時はここにも足す(焼いていない字は「?」で表示される)。
-// 置 戻 選 元 編 集 壁 床 階 段 左 右 決 定 / 串 刺 死 落 下(死因の表示)
+// 置 戻 選 元 編 集 壁 床 階 段 左 右 決 定 / 串 刺 死 落 下 押(死因の表示)
 constexpr const char kHudKanjiUtf8[] =
     "\xE7\xBD\xAE\xE6\x88\xBB\xE9\x81\xB8\xE5\x85\x83\xE7\xB7\xA8\xE9\x9B\x86\xE5\xA3\x81"
     "\xE5\xBA\x8A\xE9\x9A\x8E\xE6\xAE\xB5\xE5\xB7\xA6\xE5\x8F\xB3\xE6\xB1\xBA\xE5\xAE\x9A"
-    "\xE4\xB8\xB2\xE5\x88\xBA\xE6\xAD\xBB\xE8\x90\xBD\xE4\xB8\x8B";
+    "\xE4\xB8\xB2\xE5\x88\xBA\xE6\xAD\xBB\xE8\x90\xBD\xE4\xB8\x8B\xE6\x8A\xBC";
+
+// テキストUIで要求された字(UTF-8)。Display フォント(96px。拡大してもぼやけにくいよう大きく焼く)は
+// この字と ASCII だけを焼く。新しい字が来たら次のフレームの頭でアトラスを焼き直す。
+std::string g_hudExtraGlyphText;
+ImVector<ImWchar> g_hudDisplayRanges;
+bool g_hudRebuildPending = false;
 
 ImFont* g_hudFonts[kHudFontCount] = {};
 float g_hudScale = 1.0f;
@@ -77,6 +84,13 @@ void AddHudFonts(ImGuiIO& io)
     builder.AddText(kHudKanjiUtf8);
     builder.BuildRanges(&g_hudJapaneseRanges);
 
+    // Display(テキストUI)は ASCII + 要求された字だけ(大きく焼くのでアトラスを膨らませない)。
+    ImFontGlyphRangesBuilder displayBuilder;
+    displayBuilder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+    displayBuilder.AddText(g_hudExtraGlyphText.c_str());
+    g_hudDisplayRanges.clear();
+    displayBuilder.BuildRanges(&g_hudDisplayRanges);
+
     for (int i = 0; i < kHudFontCount; ++i) {
         ImFontConfig cfg;
         cfg.FontData = g_hudFontData.data();
@@ -92,6 +106,9 @@ void AddHudFonts(ImGuiIO& io)
             || (i == static_cast<int>(ImGuiSystem::HudFont::Body))
             || (i == static_cast<int>(ImGuiSystem::HudFont::Large));
         cfg.GlyphRanges = japanese ? g_hudJapaneseRanges.Data : io.Fonts->GetGlyphRangesDefault();
+        if (i == static_cast<int>(ImGuiSystem::HudFont::Display)) {
+            cfg.GlyphRanges = g_hudDisplayRanges.Data;
+        }
         g_hudFonts[i] = io.Fonts->AddFont(&cfg);
     }
 
@@ -122,6 +139,19 @@ void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
 
     ImGui::StyleColorsDark();
 
+    BuildFontAtlas();
+
+    ImGui_ImplWin32_Init(Application::GetWindow());
+    ImGui_ImplDX11_Init(device, context);
+}
+
+// -----------------------------
+//  既定フォント(DebugUI/エディタ)と HUD フォントを焼く。テキストUIの字が増えた時も
+//  同じ手順で焼き直す(RequestHudGlyphs → 次の BeginFrame)。
+// -----------------------------
+void ImGuiSystem::BuildFontAtlas()
+{
+    ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
 
     ImFontConfig cfg;
@@ -140,13 +170,44 @@ void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     // HUDはこれを拡大せず、専用サイズで焼いたフォントを使う。
     AddHudFonts(io);
     io.Fonts->Build();
+}
 
-    ImGui_ImplWin32_Init(Application::GetWindow());
-    ImGui_ImplDX11_Init(device, context);
+void ImGuiSystem::RequestHudGlyphs(const char* utf8)
+{
+    if (!utf8) {
+        return;
+    }
+    // まだ要求されていない字だけを足す(UTF-8 を1文字ずつ見る)。
+    const char* p = utf8;
+    while (*p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        const int len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : ((c >> 3) == 0x1E) ? 4 : 1;
+        if (c >= 0x80) {
+            const std::string ch(p, p + len);
+            if (g_hudExtraGlyphText.find(ch) == std::string::npos) {
+                g_hudExtraGlyphText += ch;
+                g_hudRebuildPending = true;
+            }
+        }
+        for (int i = 0; i < len && *p; ++i) ++p;
+    }
+}
+
+bool ImGuiSystem::IsHudGlyphRebuildPending()
+{
+    return g_hudRebuildPending;
 }
 
 void ImGuiSystem::BeginFrame()
 {
+    // テキストUIに新しい字が来ていたら、フレームの外(NewFrame の前)でアトラスを焼き直す。
+    if (g_hudRebuildPending) {
+        g_hudRebuildPending = false;
+        ImGui_ImplDX11_InvalidateDeviceObjects();
+        BuildFontAtlas();
+        ImGui_ImplDX11_CreateDeviceObjects();
+    }
+
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

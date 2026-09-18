@@ -343,6 +343,9 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         else if (m_isAimed) {
             params.tint = kAimedTintColor;
         }
+        else if (m_customTint.w > 0.0f) {
+            params.tint = m_customTint;
+        }
         return params;
     };
     const Color pieceDrawColor(1.0f, 1.0f, 1.0f, pieceAlpha);

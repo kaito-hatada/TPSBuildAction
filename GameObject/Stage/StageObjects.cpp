@@ -1,0 +1,508 @@
+﻿// -----------------------------
+//  使用するヘッダーファイルをまとめる。
+// -----------------------------
+#pragma region インクルード
+
+#include "GameObject/Stage/StageObjects.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+
+#pragma endregion
+
+namespace
+{
+
+// -----------------------------
+//  「キー=値」の並びを分解する。値は "…" で囲めば空白を含められる(\" と \\ でエスケープ)。
+// -----------------------------
+bool SplitKeyValues(const std::string& rest, std::map<std::string, std::string>& out, std::string& error)
+{
+    std::size_t i = 0;
+    const std::size_t n = rest.size();
+    while (i < n) {
+        while (i < n && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\r')) ++i;
+        if (i >= n) break;
+        const std::size_t keyStart = i;
+        while (i < n && rest[i] != '=' && rest[i] != ' ' && rest[i] != '\t') ++i;
+        if (i >= n || rest[i] != '=') {
+            error = "missing '=' near: " + rest.substr(keyStart, 20);
+            return false;
+        }
+        const std::string key = rest.substr(keyStart, i - keyStart);
+        ++i;   // '='
+        std::string value;
+        if (i < n && rest[i] == '"') {
+            ++i;
+            bool closed = false;
+            while (i < n) {
+                const char c = rest[i];
+                if (c == '\\' && i + 1 < n) { value.push_back(rest[i + 1]); i += 2; continue; }
+                if (c == '"') { closed = true; ++i; break; }
+                value.push_back(c);
+                ++i;
+            }
+            if (!closed) {
+                error = "unterminated quote for " + key;
+                return false;
+            }
+        }
+        else {
+            while (i < n && rest[i] != ' ' && rest[i] != '\t' && rest[i] != '\r') { value.push_back(rest[i]); ++i; }
+        }
+        out[key] = value;
+    }
+    return true;
+}
+
+bool ToFloat(const std::string& s, float& out)
+{
+    try {
+        std::size_t used = 0;
+        out = std::stof(s, &used);
+        return used > 0;
+    }
+    catch (...) {
+        return false;
+    }
+}
+
+bool ToVec3(const std::string& s, Vector3& out)
+{
+    float v[3] = {};
+    std::stringstream ss(s);
+    std::string part;
+    int count = 0;
+    while (std::getline(ss, part, ',') && count < 3) {
+        if (!ToFloat(part, v[count])) return false;
+        ++count;
+    }
+    if (count != 3) return false;
+    out = Vector3(v[0], v[1], v[2]);
+    return true;
+}
+
+bool ToVec2(const std::string& s, float& a, float& b)
+{
+    std::stringstream ss(s);
+    std::string p0, p1;
+    if (!std::getline(ss, p0, ',') || !std::getline(ss, p1, ',')) return false;
+    return ToFloat(p0, a) && ToFloat(p1, b);
+}
+
+bool ToColor(const std::string& s, Color& out)
+{
+    float v[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    std::stringstream ss(s);
+    std::string part;
+    int count = 0;
+    while (std::getline(ss, part, ',') && count < 4) {
+        if (!ToFloat(part, v[count])) return false;
+        ++count;
+    }
+    if (count < 3) return false;
+    out = Color(v[0], v[1], v[2], v[3]);
+    return true;
+}
+
+// "x,y,z..x,y,z"
+bool ToBox(const std::string& s, Vector3& lo, Vector3& hi)
+{
+    const std::size_t dots = s.find("..");
+    if (dots == std::string::npos) return false;
+    Vector3 a, b;
+    if (!ToVec3(s.substr(0, dots), a) || !ToVec3(s.substr(dots + 2), b)) return false;
+    lo = Vector3(std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z));
+    hi = Vector3(std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z));
+    return true;
+}
+
+// 数値を短く書く(末尾の0を落とす)。
+std::string Num(float v)
+{
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.4f", static_cast<double>(v));
+    std::string s(buf);
+    if (s.find('.') != std::string::npos) {
+        while (!s.empty() && s.back() == '0') s.pop_back();
+        if (!s.empty() && s.back() == '.') s.pop_back();
+    }
+    if (s == "-0") s = "0";
+    return s;
+}
+
+std::string V3(const Vector3& v) { return Num(v.x) + "," + Num(v.y) + "," + Num(v.z); }
+std::string Box(const Vector3& lo, const Vector3& hi) { return V3(lo) + ".." + V3(hi); }
+
+std::string Quote(const std::string& s)
+{
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\') out.push_back('\\');
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
+
+template <typename T>
+bool GetF(const std::map<std::string, std::string>& kv, const char* key, T& out)
+{
+    const auto it = kv.find(key);
+    if (it == kv.end()) return true;   // 無ければ既定値のまま
+    float v = 0.0f;
+    if (!ToFloat(it->second, v)) return false;
+    out = static_cast<T>(v);
+    return true;
+}
+
+bool GetB(const std::map<std::string, std::string>& kv, const char* key, bool& out)
+{
+    const auto it = kv.find(key);
+    if (it == kv.end()) return true;
+    out = !(it->second == "0" || it->second == "false");
+    return true;
+}
+
+bool GetV3(const std::map<std::string, std::string>& kv, const char* key, Vector3& out)
+{
+    const auto it = kv.find(key);
+    if (it == kv.end()) return true;
+    return ToVec3(it->second, out);
+}
+
+bool GetBox(const std::map<std::string, std::string>& kv, const char* key, Vector3& lo, Vector3& hi)
+{
+    const auto it = kv.find(key);
+    if (it == kv.end()) return true;
+    return ToBox(it->second, lo, hi);
+}
+
+std::string GetS(const std::map<std::string, std::string>& kv, const char* key, const std::string& fallback = std::string())
+{
+    const auto it = kv.find(key);
+    return (it == kv.end()) ? fallback : it->second;
+}
+
+}
+
+// -----------------------------
+//  比較(エディタの「変更があるか」判定・保存の往復テストで使う)。
+// -----------------------------
+namespace
+{
+bool Eq(const Vector3& a, const Vector3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool Eq(const Color& a, const Color& b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
+bool Eq(const CrusherDef& a, const CrusherDef& b)
+{
+    return a.name == b.name && a.mode == b.mode && a.axis == b.axis && Eq(a.center, b.center)
+        && a.lane == b.lane && a.length == b.length && a.height == b.height && a.thickness == b.thickness
+        && a.closeSpeed == b.closeSpeed && a.openSpeed == b.openSpeed && a.closedHold == b.closedHold
+        && a.openHold == b.openHold && a.startDelay == b.startDelay && a.kill == b.kill
+        && Eq(a.respawn, b.respawn) && Eq(a.triggerMin, b.triggerMin) && Eq(a.triggerMax, b.triggerMax);
+}
+bool Eq(const SpikeDef& a, const SpikeDef& b)
+{
+    return a.name == b.name && a.minX == b.minX && a.minZ == b.minZ && a.maxX == b.maxX && a.maxZ == b.maxZ
+        && a.baseY == b.baseY && a.killY == b.killY && a.radius == b.radius && a.height == b.height && a.spacing == b.spacing;
+}
+bool Eq(const NoBuildDef& a, const NoBuildDef& b) { return a.name == b.name && Eq(a.min, b.min) && Eq(a.max, b.max); }
+bool Eq(const GuideDef& a, const GuideDef& b) { return a.order == b.order && Eq(a.pos, b.pos) && a.radius == b.radius; }
+bool Eq(const CamCueDef& a, const CamCueDef& b)
+{
+    return a.name == b.name && a.startOnSpawn == b.startOnSpawn && Eq(a.triggerMin, b.triggerMin) && Eq(a.triggerMax, b.triggerMax)
+        && Eq(a.look, b.look) && a.turn == b.turn && a.hold == b.hold && a.ret == b.ret && a.zoomFov == b.zoomFov
+        && a.zoomIn == b.zoomIn && a.lock == b.lock && a.once == b.once;
+}
+bool Eq(const TextUiDef& a, const TextUiDef& b)
+{
+    return a.name == b.name && a.text == b.text && a.posX == b.posX && a.posY == b.posY && a.size == b.size
+        && a.scale == b.scale && a.rot == b.rot && Eq(a.color, b.color) && a.shadow == b.shadow
+        && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.seconds == b.seconds
+        && a.fadeIn == b.fadeIn && a.fadeOut == b.fadeOut && a.once == b.once;
+}
+template <typename T>
+bool EqList(const std::vector<T>& a, const std::vector<T>& b)
+{
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) if (!Eq(a[i], b[i])) return false;
+    return true;
+}
+}
+
+bool StageObjectSet::operator==(const StageObjectSet& o) const
+{
+    return hasSpawn == o.hasSpawn && Eq(spawnPos, o.spawnPos) && spawnYaw == o.spawnYaw
+        && hasGoal == o.hasGoal && Eq(goalPos, o.goalPos) && goalRadius == o.goalRadius
+        && goalPole == o.goalPole && goalClothYaw == o.goalClothYaw
+        && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY
+        && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(noBuilds, o.noBuilds)
+        && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts);
+}
+
+namespace StageObjectsIO
+{
+
+std::string ObjectsFileNameFor(const std::string& layoutFileName)
+{
+    const std::size_t dot = layoutFileName.rfind(".txt");
+    if (dot != std::string::npos && dot == layoutFileName.size() - 4) {
+        return layoutFileName.substr(0, dot) + ".objects.txt";
+    }
+    return layoutFileName + ".objects.txt";
+}
+
+bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& error)
+{
+    std::string line = lineIn;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    // 先頭の BOM を落とす(ファイル1行目)。
+    if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF
+        && static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF) {
+        line = line.substr(3);
+    }
+    std::size_t start = line.find_first_not_of(" \t");
+    if (start == std::string::npos || line[start] == '#') {
+        return true;
+    }
+    const std::size_t typeEnd = line.find_first_of(" \t", start);
+    const std::string type = line.substr(start, typeEnd == std::string::npos ? std::string::npos : typeEnd - start);
+    std::map<std::string, std::string> kv;
+    if (!SplitKeyValues(typeEnd == std::string::npos ? std::string() : line.substr(typeEnd), kv, error)) {
+        return false;
+    }
+
+    bool ok = true;
+    if (type == "SPAWN") {
+        set.hasSpawn = true;
+        ok = GetV3(kv, "pos", set.spawnPos) && GetF(kv, "yaw", set.spawnYaw);
+    }
+    else if (type == "GOAL") {
+        set.hasGoal = true;
+        ok = GetV3(kv, "pos", set.goalPos) && GetF(kv, "radius", set.goalRadius)
+            && GetF(kv, "pole", set.goalPole) && GetF(kv, "clothYaw", set.goalClothYaw);
+    }
+    else if (type == "FALL_DEATH_Y") {
+        set.hasFallDeathY = true;
+        ok = GetF(kv, "y", set.fallDeathY);
+    }
+    else if (type == "CRUSHER") {
+        CrusherDef d;
+        d.name = GetS(kv, "name", "Crusher");
+        d.mode = (GetS(kv, "mode", "Cycle") == "Trap") ? CrusherMode::Trap : CrusherMode::Cycle;
+        d.axis = (GetS(kv, "axis", "X") == "Z") ? CrusherAxis::Z : CrusherAxis::X;
+        ok = GetV3(kv, "center", d.center) && GetF(kv, "lane", d.lane) && GetF(kv, "length", d.length)
+            && GetF(kv, "height", d.height) && GetF(kv, "thickness", d.thickness)
+            && GetF(kv, "closeSpeed", d.closeSpeed) && GetF(kv, "openSpeed", d.openSpeed)
+            && GetF(kv, "closedHold", d.closedHold) && GetF(kv, "openHold", d.openHold)
+            && GetF(kv, "startDelay", d.startDelay) && GetB(kv, "kill", d.kill)
+            && GetV3(kv, "respawn", d.respawn) && GetBox(kv, "trigger", d.triggerMin, d.triggerMax);
+        if (ok) set.crushers.push_back(d);
+    }
+    else if (type == "SPIKES") {
+        SpikeDef d;
+        d.name = GetS(kv, "name", "Spikes");
+        if (kv.count("min")) ok = ok && ToVec2(kv["min"], d.minX, d.minZ);
+        if (kv.count("max")) ok = ok && ToVec2(kv["max"], d.maxX, d.maxZ);
+        ok = ok && GetF(kv, "baseY", d.baseY) && GetF(kv, "killY", d.killY) && GetF(kv, "radius", d.radius)
+            && GetF(kv, "height", d.height) && GetF(kv, "spacing", d.spacing);
+        if (d.minX > d.maxX) std::swap(d.minX, d.maxX);
+        if (d.minZ > d.maxZ) std::swap(d.minZ, d.maxZ);
+        if (ok) set.spikes.push_back(d);
+    }
+    else if (type == "NOBUILD") {
+        NoBuildDef d;
+        d.name = GetS(kv, "name", "NoBuild");
+        ok = GetBox(kv, "box", d.min, d.max);
+        if (ok) set.noBuilds.push_back(d);
+    }
+    else if (type == "GUIDE") {
+        GuideDef d;
+        ok = GetF(kv, "order", d.order) && GetV3(kv, "pos", d.pos) && GetF(kv, "radius", d.radius);
+        if (ok) set.guides.push_back(d);
+    }
+    else if (type == "CAMCUE") {
+        CamCueDef d;
+        d.name = GetS(kv, "name", "CameraCue");
+        d.startOnSpawn = (GetS(kv, "start", "trigger") == "spawn");
+        ok = GetBox(kv, "trigger", d.triggerMin, d.triggerMax) && GetV3(kv, "look", d.look)
+            && GetF(kv, "turn", d.turn) && GetF(kv, "hold", d.hold) && GetF(kv, "return", d.ret)
+            && GetF(kv, "zoomFov", d.zoomFov) && GetF(kv, "zoomIn", d.zoomIn)
+            && GetB(kv, "lock", d.lock) && GetB(kv, "once", d.once);
+        if (ok) set.camCues.push_back(d);
+    }
+    else if (type == "TEXTUI") {
+        TextUiDef d;
+        d.name = GetS(kv, "name", "Text");
+        d.text = GetS(kv, "text", "");
+        // 保存時に改行を \n(バックスラッシュ + n)で書いている。SplitKeyValues は \X を X にするため、
+        // 改行は "\x01" の印で受け取る(Quote 参照)。
+        std::replace(d.text.begin(), d.text.end(), '\x01', '\n');
+        if (kv.count("pos")) ok = ok && ToVec2(kv["pos"], d.posX, d.posY);
+        if (kv.count("color")) ok = ok && ToColor(kv["color"], d.color);
+        ok = ok && GetF(kv, "size", d.size) && GetF(kv, "scale", d.scale) && GetF(kv, "rot", d.rot)
+            && GetB(kv, "shadow", d.shadow) && GetBox(kv, "area", d.areaMin, d.areaMax)
+            && GetF(kv, "seconds", d.seconds) && GetF(kv, "fadeIn", d.fadeIn) && GetF(kv, "fadeOut", d.fadeOut)
+            && GetB(kv, "once", d.once);
+        if (ok) set.texts.push_back(d);
+    }
+    else {
+        error = "unknown type " + type;
+        return false;
+    }
+    if (!ok) {
+        error = "bad value in " + type;
+    }
+    return ok;
+}
+
+bool Load(const std::string& path, StageObjectSet& set, std::vector<std::string>& log)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    set = StageObjectSet();
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(file, line)) {
+        ++lineNo;
+        std::string error;
+        if (!ParseLine(line, set, error)) {
+            log.push_back(path + ":" + std::to_string(lineNo) + " skipped (" + error + ")");
+        }
+    }
+    std::stable_sort(set.guides.begin(), set.guides.end(),
+        [](const GuideDef& a, const GuideDef& b) { return a.order < b.order; });
+    const int renamed = MakeNamesUnique(set);
+    if (renamed > 0) {
+        log.push_back(path + ": renamed " + std::to_string(renamed) + " duplicated name(s)");
+    }
+    return true;
+}
+
+std::string FormatCrusher(const CrusherDef& d)
+{
+    std::string s = "CRUSHER name=" + d.name
+        + " mode=" + (d.mode == CrusherMode::Trap ? "Trap" : "Cycle")
+        + " axis=" + (d.axis == CrusherAxis::Z ? "Z" : "X")
+        + " center=" + V3(d.center) + " lane=" + Num(d.lane) + " length=" + Num(d.length)
+        + " height=" + Num(d.height) + " thickness=" + Num(d.thickness)
+        + " closeSpeed=" + Num(d.closeSpeed) + " openSpeed=" + Num(d.openSpeed)
+        + " closedHold=" + Num(d.closedHold) + " openHold=" + Num(d.openHold)
+        + " startDelay=" + Num(d.startDelay) + " kill=" + (d.kill ? "1" : "0")
+        + " respawn=" + V3(d.respawn);
+    if (d.mode == CrusherMode::Trap) {
+        s += " trigger=" + Box(d.triggerMin, d.triggerMax);
+    }
+    return s;
+}
+
+std::string FormatSpike(const SpikeDef& d)
+{
+    return "SPIKES name=" + d.name + " min=" + Num(d.minX) + "," + Num(d.minZ)
+        + " max=" + Num(d.maxX) + "," + Num(d.maxZ) + " baseY=" + Num(d.baseY) + " killY=" + Num(d.killY)
+        + " radius=" + Num(d.radius) + " height=" + Num(d.height) + " spacing=" + Num(d.spacing);
+}
+
+std::string FormatNoBuild(const NoBuildDef& d)
+{
+    return "NOBUILD name=" + d.name + " box=" + Box(d.min, d.max);
+}
+
+std::string FormatGuide(const GuideDef& d)
+{
+    return "GUIDE order=" + std::to_string(d.order) + " pos=" + V3(d.pos) + " radius=" + Num(d.radius);
+}
+
+std::string FormatCamCue(const CamCueDef& d)
+{
+    std::string s = "CAMCUE name=" + d.name + " start=" + (d.startOnSpawn ? "spawn" : "trigger");
+    if (!d.startOnSpawn) {
+        s += " trigger=" + Box(d.triggerMin, d.triggerMax);
+    }
+    s += " look=" + V3(d.look) + " turn=" + Num(d.turn) + " hold=" + Num(d.hold) + " return=" + Num(d.ret)
+        + " zoomFov=" + Num(d.zoomFov) + " zoomIn=" + Num(d.zoomIn)
+        + " lock=" + (d.lock ? "1" : "0") + " once=" + (d.once ? "1" : "0");
+    return s;
+}
+
+std::string FormatText(const TextUiDef& d)
+{
+    // 改行は \x01 の印にして書く(読み込み側で戻す)。
+    std::string text = d.text;
+    std::replace(text.begin(), text.end(), '\n', '\x01');
+    return "TEXTUI name=" + d.name + " text=" + Quote(text)
+        + " pos=" + Num(d.posX) + "," + Num(d.posY) + " size=" + Num(d.size) + " scale=" + Num(d.scale)
+        + " rot=" + Num(d.rot) + " color=" + Num(d.color.x) + "," + Num(d.color.y) + "," + Num(d.color.z) + "," + Num(d.color.w)
+        + " shadow=" + (d.shadow ? "1" : "0") + " area=" + Box(d.areaMin, d.areaMax)
+        + " seconds=" + Num(d.seconds) + " fadeIn=" + Num(d.fadeIn) + " fadeOut=" + Num(d.fadeOut)
+        + " once=" + (d.once ? "1" : "0");
+}
+
+bool Save(const std::string& path, const StageObjectSet& set)
+{
+    std::ofstream file(path, std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    file << "# TPSBuildAction stage objects v1\n";
+    if (set.hasSpawn) {
+        file << "SPAWN pos=" << V3(set.spawnPos) << " yaw=" << Num(set.spawnYaw) << '\n';
+    }
+    if (set.hasGoal) {
+        file << "GOAL pos=" << V3(set.goalPos) << " radius=" << Num(set.goalRadius)
+            << " pole=" << Num(set.goalPole) << " clothYaw=" << Num(set.goalClothYaw) << '\n';
+    }
+    if (set.hasFallDeathY) {
+        file << "FALL_DEATH_Y y=" << Num(set.fallDeathY) << '\n';
+    }
+    for (const auto& d : set.crushers) file << FormatCrusher(d) << '\n';
+    for (const auto& d : set.spikes) file << FormatSpike(d) << '\n';
+    for (const auto& d : set.noBuilds) file << FormatNoBuild(d) << '\n';
+    for (const auto& d : set.guides) file << FormatGuide(d) << '\n';
+    for (const auto& d : set.camCues) file << FormatCamCue(d) << '\n';
+    for (const auto& d : set.texts) file << FormatText(d) << '\n';
+    return static_cast<bool>(file);
+}
+
+namespace
+{
+template <typename T>
+int Uniq(std::vector<T>& list)
+{
+    int changed = 0;
+    std::set<std::string> used;
+    for (auto& d : list) {
+        if (d.name.empty()) d.name = "Object";
+        std::string candidate = d.name;
+        int suffix = 2;
+        while (used.count(candidate)) {
+            candidate = d.name + "_" + std::to_string(suffix++);
+        }
+        if (candidate != d.name) { d.name = candidate; ++changed; }
+        used.insert(candidate);
+    }
+    return changed;
+}
+}
+
+int MakeNamesUnique(StageObjectSet& set)
+{
+    return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts);
+}
+
+std::size_t Utf8Length(const std::string& text)
+{
+    std::size_t count = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) ++count;
+    }
+    return count;
+}
+
+}

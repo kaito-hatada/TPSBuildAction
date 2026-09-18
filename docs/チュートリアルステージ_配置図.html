@@ -1,0 +1,693 @@
+<title>チュートリアル配置図</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --ground:#f2f4f3; --panel:#ffffff; --ink:#1d282c; --ink2:#51616a; --rule:#d5dcdb;
+  --grid:#e3e8e7; --grid5:#c7d0cf;
+  --L0:#5a2a26; --L1:#dfe9d6; --L2:#b9d7bf; --L3:#8cbca8; --L4:#5f9c8e;
+  --wood:#c98433; --hazard:#c2410c; --plainwall:#3c4a50; --rail:#8a979c; --face:#a4afb2; --barrier:#23405e;
+  --rz:#2f8f46; --guide:#2563a8; --cue:#7a3fa0; --text:#b0287a; --nobuild:#6c7478;
+  --spawn:#2563a8; --goal:#d4a106; --build:#0e7c86;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --sans:"IBM Plex Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#141b1d; --panel:#1b2427; --ink:#e4ecea; --ink2:#9fb0b3; --rule:#2e3a3d;
+    --grid:#223033; --grid5:#34464a;
+    --L0:#3b1a17; --L1:#33463a; --L2:#3d5e4b; --L3:#4b7564; --L4:#5c8f82;
+    --plainwall:#cfd8da; --rail:#7f8e92; --face:#5e6c70; --barrier:#8fb4dc;
+    --rz:#5cc275; --guide:#6fa8e8; --cue:#c08ae0; --text:#ec6db8; --nobuild:#98a2a6;
+    --spawn:#6fa8e8; --goal:#f0c330; --build:#35c1cc;
+  }
+}
+:root[data-theme="dark"]{
+    --ground:#141b1d; --panel:#1b2427; --ink:#e4ecea; --ink2:#9fb0b3; --rule:#2e3a3d;
+    --grid:#223033; --grid5:#34464a;
+    --L0:#3b1a17; --L1:#33463a; --L2:#3d5e4b; --L3:#4b7564; --L4:#5c8f82;
+    --plainwall:#cfd8da; --rail:#7f8e92; --face:#5e6c70; --barrier:#8fb4dc;
+    --rz:#5cc275; --guide:#6fa8e8; --cue:#c08ae0; --text:#ec6db8; --nobuild:#98a2a6;
+    --spawn:#6fa8e8; --goal:#f0c330; --build:#35c1cc;
+}
+*{box-sizing:border-box}
+body{background:var(--ground);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.65;margin:0;padding-inline:20px;padding-block:24px 64px}
+.wrap{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+h1{font-size:26px;margin:0;letter-spacing:.02em;text-wrap:balance}
+h2{font-size:18px;margin:0 0 10px;text-wrap:balance}
+h3{font-size:15px;margin:0 0 6px}
+p{margin:0 0 8px;max-width:72ch}
+.sub{color:var(--ink2);margin-top:4px}
+.mono,code,pre{font-family:var(--mono);font-size:12.5px}
+code{background:color-mix(in srgb,var(--rule) 45%,transparent);padding:1px 4px;border-radius:3px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--ink2);font-size:13px}
+.meta b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.board{display:grid;grid-template-columns:260px 1fr;gap:18px;align-items:start}
+@media (max-width:900px){.board{grid-template-columns:1fr}}
+.side{display:flex;flex-direction:column;gap:14px;position:sticky;top:env(safe-area-inset-top,0px)}
+@media (max-width:900px){.side{position:static}}
+.box{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px 14px}
+.lbl{font-size:11.5px;letter-spacing:.08em;color:var(--ink2);text-transform:uppercase;margin-bottom:6px;font-weight:500}
+.zoom{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:13px;border:1px solid var(--rule);background:var(--ground);color:var(--ink);border-radius:4px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--ink2)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--guide);outline-offset:1px}
+button[aria-pressed="true"]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.toggles{display:grid;grid-template-columns:1fr;gap:3px;font-size:13px}
+.toggles label{display:flex;gap:7px;align-items:center;cursor:pointer}
+.sw{width:14px;height:10px;border-radius:2px;display:inline-block;flex:none}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;font-size:12.5px;align-items:center}
+.mapbox{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px;overflow:auto;position:relative}
+#map{display:block;width:100%;height:auto;min-width:620px}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--ground);font-size:12px;padding:6px 8px;border-radius:4px;max-width:300px;line-height:1.45;white-space:pre-line}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px}
+.card .tag{font-family:var(--mono);font-size:12px;color:var(--ink2)}
+.card ol,.card ul{margin:6px 0 0;padding-left:20px}
+.card li{margin:2px 0}
+.tw{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:5px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--ink2);background:color-mix(in srgb,var(--rule) 30%,transparent)}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+textarea{width:100%;height:280px;font-family:var(--mono);font-size:12px;background:var(--ground);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.cells5{display:inline-grid;grid-template-columns:repeat(5,26px);gap:2px;vertical-align:middle}
+.cells5 span{height:18px;border-radius:2px;font-size:10px;text-align:center;line-height:18px;font-family:var(--mono)}
+.cP{background:var(--plainwall);color:var(--ground)}
+.cE{background:var(--wood);color:#fff}
+#prof{width:100%;height:auto;min-width:760px;display:block}
+.note{border-left:3px solid var(--hazard);padding:6px 12px;background:var(--panel)}
+svg text{font-family:var(--sans)}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>チュートリアルステージ 配置図</h1>
+    <p class="sub">TPSBuildAction ／ 新チュートリアル（旧チュートリアルは「プロトタイプ」へ移す）。実装仕様書 <code>docs/チュートリアルステージ_実装仕様書.md</code> と対になる図。<b>この図のデータ（ページ下部のスクリプト）が配置の正</b>で、下の「StageLayout 出力」はそこから機械的に作っている。</p>
+    <div class="meta">
+      <span>1マス <b>90</b></span><span>段 <b>L0=0 / L1=90 / L2=180 / L3=270 / L4=360</b>（床の上面）</span>
+      <span>範囲 <b>x −90〜2160 / z 0〜3150</b></span><span>向き <b>+Z が上 / +X が右</b></span>
+      <span id="countsMeta"></span>
+    </div>
+  </header>
+
+  <section class="board">
+    <div class="side">
+      <div class="box">
+        <div class="lbl">ズーム</div>
+        <div class="zoom" id="zoom"></div>
+      </div>
+      <div class="box">
+        <div class="lbl">表示する層</div>
+        <div class="toggles" id="toggles"></div>
+      </div>
+      <div class="box">
+        <div class="lbl">凡例</div>
+        <div class="legend">
+          <span class="sw" style="background:var(--L1)"></span><span>床 L1（y=90）</span>
+          <span class="sw" style="background:var(--L2)"></span><span>床 L2（y=180）</span>
+          <span class="sw" style="background:var(--L3)"></span><span>床 L3（y=270）</span>
+          <span class="sw" style="background:var(--L4)"></span><span>床 L4（y=360）</span>
+          <span class="sw" style="background:var(--L0)"></span><span>穴・とげ（L0、落ちたら死ぬ）</span>
+          <span class="sw" style="background:var(--plainwall)"></span><span>ステージの壁（太さ＝高さの目安）</span>
+          <span class="sw" style="background:var(--rail)"></span><span>低い柵（床から1段）</span>
+          <span class="sw" style="background:var(--barrier)"></span><span>床編集の奥の壁（上だけ）</span>
+          <span class="sw" style="background:var(--wood)"></span><span>編集できる壁・床（木目）</span>
+          <span class="sw" style="background:var(--hazard)"></span><span>迫る壁（開いた位置）</span>
+          <span class="sw" style="background:var(--build)"></span><span>プレイヤーが建てる想定の場所</span>
+          <span class="sw" style="background:var(--rz)"></span><span>復活ゾーン R と復活地点</span>
+          <span class="sw" style="background:var(--guide)"></span><span>矢印の中継地点 G</span>
+          <span class="sw" style="background:var(--cue)"></span><span>カメラ演出（範囲→見る先）</span>
+          <span class="sw" style="background:var(--text)"></span><span>テキストUIの表示範囲</span>
+          <span class="sw" style="background:var(--nobuild)"></span><span>建築禁止（斜線）</span>
+        </div>
+      </div>
+    </div>
+    <div class="mapbox" id="mapbox">
+      <svg id="map" role="img" aria-label="チュートリアルステージの上から見た配置図"></svg>
+      <div id="tip" hidden></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>断面（通る順に並べた高さ）</h2>
+    <p class="sub">横軸は歩く順のマス数、縦軸は床の段。穴は L0 まで落ち込む。縦線は編集する壁の列。</p>
+    <div class="tw" style="padding:8px"><svg id="prof" role="img" aria-label="ルート順の高さ断面"></svg></div>
+  </section>
+
+  <section>
+    <h2>ゾーンごとの中身</h2>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section>
+    <h2>編集する列（西から見て 行30→34 の順）</h2>
+    <div class="tw"><table id="editRows"></table></div>
+  </section>
+
+  <section>
+    <h2>ギミック・目印の一覧（<code>TutorialStageLayout.objects.txt</code>）</h2>
+    <p class="sub">書式は仕様書 §6.2。値はすべて初期値で、エディタの Inspector から調整する前提。</p>
+    <div class="tw"><table id="objTable"></table></div>
+    <div class="box" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between"><div class="lbl" style="margin:0">objects ファイルの中身</div><button id="copyObj" type="button">コピー</button></div>
+      <textarea id="objText" readonly style="height:260px;margin-top:8px"></textarea>
+    </div>
+  </section>
+
+  <section>
+    <h2>StageLayout 出力（<code>TutorialStageLayout.txt</code>）</h2>
+    <p class="sub">1行1ピース：<code>種類 x y z 幅 高さ 奥行 向き [EDITABLE] [RESPAWNZONE rx ry rz]</code>（種類 0=壁 1=床 2=階段）。<code>EDITABLE</code> は今回追加する印。</p>
+    <div class="tw"><table id="countTable"></table></div>
+    <div class="box" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between"><div class="lbl" style="margin:0" id="layoutLbl">StageLayout</div><button id="copyLayout" type="button">コピー</button></div>
+      <textarea id="layoutText" readonly style="margin-top:8px"></textarea>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ============================================================
+//  配置データ（正）。1マス=90。c=x方向のマス番号、r=z方向のマス番号。
+//  マス(c,r) は x∈[90c,90c+90) / z∈[90r,90r+90)。段 L の床の上面は y=90L。
+// ============================================================
+const G = 90;
+
+// 床（長方形でまとめて指定）。edit: 編集できる床の行番号（F列のみ）。skip: 置かないマス。
+const FLOORS = [
+  {id:"A-start", zone:"①", c:[0,2],  r:[0,4],   L:1, note:"スタート"},
+  {id:"A-mid",   zone:"①", c:[0,2],  r:[9,10],  L:1, note:"吊り橋の後"},
+  {id:"A-lane",  zone:"①", c:[0,2],  r:[12,22], L:1, note:"ジャンプの後〜迫る壁A〜角1"},
+  {id:"B-in",    zone:"②", c:[3,6],  r:[20,22], L:1, note:"②入口（見本が見える）"},
+  {id:"B-lane",  zone:"②", c:[7,12], r:[20,22], L:1, note:"迫る壁B（罠）"},
+  {id:"B-pre",   zone:"②", c:[13,15],r:[20,22], L:1, note:"溝の手前"},
+  {id:"B-post",  zone:"②", c:[20,23],r:[20,22], L:1, note:"溝の先〜角2"},
+  {id:"B-bay",   zone:"②", c:[3,5],  r:[23,24], L:1, note:"見本の張り出し（壁で止まる迫る壁）"},
+  {id:"C-low",   zone:"③", c:[21,23],r:[23,26], L:1, note:"階段の下段（22,25 は見本の階段。真下にも床を敷き、継ぎ目で沈んでも落ちないようにする）"},
+  {id:"C-mid",   zone:"③", c:[21,23],r:[27,29], L:3, note:"階段の中段"},
+  {id:"D-top",   zone:"④", c:[12,23],r:[30,34], L:4, note:"壁編集ゾーン＋角3"},
+  {id:"F1",      zone:"⑤", c:[11,11],r:[30,34], L:4, edit:[31,33], note:"床編集1（L4）"},
+  {id:"T3",      zone:"⑤", c:[8,11], r:[30,34], L:3, note:"床編集1の下の段"},
+  {id:"F2",      zone:"⑤", c:[7,7],  r:[30,34], L:3, edit:[30,34], note:"床編集2（L3）"},
+  {id:"T2",      zone:"⑤", c:[4,7],  r:[30,34], L:2, note:"床編集2の下の段"},
+  {id:"F3",      zone:"⑤", c:[3,3],  r:[30,34], L:2, edit:[30,32], note:"床編集3（L2）"},
+  {id:"T1",      zone:"⑤", c:[0,3],  r:[30,34], L:1, note:"ゴールの段"},
+];
+// 吊り橋（幅45の床を4枚。列1の中央 x=135）
+const BRIDGE = [5,6,7,8].map(r => ({x:135, z:90*r+45, w:45, L:1}));
+// ステージが置く階段（見本）。yaw 0 = +Z へ上る（yaw1=+X はプロトタイプB で確認済み）。
+const STAIRS = [{c:22, r:25, L:1, yaw:0, note:"見本の階段 L1→L2"}];
+
+// 壁の列。axis x = x=90*line の線（yaw1）で行 s0..s1、axis z = z=90*line の線（yaw0）で列 s0..s1。
+// 段 k0..k1（k の壁は y=90k〜90k+90）。edit: 編集できる壁のマス番号（その段だけ）。
+const W = (axis,line,s0,s1,k0,k1,kind,extra={}) => Object.assign({axis,line,s0,s1,k0,k1,kind},extra);
+const WALLS = [
+  // ---- ① ----
+  W("x",0,0,13,0,2,"outer"), W("x",3,0,13,0,2,"outer"), W("z",0,0,2,0,2,"outer"),
+  W("z",5,0,2,0,0,"face"), W("z",9,0,2,0,0,"face"), W("z",11,0,2,0,0,"face"), W("z",12,0,2,0,0,"face"),
+  W("x",-1,14,19,0,2,"outer"), W("x",4,14,19,0,2,"outer"),            // 迫る壁A の引っ込み（外側）
+  W("x",0,14,19,0,0,"face"),  W("x",3,14,19,0,0,"face"),               // 通路の床と引っ込みの段差
+  W("z",14,-1,-1,0,2,"outer"), W("z",14,3,3,0,2,"outer"), W("z",20,-1,-1,0,2,"outer"),
+  W("x",0,20,22,0,2,"outer"), W("z",23,0,2,0,1,"rail"),
+  // ---- ② ----
+  W("z",20,3,6,0,2,"outer"), W("z",20,13,23,0,2,"outer"),
+  W("z",19,7,12,0,2,"outer"), W("z",24,7,12,0,2,"outer"),              // 迫る壁B の引っ込み（外側）
+  W("z",20,7,12,0,0,"face"), W("z",23,7,12,0,0,"face"),
+  W("x",7,19,19,0,2,"outer"), W("x",13,19,19,0,2,"outer"), W("x",13,23,23,0,2,"outer"),
+  W("x",2,23,24,0,2,"outer"), W("x",7,23,24,0,2,"outer"), W("z",25,2,6,0,2,"outer"), // 見本の張り出し
+  W("x",3,23,24,0,0,"face"), W("x",6,23,24,0,0,"face"), W("z",23,6,6,0,1,"rail"),
+  W("z",23,13,20,0,1,"rail"),
+  W("x",16,20,22,0,0,"face"), W("x",20,20,22,0,0,"face"),
+  W("x",24,20,22,0,2,"outer"),
+  W("x",0,23,29,0,1,"outer"),                                          // 中庭の西端
+  // 見本の突っかい棒（編集できる壁＝木目）。この2列で左右の迫る壁が止まる。
+  W("x",4,23,24,1,1,"brace",{editAll:true}), W("x",5,23,24,1,1,"brace",{editAll:true}),
+  // ---- ③ 階段 ----
+  W("x",24,23,26,0,2,"outer"), W("x",24,27,29,0,4,"outer"), W("x",24,30,34,0,5,"outer"),
+  W("x",21,23,26,0,1,"rail"), W("x",21,27,29,0,3,"rail"),
+  W("z",27,21,23,0,2,"cliff"), W("z",30,21,23,0,3,"cliff"),
+  // ---- ④⑤ 編集 ----
+  W("z",35,0,23,0,5,"outer"), W("x",0,30,34,0,2,"outer"),
+  W("z",30,0,2,0,1,"rail"), W("z",30,3,3,0,2,"rail"), W("z",30,4,6,0,2,"rail"), W("z",30,7,7,0,3,"rail"),
+  W("z",30,8,10,0,3,"rail"), W("z",30,11,11,0,4,"rail"), W("z",30,12,20,0,4,"rail"),
+  W("x",12,30,34,0,3,"face"), W("x",8,30,34,0,2,"face"), W("x",4,30,34,0,1,"face"),
+  W("x",11,30,34,4,5,"barrier"), W("x",7,30,34,3,4,"barrier"), W("x",3,30,34,2,3,"barrier"),
+  W("x",21,30,34,4,4,"editrow",{edit:[31,33],name:"W1"}), W("x",21,30,34,5,5,"editrowTop"),
+  W("x",18,30,34,4,4,"editrow",{edit:[30,34],name:"W2"}), W("x",18,30,34,5,5,"editrowTop"),
+  W("x",15,30,34,4,4,"editrow",{edit:[30,32],name:"W3"}), W("x",15,30,34,5,5,"editrowTop"),
+];
+
+// 復活ゾーン（チェックポイント）。box は中心とサイズ。
+const RZ = [
+  {id:"R1", c:[0,2], r:[9,10],  L:1, p:[135,90,900],   note:"吊り橋を渡った後（ジャンプ穴のやり直し）"},
+  {id:"R2", c:[0,2], r:[12,13], L:1, p:[135,90,1170],  note:"迫る壁A の手前"},
+  {id:"R3", c:[3,6], r:[20,22], L:1, p:[405,90,1935],  note:"迫る壁B の手前（突っかい棒を建てる場所）"},
+  {id:"R4", c:[13,15],r:[20,22],L:1, p:[1305,90,1935], note:"溝の手前"},
+  {id:"R5", c:[21,23],r:[27,28],L:3, p:[2025,270,2520],note:"階段の中段"},
+  {id:"R6", c:[21,23],r:[30,34],L:4, p:[2025,360,2925],note:"角3（編集ゾーンの入口）"},
+];
+
+// ギミック・目印（objects ファイル）。座標はワールド。
+const SPAWN = {pos:[135,90,135], yaw:0};
+const GOAL = {pos:[135,90,2925], radius:42, pole:240, clothYaw:0};
+const CRUSHERS = [
+  {name:"CR_A", mode:"Cycle", axis:"X", center:[135,90,1530], lane:270, length:540, height:180, thickness:60,
+   closeSpeed:120, openSpeed:90, closedHold:2.0, openHold:2.0, startDelay:4.0, kill:1, respawn:[135,90,1170],
+   note:"① ダッシュ。歩き(約121/秒)だと抜ける前に閉じ、ダッシュ(約324/秒)なら間に合う"},
+  {name:"CR_B", mode:"Trap", axis:"Z", center:[900,90,1935], lane:270, length:540, height:180, thickness:60,
+   closeSpeed:140, openSpeed:90, closedHold:1.5, openHold:0.0, startDelay:0.0, kill:1, respawn:[405,90,1935],
+   trigger:[[810,60,1800],[1170,270,2070]],
+   note:"② 壁建築。列9-12 に入ると閉じる罠。列7-8 は安全で、そこで左右に壁を建てると止まる"},
+  {name:"CR_EX", mode:"Cycle", axis:"X", center:[405,90,2160], lane:270, length:180, height:180, thickness:60,
+   closeSpeed:150, openSpeed:90, closedHold:1.0, openHold:1.0, startDelay:0.0, kill:1, respawn:[405,90,1935],
+   note:"② の見本。木目の壁（突っかい棒）に当たって止まる様子を繰り返し見せる"},
+];
+const SPIKES = [
+  {name:"SP_BRIDGE", min:[0,450],   max:[270,810],  baseY:0, killY:45, note:"吊り橋の下"},
+  {name:"SP_JUMP",   min:[0,990],   max:[270,1080], baseY:0, killY:45, note:"ジャンプの穴"},
+  {name:"SP_TRENCH", min:[1440,1800],max:[1800,2070],baseY:0, killY:45, note:"床を架ける溝"},
+  {name:"SP_YARD",   min:[0,2070],  max:[1890,2700],baseY:0, killY:45, spacing:80, note:"中庭（近道防止。広いので間隔80で本数を抑える）"},
+];
+const NOBUILD = [
+  {name:"NB_YARD", min:[0,-10,2075],  max:[1885,900,2695], note:"中庭を床で渡ってゴールへ近道させない"},
+  {name:"NB_EDIT", min:[0,60,2705],   max:[2160,900,3150], note:"③編集ゾーンは編集だけ（階段で壁を越えさせない）"},
+];
+const GUIDES = [
+  {order:1, pos:[135,90,1935],  radius:135, note:"角1"},
+  {order:2, pos:[2025,90,1935], radius:135, note:"角2"},
+  {order:3, pos:[2025,360,2925],radius:180, note:"角3（L4）"},
+];
+const CUES = [
+  {name:"CAM_INTRO", start:"spawn", trigger:null, look:[135,200,2925], turn:0.6, hold:2.2, ret:0.6,
+   zoomFov:14, zoomIn:1.6, lock:1, once:1, note:"開始時にゴールへ徐々にドアップ"},
+  {name:"CAM_BRACE", start:"trigger", trigger:[[270,60,1800],[630,270,2070]], look:[405,150,2160], turn:0.5, hold:1.6, ret:0.5,
+   zoomFov:40, zoomIn:0.5, lock:1, once:1, note:"②入口で見本（壁で止まる迫る壁）へ向ける"},
+];
+const TEXTS = [
+  {name:"TX_INTRO", text:"ゴールを目指せ！！", pos:[0.5,0.36], size:64, scale:1.0, rot:0, color:[1,0.86,0.2,1], shadow:1,
+   area:[[0,60,0],[270,360,450]], seconds:3.4, fadeIn:0.25, fadeOut:0.4, once:1, note:"画面中央より少し上。スタート範囲を出る／3.4秒で消える"},
+];
+// プレイヤーが建てる想定の場所（図示だけ。StageLayout には書かない）
+const EXPECT = [
+  {kind:"wall", axis:"z", line:21, s:7, note:"突っかい棒（-Z 側）"},
+  {kind:"wall", axis:"z", line:22, s:7, note:"突っかい棒（+Z 側）"},
+  ...[16,17,18,19].map(c => ({kind:"floor", c, r:21, note:"溝に架ける床"})),
+  {kind:"stairs", c:22, r:26, note:"階段を建てる L2→L3（見本の上から）"},
+  {kind:"stairs", c:22, r:29, note:"階段を建てる L3→L4（見本なし）"},
+];
+
+// ============================================================
+//  ここから下は描画と出力（データを変えたら全部に反映される）
+// ============================================================
+const f = v => (Math.round(v*1000)/1000).toString();
+const floorsOut = [], wallsOut = [], stairsOut = [], rzOut = [];
+const cellTop = new Map();   // "c,r" -> [{L,edit,id,note}]
+FLOORS.forEach(fl => {
+  for (let c = fl.c[0]; c <= fl.c[1]; c++) for (let r = fl.r[0]; r <= fl.r[1]; r++) {
+    if (fl.skip && fl.skip.includes(c+","+r)) continue;
+    const edit = !!(fl.edit && fl.edit.includes(r));
+    floorsOut.push({line:`1 ${f(90*c+45)} ${f(G*fl.L-1)} ${f(90*r+45)} 90 2 90 0${edit?" EDITABLE":""}`, c, r, L:fl.L, edit, id:fl.id});
+    const k = c+","+r; if (!cellTop.has(k)) cellTop.set(k, []); cellTop.get(k).push({L:fl.L, edit, id:fl.id, note:fl.note, zone:fl.zone});
+  }
+});
+BRIDGE.forEach(b => floorsOut.push({line:`1 ${f(b.x)} ${f(G*b.L-1)} ${f(b.z)} ${b.w} 2 90 0`, bridge:true}));
+STAIRS.forEach(s => stairsOut.push(`2 ${f(90*s.c+45)} ${f(90*s.L+45)} ${f(90*s.r+45)} 90 2 90 ${s.yaw}`));
+const wallKey = new Set();
+WALLS.forEach(w => {
+  for (let s = w.s0; s <= w.s1; s++) for (let k = w.k0; k <= w.k1; k++) {
+    const key = `${w.axis}|${w.line}|${s}|${k}`;
+    if (wallKey.has(key)) continue; wallKey.add(key);
+    const edit = !!(w.editAll || (w.edit && w.edit.includes(s)));
+    const x = w.axis==="x" ? 90*w.line : 90*s+45, z = w.axis==="x" ? 90*s+45 : 90*w.line;
+    wallsOut.push({line:`0 ${f(x)} ${f(90*k+45)} ${f(z)} 90 90 1 ${w.axis==="x"?1:0}${edit?" EDITABLE":""}`, edit, kind:w.kind});
+  }
+});
+RZ.forEach(z => {
+  const x0 = 90*z.c[0], x1 = 90*(z.c[1]+1), z0 = 90*z.r[0], z1 = 90*(z.r[1]+1);
+  rzOut.push(`1 ${f((x0+x1)/2)} ${f(90*z.L+90)} ${f((z0+z1)/2)} ${f(x1-x0)} 180 ${f(z1-z0)} 0 RESPAWNZONE ${z.p.map(f).join(" ")}`);
+});
+const layoutLines = [...floorsOut.map(o=>o.line), ...stairsOut, ...wallsOut.map(o=>o.line), ...rzOut];
+
+// ---- objects ファイル ----
+const v3 = a => a.map(f).join(",");
+const box = b => `${v3(b[0])}..${v3(b[1])}`;
+const objLines = ["# TPSBuildAction stage objects v1（TutorialStageLayout.objects.txt）",
+  `SPAWN pos=${v3(SPAWN.pos)} yaw=${SPAWN.yaw}`,
+  `GOAL pos=${v3(GOAL.pos)} radius=${GOAL.radius} pole=${GOAL.pole} clothYaw=${GOAL.clothYaw}`,
+  ...CRUSHERS.map(c => `CRUSHER name=${c.name} mode=${c.mode} axis=${c.axis} center=${v3(c.center)} lane=${c.lane} length=${c.length} height=${c.height} thickness=${c.thickness} closeSpeed=${c.closeSpeed} openSpeed=${c.openSpeed} closedHold=${c.closedHold} openHold=${c.openHold} startDelay=${c.startDelay} kill=${c.kill} respawn=${v3(c.respawn)}${c.trigger?` trigger=${box(c.trigger)}`:""}`),
+  ...SPIKES.map(s => `SPIKES name=${s.name} min=${v3(s.min)} max=${v3(s.max)} baseY=${s.baseY} killY=${s.killY} radius=18 height=70 spacing=${s.spacing||50}`),
+  ...NOBUILD.map(n => `NOBUILD name=${n.name} box=${box([n.min,n.max])}`),
+  ...GUIDES.map(g => `GUIDE order=${g.order} pos=${v3(g.pos)} radius=${g.radius}`),
+  ...CUES.map(q => `CAMCUE name=${q.name} start=${q.start}${q.trigger?` trigger=${box(q.trigger)}`:""} look=${v3(q.look)} turn=${q.turn} hold=${q.hold} return=${q.ret} zoomFov=${q.zoomFov} zoomIn=${q.zoomIn} lock=${q.lock} once=${q.once}`),
+  ...TEXTS.map(t => `TEXTUI name=${t.name} text="${t.text}" pos=${t.pos.join(",")} size=${t.size} scale=${t.scale} rot=${t.rot} color=${t.color.join(",")} shadow=${t.shadow} area=${box(t.area)} seconds=${t.seconds} fadeIn=${t.fadeIn} fadeOut=${t.fadeOut} once=${t.once}`),
+];
+
+// ============================================================
+//  上から見た図
+// ============================================================
+const S = 26/90;            // 1ワールド単位 → px
+const X0 = -3*90, X1 = 25*90, Z0 = -1*90, Z1 = 36*90;
+const W_PX = (X1-X0)*S, H_PX = (Z1-Z0)*S;
+const px = x => (x-X0)*S, py = z => (Z1-z)*S;
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("map");
+const full = [0,0,W_PX,H_PX];
+svg.setAttribute("viewBox", full.join(" "));
+const layers = {};
+const layerDefs = [
+  ["floor","床・穴",true],["wall","壁",true],["crusher","迫る壁",true],["expect","建てる想定の場所",true],
+  ["rz","復活ゾーン",true],["guide","矢印の中継地点",true],["cue","カメラ演出",true],["text","テキストUI",true],
+  ["nobuild","建築禁止",true],["label","ゾーン名",true],
+];
+function el(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent||svg).appendChild(e); return e; }
+const defs = el("defs",{});
+const hatch = el("pattern",{id:"hatch",width:8,height:8,patternUnits:"userSpaceOnUse",patternTransform:"rotate(45)"},defs);
+el("line",{x1:0,y1:0,x2:0,y2:8,stroke:"var(--nobuild)","stroke-width":1.4,opacity:.55},hatch);
+const spk = el("pattern",{id:"spk",width:9,height:9,patternUnits:"userSpaceOnUse"},defs);
+el("rect",{width:9,height:9,fill:"var(--L0)"},spk);
+el("path",{d:"M1.5 7.5 L4.5 1.5 L7.5 7.5 Z",fill:"#e8e1d8",opacity:.55},spk);
+const slabHatch = el("pattern",{id:"slab",width:6,height:6,patternUnits:"userSpaceOnUse",patternTransform:"rotate(-45)"},defs);
+el("rect",{width:6,height:6,fill:"var(--hazard)"},slabHatch);
+el("line",{x1:0,y1:0,x2:0,y2:6,stroke:"#ffd8a8","stroke-width":1.6,opacity:.8},slabHatch);
+const arrowM = el("marker",{id:"arr",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto-start-reverse"},defs);
+el("path",{d:"M0 0 L10 5 L0 10 z",fill:"var(--cue)"},arrowM);
+const arrowS = el("marker",{id:"arrS",viewBox:"0 0 10 10",refX:8,refY:5,markerWidth:6,markerHeight:6,orient:"auto"},defs);
+el("path",{d:"M0 0 L10 5 L0 10 z",fill:"var(--ink)"},arrowS);
+
+// 背景グリッド
+const gGrid = el("g",{});
+for (let c = X0/90; c <= X1/90; c++) el("line",{x1:px(90*c),y1:0,x2:px(90*c),y2:H_PX,stroke:c%5===0?"var(--grid5)":"var(--grid)","stroke-width":c%5===0?1:.6},gGrid);
+for (let r = Z0/90; r <= Z1/90; r++) el("line",{x1:0,y1:py(90*r),x2:W_PX,y2:py(90*r),stroke:r%5===0?"var(--grid5)":"var(--grid)","stroke-width":r%5===0?1:.6},gGrid);
+for (let c = X0/90; c < X1/90; c++) {
+  const t = el("text",{x:px(90*c+45),y:py(Z1-45)+4,"font-size":9,"text-anchor":"middle",fill:"var(--ink2)"},gGrid); t.textContent = c;
+  const b = el("text",{x:px(90*c+45),y:py(Z0+45)+4,"font-size":9,"text-anchor":"middle",fill:"var(--ink2)"},gGrid); b.textContent = c;
+}
+for (let r = Z0/90+1; r < Z1/90-1; r++) {
+  const t = el("text",{x:px(X0+45),y:py(90*r+45)+3,"font-size":9,"text-anchor":"middle",fill:"var(--ink2)"},gGrid); t.textContent = r;
+}
+[["列 c →",px(X0+90),py(Z1-45)+4],["行 r ↑",px(X0+45),py(Z1-120)]].forEach(([s,x,y])=>{const t=el("text",{x,y,"font-size":9,fill:"var(--ink2)","text-anchor":"middle"},gGrid);t.textContent=s;});
+
+layerDefs.forEach(([k]) => layers[k] = el("g",{"data-layer":k}));
+
+// 床・穴
+const Lcol = L => `var(--L${L})`;
+SPIKES.forEach(s => el("rect",{x:px(s.min[0]),y:py(s.max[1]),width:(s.max[0]-s.min[0])*S,height:(s.max[1]-s.min[1])*S,fill:"url(#spk)"},layers.floor));
+// 迫る壁の引っ込み（床なし）
+[[-1,14,-1,19],[3,14,3,19],[7,19,12,19],[7,23,12,23],[2,23,2,24],[6,23,6,24]].forEach(([c0,r0,c1,r1]) =>
+  el("rect",{x:px(90*c0),y:py(90*(r1+1)),width:90*(c1-c0+1)*S,height:90*(r1-r0+1)*S,fill:"var(--L0)",opacity:.55},layers.floor));
+const drawnTop = new Map();
+[...cellTop.entries()].forEach(([k, list]) => {
+  const top = list.reduce((a,b) => b.L > a.L ? b : a);
+  const [c,r] = k.split(",").map(Number);
+  drawnTop.set(k, top);
+  el("rect",{x:px(90*c)+.4,y:py(90*r+90)+.4,width:90*S-.8,height:90*S-.8,fill:Lcol(top.L)},layers.floor);
+  if (top.id && /^F\d/.test(top.id)) {
+    el("rect",{x:px(90*c)+3,y:py(90*r+90)+3,width:90*S-6,height:90*S-6,fill:top.edit?"var(--wood)":"none",stroke:top.edit?"var(--wood)":"var(--plainwall)","stroke-width":1.2,"stroke-dasharray":top.edit?"":"3 2"},layers.floor);
+    if (top.edit) { const t = el("text",{x:px(90*c+45),y:py(90*r+45)+3.5,"font-size":9,"text-anchor":"middle",fill:"#fff","font-weight":700},layers.floor); t.textContent="E"; }
+  }
+  if (list.length > 1) { // 下に別の段の床がある（F列の下）
+    el("path",{d:`M${px(90*c)+2} ${py(90*r)-2} l6 0 l-6 -6 z`,fill:Lcol(Math.min(...list.map(o=>o.L)))},layers.floor);
+  }
+});
+BRIDGE.forEach(b => el("rect",{x:px(b.x-b.w/2),y:py(b.z+45),width:b.w*S,height:90*S,fill:Lcol(1),stroke:"var(--plainwall)","stroke-width":.8},layers.floor));
+STAIRS.forEach(s => {
+  el("rect",{x:px(90*s.c)+.4,y:py(90*s.r+90)+.4,width:90*S-.8,height:90*S-.8,fill:Lcol(2),stroke:"var(--ink)","stroke-width":1},layers.floor);
+  for (let i = 1; i < 4; i++) el("line",{x1:px(90*s.c)+2,x2:px(90*s.c+90)-2,y1:py(90*s.r+22.5*i),y2:py(90*s.r+22.5*i),stroke:"var(--ink)","stroke-width":.6},layers.floor);
+  el("line",{x1:px(90*s.c+45),y1:py(90*s.r+12),x2:px(90*s.c+45),y2:py(90*s.r+80),stroke:"var(--ink)","stroke-width":1.3,"marker-end":"url(#arrS)"},layers.floor);
+});
+
+// 壁
+const wallStyle = {
+  outer:{stroke:"var(--plainwall)"}, face:{stroke:"var(--face)"}, rail:{stroke:"var(--rail)"},
+  cliff:{stroke:"var(--plainwall)"}, barrier:{stroke:"var(--barrier)","stroke-dasharray":"5 3"},
+  editrow:{stroke:"var(--plainwall)"}, editrowTop:null, brace:{stroke:"var(--wood)"},
+};
+WALLS.forEach(w => {
+  const st = wallStyle[w.kind]; if (!st) return;
+  const width = 1.2 + (w.k1 - w.k0 + 1) * 0.9;
+  for (let s = w.s0; s <= w.s1; s++) {
+    const edit = w.editAll || (w.edit && w.edit.includes(s));
+    const a = w.axis==="x" ? [px(90*w.line), py(90*s+90)+.6, px(90*w.line), py(90*s)-.6] : [px(90*s)+.6, py(90*w.line), px(90*s+90)-.6, py(90*w.line)];
+    const attrs = Object.assign({x1:a[0],y1:a[1],x2:a[2],y2:a[3],"stroke-width":(w.kind==="editrow"||w.kind==="brace")?5:width,"stroke-linecap":"butt"}, st);
+    if (edit) attrs.stroke = "var(--wood)";
+    el("line",attrs,layers.wall);
+  }
+  if (w.name) { const t = el("text",{x:px(90*w.line)+4,y:py(90*(w.s1+1))-4,"font-size":11,"font-weight":700,fill:"var(--ink)"},layers.label); t.textContent = w.name; }
+});
+
+// 迫る壁
+CRUSHERS.forEach(cr => {
+  const [cx,,cz] = cr.center, half = cr.lane/2, len = cr.length/2, th = cr.thickness;
+  const g = layers.crusher;
+  const slab = (x0,z0,x1,z1,open) => el("rect",{x:px(Math.min(x0,x1)),y:py(Math.max(z0,z1)),width:Math.abs(x1-x0)*S,height:Math.abs(z1-z0)*S,
+      fill:open?"url(#slab)":"none",stroke:"var(--hazard)","stroke-width":open?.8:1,"stroke-dasharray":open?"":"3 2"},g);
+  if (cr.axis === "X") {
+    slab(cx-half-th, cz-len, cx-half, cz+len, true); slab(cx+half, cz-len, cx+half+th, cz+len, true);
+    slab(cx-th, cz-len, cx, cz+len, false); slab(cx, cz-len, cx+th, cz+len, false);
+    [[cx-half+8,cx-12],[cx+half-8,cx+12]].forEach(([a,b]) => el("line",{x1:px(a),y1:py(cz),x2:px(b),y2:py(cz),stroke:"var(--hazard)","stroke-width":1.4,"marker-end":"url(#arrS)"},g));
+  } else {
+    slab(cx-len, cz-half-th, cx+len, cz-half, true); slab(cx-len, cz+half, cx+len, cz+half+th, true);
+    slab(cx-len, cz-th, cx+len, cz, false); slab(cx-len, cz, cx+len, cz+th, false);
+    [[cz-half+8,cz-12],[cz+half-8,cz+12]].forEach(([a,b]) => el("line",{x1:px(cx),y1:py(a),x2:px(cx),y2:py(b),stroke:"var(--hazard)","stroke-width":1.4,"marker-end":"url(#arrS)"},g));
+  }
+  if (cr.trigger) { const [a,b] = cr.trigger; el("rect",{x:px(a[0]),y:py(b[2]),width:(b[0]-a[0])*S,height:(b[2]-a[2])*S,fill:"none",stroke:"var(--hazard)","stroke-width":1.4,"stroke-dasharray":"7 3"},g);
+    const t = el("text",{x:px(b[0])-4,y:py(a[2])-4,"font-size":10,"text-anchor":"end",fill:"var(--hazard)","font-weight":700},g); t.textContent = "罠の範囲"; }
+  const t = el("text",{x:px(cx),y:py(cz + (cr.axis==="X"?len:0)) + (cr.axis==="X"?-5:-cr.lane/2*S-cr.thickness*S-5),"font-size":11,"text-anchor":"middle",fill:"var(--hazard)","font-weight":700},layers.label);
+  t.textContent = cr.name;
+});
+
+// 建てる想定
+EXPECT.forEach(e => {
+  const g = layers.expect;
+  if (e.kind === "wall") {
+    const a = e.axis==="z" ? [px(90*e.s)+2, py(90*e.line), px(90*e.s+90)-2, py(90*e.line)] : [px(90*e.line), py(90*e.s+90)+2, px(90*e.line), py(90*e.s)-2];
+    el("line",{x1:a[0],y1:a[1],x2:a[2],y2:a[3],stroke:"var(--build)","stroke-width":5,"stroke-dasharray":"4 2"},g);
+  } else {
+    el("rect",{x:px(90*e.c)+3,y:py(90*e.r+90)+3,width:90*S-6,height:90*S-6,fill:"none",stroke:"var(--build)","stroke-width":1.6,"stroke-dasharray":"4 2"},g);
+    if (e.kind === "stairs") el("line",{x1:px(90*e.c+45),y1:py(90*e.r+14),x2:px(90*e.c+45),y2:py(90*e.r+78),stroke:"var(--build)","stroke-width":1.4,"marker-end":"url(#arrS)"},g);
+  }
+});
+
+// 復活ゾーン
+RZ.forEach(z => {
+  const g = layers.rz;
+  el("rect",{x:px(90*z.c[0])+2,y:py(90*(z.r[1]+1))+2,width:90*(z.c[1]-z.c[0]+1)*S-4,height:90*(z.r[1]-z.r[0]+1)*S-4,fill:"none",stroke:"var(--rz)","stroke-width":1.3,"stroke-dasharray":"2 3"},g);
+  el("circle",{cx:px(z.p[0]),cy:py(z.p[2]),r:3.6,fill:"var(--rz)"},g);
+  const t = el("text",{x:px(90*z.c[0])+5,y:py(90*(z.r[1]+1))+13,"font-size":10,fill:"var(--rz)","font-weight":700},g); t.textContent = z.id;
+});
+// 建築禁止
+NOBUILD.forEach(n => el("rect",{x:px(n.min[0]),y:py(n.max[2]),width:(n.max[0]-n.min[0])*S,height:(n.max[2]-n.min[2])*S,fill:"url(#hatch)",stroke:"var(--nobuild)","stroke-width":.8},layers.nobuild));
+// 矢印の中継地点
+GUIDES.forEach(gd => {
+  el("circle",{cx:px(gd.pos[0]),cy:py(gd.pos[2]),r:gd.radius*S,fill:"none",stroke:"var(--guide)","stroke-width":1.2,"stroke-dasharray":"3 2"},layers.guide);
+  el("circle",{cx:px(gd.pos[0]),cy:py(gd.pos[2]),r:8,fill:"var(--guide)"},layers.guide);
+  const t = el("text",{x:px(gd.pos[0]),y:py(gd.pos[2])+3.5,"font-size":10,"text-anchor":"middle",fill:"#fff","font-weight":700},layers.guide); t.textContent = "G"+gd.order;
+});
+// カメラ演出
+CUES.forEach(q => {
+  const g = layers.cue;
+  let from;
+  if (q.trigger) { const [a,b] = q.trigger; el("rect",{x:px(a[0])+1,y:py(b[2])+1,width:(b[0]-a[0])*S-2,height:(b[2]-a[2])*S-2,fill:"none",stroke:"var(--cue)","stroke-width":1.3,"stroke-dasharray":"8 3"},g); from = [(a[0]+b[0])/2,(a[2]+b[2])/2]; }
+  else from = [SPAWN.pos[0]+30, SPAWN.pos[2]+30];
+  el("line",{x1:px(from[0]),y1:py(from[1]),x2:px(q.look[0]),y2:py(q.look[2]),stroke:"var(--cue)","stroke-width":1.3,"marker-end":"url(#arr)",opacity:.85},g);
+  const t = el("text",{x:px(from[0])+6,y:py(from[1])-6,"font-size":10,fill:"var(--cue)","font-weight":700},g); t.textContent = q.name;
+});
+// テキストUI
+TEXTS.forEach(tx => {
+  const [a,b] = tx.area;
+  el("rect",{x:px(a[0])+4,y:py(b[2])+4,width:(b[0]-a[0])*S-8,height:(b[2]-a[2])*S-8,fill:"none",stroke:"var(--text)","stroke-width":1.4,"stroke-dasharray":"1 3","stroke-linecap":"round"},layers.text);
+  const t = el("text",{x:px(a[0])+8,y:py(b[2])+17,"font-size":10,fill:"var(--text)","font-weight":700},layers.text); t.textContent = tx.name;
+});
+// スタート・ゴール
+(() => {
+  const g = layers.label, sx = px(SPAWN.pos[0]), sy = py(SPAWN.pos[2]);
+  el("path",{d:`M${sx} ${sy-10} L${sx+8} ${sy+7} L${sx-8} ${sy+7} Z`,fill:"var(--spawn)"},g);
+  const t = el("text",{x:sx+11,y:sy+4,"font-size":11,fill:"var(--spawn)","font-weight":700},g); t.textContent = "START";
+  const gx = px(GOAL.pos[0]), gy = py(GOAL.pos[2]);
+  el("line",{x1:gx,y1:gy+8,x2:gx,y2:gy-12,stroke:"var(--ink)","stroke-width":1.6},g);
+  el("path",{d:`M${gx} ${gy-12} l13 4 l-13 4 z`,fill:"var(--goal)"},g);
+  const t2 = el("text",{x:gx+16,y:gy-2,"font-size":11,fill:"var(--ink)","font-weight":700},g); t2.textContent = "GOAL";
+  el("line",{x1:sx,y1:sy-14,x2:gx,y2:gy+12,stroke:"var(--goal)","stroke-width":1,"stroke-dasharray":"2 5",opacity:.9},g);
+})();
+// ゾーン名
+[["① 移動・ジャンプ・ダッシュ",-2.9,11,"start"],["② 壁建築 → 床建築",8,18.2,"middle"],["③ 階段建築",24.9,26,"end"],
+ ["④ 壁編集×3",18,35.7,"middle"],["⑤ 床編集×3 → ゴール",6,35.7,"middle"],["中庭（とげ・建築禁止）",10.5,26.3,"middle"]]
+ .forEach(([s,c,r,anc]) => { const t = el("text",{x:px(90*c),y:py(90*r),"font-size":12.5,"font-weight":700,fill:"var(--ink)","text-anchor":anc,"paint-order":"stroke",stroke:"var(--panel)","stroke-width":3},layers.label); t.textContent = s; });
+
+// ---- ズームと層の切り替え ----
+const zooms = [["全体",null],["① 移動",[-3,-1,7,24]],["② 建築",[1,17,25,27]],["③ 階段",[17,21,25,36]],["④⑤ 編集",[-1,28,25,36]]];
+const zoomBox = document.getElementById("zoom");
+zooms.forEach(([name,b],i) => {
+  const btn = document.createElement("button"); btn.type="button"; btn.textContent = name; btn.id = "zoom"+i; btn.setAttribute("aria-pressed", i===0?"true":"false");
+  btn.onclick = () => {
+    [...zoomBox.children].forEach(x => x.setAttribute("aria-pressed","false")); btn.setAttribute("aria-pressed","true");
+    if (!b) { svg.setAttribute("viewBox", full.join(" ")); svg.style.minWidth = "620px"; return; }
+    const [c0,r0,c1,r1] = b; svg.setAttribute("viewBox", [px(90*c0), py(90*r1), 90*(c1-c0)*S, 90*(r1-r0)*S].join(" ")); svg.style.minWidth = "620px";
+  };
+  zoomBox.appendChild(btn);
+});
+const tg = document.getElementById("toggles");
+layerDefs.forEach(([k,name,on]) => {
+  const lab = document.createElement("label"); const cb = document.createElement("input"); cb.type="checkbox"; cb.checked=on; cb.id="lay_"+k;
+  cb.onchange = () => layers[k].style.display = cb.checked ? "" : "none";
+  lab.appendChild(cb); lab.appendChild(document.createTextNode(name)); tg.appendChild(lab);
+});
+
+// ---- マスの説明（マウスを載せると出る） ----
+const tip = document.getElementById("tip"), mapbox = document.getElementById("mapbox");
+const inRect = (x,z,a,b) => x>=a[0] && x<b[0] && z>=a[1] && z<b[1];
+svg.addEventListener("mousemove", ev => {
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const x = p.x/S + X0, z = Z1 - p.y/S, c = Math.floor(x/90), r = Math.floor(z/90);
+  const lines = [`マス (${c}, ${r})   x ${90*c}〜${90*c+90} / z ${90*r}〜${90*r+90}`];
+  (cellTop.get(c+","+r) || []).slice().sort((a,b)=>b.L-a.L).forEach(o => lines.push(`${o.zone} 床 L${o.L}（上面 y=${90*o.L}）${o.edit?" 編集できる床":""} — ${o.note}`));
+  STAIRS.filter(s=>s.c===c&&s.r===r).forEach(s=>lines.push(s.note));
+  SPIKES.filter(s=>inRect(x,z,s.min,s.max)).forEach(s=>lines.push(`とげ ${s.name}：${s.note}`));
+  CRUSHERS.forEach(cr => { const [cx,,cz]=cr.center, hl=cr.lane/2+cr.thickness, hn=cr.length/2;
+    const inside = cr.axis==="X" ? Math.abs(x-cx)<=hl && Math.abs(z-cz)<=hn : Math.abs(z-cz)<=hl && Math.abs(x-cx)<=hn;
+    if (inside) lines.push(`${cr.name}（${cr.mode}）：${cr.note}`); });
+  RZ.filter(q=>c>=q.c[0]&&c<=q.c[1]&&r>=q.r[0]&&r<=q.r[1]).forEach(q=>lines.push(`${q.id} 復活 (${q.p.join(", ")})：${q.note}`));
+  EXPECT.filter(e=>(e.c===c&&e.r===r)||(e.kind==="wall"&&e.s===c&&(e.line===r||e.line===r+1))).forEach(e=>lines.push("建てる想定："+e.note));
+  NOBUILD.filter(n=>x>=n.min[0]&&x<n.max[0]&&z>=n.min[2]&&z<n.max[2]).forEach(n=>lines.push(`建築禁止 ${n.name}`));
+  tip.textContent = lines.join("\n"); tip.hidden = false;
+  const r0 = mapbox.getBoundingClientRect();
+  let lx = ev.clientX - r0.left + mapbox.scrollLeft + 14, ly = ev.clientY - r0.top + mapbox.scrollTop + 14;
+  if (lx + 300 > mapbox.scrollLeft + r0.width) lx -= 330;
+  tip.style.left = lx+"px"; tip.style.top = ly+"px";
+});
+svg.addEventListener("mouseleave", () => tip.hidden = true);
+
+// ============================================================
+//  断面
+// ============================================================
+(() => {
+  const P = document.getElementById("prof");
+  // [名前, マス数, 段 (数値 or [開始,終了]), 種類]
+  const st = [
+    ["スタート",5,1],["吊り橋",4,1,"bridge"],["",2,1],["穴",1,0,"pit"],["",2,1],["迫る壁A",6,1,"crusher"],["角1",3,1],
+    ["見本",4,1],["迫る壁B",6,1,"crusher"],["",3,1],["溝",4,0,"pit"],["角2",4,1],
+    ["",2,1],["見本",1,[1,2],"stair"],["建てる",1,[2,3],"stairB"],["",2,3],["建てる",1,[3,4],"stairB"],["角3",3,4],
+    ["W1",0,4,"wall"],["",3,4],["W2",0,4,"wall"],["",3,4],["W3",0,4,"wall"],["",3,4],["F1",1,4,"fedit"],
+    ["",3,3],["F2",1,3,"fedit"],["",3,2],["F3",1,2,"fedit"],["ゴール",4,1,"goal"],
+  ];
+  const total = st.reduce((a,s)=>a+s[1],0), cw = 12, lh = 34, top = 40, left = 42;
+  const Wd = left + total*cw + 20, Hd = top + 5*lh + 40;
+  P.setAttribute("viewBox",`0 0 ${Wd} ${Hd}`);
+  const e = (t,a) => el(t,a,P);
+  const yL = L => top + (4-L)*lh + lh;   // 段Lの床の線
+  for (let L=0; L<=4; L++){ e("line",{x1:left,x2:Wd-10,y1:yL(L),y2:yL(L),stroke:"var(--grid)","stroke-width":1});
+    const t=e("text",{x:left-8,y:yL(L)+4,"font-size":11,"text-anchor":"end",fill:"var(--ink2)"}); t.textContent=`L${L}`; }
+  let x = left, d = `M${x} ${yL(1)}`, labelIndex = 0;
+  st.forEach(([name,n,L,kind]) => {
+    const x2 = x + n*cw;
+    if (Array.isArray(L)) { d += ` L${x} ${yL(L[0])} L${x2} ${yL(L[1])}`; }
+    else if (kind === "pit") { d += ` L${x} ${yL(0)} L${x2} ${yL(0)}`; }
+    else { d += ` L${x} ${yL(L)} L${x2} ${yL(L)}`; }
+    if (kind === "bridge") e("line",{x1:x,x2:x2,y1:yL(1),y2:yL(1),stroke:"var(--ink)","stroke-width":1.5,"stroke-dasharray":"2 2"});
+    if (kind === "bridge") { e("rect",{x:x,y:yL(1),width:n*cw,height:yL(0)-yL(1),fill:"url(#spk)",opacity:.9}); }
+    if (kind === "pit") e("rect",{x:x,y:yL(0)-6,width:n*cw,height:6,fill:"url(#spk)"});
+    if (kind === "crusher") e("rect",{x:x,y:yL(1)-2*lh,width:n*cw,height:2*lh,fill:"var(--hazard)",opacity:.18});
+    if (kind === "wall") e("line",{x1:x,x2:x,y1:yL(4),y2:yL(6)+4,stroke:"var(--wood)","stroke-width":3});
+    if (kind === "fedit") e("rect",{x:x,y:yL(L)-3,width:n*cw,height:5,fill:"var(--wood)"});
+    if (kind === "stairB") e("line",{x1:x,y1:yL(L[0]),x2:x2,y2:yL(L[1]),stroke:"var(--build)","stroke-width":3,"stroke-dasharray":"3 2"});
+    if (name) { const t=e("text",{x:(x+x2)/2,y:top-6+14*(labelIndex++%2),"font-size":10.5,"text-anchor":"middle",fill:kind==="crusher"?"var(--hazard)":"var(--ink)"}); t.textContent=name; }
+    x = x2;
+  });
+  e("path",{d,fill:"none",stroke:"var(--ink)","stroke-width":2,"stroke-linejoin":"round"});
+  // ゾーン区切り
+  let acc = left; const marks = [[0,"①"],[23,"②"],[21,"③"],[11,"④"],[12,"⑤"]];
+  let sum = 0; marks.forEach(([n,label]) => { sum += n; const xx = left + sum*cw;
+    e("line",{x1:xx,x2:xx,y1:top+10,y2:Hd-24,stroke:"var(--rule)","stroke-width":1,"stroke-dasharray":"2 3"});
+    const t=e("text",{x:xx+4,y:Hd-10,"font-size":12,"font-weight":700,fill:"var(--ink2)"}); t.textContent=label; });
+})();
+
+// ============================================================
+//  表とテキスト
+// ============================================================
+const cards = [
+  ["④ スタート", "c0-2 / r0-4 / L1", [
+    "スタート (135, 90, 135)、+Z 向き。真正面の遠く (135, 90, 2925) にゴール（竿 240）。",
+    "開始と同時に TX_INTRO「ゴールを目指せ！！」（画面 0.5, 0.36）と CAM_INTRO（ゴールへ向けて FOV 50°→14° に徐々にドアップ→戻す、操作ロック）。",
+    "迫る壁A は startDelay 4 秒で、演出中は開いたまま（視線を遮らない）。"]],
+  ["① 移動 → ジャンプ → ダッシュ", "c0-2 / r0-22 / L1", [
+    "吊り橋：r5-8 の穴（とげ）の上に幅45の床4枚。落ちたらスタートへ戻る（R1 は渡った後に取れる）。",
+    "ジャンプ：r11 の1マスの穴。歩きジャンプで届く（約104）。着地後 R2。",
+    "迫る壁A（CR_A, Cycle）：r14-19 の6マス。開2秒→閉120/秒→閉じ切り2秒→開90/秒。歩き（約4.5秒）は間に合わず、ダッシュ（約1.7秒）なら抜けられる。"]],
+  ["② 壁建築（突っかい棒）", "r20-22 / c3-12 / L1", [
+    "角1を曲がると CAM_BRACE が左の見本（CR_EX）へ向く：左右の迫る壁が木目の壁に当たって止まる。",
+    "迫る壁B（CR_B, Trap）：c9-12 に入った瞬間に閉じる（140/秒・約0.8秒で潰れる）。ダッシュでも抜けられない（残り4マス≒1.1秒）。",
+    "正解：c7 か c8 の真ん中の行（r21）で、左（z=1890）と右（z=1980）に壁を1枚ずつ建てる。迫る壁は1枚の板なので、全長がそこで止まり、r21 が通れる。"]],
+  ["② 床建築（溝を渡る）", "r20-22 / c13-23 / L1", [
+    "R4 の先、c16-19 の4マスの溝（とげ）。ダッシュジャンプ（約278）でも届かない。",
+    "床を1マスずつ前へ伸ばして渡る（旧チュートリアル C の流用）。"]],
+  ["③ 階段建築", "c21-23 / r23-29 / L1→L4", [
+    "角2 を曲がると見本の階段（22,25：L1→L2）と高さ2段の崖（z=2430）。",
+    "見本を登った上から r26 に階段を建てて L3 へ（旧 B の流用）。",
+    "R5 の先、r29 に今度は見本なしで階段を建てて L4 へ（段階的理解）。"]],
+  ["④ 壁編集 ×3", "r30-34 / c12-23 / L4（幅5マス）", [
+    "W1(x=1890)・W2(x=1620)・W3(x=1350) の3列。各列は下の段が「ステージ3＋編集2」、上の段はすべてステージの壁（越えられない）。",
+    "編集できる壁は木目＋3x3 の継ぎ目で見分ける。W1 は内側、W2 は両端、W3 は片寄り…と位置を変えて探させる。",
+    "穴の形は 2x2（right_lower 等）で通れる（幅60・高さ60）。建築禁止 NB_EDIT で「編集だけ」に絞る。"]],
+  ["⑤ 床編集 ×3 → ゴール", "r30-34 / c0-11 / L4→L1", [
+    "F1(c11,L4)→F2(c7,L3)→F3(c3,L2) の3列。各列は「ステージ3＋編集2」で、奥（-X 側）は上だけの壁（床の端から飛び降りさせない）。",
+    "編集できる床の4セルを全部抜くと1段下へ落ちる（足場の余裕18のため、1セルだけの穴では落ちにくい）。",
+    "F3 の下の T1（L1）にゴール。中庭越しにスタートからずっと見えている。"]],
+];
+const cardsEl = document.getElementById("cards");
+cards.forEach(([t,tag,items]) => {
+  const d = document.createElement("div"); d.className = "card";
+  d.innerHTML = `<h3>${t}</h3><div class="tag">${tag}</div><ul>${items.map(i=>`<li>${i}</li>`).join("")}</ul>`;
+  cardsEl.appendChild(d);
+});
+// 編集する列
+const er = document.getElementById("editRows");
+const rowsInfo = [
+  ["W1","壁","x=1890（線21）","L4（y=360-450）",[31,33],"内側の2枚"],
+  ["W2","壁","x=1620（線18）","L4",[30,34],"両端"],
+  ["W3","壁","x=1350（線15）","L4",[30,32],"片寄り"],
+  ["F1","床","c11（x 990-1080）","L4（上面360）",[31,33],"内側の2枚"],
+  ["F2","床","c7（x 630-720）","L3（上面270）",[30,34],"両端"],
+  ["F3","床","c3（x 270-360）","L2（上面180）",[30,32],"片寄り"],
+];
+er.innerHTML = `<tr><th>名前</th><th>種類</th><th>位置</th><th>段</th><th>行30→34（E=編集できる）</th><th>ねらい</th></tr>` +
+  rowsInfo.map(([n,k,p,l,e,aim]) => `<tr><td><b>${n}</b></td><td>${k}</td><td class="n">${p}</td><td class="n">${l}</td><td><span class="cells5">${[30,31,32,33,34].map(r=>`<span class="${e.includes(r)?"cE":"cP"}">${e.includes(r)?"E":r}</span>`).join("")}</span></td><td>${aim}</td></tr>`).join("");
+// ギミック表
+const ot = document.getElementById("objTable");
+const objRows = [
+  ...CRUSHERS.map(c=>[c.name,"迫る壁 "+c.mode,`中心 (${c.center.join(", ")}) / 動く軸 ${c.axis} / 幅 ${c.lane} × 長さ ${c.length} × 高さ ${c.height}`,`閉 ${c.closeSpeed}/秒・開 ${c.openSpeed}/秒・閉じ切り ${c.closedHold}秒・開き切り ${c.openHold}秒・開始遅れ ${c.startDelay}秒`,c.note]),
+  ...SPIKES.map(s=>[s.name,"とげ",`x ${s.min[0]}〜${s.max[0]} / z ${s.min[1]}〜${s.max[1]}`,`y<${s.killY} で死亡`,s.note]),
+  ...NOBUILD.map(n=>[n.name,"建築禁止",`(${n.min.join(", ")})〜(${n.max.join(", ")})`,"",n.note]),
+  ...GUIDES.map(g=>["G"+g.order,"矢印の中継地点",`(${g.pos.join(", ")})`,`半径 ${g.radius}`,g.note]),
+  ...CUES.map(q=>[q.name,"カメラ演出",q.trigger?`範囲 (${q.trigger[0].join(", ")})〜(${q.trigger[1].join(", ")})`:"開始時",`見る先 (${q.look.join(", ")}) / ${q.turn}+${q.hold}+${q.ret}秒 / FOV→${q.zoomFov}°`,q.note]),
+  ...TEXTS.map(t=>[t.name,"テキストUI",`「${t.text}」 画面 (${t.pos.join(", ")}) ${t.size}px`,`範囲内 ${t.seconds}秒 / フェード ${t.fadeIn}・${t.fadeOut}`,t.note]),
+  ["SPAWN","スタート",`(${SPAWN.pos.join(", ")}) yaw ${SPAWN.yaw}`,"",""],
+  ["GOAL","ゴール",`(${GOAL.pos.join(", ")})`,`半径 ${GOAL.radius} / 竿 ${GOAL.pole}`,"スタートの真正面"],
+];
+ot.innerHTML = `<tr><th>名前</th><th>種類</th><th>場所</th><th>値</th><th>意図</th></tr>` + objRows.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="n">${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join("");
+document.getElementById("objText").textContent = objLines.join("\n");
+// 集計
+const nFloorE = floorsOut.filter(o=>o.edit).length, nWallE = wallsOut.filter(o=>o.edit).length;
+const counts = [
+  ["床（Plain）", floorsOut.length - nFloorE, "吊り橋4枚を含む"],
+  ["床（EDITABLE）", nFloorE, "F1〜F3 各2枚"],
+  ["壁（Plain）", wallsOut.length - nWallE, ""],
+  ["壁（EDITABLE）", nWallE, "W1〜W3 各2枚＋見本の突っかい棒4枚"],
+  ["階段", stairsOut.length, "見本1"],
+  ["復活ゾーン", rzOut.length, "R1〜R6"],
+  ["合計（行数）", layoutLines.length, "自動テストで一致を確認する"],
+];
+document.getElementById("countTable").innerHTML = `<tr><th>種類</th><th>数</th><th>メモ</th></tr>` + counts.map(c=>`<tr><td>${c[0]}</td><td class="n">${c[1]}</td><td>${c[2]}</td></tr>`).join("");
+document.getElementById("countsMeta").innerHTML = `行数 <b>${layoutLines.length}</b>（編集できる <b>${nFloorE+nWallE}</b>）`;
+document.getElementById("layoutText").textContent = layoutLines.join("\n");
+document.getElementById("layoutLbl").textContent = `TutorialStageLayout.txt（${layoutLines.length} 行）`;
+const copyBtn = (btnId, taId) => { const b = document.getElementById(btnId); b.onclick = async () => {
+  const ta = document.getElementById(taId);
+  try { await navigator.clipboard.writeText(ta.value); b.textContent = "コピーしました"; }
+  catch { ta.select(); document.execCommand && document.execCommand("copy"); b.textContent = "選択しました"; }
+  setTimeout(() => b.textContent = "コピー", 1600); }; };
+copyBtn("copyObj","objText"); copyBtn("copyLayout","layoutText");
+</script>

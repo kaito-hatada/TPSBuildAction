@@ -33,6 +33,7 @@
 #include "GameObject/Building/BuildingTypes.h"
 #include "GameObject/Core/GameObject.h"
 #include "GameObject/Player/PlayerFactory.h"
+#include "system/Camera/CameraFov.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
@@ -84,42 +85,50 @@ const Color kGroundInitialColor(0.22f, 0.30f, 0.24f,    1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;
 
-// ---- チュートリアル本番ステージ(4ピラー) ----
+// ---- 新チュートリアル(TutorialStageLayout.txt + .objects.txt) ----
+// スタート・ゴールなどは objects ファイルが正。ここはファイルが無い時の保険の値
+// (docs/チュートリアルステージ_配置図.html と同じ値)。
+const Vector3 kTutorialSpawnPosition(135.0f, 90.0f, 135.0f);
+const Vector3 kTutorialGoalPosition(135.0f, 90.0f, 2925.0f);
+const Vector3 kTutorialGroundPosition(1035.0f, -5.0f, 1575.0f);
+const Vector3 kTutorialGroundSize(3200.0f, 4.0f, 3800.0f);
+
+// ---- プロトタイプ(最初に作ったチュートリアル。4ピラー) ----
 // 幅3マスの通路が3回曲がるS字ルート(1マス=90)。座標は StageLayout.txt と対応させる。
 //  A 視線誘導  : 列0-2 / 行0-8 の地面。スタートと低い柵(ジャンプ)。
 //  B 行動誘導  : 行6-8 を+Xへ。見本の階段(列5)の先の列6へ2段目を建て、高さ180の崖(x=630)を登る。
 //  C 即時FB    : 列9-11 を+Zへ。高台の上で、行11-14 の溝(4マス)に床を架ける。
 //  D 段階的理解: 行17-19 を-Xへ。x=630 の編集壁を開けた先にゴール。
-const Vector3 kTutorialSpawnPosition(135.0f, kPlayerFootOffset, 200.0f);
-const Vector3 kTutorialGoalPosition(405.0f, 180.0f, 1665.0f);
+const Vector3 kPrototypeSpawnPosition(135.0f, kPlayerFootOffset, 200.0f);
+const Vector3 kPrototypeGoalPosition(405.0f, 180.0f, 1665.0f);
 // 装飾用地面は接地判定の範囲も兼ねるため、ステージ全体(x0-1080 / z0-1800)を覆う。
-const Vector3 kTutorialGroundPosition(540.0f, -5.0f, 900.0f);
-const Vector3 kTutorialGroundSize(2400.0f, 4.0f, 2800.0f);
+const Vector3 kPrototypeGroundPosition(540.0f, -5.0f, 900.0f);
+const Vector3 kPrototypeGroundSize(2400.0f, 4.0f, 2800.0f);
 // 行動誘導の矢印が順に指す中継地点(角1・角2・角3)。全て通過したらゴールを指す。
-const Vector3 kTutorialGuideWaypoints[] = {
+const Vector3 kPrototypeGuideWaypoints[] = {
     Vector3(135.0f, 0.0f, 675.0f),
     Vector3(945.0f, 180.0f, 675.0f),
     Vector3(945.0f, 180.0f, 1665.0f),
 };
 // Cの溝(XZ範囲)。落ちたら溝の手前へ戻し、すぐ架け直せるようにする。
-const Vector3 kTutorialTrenchMin(810.0f, 0.0f, 990.0f);
-const Vector3 kTutorialTrenchMax(1080.0f, 0.0f, 1350.0f);
-const Vector3 kTutorialTrenchRetryPosition(945.0f, 180.0f, 900.0f);
-constexpr float kTutorialPlatformTopY = 180.0f;
+const Vector3 kPrototypeTrenchMin(810.0f, 0.0f, 990.0f);
+const Vector3 kPrototypeTrenchMax(1080.0f, 0.0f, 1350.0f);
+const Vector3 kPrototypeTrenchRetryPosition(945.0f, 180.0f, 900.0f);
+constexpr float kPrototypePlatformTopY = 180.0f;
 // Cの溝の手前と奥の縁に引く注意色の線(見た目だけの薄い板)。
-const Color kTutorialEdgeStripeColor(0.95f, 0.45f, 0.10f, 1.0f);
+const Color kPrototypeEdgeStripeColor(0.95f, 0.45f, 0.10f, 1.0f);
 // Cの溝の底(落ちた先)に敷くとげのトラップ(見た目だけ)。
 // 底の地面と同じ見た目だと「降りてもよい場所」に見えるため、素材を変えて
 // 「落ちてはいけない」と分かるようにする。当たり判定・建築判定には関わらない。
 // 地面の上面。地面の位置・厚みを変えても追従するよう、直接書かず計算で出す。
-const float kTutorialGroundTopY = kTutorialGroundPosition.y + kTutorialGroundSize.y * 0.5f;
-constexpr float kTutorialTrenchFloorThickness = 6.0f; // とげの土台(暗い板)の厚み。
+const float kPrototypeGroundTopY = kPrototypeGroundPosition.y + kPrototypeGroundSize.y * 0.5f;
+constexpr float kPrototypeTrenchFloorThickness = 6.0f; // とげの土台(暗い板)の厚み。
 // 溝の深さ(高台180 - 底3 = 約177)の上から見下ろして形が分かる大きさにする。
-constexpr float kTutorialSpikeRadius = 18.0f;
-constexpr float kTutorialSpikeHeight = 70.0f;
-constexpr float kTutorialSpikeSpacing = 50.0f;
-const Color kTutorialTrenchFloorColor(0.16f, 0.13f, 0.12f, 1.0f); // 焦げた鉄板のような暗色。
-const Color kTutorialSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);       // 金属質の明るい灰色。
+constexpr float kPrototypeSpikeRadius = 18.0f;
+constexpr float kPrototypeSpikeHeight = 70.0f;
+constexpr float kPrototypeSpikeSpacing = 50.0f;
+const Color kPrototypeTrenchFloorColor(0.16f, 0.13f, 0.12f, 1.0f); // 焦げた鉄板のような暗色。
+const Color kPrototypeSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);       // 金属質の明るい灰色。
 
 // ---- ライフ制と、やられた時の即時フィードバック ----
 // 死因ごとの表示文言(HUDの中央上寄り)と、スクリプト(KILL_PLAYER)用の名前。
@@ -134,6 +143,8 @@ constexpr DeathCauseInfo kDeathCauseInfos[] = {
     { "\xE4\xB8\xB2\xE5\x88\xBA\xE3\x81\x97\xE3\x81\xAB\xE3\x81\xAA\xE3\x81\xA3\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "spike" },
     // 落下して死んだ
     { "\xE8\x90\xBD\xE4\xB8\x8B\xE3\x81\x97\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "fall" },
+    // 押しつぶされて死んだ
+    { "\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA4\xE3\x81\xB6\xE3\x81\x95\xE3\x82\x8C\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "crush" },
 };
 static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
@@ -228,6 +239,31 @@ const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
 
 // ステージ配置(Plain Wall/Floor/Stairs)の保存先ファイル。
 constexpr const char* kStageLayoutFileName = "StageLayout.txt";
+constexpr const char* kTutorialStageLayoutFileName = "TutorialStageLayout.txt";
+
+// -----------------------------
+//  ステージごとの設定(読むファイルと、旧チュートリアル固有の処理を動かすか)。
+// -----------------------------
+struct StageProfile
+{
+    const char* layoutFile = kStageLayoutFileName;
+    bool usesObjectsFile = false;        // <レイアウト名>.objects.txt を読む(ギミック・UI・スタート/ゴール)
+    bool persistEditablePieces = false;  // エディタの Apply で編集できるピースも書き出す
+    bool usesPrototypeScript = false;    // 旧チュートリアルの固定処理(溝のとげ・編集壁・矢印・カメラ演出)
+};
+
+const StageProfile& GetStageProfile(StageId id)
+{
+    static const StageProfile kTutorial{ kTutorialStageLayoutFileName, true, true, false };
+    static const StageProfile kPrototype{ kStageLayoutFileName, false, false, true };
+    static const StageProfile kFreeBuild{ kStageLayoutFileName, false, false, false };
+    switch (id) {
+    case StageId::Prototype: return kPrototype;
+    case StageId::FreeBuild: return kFreeBuild;
+    case StageId::Tutorial:
+    default:                 return kTutorial;
+    }
+}
 
 #if GAME_ENABLE_DEBUG_UI
 // 自動テスト専用の旧レイアウト。本番の StageLayout.txt を作り替えてもテストが壊れないよう分離する。
@@ -336,9 +372,13 @@ void GameScene::OnInit()
     m_currentStageId = StageSelection::GetSelectedStageId();
     m_isStageEditerRuntime = StageSelection::IsStageEditerRuntime();
     m_isStageEditorEditor = StageSelection::IsStageEditorEditor();
+#if GAME_ENABLE_DEBUG_UI
+    // DebugStage.txt でのステージ上書き(自走検証)。読むレイアウトファイルも変わるので最初に決める。
+    ApplyDebugStageOverrideIfPresent();
+#endif
     m_stageLayoutFileName = m_isStageEditerRuntime && !StageSelection::GetRuntimeStageLayoutFileName().empty()
         ? StageSelection::GetRuntimeStageLayoutFileName()
-        : kStageLayoutFileName;
+        : GetStageProfile(m_currentStageId).layoutFile;
     m_applyToStageConfirmOpen = false;
     m_applyStageLayoutSelected = true;
     m_stageEditerRuntimeMessage.clear();
@@ -357,8 +397,13 @@ void GameScene::OnInit()
         m_stageLayoutFileName = PrepareTestStageLayoutFile();
     }
 #endif
-    m_stageSpawnPosition = m_useLegacyTestStage ? kLegacyTestSpawnPosition : kTutorialSpawnPosition;
-    m_stageGoalPosition = m_useLegacyTestStage ? kLegacyTestGoalPosition : kTutorialGoalPosition;
+    {
+        const bool prototype = GetStageProfile(m_currentStageId).usesPrototypeScript;
+        m_stageSpawnPosition = m_useLegacyTestStage ? kLegacyTestSpawnPosition
+            : (prototype ? kPrototypeSpawnPosition : kTutorialSpawnPosition);
+        m_stageGoalPosition = m_useLegacyTestStage ? kLegacyTestGoalPosition
+            : (prototype ? kPrototypeGoalPosition : kTutorialGoalPosition);
+    }
     m_goalPosition = m_stageGoalPosition;
     m_goalReachRadius = m_defaultGoalReachRadius;
     m_guideWaypointIndex = 0;
@@ -373,16 +418,16 @@ void GameScene::OnInit()
         ? BuildingManager::RootMode::StageGeometryOnly
         : BuildingManager::RootMode::GroundPlaneAndFixed);
 
-#if GAME_ENABLE_DEBUG_UI
-    ApplyDebugStageOverrideIfPresent();
-#endif
-
     // 本番用Sceneに必要な最小リソースを準備する。
     CreateGroundObject();
     CreatePlayerObject();
     CreateBuildingObjects();
     CreateStageObjects();
     CreateTPSCamera();
+    // objects ファイルの SPAWN の向き(度)を、スタート時のカメラの向きにする。
+    if (m_stageObjectsActive && m_stageObjects.hasSpawn) {
+        m_initialTpsCameraYaw = DegreesToRadians(m_stageObjects.spawnYaw);
+    }
 
 #if GAME_ENABLE_GAME_UI
     // 画面中央の建築カーソル(照準)用テクスチャ。Debug/Releaseどちらでも読み込む。
@@ -729,8 +774,10 @@ void GameScene::CreateGroundObject()
     }
 
     // 本番ステージは広いので、地面(接地判定の範囲も兼ねる)をステージ全体へ広げる。
-    const bool useTutorialGround = !IsFreeBuildStage() && !m_useLegacyTestStage;
-    m_groundObject->GetTransform().SetPosition(useTutorialGround ? kTutorialGroundPosition : kGroundInitialPosition);
+    const bool useStageGround = !IsFreeBuildStage() && !m_useLegacyTestStage;
+    const bool prototypeGround = GetStageProfile(m_currentStageId).usesPrototypeScript;
+    m_groundObject->GetTransform().SetPosition(!useStageGround ? kGroundInitialPosition
+        : (prototypeGround ? kPrototypeGroundPosition : kTutorialGroundPosition));
 
     m_groundRenderComponent = m_groundObject->AddComponent<GroundRenderComponent>();
     if (!m_groundRenderComponent) {
@@ -738,7 +785,7 @@ void GameScene::CreateGroundObject()
     }
 
     m_groundRenderComponent->SetSize(IsFreeBuildStage() ? kFreeBuildGroundSize
-        : (useTutorialGround ? kTutorialGroundSize : kGroundInitialSize));
+        : (!useStageGround ? kGroundInitialSize : (prototypeGround ? kPrototypeGroundSize : kTutorialGroundSize)));
     m_groundRenderComponent->SetColor(kGroundInitialColor);
 }
 
@@ -906,8 +953,11 @@ void GameScene::CreateStageObjects()
         if (flagRender) {
             flagRender->SetBaseSize(kStageMarkerSize, kStageMarkerHeight);
             flagRender->SetBaseColor(kGoalMarkerColor);
-            // 布をZ方向へ伸ばし、ゾーンDの進行方向(-X)から布の面が正面に見えるようにする。
-            flagRender->SetFacingYaw(DirectX::XM_PIDIV2);
+            // プロトタイプ: 布をZ方向へ伸ばし、ゾーンDの進行方向(-X)から布の面が正面に見えるようにする。
+            // 新チュートリアルは objects ファイルの GOAL(clothYaw / pole)で上書きする。
+            if (GetStageProfile(m_currentStageId).usesPrototypeScript || m_useLegacyTestStage) {
+                flagRender->SetFacingYaw(DirectX::XM_PIDIV2);
+            }
         }
     }
 
@@ -916,11 +966,20 @@ void GameScene::CreateStageObjects()
     LoadStageLayout();
 
     // 編集可能ピースは StageLayout.txt に保存されないため、ゾーンDの編集壁はコードで置く。
-    if (!m_useLegacyTestStage) {
-        CreateTutorialEditableWalls();
-        CreateTutorialEdgeStripes();
-        CreateTutorialTrenchSpikes();
+    if (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesPrototypeScript) {
+        CreatePrototypeEditableWalls();
+        CreatePrototypeEdgeStripes();
+        CreatePrototypeTrenchSpikes();
     }
+
+    // 新チュートリアル: ピース以外(スタート/ゴール・ギミック・UI・案内)を objects ファイルから読む。
+    m_stageObjectsActive = !m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesObjectsFile;
+    m_stageObjects = StageObjectSet();
+    if (m_stageObjectsActive) {
+        LoadStageObjects();
+        ApplyStageObjectSpawnGoal();
+    }
+    RebuildStageObjectRuntime();
 
     // 仕様確認用の編集壁4枚(直線通路2枚+曲がり角2枚)は、新ステージ制作のため撤去。
     // 必要になったら kSpawnDesignedEditableWalls を true に戻す。
@@ -947,7 +1006,7 @@ void GameScene::CreateDesignedEditableWalls()
 // -----------------------------
 //  ゾーンD: 高台(上面180 = グリッド層2)の通路を横切る編集壁3枚(x=7のグリッド線、yaw1)。
 // -----------------------------
-void GameScene::CreateTutorialEditableWalls()
+void GameScene::CreatePrototypeEditableWalls()
 {
     for (int gridZ = 17; gridZ <= 19; ++gridZ) {
         PlaceDesignedEditableWall(7, gridZ, 1, 2);
@@ -958,27 +1017,27 @@ void GameScene::CreateTutorialEditableWalls()
 //  Cの溝の手前と奥の縁に注意色の線を引く。落ち込みは遠くから見えにくいため、
 //  角2を曲がった時に溝の位置が分かるようにする。見た目だけの板で、当たり判定・建築判定には関わらない。
 // -----------------------------
-void GameScene::CreateTutorialEdgeStripes()
+void GameScene::CreatePrototypeEdgeStripes()
 {
     constexpr float kStripeDepth = 12.0f;
     constexpr float kStripeHeight = 1.0f;
-    const float centerX = (kTutorialTrenchMin.x + kTutorialTrenchMax.x) * 0.5f;
-    const float width = kTutorialTrenchMax.x - kTutorialTrenchMin.x;
+    const float centerX = (kPrototypeTrenchMin.x + kPrototypeTrenchMax.x) * 0.5f;
+    const float width = kPrototypeTrenchMax.x - kPrototypeTrenchMin.x;
     // 手前の縁は溝の手前側の床、奥の縁は溝の奥側の床の上に置く。
     const float stripeZs[] = {
-        kTutorialTrenchMin.z - kStripeDepth * 0.5f,
-        kTutorialTrenchMax.z + kStripeDepth * 0.5f,
+        kPrototypeTrenchMin.z - kStripeDepth * 0.5f,
+        kPrototypeTrenchMax.z + kStripeDepth * 0.5f,
     };
     for (const float stripeZ : stripeZs) {
         GameObject* stripe = CreateGameObject("TrenchEdgeStripe");
         if (!stripe) {
             continue;
         }
-        stripe->GetTransform().SetPosition(Vector3(centerX, kTutorialPlatformTopY + kStripeHeight * 0.5f + 0.1f, stripeZ));
+        stripe->GetTransform().SetPosition(Vector3(centerX, kPrototypePlatformTopY + kStripeHeight * 0.5f + 0.1f, stripeZ));
         auto* render = stripe->AddComponent<GroundRenderComponent>();
         if (render) {
             render->SetSize(Vector3(width, kStripeHeight, kStripeDepth));
-            render->SetColor(kTutorialEdgeStripeColor);
+            render->SetColor(kPrototypeEdgeStripeColor);
         }
     }
 }
@@ -988,26 +1047,26 @@ void GameScene::CreateTutorialEdgeStripes()
 //  溝の底が周りの地面と同じ見た目のままだと「降りて進む道」に見えてしまうため、
 //  底だけ素材を変えて(暗い鉄板+上向きのとげ)「落ちてはいけない」と伝える。
 //  見た目だけのオブジェクトで、当たり判定・建築判定・落下時の戻し処理には一切関わらない
-//  (落下の検知は従来どおり UpdateTutorialGuide の kTutorialTrenchRetryPosition で行う)。
+//  (落下の検知は従来どおり UpdateTutorialGuide の kPrototypeTrenchRetryPosition で行う)。
 // -----------------------------
-void GameScene::CreateTutorialTrenchSpikes()
+void GameScene::CreatePrototypeTrenchSpikes()
 {
-    const float centerX = (kTutorialTrenchMin.x + kTutorialTrenchMax.x) * 0.5f;
-    const float centerZ = (kTutorialTrenchMin.z + kTutorialTrenchMax.z) * 0.5f;
-    const float width = kTutorialTrenchMax.x - kTutorialTrenchMin.x;
-    const float depth = kTutorialTrenchMax.z - kTutorialTrenchMin.z;
+    const float centerX = (kPrototypeTrenchMin.x + kPrototypeTrenchMax.x) * 0.5f;
+    const float centerZ = (kPrototypeTrenchMin.z + kPrototypeTrenchMax.z) * 0.5f;
+    const float width = kPrototypeTrenchMax.x - kPrototypeTrenchMin.x;
+    const float depth = kPrototypeTrenchMax.z - kPrototypeTrenchMin.z;
 
     // とげの土台。地面の上に薄く重ねて置き、溝の底だけ色を変える。
     // 地面とのZ-fightingを避けるため、地面の上面より上に来るように積む。
-    const float floorTopY = kTutorialGroundTopY + kTutorialTrenchFloorThickness;
+    const float floorTopY = kPrototypeGroundTopY + kPrototypeTrenchFloorThickness;
     GameObject* trenchFloor = CreateGameObject("TrenchSpikeFloor");
     if (trenchFloor) {
         trenchFloor->GetTransform().SetPosition(
-            Vector3(centerX, floorTopY - kTutorialTrenchFloorThickness * 0.5f, centerZ));
+            Vector3(centerX, floorTopY - kPrototypeTrenchFloorThickness * 0.5f, centerZ));
         auto* render = trenchFloor->AddComponent<GroundRenderComponent>();
         if (render) {
-            render->SetSize(Vector3(width, kTutorialTrenchFloorThickness, depth));
-            render->SetColor(kTutorialTrenchFloorColor);
+            render->SetSize(Vector3(width, kPrototypeTrenchFloorThickness, depth));
+            render->SetColor(kPrototypeTrenchFloorColor);
         }
     }
 
@@ -1018,9 +1077,9 @@ void GameScene::CreateTutorialTrenchSpikes()
         auto* render = spikes->AddComponent<SpikeFieldRenderComponent>();
         if (render) {
             render->SetAreaSize(width, depth);
-            render->SetSpikeSize(kTutorialSpikeRadius, kTutorialSpikeHeight);
-            render->SetSpacing(kTutorialSpikeSpacing);
-            render->SetColor(kTutorialSpikeColor);
+            render->SetSpikeSize(kPrototypeSpikeRadius, kPrototypeSpikeHeight);
+            render->SetSpacing(kPrototypeSpikeSpacing);
+            render->SetColor(kPrototypeSpikeColor);
         }
     }
 }
@@ -1243,6 +1302,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
     // とげゾーンのカメラ演出。再生中は上で許可したマウス視点操作と移動入力を止め、カメラの向きを上書きする。
     UpdateTutorialCameraCue(m_cameraFrameSeconds);
+    // 新チュートリアルのカメラ演出(開始時のゴールへのドアップ・見本へ向ける等)。
+    UpdateStageCamCues(m_cameraFrameSeconds);
 
     if (m_pendingStageEditerAutoStopForDebug) {
         ++m_stageEditerAutoStopFrameCount;
@@ -2557,6 +2618,11 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
         return false;
     }
 
+    // 迫る壁の板と重なる位置・建築禁止の範囲には置けない(ステージ作成モードは対象外)。
+    if (!m_isCreateStageMode && IsPlacementBlockedByStageObjects(placement)) {
+        return false;
+    }
+
     // 根本(Root/Support)判定: 空中への単独建築を禁止する。Create Stage Mode中
     // (レベルデザイン用にステージ固定ジオメトリを手動配置している間)だけこの
     // 判定を免除する。Plain Wall/Floor/Stairs(isFixedGeometry)であっても、
@@ -2631,10 +2697,20 @@ void GameScene::RefreshPlacedWallsForGridSettings()
             continue;
         }
 
+        // この関数は ApplyDebugSettings 経由で毎フレーム呼ばれる。値が変わっていない時まで
+        // 根元判定のキャッシュを捨てると、全ピース総当たりの作り直しが毎フレーム走り、
+        // ピース数が多いステージで大きく重くなる(9/18 新チュートリアルで 1 フレーム 250ms)。
+        const Vector3 newPosition = GridCoordToWallWorldPosition(record.placement.gridCoord, record.placement.yawQuarterTurns);
+        if (record.placement.size == m_wallSize
+            && record.placement.gridSize == m_buildGridSpacing
+            && record.placement.wallThickness == m_wallThickness
+            && record.placement.position == newPosition) {
+            continue;
+        }
         record.placement.size = m_wallSize;
         record.placement.gridSize = m_buildGridSpacing;
         record.placement.wallThickness = m_wallThickness;
-        record.placement.position = GridCoordToWallWorldPosition(record.placement.gridCoord, record.placement.yawQuarterTurns);
+        record.placement.position = newPosition;
         record.component->SetPlacement(record.placement);
         m_buildingManager.InvalidateRootCache();
     }
@@ -2811,14 +2887,20 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
     case GameState::Playing: {
         // やられた後の待ち時間中は、ゴール・落下・タイマーを止める(待ち時間の後に復活かゲームオーバー)。
         const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+        // 迫る壁はやられて復活を待つ間も動かし続ける。テキストUIも同じ。
+        UpdateCrushers(deltaSeconds);
+        UpdateTextUi(deltaSeconds);
         if (UpdateDeathSequence(deltaSeconds)) {
             break;
         }
         m_respawnInvincibleRemaining = std::max(0.0f, m_respawnInvincibleRemaining - deltaSeconds);
         UpdateTutorialGuide();
+        UpdateStageGuide();
         if (!m_isDying) {
             UpdateRespawnZones();
         }
+        ResolvePlayerVsCrushers();
+        UpdateSpikeFields();
         if (m_isDying) {
             break;   // 溝のとげにやられた
         }
@@ -3148,6 +3230,7 @@ void GameScene::RestartStage()
     // カメラ演出は再生中なら止め、やり直し後にもう一度1回だけ再生できるようにする。
     StopTutorialCameraCue();
     m_cameraCuePlayed = false;
+    ResetStageObjectState();
     ResetPlayerPosition();
     CancelWallEdit();
     m_isBuildingMode = false;
@@ -3225,6 +3308,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     }
 
     m_lastDeathCause = cause;
+    m_hasDiedSinceRestart = true;
+    StopStageCamCue();
     // チェックポイント(リスポーンゾーン)を通過済みなら、死因ごとの既定の戻り先よりそちらを優先する。
     m_pendingRespawnPosition = m_hasCheckpoint ? m_checkpointRespawnPosition : respawnPosition;
     if (UsesLives()) {
@@ -3327,7 +3412,7 @@ bool GameScene::DoesCurrentStageUseGoal() const
 // -----------------------------
 void GameScene::UpdateTutorialGuide()
 {
-    if (m_useLegacyTestStage || IsFreeBuildStage() || !m_playerObject) {
+    if (m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript || !m_playerObject) {
         return;
     }
 
@@ -3336,8 +3421,8 @@ void GameScene::UpdateTutorialGuide()
     // 中継地点は幅3マスの通路の中央にあるため、1.5マス = 角のマスの半分の幅。
     const float reach = gridSize * 1.5f;
     // 先の中継地点へ直接着いた場合も、そこまでまとめて進める。
-    for (std::size_t index = m_guideWaypointIndex; index < std::size(kTutorialGuideWaypoints); ++index) {
-        const Vector3& waypoint = kTutorialGuideWaypoints[index];
+    for (std::size_t index = m_guideWaypointIndex; index < std::size(kPrototypeGuideWaypoints); ++index) {
+        const Vector3& waypoint = kPrototypeGuideWaypoints[index];
         Vector3 offset = playerPosition - waypoint;
         const float offsetY = offset.y;
         offset.y = 0.0f;
@@ -3347,7 +3432,7 @@ void GameScene::UpdateTutorialGuide()
 
         // 手前の区間の進行方向。角の内側を斜めに曲がると中継地点の円に入らないため、
         // 「進行方向で角のマスの手前の縁を越えた」ことでも通過とみなす。
-        const Vector3& previous = (index == 0) ? kTutorialSpawnPosition : kTutorialGuideWaypoints[index - 1];
+        const Vector3& previous = (index == 0) ? kPrototypeSpawnPosition : kPrototypeGuideWaypoints[index - 1];
         Vector3 incoming = waypoint - previous;
         incoming.y = 0.0f;
         const float incomingLength = incoming.Length();
@@ -3359,11 +3444,11 @@ void GameScene::UpdateTutorialGuide()
     }
 
     const bool insideTrench =
-        playerPosition.x > kTutorialTrenchMin.x && playerPosition.x < kTutorialTrenchMax.x
-        && playerPosition.z > kTutorialTrenchMin.z && playerPosition.z < kTutorialTrenchMax.z;
-    if (insideTrench && playerPosition.y < kTutorialPlatformTopY - gridSize) {
+        playerPosition.x > kPrototypeTrenchMin.x && playerPosition.x < kPrototypeTrenchMax.x
+        && playerPosition.z > kPrototypeTrenchMin.z && playerPosition.z < kPrototypeTrenchMax.z;
+    if (insideTrench && playerPosition.y < kPrototypePlatformTopY - gridSize) {
         // 溝の底(とげ)まで落ちたら、とげにやられた扱いにして溝の手前から復活させる。
-        KillPlayer(DeathCause::Spike, kTutorialTrenchRetryPosition);
+        KillPlayer(DeathCause::Spike, kPrototypeTrenchRetryPosition);
     }
 }
 
@@ -3469,7 +3554,7 @@ void GameScene::UpdateTutorialCameraCue(float deltaSeconds)
     }
 
     if (!m_cameraCueActive) {
-        if (!m_cameraCueEnabled || m_cameraCuePlayed || m_useLegacyTestStage || IsFreeBuildStage()
+        if (!m_cameraCueEnabled || m_cameraCuePlayed || m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript
             || m_gameState != GameState::Playing) {
             return;
         }
@@ -3553,8 +3638,12 @@ void GameScene::StopTutorialCameraCue()
 
 Vector3 GameScene::GetGuideTargetPosition() const
 {
-    if (!m_useLegacyTestStage && m_guideWaypointIndex < std::size(kTutorialGuideWaypoints)) {
-        return kTutorialGuideWaypoints[m_guideWaypointIndex];
+    if (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesPrototypeScript
+        && m_guideWaypointIndex < std::size(kPrototypeGuideWaypoints)) {
+        return kPrototypeGuideWaypoints[m_guideWaypointIndex];
+    }
+    if (m_stageObjectsActive && m_guideWaypointIndex < m_stageObjects.guides.size()) {
+        return m_stageObjects.guides[m_guideWaypointIndex].pos;
     }
     return m_goalPosition;
 }
@@ -3569,6 +3658,8 @@ const char* GameScene::GetCurrentStageDebugName() const
     switch (m_currentStageId) {
     case StageId::FreeBuild:
         return "FreeBuild";
+    case StageId::Prototype:
+        return "Prototype";
     case StageId::Tutorial:
     default:
         return "Tutorial";
@@ -4079,8 +4170,12 @@ bool GameScene::WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacem
             << placement.position.x << ' ' << placement.position.y << ' ' << placement.position.z << ' '
             << placement.size.x << ' ' << placement.size.y << ' ' << placement.size.z << ' '
             << placement.yawQuarterTurns;
-        // リスポーンゾーンだけ、末尾に任意の追記(RESPAWNZONE rx ry rz)を付ける。
-        // 追記が無い行は今までどおり8トークンなので、旧フォーマットのファイルもそのまま読める。
+        // 末尾の任意の追記。追記が無い行は今までどおり8トークンなので、旧フォーマットのファイルもそのまま読める。
+        //  EDITABLE           … 編集できる壁/床(新チュートリアルのみ。穴は保存しない)
+        //  RESPAWNZONE rx ry rz … リスポーンゾーン
+        if (placement.isEditable && !placement.isRespawnZone) {
+            file << " EDITABLE";
+        }
         if (placement.isRespawnZone) {
             file << " RESPAWNZONE " << placement.respawnPoint.x << ' '
                 << placement.respawnPoint.y << ' ' << placement.respawnPoint.z;
@@ -4213,19 +4308,25 @@ bool GameScene::LoadStageLayout()
         placement.size = size;
         placement.yawQuarterTurns = yawQuarterTurns;
 
-        // 任意の追記(現状はリスポーンゾーンの RESPAWNZONE rx ry rz のみ)。同じ行の中だけを
+        // 任意の追記(EDITABLE / RESPAWNZONE rx ry rz。順不同)。同じ行の中だけを
         // 見るので、次の行の読み取りには一切影響しない。
+        bool editable = false;
         std::string extraTag;
-        if (lineStream >> extraTag && extraTag == "RESPAWNZONE") {
-            Vector3 respawnPoint;
-            if (lineStream >> respawnPoint.x >> respawnPoint.y >> respawnPoint.z) {
-                placement.isMarker = true;
-                placement.isRespawnZone = true;
-                placement.respawnPoint = respawnPoint;
+        while (lineStream >> extraTag) {
+            if (extraTag == "EDITABLE") {
+                editable = true;
+            }
+            else if (extraTag == "RESPAWNZONE") {
+                Vector3 respawnPoint;
+                if (lineStream >> respawnPoint.x >> respawnPoint.y >> respawnPoint.z) {
+                    placement.isMarker = true;
+                    placement.isRespawnZone = true;
+                    placement.respawnPoint = respawnPoint;
+                }
             }
         }
 
-        CreateStagePiece(placement);
+        CreateStagePiece(placement, editable && !placement.isRespawnZone);
     }
 
     return true;
@@ -4363,6 +4464,9 @@ void GameScene::ApplyDebugStageOverrideIfPresent()
 
     if (stageName == "Tutorial") {
         m_currentStageId = StageId::Tutorial;
+    }
+    else if (stageName == "Prototype") {
+        m_currentStageId = StageId::Prototype;
     }
     else if (stageName == "FreeBuild") {
         m_currentStageId = StageId::FreeBuild;
@@ -4529,7 +4633,8 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         }
     }
 
-    if (m_debugScriptIndex >= m_debugScriptLines.size()) {
+    // 最後の行で ASSERT が失敗した時に「Finished」で上書きして失敗を隠さない(9/18 発見)。
+    if (m_debugScriptIndex >= m_debugScriptLines.size() && m_debugScriptActive) {
         m_debugScriptActive = false;
         m_debugScriptStatus = "Finished";
         std::error_code ec;
@@ -4910,6 +5015,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_selftestResults.back().second = "PASS";
         }
     }
+    else if (ExecuteStageObjectScriptCommand(command, stream)) {
+        // 迫る壁・テキストUI など、ステージオブジェクトの検証コマンド(GameSceneStageObjects.cpp)。
+    }
     else if (command.rfind("EDITOR_", 0) == 0
         || command == "ASSERT_EDITOR_PHASE" || command == "ASSERT_EDITOR_SELECTED"
         || command == "ASSERT_EDITOR_PAUSED" || command == "ASSERT_PIECE_TRANSFORM"
@@ -5038,6 +5146,16 @@ void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
         return;
     }
 
+    if (modeName == "Off") {
+        // 建築モードを解除する(建築を構えずに歩く検証用)。
+        m_isBuildingMode = false;
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+        ClearAimedPieceHighlight();
+        m_debugScriptStatus = "SET_BUILD_MODE: Off";
+        return;
+    }
     if (modeName == "EditableWall") {
         m_buildPieceMode = BuildPieceMode::EditableWall;
     }
@@ -6477,6 +6595,7 @@ void GameScene::DrawGameUI()
         DrawDestroyPrompt();
         DrawControlGuide(DrawBuildBar());
         DrawGoalArrow();
+        DrawStageTextUi();
         if (m_isStageEditerRuntime) {
             DrawStageEditerRuntimeUI();
         }
@@ -8329,6 +8448,8 @@ void GameScene::OnDispose()
 {
     // 影を使わない他のSceneへ影響しないよう、GameSceneを抜ける時は必ず無効化する。
     ShadowMap::DisableSampling();
+    // カメラ演出のズーム中に抜けても、次の Scene の視野角を元に戻す。
+    CameraFov::Reset();
 
     // Scene破棄後にカーソル非表示/固定が残らないよう、Playing中に離脱しても解放する。
     CDirectInput::GetInstance().ReleaseCursorCaptureForFocusLoss();

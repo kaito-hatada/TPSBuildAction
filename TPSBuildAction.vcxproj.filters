@@ -49,6 +49,9 @@
     <Filter Include="ソース ファイル\GameObject\Building">
       <UniqueIdentifier>{4f6e331e-e145-44fe-8f83-7413e8f674ab}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\GameObject\Stage">
+      <UniqueIdentifier>{7c1d2a90-5b3e-4d6f-9a41-2e8c6b0f3d17}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ソース ファイル\Component\Transform">
       <UniqueIdentifier>{a94126b5-9b63-44b6-8082-dd7a32828b7d}</UniqueIdentifier>
     </Filter>
@@ -339,6 +342,12 @@
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="GameObject\Stage\StageObjects.h">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
+    </ClInclude>
+    <ClInclude Include="system\Camera\CameraFov.h">
+      <Filter>ソース ファイル\system\Camera</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
@@ -556,6 +565,15 @@
     </ClCompile>
     <ClCompile Include="scene\GameScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\GameSceneStageObjects.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\StageEditorObjects.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Stage\StageObjects.cpp">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
     </ClCompile>
     <ClCompile Include="scene\LoadingScene.cpp">
       <Filter>ソース ファイル\scene</Filter>

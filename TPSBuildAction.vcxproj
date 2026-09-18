@@ -208,6 +208,8 @@
     <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h" />
+    <ClInclude Include="GameObject\Stage\StageObjects.h" />
+    <ClInclude Include="system\Camera\CameraFov.h" />
     <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h" />
     <ClInclude Include="Component\Debug\TransformDebugControlComponent.h" />
     <ClInclude Include="Component\Player\PlayerAnimationComponent.h" />
@@ -301,6 +303,9 @@
     <ClCompile Include="scene\CarScene.cpp" />
     <ClCompile Include="scene\DevelopmentScene.cpp" />
     <ClCompile Include="scene\GameScene.cpp" />
+    <ClCompile Include="scene\GameSceneStageObjects.cpp" />
+    <ClCompile Include="scene\StageEditorObjects.cpp" />
+    <ClCompile Include="GameObject\Stage\StageObjects.cpp" />
     <ClCompile Include="scene\LoadingScene.cpp" />
     <ClCompile Include="scene\TitleScene.cpp" />
     <ClCompile Include="scene\GameOverScene.cpp" />
