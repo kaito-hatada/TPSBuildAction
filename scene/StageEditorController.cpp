@@ -826,6 +826,12 @@ void StageEditorController::FocusOrbitCameraOnSelection()
         center = Vector3(foot.x, foot.y + h * 0.5f, foot.z);
         radius = std::max(r, h * 0.5f);
     }
+    else if (IsObjectSelected()) {
+        // ギミック(迫る壁・とげ・範囲・テキストUI など): 範囲の箱の中心と大きさ。
+        if (!GetObjectFocusBounds(m_objKind, m_objIndex, center, radius)) {
+            return;
+        }
+    }
     else {
         return;   // 選択なし: 何もしない
     }
@@ -3870,6 +3876,10 @@ void StageEditorController::DrawHierarchyPanel()
     // 今フレームでスクロール要求を消費した(対象行が無くても立てっぱなしにしない)。
     m_hierarchyScrollToSelection = false;
 
+    // Hierarchy で選んだ直後に F でフォーカスできるよう、Hierarchy に触れているかを覚えておく。
+    m_hierarchyActive = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
+        || ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+
     ImGui::End();
 }
 
@@ -4436,11 +4446,11 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
         if (ImGui::IsKeyPressed(ImGuiKey_R, false)) { m_gizmoMode = GizmoMode::Scale;     m_handToolActive = false; }
     }
 
-    // F: 選択中の Object / Player へオービットカメラを寄せる(非破壊なので Play 中でも可)。
-    // Ctrl/Alt 併用時は別操作なので拾わない。
-    if (sceneViewHovered && !io.KeyCtrl && !io.KeyAlt
+    // F: 選択中の Object / Player / ギミックへオービットカメラを寄せる(非破壊なので Play 中でも可)。
+    // SceneView の上か、Hierarchy に触れている時(Hierarchy で選んだ直後)に拾う。Ctrl/Alt 併用時は別操作なので拾わない。
+    if ((sceneViewHovered || m_hierarchyActive) && !io.KeyCtrl && !io.KeyAlt
         && ImGui::IsKeyPressed(ImGuiKey_F, false)
-        && (m_selected || m_playerSelected)) {
+        && (m_selected || m_playerSelected || IsObjectSelected())) {
         FocusOrbitCameraOnSelection();
     }
 
@@ -5850,7 +5860,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     }
     if (command == "EDITOR_FOCUS_SELECTED") {
         // F キー相当: 選択中の Object / Player へオービットカメラを滑らかに寄せる。
-        if (!m_selected && !m_playerSelected) return "EDITOR_FOCUS_SELECTED: nothing selected";
+        if (!m_selected && !m_playerSelected && !IsObjectSelected()) return "EDITOR_FOCUS_SELECTED: nothing selected";
         FocusOrbitCameraOnSelection();
         return "";
     }

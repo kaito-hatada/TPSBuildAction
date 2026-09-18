@@ -5,7 +5,7 @@
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: **[docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md)（§16 に実装で決まったこと）** / [docs/チュートリアルステージ_配置図.html](docs/チュートリアルステージ_配置図.html) / [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
-- ブランチ `hatada`。9/19 に `origin/hatada` へ push 済み（`885d02c` まで）。push は依頼者に確認してから。
+- ブランチ `hatada`。9/19 に `origin/hatada` へ push 済み（`2dea090` まで）。それ以降の 9/19 実機フィードバック対応は未 push。push は依頼者に確認してから。
 
 ## 前提（重要）
 
@@ -38,6 +38,16 @@
 - **性能修正**: `RefreshPlacedWallsForGridSettings` が毎フレーム全ピースの根本キャッシュを消していた（ピース数の2乗、1085 ピースで 250ms/フレーム）→ 値が変わった時だけ。Develop 60 FPS。
 - スクリプト: `WAIT_CRUSHER` / `WAIT_GAME_STATE` / `WAIT_POS`（条件待ち。待つ間は次のフレームまで止まる＝`m_debugScriptYield`）、`EXPECT_FAIL <cmd>`、`ASSERT_GAME_FPS` ほか（一覧は仕様書 §7・§16）。
 
+### 9/19 実機フィードバック対応（未 push）
+
+- **F フォーカス**: Hierarchy で選んだ直後（Hierarchy にマウスが乗っている／フォーカスがある時）も F で寄る。ギミック（迫る壁・とげ・範囲・テキストUI 等）も対象（`GetObjectFocusBounds`）。
+- **迫る壁の Thickness** の上限 90 → 360（CR_A の左右の隙間から場外へ出られる件。値の調整は依頼者）。
+- **範囲の箱の面ハンドル**（SceneView）: テキストUIの表示範囲・建築禁止・カメラ演出のきっかけの箱を選ぶと、6面に四角（赤=X 緑=Y 青=Z）が出て、掴んだ面だけ動く（半マス吸着、Shift で吸着なし、反対の面から 10 は残す）。箱ごと移動の丸は箱の中心に移した。テスト `OBJ_BOX_GIZMO`。
+- スクリプト: `EDITOR_OBJ_BOX_DRAG face amount [shift]` / `EDITOR_ASSERT_OBJ_BOX min|max x|y|z value` / `EDITOR_ASSERT_ORBIT_DISTANCE_MAX`、`BEGIN_EDIT_AT Wall x y z [yaw]`（同じマスに向きの違う壁がある時用。失敗したらスクリプトを止めるようにした）。
+- `TutorialPlaythroughScript.txt` の W1〜W3 は `BEGIN_EDIT_AT Wall … 1` で指定（照準は止まった位置で揺れ、Debug で不安定だったため）。
+- **【依頼者の回答待ち】目の前に階段がある時に階段を持つと、その階段が赤くなる件**: 1de5866（新チュートリアル前）でも同じ動き＝回帰ではなく、9/15 に決めた「カーソルの先が階段なら赤（置けない）」どおり。「目の前の階段の先に1段上で続けて出す」等に変えるかは依頼者の決定待ち。
+- 依頼者が `TutorialStageLayout*.txt` を調整中（CR_A thickness 90、EDITABLE 行が末尾へ並び替え）。**コミットしていない**。
+
 ## 2. 現在正常に動作している内容
 
 - 新チュートリアルをスクリプトで **TELEPORT なしにスタートからゴールまで通しでクリア**できる（`TutorialPlaythroughScript.txt`、ハート9のまま）。
@@ -54,8 +64,8 @@
 | `DebugScript.txt`（回帰＋ギミック単体） | 既定 | 538/538 Finished |
 | `EditorScript.txt`（回帰＋objects 保存） | エディタ | 81/81 PASS |
 | `TutorialScript.txt`（T-0〜T-10・S-3 FPS） | `DebugStage.txt`=Tutorial ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_DEBUG_SCRIPT_FILE` | 363/363 Finished |
-| `TutorialPlaythroughScript.txt`（T-ALL 通し） | 同上 | 226/226 Finished |
-| `TutorialEditorScript.txt`（E-*） | エディタ ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_EDITOR_SCRIPT_FILE` | 8/8 PASS |
+| `TutorialPlaythroughScript.txt`（T-ALL 通し） | 同上 | 233/233 Finished |
+| `TutorialEditorScript.txt`（E-*） | エディタ ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_EDITOR_SCRIPT_FILE` | 9/9 PASS |
 | `PrototypeScript.txt`（P-1〜P-4） | `DebugStage.txt`=Prototype ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` | 30/30 Finished |
 
 - 期待値を逆にした時に FAIL することは **`EXPECT_FAIL` 行としてスクリプトに残してある**（死因・段階・位置・プレビュー・行数など）。

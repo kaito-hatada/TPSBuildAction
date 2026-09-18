@@ -144,7 +144,9 @@ WAIT_POS x <= 1938 4000
 WALK 0 0 0
 CAMERA_SNAP
 WAIT 300
-BEGIN_EDIT
+WAIT 200
+# 照準は止まった位置で揺れるので、通しでは壁をマスで指定する(照準で開けるのは TutorialScript の T-7 で確認)
+BEGIN_EDIT_AT Wall 21 4 31 1
 SELECT_PATTERN right_lower
 APPLY_EDIT
 CANCEL_EDIT
@@ -153,11 +155,14 @@ WAIT_POS x <= 1665 5000
 WALK 0 0 0
 # ④ W2(行30)
 WALK 0 -1 20
-WAIT_POS z <= 2733 3000
+# 行30 の扉(right_lower = −Z 寄りの2列)の前に止まる
+WAIT_POS z <= 2738 3000
 WALK 0 0 0
 CAMERA_SNAP
 WAIT 300
-BEGIN_EDIT
+WAIT 200
+# 照準は止まった位置で揺れるので、通しでは壁をマスで指定する(照準で開けるのは TutorialScript の T-7 で確認)
+BEGIN_EDIT_AT Wall 18 4 30 1
 SELECT_PATTERN right_lower
 APPLY_EDIT
 CANCEL_EDIT
@@ -167,7 +172,9 @@ WALK 0 0 0
 # ④ W3(行30)
 CAMERA_SNAP
 WAIT 300
-BEGIN_EDIT
+WAIT 200
+# 照準は止まった位置で揺れるので、通しでは壁をマスで指定する(照準で開けるのは TutorialScript の T-7 で確認)
+BEGIN_EDIT_AT Wall 15 4 30 1
 SELECT_PATTERN right_lower
 APPLY_EDIT
 CANCEL_EDIT

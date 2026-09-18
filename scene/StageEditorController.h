@@ -433,6 +433,7 @@ private:
     // SceneView クリック / スクリプト等、Hierarchy 外で選択が変わった時に立てる。
     // 次の DrawHierarchyPanel で対応する行までスクロールして下ろす(1 回だけ消費)。
     bool m_hierarchyScrollToSelection = false;
+    bool m_hierarchyActive = false;   // Hierarchy にマウスが乗っている or フォーカスがある(F フォーカス用)
     // Play 中に SceneView でプレイヤー本体をクリックで選択した状態。
     // Inspector にプレイヤーパラメータ(GameScene::DrawPlayerParametersEditor)を出す。
     bool m_playerSelected = false;
@@ -585,6 +586,34 @@ private:
         TextUiDef startDef;
     };
     TextGizmoDrag m_textDrag;
+    // SceneView の範囲の箱(テキストUIの表示範囲・建築禁止・カメラ演出のきっかけ)の面ハンドル。
+    // face: 0=-X 1=+X 2=-Y(下) 3=+Y(上) 4=-Z 5=+Z。掴んだ面だけをその軸の向きへ動かす。
+    struct BoxFaceDrag
+    {
+        bool active = false;
+        int face = -1;
+        float startMouseX = 0.0f;
+        float startMouseY = 0.0f;
+        float axisPixelsX = 0.0f;   // 軸の向きへ 100 動かした時の画面上の移動量
+        float axisPixelsY = 0.0f;
+        float startValue = 0.0f;
+    };
+    BoxFaceDrag m_boxDrag;
+    // 直近の SceneView の行列と画像の位置(スクリプトから面ハンドルを動かす時に使う)。
+    Matrix4x4 m_lastSceneView;
+    Matrix4x4 m_lastSceneProjection;
+    float m_lastSceneImageMinX = 0.0f;
+    float m_lastSceneImageMinY = 0.0f;
+    float m_lastSceneImageW = 0.0f;
+    float m_lastSceneImageH = 0.0f;
+    bool m_lastSceneValid = false;
+    // 面ハンドルで動かせる箱を持つ種類か。持つなら lo/hi を返す。
+    bool GetObjectBox(ObjKind kind, int index, Vector3& lo, Vector3& hi) const;
+    void SetObjectBoxFace(ObjKind kind, int index, int face, float value);
+    // 面の中心と軸の画面上の向きを求める(マウスとスクリプトで共用)。
+    bool GetBoxFaceScreen(ObjKind kind, int index, int face, ImVec2& center, ImVec2& axisPixels) const;
+    // 面ハンドルのドラッグ量(画面の px)を値へ反映する。snap=true で半マス(45)単位。
+    void ApplyBoxFaceDrag(int face, float dxPixels, float dyPixels, bool snap);
     // 名前の変更(Hierarchy の右クリック → 名前を変える)。
     bool m_objRenameOpen = false;
     char m_objRenameBuffer[64] = {};
@@ -600,6 +629,7 @@ private:
     std::string ObjectDisplayName(ObjKind kind, int index) const;
     // 移動の基準点(迫る壁=レーン中心 / 範囲=箱の底面中心 / テキスト=表示範囲の底面中心 …)。
     bool GetObjectAnchor(ObjKind kind, int index, Vector3& out) const;
+    bool GetObjectFocusBounds(ObjKind kind, int index, Vector3& center, float& radius) const;
     void MoveObjectAnchorTo(ObjKind kind, int index, const Vector3& anchor);
     // 値を変えた後に呼ぶ(ゲーム側の動く物・描く物を作り直す)。
     void OnObjectsEdited();

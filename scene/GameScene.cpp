@@ -5398,6 +5398,7 @@ void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
     BuildingGridCoord gridCoord;
     if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
         m_debugScriptStatus = "BEGIN_EDIT_AT: bad args";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
         return;
     }
 
@@ -5410,18 +5411,34 @@ void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
     }
     else {
         m_debugScriptStatus = "BEGIN_EDIT_AT: unsupported type " + typeName;
+        m_debugScriptActive = false;
         return;
     }
 
     const BuildingPieceRecord* constRecord = m_buildingManager.FindPieceAtGrid(type, gridCoord);
+    // 壁は向きを付けられる(BEGIN_EDIT_AT Wall x y z yaw)。同じマスに向きの違う壁がある時に使う。
+    int wantYaw = -1;
+    if (args >> wantYaw) {
+        wantYaw = (wantYaw % 4 + 4) % 4;
+        constRecord = nullptr;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.placement.type == type && record.placement.gridCoord == gridCoord
+                && (record.placement.yawQuarterTurns % 4 + 4) % 4 == wantYaw) {
+                constRecord = &record;
+                break;
+            }
+        }
+    }
     if (!constRecord || !constRecord->placement.isEditable || !constRecord->component) {
         m_debugScriptStatus = "BEGIN_EDIT_AT: target not editable";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
         return;
     }
 
     BuildingPieceRecord* targetRecord = m_buildingManager.FindRecordByComponent(constRecord->component);
     if (!targetRecord || !targetRecord->component) {
         m_debugScriptStatus = "BEGIN_EDIT_AT: target missing";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
         return;
     }
 

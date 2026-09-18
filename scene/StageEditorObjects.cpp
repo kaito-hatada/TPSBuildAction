@@ -225,6 +225,56 @@ bool StageEditorController::GetObjectAnchor(ObjKind kind, int index, Vector3& ou
     }
 }
 
+// F フォーカス用: ギミックの範囲の箱の中心と、画面に収めたい大きさ(半径)。
+bool StageEditorController::GetObjectFocusBounds(ObjKind kind, int index, Vector3& center, float& radius) const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    Vector3 lo, hi;
+    switch (kind) {
+    case ObjKind::Crusher:
+        if (index < 0 || index >= static_cast<int>(s.crushers.size())) return false;
+        CrusherBounds(s.crushers[index], lo, hi);
+        break;
+    case ObjKind::Spikes: {
+        if (index < 0 || index >= static_cast<int>(s.spikes.size())) return false;
+        const SpikeDef& p = s.spikes[index];
+        lo = Vector3(p.minX, p.baseY, p.minZ);
+        hi = Vector3(p.maxX, p.baseY + p.height, p.maxZ);
+        break;
+    }
+    case ObjKind::NoBuild:
+        if (index < 0 || index >= static_cast<int>(s.noBuilds.size())) return false;
+        lo = s.noBuilds[index].min;
+        hi = s.noBuilds[index].max;
+        break;
+    case ObjKind::Guide:
+        if (index < 0 || index >= static_cast<int>(s.guides.size())) return false;
+        lo = hi = s.guides[index].pos;
+        break;
+    case ObjKind::CamCue:
+        if (index < 0 || index >= static_cast<int>(s.camCues.size())) return false;
+        if (s.camCues[index].startOnSpawn) {
+            lo = hi = s.camCues[index].look;
+        }
+        else {
+            lo = s.camCues[index].triggerMin;
+            hi = s.camCues[index].triggerMax;
+        }
+        break;
+    case ObjKind::Text:
+        if (index < 0 || index >= static_cast<int>(s.texts.size())) return false;
+        lo = s.texts[index].areaMin;
+        hi = s.texts[index].areaMax;
+        break;
+    default:
+        return false;
+    }
+    center = (lo + hi) * 0.5f;
+    radius = std::max({ std::fabs(hi.x - lo.x), std::fabs(hi.y - lo.y), std::fabs(hi.z - lo.z) }) * 0.5f;
+    radius = std::max(radius, 45.0f);
+    return true;
+}
+
 void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Vector3& anchor)
 {
     Vector3 current;
@@ -637,7 +687,7 @@ void StageEditorController::DrawObjectInspector()
         floatField("Lane", u8"開いた時の左右の面の間隔", d.lane, 90.0f, 900.0f, "%.0f");
         floatField("Length", u8"レーンの長さ(板の長さ)", d.length, 90.0f, 1800.0f, "%.0f");
         floatField("Height", u8"板の高さ", d.height, 45.0f, 360.0f, "%.0f");
-        floatField("Thickness", u8"板の厚み", d.thickness, 10.0f, 90.0f, "%.0f");
+        floatField("Thickness", u8"板の厚み(開いた時は壁の外側へこの厚みの分だけ引っ込む。外側の隙間をふさぎたい時は大きくする)", d.thickness, 10.0f, 360.0f, "%.0f");
         ImGui::SeparatorText(U8(u8"動き(左右共通)"));
         floatField("Close Speed", u8"閉じる速さ(1秒あたり)", d.closeSpeed, 10.0f, 600.0f, "%.0f");
         floatField("Open Speed", u8"開く速さ(1秒あたり)", d.openSpeed, 10.0f, 600.0f, "%.0f");
@@ -756,6 +806,9 @@ void StageEditorController::DrawObjectInspector()
         ImGui::SetItemTooltip("%s", U8(u8"文字の色と不透明度"));
         boolField("Shadow", u8"文字の右下に黒い影を付ける", d.shadow);
         ImGui::SeparatorText(U8(u8"表示する範囲と時間"));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", U8(u8"ヒント: SceneView: 箱の面の四角(赤=X 緑=Y 青=Z)をドラッグでその面だけ動かす。中心の丸で箱ごと移動。Shift で吸着なし"));
+        ImGui::PopTextWrapPos();
         vecField("Area Min", u8"プレイヤーがこの箱に入ると表示(最小の角)。大きさ0なら常に表示", d.areaMin, -1000.0f, 5000.0f);
         vecField("Area Max", u8"プレイヤーがこの箱に入ると表示(最大の角)。範囲を出ると消える", d.areaMax, -1000.0f, 5000.0f);
         floatField("Seconds", u8"範囲に入ってから消えるまでの秒数(0=範囲にいる間ずっと)", d.seconds, 0.0f, 30.0f, "%.2f");
@@ -771,7 +824,9 @@ void StageEditorController::DrawObjectInspector()
                 r.shown = true;
             }
         }
-        ImGui::TextDisabled("%s", U8(u8"※ Pause 中は GameView で文字を直接ドラッグ(移動・四隅で拡大縮小・上の丸で回転)"));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", U8(u8"ヒント: Pause 中は GameView で文字を直接ドラッグ(移動・四隅で拡大縮小・上の丸で回転)"));
+        ImGui::PopTextWrapPos();
         break;
     }
     default:
@@ -846,12 +901,153 @@ void StageEditorController::DrawSceneViewObjects() const
     }
 }
 
+// =============================================================
+//  範囲の箱の面ハンドル(SceneView)
+// =============================================================
+
+bool StageEditorController::GetObjectBox(ObjKind kind, int index, Vector3& lo, Vector3& hi) const
+{
+    const StageObjectSet& s = m_owner.m_stageObjects;
+    switch (kind) {
+    case ObjKind::Text:
+        if (index < 0 || index >= static_cast<int>(s.texts.size())) return false;
+        lo = s.texts[index].areaMin;
+        hi = s.texts[index].areaMax;
+        return true;
+    case ObjKind::NoBuild:
+        if (index < 0 || index >= static_cast<int>(s.noBuilds.size())) return false;
+        lo = s.noBuilds[index].min;
+        hi = s.noBuilds[index].max;
+        return true;
+    case ObjKind::CamCue:
+        if (index < 0 || index >= static_cast<int>(s.camCues.size()) || s.camCues[index].startOnSpawn) return false;
+        lo = s.camCues[index].triggerMin;
+        hi = s.camCues[index].triggerMax;
+        return true;
+    default:
+        return false;
+    }
+}
+
+void StageEditorController::SetObjectBoxFace(ObjKind kind, int index, int face, float value)
+{
+    Vector3* lo = nullptr;
+    Vector3* hi = nullptr;
+    StageObjectSet& s = m_owner.m_stageObjects;
+    switch (kind) {
+    case ObjKind::Text:
+        if (index < 0 || index >= static_cast<int>(s.texts.size())) return;
+        lo = &s.texts[index].areaMin; hi = &s.texts[index].areaMax;
+        break;
+    case ObjKind::NoBuild:
+        if (index < 0 || index >= static_cast<int>(s.noBuilds.size())) return;
+        lo = &s.noBuilds[index].min; hi = &s.noBuilds[index].max;
+        break;
+    case ObjKind::CamCue:
+        if (index < 0 || index >= static_cast<int>(s.camCues.size())) return;
+        lo = &s.camCues[index].triggerMin; hi = &s.camCues[index].triggerMax;
+        break;
+    default:
+        return;
+    }
+    // 反対側の面を越えない(最低 10 の厚みを残す)。
+    constexpr float kMinSize = 10.0f;
+    float* loV[3] = { &lo->x, &lo->y, &lo->z };
+    float* hiV[3] = { &hi->x, &hi->y, &hi->z };
+    const int axis = std::clamp(face / 2, 0, 2);
+    if ((face % 2) == 0) {
+        *loV[axis] = std::min(value, *hiV[axis] - kMinSize);
+    }
+    else {
+        *hiV[axis] = std::max(value, *loV[axis] + kMinSize);
+    }
+}
+
+bool StageEditorController::GetBoxFaceScreen(ObjKind kind, int index, int face, ImVec2& center, ImVec2& axisPixels) const
+{
+    Vector3 lo, hi;
+    if (!m_lastSceneValid || face < 0 || face > 5 || !GetObjectBox(kind, index, lo, hi)) {
+        return false;
+    }
+    const int axis = face / 2;
+    Vector3 c = (lo + hi) * 0.5f;
+    Vector3 dir(0.0f, 0.0f, 0.0f);
+    const float v = (face % 2 == 0) ? (axis == 0 ? lo.x : axis == 1 ? lo.y : lo.z) : (axis == 0 ? hi.x : axis == 1 ? hi.y : hi.z);
+    if (axis == 0) { c.x = v; dir.x = 100.0f; }
+    else if (axis == 1) { c.y = v; dir.y = 100.0f; }
+    else { c.z = v; dir.z = 100.0f; }
+    ImVec2 a, b;
+    if (!WorldToPanel(c, m_lastSceneView, m_lastSceneProjection, m_lastSceneImageW, m_lastSceneImageH, ImVec2(m_lastSceneImageMinX, m_lastSceneImageMinY), a)
+        || !WorldToPanel(c + dir, m_lastSceneView, m_lastSceneProjection, m_lastSceneImageW, m_lastSceneImageH, ImVec2(m_lastSceneImageMinX, m_lastSceneImageMinY), b)) {
+        return false;
+    }
+    center = a;
+    axisPixels = ImVec2(b.x - a.x, b.y - a.y);
+    return true;
+}
+
+void StageEditorController::ApplyBoxFaceDrag(int face, float dxPixels, float dyPixels, bool snap)
+{
+    // マウスの移動を「軸の画面上の向き」へ射影して、ワールドの移動量(100 あたり何 px か)に直す。
+    const float ax = m_boxDrag.axisPixelsX;
+    const float ay = m_boxDrag.axisPixelsY;
+    const float len2 = ax * ax + ay * ay;
+    if (len2 < 4.0f) {
+        return;   // 軸がほぼ画面の奥向き: 動かせない
+    }
+    const float world = (dxPixels * ax + dyPixels * ay) / len2 * 100.0f;
+    float value = m_boxDrag.startValue + world;
+    if (snap) {
+        const float step = std::max(1.0f, m_owner.m_buildGridSpacing) * 0.5f;
+        value = std::round(value / step) * step;
+    }
+    SetObjectBoxFace(m_objKind, m_objIndex, face, value);
+    OnObjectsEdited();
+}
+
 bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, const Matrix4x4& projection,
     const ImVec2& imageMin, float imageW, float imageH, float localX, float localY, bool hovered)
 {
     const StageObjectSet& s = m_owner.m_stageObjects;
+    m_lastSceneView = view;
+    m_lastSceneProjection = projection;
+    m_lastSceneImageMinX = imageMin.x;
+    m_lastSceneImageMinY = imageMin.y;
+    m_lastSceneImageW = imageW;
+    m_lastSceneImageH = imageH;
+    m_lastSceneValid = true;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(imageMin, ImVec2(imageMin.x + imageW, imageMin.y + imageH), true);
+    const ImVec2 mouseNow(imageMin.x + localX, imageMin.y + localY);
+
+    // 選択中の箱の6面に四角いハンドルを出す(掴むとその面だけ動く。Shift で吸着なし)。
+    int hoverFace = -1;
+    {
+        Vector3 lo, hi;
+        if (IsObjectSelected() && GetObjectBox(m_objKind, m_objIndex, lo, hi)) {
+            float bestFace = kObjHandlePixels * kObjHandlePixels;
+            for (int f = 0; f < 6; ++f) {
+                ImVec2 c, axisPx;
+                if (!GetBoxFaceScreen(m_objKind, m_objIndex, f, c, axisPx)) continue;
+                const float dx = c.x - mouseNow.x;
+                const float dy = c.y - mouseNow.y;
+                if (dx * dx + dy * dy <= bestFace && !m_objDragActive) {
+                    bestFace = dx * dx + dy * dy;
+                    hoverFace = f;
+                }
+            }
+            for (int f = 0; f < 6; ++f) {
+                ImVec2 c, axisPx;
+                if (!GetBoxFaceScreen(m_objKind, m_objIndex, f, c, axisPx)) continue;
+                const bool hot = (f == hoverFace) || (m_boxDrag.active && m_boxDrag.face == f);
+                const ImU32 col = (f / 2 == 0) ? IM_COL32(235, 80, 80, 255) : (f / 2 == 1) ? IM_COL32(90, 220, 90, 255) : IM_COL32(90, 140, 255, 255);
+                const float r = hot ? 7.0f : 5.0f;
+                dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col);
+                dl->AddRect(ImVec2(c.x - r - 1.0f, c.y - r - 1.0f), ImVec2(c.x + r + 1.0f, c.y + r + 1.0f),
+                    hot ? IM_COL32(255, 255, 255, 255) : IM_COL32(20, 20, 20, 200), 0.0f, 0, 2.0f);
+            }
+        }
+    }
 
     // 全オブジェクトの基準点に丸いハンドルを出す(クリックで選択、選択中はドラッグで XZ 移動)。
     struct Handle { ObjKind kind; int index; ImVec2 p; };
@@ -860,7 +1056,10 @@ bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, co
         for (int i = 0; i < static_cast<int>(count); ++i) {
             Vector3 a;
             ImVec2 p;
-            if (GetObjectAnchor(kind, i, a) && WorldToPanel(a, view, projection, imageW, imageH, imageMin, p)) {
+            // 箱を持つ物は移動ハンドルを箱の中心に出す(底面の中心は下の面ハンドルと重なるため)。
+            Vector3 lo, hi;
+            const bool box = GetObjectBox(kind, i, lo, hi);
+            if (GetObjectAnchor(kind, i, a) && WorldToPanel(box ? (lo + hi) * 0.5f : a, view, projection, imageW, imageH, imageMin, p)) {
                 handles.push_back({ kind, i, p });
             }
         }
@@ -908,6 +1107,40 @@ bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, co
             DuplicateSelectedObject();
             return true;
         }
+    }
+
+    // 面ハンドルのドラッグ中。
+    if (m_boxDrag.active) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || !IsObjectSelected()) {
+            m_boxDrag.active = false;
+            return true;
+        }
+        ApplyBoxFaceDrag(m_boxDrag.face, mouseNow.x - m_boxDrag.startMouseX, mouseNow.y - m_boxDrag.startMouseY,
+            !ImGui::GetIO().KeyShift);
+        return true;
+    }
+    // 面ハンドルを掴む(基準点のハンドルより優先)。
+    if (hoverFace >= 0 && hovered && !ImGui::GetIO().KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (CanEditNow()) {
+            Vector3 lo, hi;
+            ImVec2 c, axisPx;
+            if (GetObjectBox(m_objKind, m_objIndex, lo, hi) && GetBoxFaceScreen(m_objKind, m_objIndex, hoverFace, c, axisPx)) {
+                PushUndo();
+                const int axis = hoverFace / 2;
+                const Vector3& v = (hoverFace % 2 == 0) ? lo : hi;
+                m_boxDrag.active = true;
+                m_boxDrag.face = hoverFace;
+                m_boxDrag.startMouseX = mouseNow.x;
+                m_boxDrag.startMouseY = mouseNow.y;
+                m_boxDrag.axisPixelsX = axisPx.x;
+                m_boxDrag.axisPixelsY = axisPx.y;
+                m_boxDrag.startValue = (axis == 0) ? v.x : (axis == 1) ? v.y : v.z;
+            }
+        }
+        return true;
+    }
+    if (hoverFace >= 0 && hovered) {
+        return true;   // ハンドルの上ではピースの選択などを拾わない
     }
 
     // ドラッグ中: 基準点の高さの水平面へマウスを投影して動かす(Shift 無しは半マス単位に吸着)。
@@ -1342,6 +1575,60 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         const TextUiDef startDef = m_owner.m_stageObjects.texts[m_objIndex];
         PushUndo();
         ApplyTextUiGizmoDrag(m_objIndex, handle, sx, sy, sx + dx, sy + dy, shift == "shift", startDef, vpX, vpY, vpW, vpH);
+        return true;
+    }
+    if (command == "EDITOR_OBJ_BOX_DRAG") {
+        // EDITOR_OBJ_BOX_DRAG face amount [shift]: SceneView の面ハンドルを、その軸の向きへ amount(ワールド単位)ぶん
+        // 画面上でドラッグする(画面の px に直してからマウスと同じ関数に通す)。
+        // face: -x +x -y +y -z +z。編集できない時(Play 中で Pause していない)はマウスと同じく何もしない。
+        std::string faceName, shift;
+        float amount = 0.0f;
+        if (!(args >> faceName >> amount)) { error = command + ": bad args"; return true; }
+        args >> shift;
+        const char* names[6] = { "-x", "+x", "-y", "+y", "-z", "+z" };
+        int face = -1;
+        for (int f = 0; f < 6; ++f) if (faceName == names[f]) face = f;
+        Vector3 lo, hi;
+        if (face < 0 || !IsObjectSelected() || !GetObjectBox(m_objKind, m_objIndex, lo, hi)) { error = command + ": no box selected"; return true; }
+        if (!CanEditNow()) {
+            return true;
+        }
+        ImVec2 c, axisPx;
+        if (!GetBoxFaceScreen(m_objKind, m_objIndex, face, c, axisPx)) { error = command + ": face not on screen"; return true; }
+        PushUndo();
+        const int axis = face / 2;
+        const Vector3& v = (face % 2 == 0) ? lo : hi;
+        m_boxDrag.face = face;
+        m_boxDrag.startMouseX = c.x;
+        m_boxDrag.startMouseY = c.y;
+        m_boxDrag.axisPixelsX = axisPx.x;
+        m_boxDrag.axisPixelsY = axisPx.y;
+        m_boxDrag.startValue = (axis == 0) ? v.x : (axis == 1) ? v.y : v.z;
+        ApplyBoxFaceDrag(face, axisPx.x * amount / 100.0f, axisPx.y * amount / 100.0f, shift != "shift");
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_OBJ_BOX") {
+        // EDITOR_ASSERT_OBJ_BOX min|max x|y|z value [tol]: 選択中の箱の面の値。
+        std::string side, axisName;
+        float value = 0.0f, tol = 0.5f;
+        if (!(args >> side >> axisName >> value)) { error = command + ": bad args"; return true; }
+        args >> tol;
+        Vector3 lo, hi;
+        if (!IsObjectSelected() || !GetObjectBox(m_objKind, m_objIndex, lo, hi)) { error = command + ": no box selected"; return true; }
+        const Vector3& v = (side == "min") ? lo : hi;
+        const float got = (axisName == "x") ? v.x : (axisName == "y") ? v.y : v.z;
+        if (std::fabs(got - value) > tol) {
+            error = command + ": " + side + "." + axisName + " want " + std::to_string(value) + " got " + std::to_string(got);
+        }
+        return true;
+    }
+    if (command == "EDITOR_ASSERT_ORBIT_DISTANCE_MAX") {
+        // F フォーカスの後、オービットカメラの距離がこの値以下か(寄ったか)。
+        float maxDistance = 0.0f;
+        if (!(args >> maxDistance)) { error = command + ": bad args"; return true; }
+        if (m_camera.distance > maxDistance) {
+            error = command + ": distance " + std::to_string(m_camera.distance);
+        }
         return true;
     }
     if (command == "EDITOR_ASSERT_OBJECTS_FILE") {
