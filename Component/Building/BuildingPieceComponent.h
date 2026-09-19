@@ -87,6 +87,7 @@ public:
     void SetPreviewStyle(BuildingPreviewStyle style);
     // 建築を構えている時、カーソルが当たっている同じ種類のピースを赤く見せる。
     void SetAimed(bool aimed);
+    bool IsAimed() const { return m_isAimed; }
     // プレビュー・狙っている時以外に、テクスチャの上へ混ぜる色(a=混ぜる割合。0で無着色)。
     // 迫る壁の板(危険色)と、その縁の注意色の帯で使う。
     void SetTint(const Color& tint) { m_customTint = tint; }

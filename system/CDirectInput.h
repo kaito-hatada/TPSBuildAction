@@ -36,6 +36,24 @@ public:
 		return Instance;
 	}
 
+	// AI の自走検証で起動された時(TPS_ENABLE_DEBUG_SCRIPT / TPS_ENABLE_EDITOR_SCRIPT=1)か。
+	// その時は依頼者の作業を邪魔しないよう、マウスを奪わない(前面に出さない・カーソルを隠さない/閉じ込めない/
+	// 中央へ戻さない)。スクリプトは本物の入力を使わないので、本物のマウス・キーボード入力も読まない。
+	static bool IsAutomationLaunch(){
+		static const bool automation = [](){
+			const char* names[] = { "TPS_ENABLE_DEBUG_SCRIPT", "TPS_ENABLE_EDITOR_SCRIPT" };
+			for (const char* name : names) {
+				char value[8]{};
+				const DWORD length = GetEnvironmentVariableA(name, value, sizeof(value));
+				if (length == 1 && value[0] == '1') {
+					return true;
+				}
+			}
+			return false;
+		}();
+		return automation;
+	}
+
 	~CDirectInput(){
 		Dispose();
 	}
@@ -136,6 +154,12 @@ public:
 
 		GetCursorPos(&m_MousePoint);
 		ScreenToClient(m_hwnd, &m_MousePoint);
+		if (IsAutomationLaunch()) {
+			// 自走検証中は本物のマウス入力を読まない。
+			m_MouseState = {};
+			m_MouseStateTrigger = {};
+			return;
+		}
 
 		// �f�o�C�X�̔F��
 		hr = m_dimouse->Acquire();
@@ -273,6 +297,12 @@ public:
 	//----------------------------------
 	void GetKeyBuffer(){
 		HRESULT	hr;
+		if (IsAutomationLaunch()) {
+			// 自走検証中は本物のキーボード入力を読まない。
+			memcpy(&m_oldkeybuffer, m_keybuffer, sizeof(m_keybuffer));
+			memset(m_keybuffer, 0, sizeof(m_keybuffer));
+			return;
+		}
 		// �f�o�C�X�̔F��
 		hr = m_dikeyboard->Acquire();
 		// �O��̏�Ԃ�ۑ�
@@ -334,6 +364,9 @@ public:
 	// �J�[�\���ʒu���ʒ����ɂ���
 	//----------------------------------
 	void SetCursorPosition() {
+		if (IsAutomationLaunch()) {
+			return;   // 自走検証中は前面に出さず、カーソルも動かさない
+		}
 
 		int x = GetSystemMetrics(SM_CXSCREEN);
 		int y = GetSystemMetrics(SM_CYSCREEN);
@@ -352,6 +385,11 @@ public:
 	// 状態が変化した時だけ呼び、毎フレーム無条件には呼ばない。
 	//----------------------------------
 	void UpdateCursorCapture(bool hide, bool confine) {
+		if (IsAutomationLaunch()) {
+			// 自走検証中はカーソルを隠さない・閉じ込めない。
+			hide = false;
+			confine = false;
+		}
 		if (hide != m_isCursorHidden) {
 			m_isCursorHidden = hide;
 			ShowCursor(hide ? FALSE : TRUE);

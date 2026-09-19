@@ -216,7 +216,19 @@ bool Application::InitWnd()
     }
 
     // ウィンドウを表示.
-    ShowWindow(m_hWnd, SW_SHOWNORMAL);
+    // AI の自走検証で起動した時は、依頼者の作業を邪魔しないよう前面に出さずフォーカスも取らない
+    // (画面は出すので、描画・スクリーンショットはふつうに動く)。
+    const bool automationLaunch = CDirectInput::IsAutomationLaunch();
+    ShowWindow(m_hWnd, automationLaunch ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+    if (automationLaunch) {
+        // 後ろに開いたウィンドウは Windows に省電力(実行速度を落とす)扱いにされ、FPS が落ちる。
+        // 自走検証の FPS 確認がぶれないよう、このプロセスだけ省電力の対象から外す。
+        PROCESS_POWER_THROTTLING_STATE throttling{};
+        throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+        throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        throttling.StateMask = 0;
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
+    }
 
     // ウィンドウを更新.
     UpdateWindow(m_hWnd);
@@ -225,7 +237,9 @@ bool Application::InitWnd()
     DrawStartupLoadingScreen(m_hWnd);
 
     // ウィンドウにフォーカスを設定.
-    SetFocus(m_hWnd);
+    if (!automationLaunch) {
+        SetFocus(m_hWnd);
+    }
 
     // 正常終了.
     return true;

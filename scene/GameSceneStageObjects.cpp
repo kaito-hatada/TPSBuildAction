@@ -423,15 +423,34 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                 const float currentFace = sideA ? (f.c - currentOff) : (f.c + currentOff);
                 for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
                     const BuildingPiecePlacement& p = rec.placement;
-                    if (p.type != BuildingType::Wall || p.isMarker || p.isRespawnZone || !rec.component) {
+                    // 壁・床・階段で止まる(9/19 依頼者指定: 床と階段も壁と同じく突っかい棒になる)。
+                    if (p.isMarker || p.isRespawnZone || !rec.component) {
                         continue;
                     }
-                    if (!std::any_of(p.wallCells.begin(), p.wallCells.end(), [](bool on) { return on; })) {
+                    if (p.type == BuildingType::Wall) {
+                        if (!std::any_of(p.wallCells.begin(), p.wallCells.end(), [](bool on) { return on; })) {
+                            continue;
+                        }
+                    }
+                    else if (p.type == BuildingType::Floor) {
+                        if (!std::any_of(p.floorCells.begin(), p.floorCells.end(), [](bool on) { return on; })) {
+                            continue;
+                        }
+                    }
+                    else if (p.type != BuildingType::Stairs) {
                         continue;
                     }
                     Vector3 lo, hi;
                     PieceAabb(p, lo, hi);
-                    if (std::min(hi.y, f.y1) - std::max(lo.y, f.y0) < kCrusherMinVerticalOverlap) continue;
+                    if (p.type == BuildingType::Floor) {
+                        // 床は薄い板なので、板の高さの中(下端・上端から 10 以上内側)にある時だけ止まる。
+                        // 足元の床(板の下端と同じ高さ)では止めない。
+                        const float midY = (lo.y + hi.y) * 0.5f;
+                        if (midY < f.y0 + kCrusherMinVerticalOverlap || midY > f.y1 - kCrusherMinVerticalOverlap) continue;
+                    }
+                    else if (std::min(hi.y, f.y1) - std::max(lo.y, f.y0) < kCrusherMinVerticalOverlap) {
+                        continue;
+                    }
                     const float latLo = f.axisX ? lo.z : lo.x;
                     const float latHi = f.axisX ? hi.z : hi.x;
                     if (std::min(latHi, f.lat + f.halfLen) - std::max(latLo, f.lat - f.halfLen) <= 0.5f) continue;
@@ -1375,6 +1394,28 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         const std::size_t actual = (command == "ASSERT_LAYOUT_LINES") ? lines : editable;
         if (actual != want) fail(command + ": want " + std::to_string(want) + " got " + std::to_string(actual));
         else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_AIMED") {
+        // ASSERT_AIMED Wall|Floor|Stairs x y z 0|1: そのマスのピースが「狙われて赤い」か。
+        // 赤いプレビュー(置けない)が出ている時は 0 になる。
+        std::string typeName;
+        BuildingGridCoord coord;
+        int want = 1;
+        if (!(args >> typeName >> coord.x >> coord.y >> coord.z >> want)) { fail(command + ": bad args"); return true; }
+        const BuildingType type = (typeName == "Floor") ? BuildingType::Floor
+            : (typeName == "Stairs") ? BuildingType::Stairs : BuildingType::Wall;
+        RefreshWallPreview();
+        UpdateAimedPieceHighlight();
+        const BuildingPieceRecord* rec = m_buildingManager.FindPieceAtGrid(type, coord);
+        if (!rec || !rec->component) { fail(command + ": no piece"); return true; }
+        const bool aimed = rec->component->IsAimed();
+        const bool previewShown = m_wallPreviewObject && m_wallPreviewObject->IsActive();
+        if (aimed != (want != 0)) {
+            fail(command + ": aimed=" + std::to_string(aimed) + " previewShown=" + std::to_string(previewShown));
+            return true;
+        }
+        ok(command);
         return true;
     }
     if (command == "ASSERT_STAGE_BLOCKED") {

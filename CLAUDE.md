@@ -92,6 +92,8 @@
 - 条件を待つコマンド（`WAIT_CRUSHER` / `WAIT_GAME_STATE` / `WAIT_POS`）は、満たすまで**その行で止まり次のフレームでもう一度確かめる**（`m_debugScriptYield`）。時間で進める `WAIT`/`WALK 秒` より FPS に左右されないので、通しのテストはこちらを使う。
 - 「期待値を逆にすると FAIL する」確認は **`EXPECT_FAIL <コマンド>`** の行としてスクリプトに残す。
 - 新チュートリアル／プロトタイプを実レイアウトでテストする時は `DebugStage.txt`（`Tutorial` / `Prototype`）＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1`。スクリプトは `TutorialScript.txt` / `TutorialPlaythroughScript.txt` / `TutorialEditorScript.txt` / `PrototypeScript.txt`。
+- 新チュートリアルの回帰テストは、依頼者が調整中の `TutorialStageLayout*.txt` ではなく **固定した写し `tests/TutorialStageLayout*.txt`** を `TPS_SCRIPT_LAYOUT_FILE=tests/TutorialStageLayout.txt` で読んで行う（依頼者の調整でテストが壊れないように）。
+- `TPS_ENABLE_DEBUG_SCRIPT` / `TPS_ENABLE_EDITOR_SCRIPT`=1 で起動した時は **依頼者のマウス・フォーカスを奪わない**（`CDirectInput::IsAutomationLaunch`。前面に出さない・カーソルを隠さない/閉じ込めない/動かさない・本物の入力を読まない）。新しくカーソルやウィンドウを操作する処理を足す時もこの判定を通す。
 
 ### 4.0.1 環境変数ゲート（依頼者の手動プレイに自動操作を混入させないための必須ルール）
 

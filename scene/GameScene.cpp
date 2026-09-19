@@ -396,6 +396,16 @@ void GameScene::OnInit()
         m_useLegacyTestStage = true;
         m_stageLayoutFileName = PrepareTestStageLayoutFile();
     }
+    // 実レイアウトを使う自走検証で TPS_SCRIPT_LAYOUT_FILE=<パス> があれば、そのファイル(と同じ名前の .objects.txt)を読む。
+    // 依頼者が調整中の TutorialStageLayout*.txt ではなく、テスト用に固定した写し(tests/)で回帰テストするため。
+    if (!m_isStageEditerRuntime && !m_useLegacyTestStage
+        && (IsEnvironmentFlagEnabled("TPS_ENABLE_DEBUG_SCRIPT") || IsEnvironmentFlagEnabled("TPS_ENABLE_EDITOR_SCRIPT"))) {
+        char layoutOverride[260]{};
+        const DWORD length = GetEnvironmentVariableA("TPS_SCRIPT_LAYOUT_FILE", layoutOverride, sizeof(layoutOverride));
+        if (length > 0 && length < sizeof(layoutOverride) && GetStageProfile(m_currentStageId).usesObjectsFile) {
+            m_stageLayoutFileName = layoutOverride;
+        }
+    }
 #endif
     {
         const bool prototype = GetStageProfile(m_currentStageId).usesPrototypeScript;
@@ -1578,6 +1588,21 @@ void GameScene::UpdateAimedPieceHighlight()
     default:
         heldType = BuildingType::Wall;
         break;
+    }
+
+    // 階段を持っていて、置けない理由が「そのマスに階段がある」時は、照準の線が当たるかどうか
+    // (視点)に関係なく、いつもその階段を赤く染める(9/19 依頼者確定。赤いプレビューと入れ替わらない)。
+    if (heldType == BuildingType::Stairs && m_wallPreviewHasTarget) {
+        if (const BuildingPieceRecord* occupied = m_buildingManager.FindPieceAtGrid(
+                BuildingType::Stairs, m_wallPreviewPlacement.gridCoord)) {
+            if (!occupied->placement.isMarker && !occupied->placement.isRespawnZone && occupied->component) {
+                occupied->component->SetAimed(true);
+                if (m_wallPreviewObject) {
+                    m_wallPreviewObject->SetActive(false);
+                }
+                return;
+            }
+        }
     }
 
     const Vector3 aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
@@ -3810,7 +3835,9 @@ void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement)
         static_cast<LONG>(screenPos.x + vpX),
         static_cast<LONG>(screenPos.y + vpY) };
     ClientToScreen(Application::GetWindow(), &clientPoint);
-    SetCursorPos(clientPoint.x, clientPoint.y);
+    if (!CDirectInput::IsAutomationLaunch()) {   // 自走検証中は依頼者のマウスを動かさない
+        SetCursorPos(clientPoint.x, clientPoint.y);
+    }
 }
 
 void GameScene::CancelWallEdit()

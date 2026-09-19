@@ -45,8 +45,11 @@
 - **範囲の箱の面ハンドル**（SceneView）: テキストUIの表示範囲・建築禁止・カメラ演出のきっかけの箱を選ぶと、6面に四角（赤=X 緑=Y 青=Z）が出て、掴んだ面だけ動く（半マス吸着、Shift で吸着なし、反対の面から 10 は残す）。箱ごと移動の丸は箱の中心に移した。テスト `OBJ_BOX_GIZMO`。
 - スクリプト: `EDITOR_OBJ_BOX_DRAG face amount [shift]` / `EDITOR_ASSERT_OBJ_BOX min|max x|y|z value` / `EDITOR_ASSERT_ORBIT_DISTANCE_MAX`、`BEGIN_EDIT_AT Wall x y z [yaw]`（同じマスに向きの違う壁がある時用。失敗したらスクリプトを止めるようにした）。
 - `TutorialPlaythroughScript.txt` の W1〜W3 は `BEGIN_EDIT_AT Wall … 1` で指定（照準は止まった位置で揺れ、Debug で不安定だったため）。
-- **【依頼者の回答待ち】目の前に階段がある時に階段を持つと、その階段が赤くなる件**: 1de5866（新チュートリアル前）でも同じ動き＝回帰ではなく、9/15 に決めた「カーソルの先が階段なら赤（置けない）」どおり。「目の前の階段の先に1段上で続けて出す」等に変えるかは依頼者の決定待ち。
-- 依頼者が `TutorialStageLayout*.txt` を調整中（CR_A thickness 90、EDITABLE 行が末尾へ並び替え）。**コミットしていない**。
+- **階段を持って目の前の階段を狙った時（依頼者確定 A = 置けない）**: 置けない理由が「そのマスに階段がある」時は、視点（照準の線が当たるか）に関係なく、いつもその階段を赤く染める（木目が見える赤。濃い赤のプレビューと入れ替わらない）。`UpdateAimedPieceHighlight`。テストは TutorialScript（`ASSERT_AIMED`、修正を外すと FAIL を確認済み）。
+- **迫る壁は床・階段でも止まる**（依頼者確定）: 床は板の高さの中（下端・上端から 10 以上内側）にある時だけ、階段はマス全体（90×90 の箱）で止まる。足元の床では止まらない。見本（CR_EX）は壁だけのまま（「床や階段でも止まるのでは」とプレイヤーに気づかせる狙い）。テストは DebugScript C-2b。
+- **自走検証で起動した時はマウスを奪わない**: `TPS_ENABLE_DEBUG_SCRIPT` / `TPS_ENABLE_EDITOR_SCRIPT`=1 の時だけ、画面を前面に出さない・フォーカスを取らない・カーソルを隠さない/閉じ込めない/中央へ戻さない・本物のマウスとキーボードを読まない（`CDirectInput::IsAutomationLaunch`）。画面は出るのでスクリーンショットは撮れる。通常起動は変わらない。
+- **新チュートリアルのテストは固定した写し（`tests/TutorialStageLayout*.txt`）で行う**: 依頼者が `TutorialStageLayout*.txt` を調整し続けるため、`TPS_SCRIPT_LAYOUT_FILE=tests/TutorialStageLayout.txt` で読む（同名の `.objects.txt` も）。写しは 9/19 時点のコミット版。ステージの設計を変えてテストの前提が変わった時だけ、写しとテストを合わせて更新する。
+- 依頼者が `TutorialStageLayout*.txt`（と `.hierarchy.txt`）を調整中。**コミットしていない**。
 
 ## 2. 現在正常に動作している内容
 
@@ -61,11 +64,11 @@
 
 | スクリプト | 起動のしかた | 結果 |
 |---|---|---|
-| `DebugScript.txt`（回帰＋ギミック単体） | 既定 | 538/538 Finished |
+| `DebugScript.txt`（回帰＋ギミック単体） | 既定 | 562/562 Finished |
 | `EditorScript.txt`（回帰＋objects 保存） | エディタ | 81/81 PASS |
-| `TutorialScript.txt`（T-0〜T-10・S-3 FPS） | `DebugStage.txt`=Tutorial ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_DEBUG_SCRIPT_FILE` | 363/363 Finished |
+| `TutorialScript.txt`（T-0〜T-10・S-3 FPS） | `DebugStage.txt`=Tutorial ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_SCRIPT_LAYOUT_FILE=tests/TutorialStageLayout.txt` ＋ `TPS_DEBUG_SCRIPT_FILE` | 390/390 Finished |
 | `TutorialPlaythroughScript.txt`（T-ALL 通し） | 同上 | 233/233 Finished |
-| `TutorialEditorScript.txt`（E-*） | エディタ ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_EDITOR_SCRIPT_FILE` | 9/9 PASS |
+| `TutorialEditorScript.txt`（E-*） | エディタ ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` ＋ `TPS_SCRIPT_LAYOUT_FILE=tests/TutorialStageLayout.txt` ＋ `TPS_EDITOR_SCRIPT_FILE` | 9/9 PASS |
 | `PrototypeScript.txt`（P-1〜P-4） | `DebugStage.txt`=Prototype ＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1` | 30/30 Finished |
 
 - 期待値を逆にした時に FAIL することは **`EXPECT_FAIL` 行としてスクリプトに残してある**（死因・段階・位置・プレビュー・行数など）。
@@ -84,6 +87,8 @@
 - Python は無い。画像・動画は ffmpeg（`CLAUDE.md` §4.1）。
 
 - `DebugStage.txt`（BOM なし、`Tutorial` / `Prototype`）は検証専用。終わったら消す。
+- 時間の節約: 途中は関係するテストだけを Develop で流し、6本すべて（Debug・Develop）は最後に1回。Release のビルドも最後だけ。
+- Release の起動確認も `TPS_ENABLE_DEBUG_SCRIPT=1` を付けて起動する(付けないと前面に出てマウスを奪う)。
 - エディタのテストは `imgui.ini` と `debug_output/camera_probe_log.txt` を書き換えるので、終わったら控えから戻す。
 
 ## 4. 未解決の問題
