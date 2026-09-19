@@ -6860,6 +6860,16 @@ void GameScene::SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
     }
 }
 
+void GameScene::MoveGoalFlagTo(const Vector3& goalPos)
+{
+    // 到達判定の位置も旗と同じ所にする(見た目と判定をずらさない)。
+    m_goalPosition = goalPos;
+    if (m_goalMarkerObject) {
+        m_goalMarkerObject->GetTransform().SetPosition(
+            Vector3(goalPos.x, goalPos.y + kStageMarkerHeight * 0.5f, goalPos.z));
+    }
+}
+
 void GameScene::ExitEditorPlay()
 {
     RestartStage();

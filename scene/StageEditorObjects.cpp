@@ -1325,6 +1325,10 @@ void StageEditorController::EnsureObjectMarkersCreated()
             const int id = m_nextPieceId++;
             m_pieceIds[created] = id;
             m_pieceMarkers[id] = kind;
+            // ファイルから作った目印なので baseline に入れる(入れないと Reset で「追加」扱いになり消える)。
+            if (!m_baselineCaptured) {
+                m_baseline[id] = created->GetPlacement();
+            }
         }
     };
     if (s.hasSpawn) create(MarkerKind::PlayerSpawn, s.spawnPos);

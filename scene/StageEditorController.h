@@ -363,6 +363,10 @@ private:
     // Play 開始時に、置いてある PlayerSpawn / Goal マーカーの world 位置を
     // GameScene へ渡してスポーン/ゴールを上書きさせる(無ければ上書きしない)。
     void PushMarkerOverridesToGame() const;
+    // Goal の足場(マーカーのピース)を探す。無ければ nullptr。
+    BuildingPieceComponent* FindGoalMarkerPiece() const;
+    // ゴールの旗を Goal の足場の上へ合わせる(毎フレーム。足場を動かすと旗も付いて来る)。
+    void SyncGoalFlagToMarker() const;
 
     // ---- スクリプト補助 ----
     void ScriptBuildPieceList(std::vector<BuildingPieceComponent*>& out) const; // 非 editable を順に

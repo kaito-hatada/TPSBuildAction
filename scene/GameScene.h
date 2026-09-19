@@ -151,6 +151,8 @@ public:
     // 項目は従来のハードコード値(kPlayerInitialPosition / 既定の m_goalPosition)を使う。
     void SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
                                 bool hasGoal, const Vector3& goalPos);
+    // ゴールの旗(台座・竿・布)を、エディタの Goal の足場の上へ付いて来させる。goalPos = 足場の上面。
+    void MoveGoalFlagTo(const Vector3& goalPos);
 
     // StageEditer: 現在の編集壁(isEditable=true)の placement 一覧(wallCells/floorCells 込み)。
     std::vector<BuildingPiecePlacement> CaptureEditablePieces() const;

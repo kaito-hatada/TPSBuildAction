@@ -305,7 +305,10 @@ void StageEditorController::Draw(uint64_t deltatime)
 
     ComputeLayout();
 
-    DrawBackdrop();          // 最背面: 下地(隙間から青が見えないように)
+    // Goal の足場を動かしたら、旗(台座・竿・布)も一緒に動かす。
+    SyncGoalFlagToMarker();
+
+    DrawBackdrop();         // 最背面: 下地(隙間から青が見えないように)
     DrawToolbar();
     DrawSceneViewPanel();
     DrawGameViewPanel();
@@ -3767,6 +3770,33 @@ void StageEditorController::DrawHierarchyPanel()
         if (mit == m_pieceMarkers.end() || mit->second == MarkerKind::None) {
             continue;
         }
+        if (mit->second == MarkerKind::Goal) {
+            // Goal は「足場」と「ゴールポール(旗)」の1組。どの行を選んでも Goal(足場)を選び、
+            // 動かすと旗も付いて来る(SyncGoalFlagToMarker)。
+            const bool selectedHere = (r.component == m_selected) && !m_playerSelected && !m_stageManagerSelected;
+            ImGui::PushID(r.component);
+            ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow
+                | ImGuiTreeNodeFlags_SpanAvailWidth;
+            if (selectedHere) flags |= ImGuiTreeNodeFlags_Selected;
+            const bool open = ImGui::TreeNodeEx("##goalGroup", flags, "%s", PieceDisplayName(id).c_str());
+            const auto selectGoal = [&]() {
+                m_selected = r.component;
+                m_selectedGroupId = 0;
+                m_playerSelected = false;
+                m_stageManagerSelected = false;
+            };
+            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+                selectGoal();
+            }
+            scrollHereIfPending(selectedHere);
+            if (open) {
+                if (ImGui::Selectable(U8(u8"足場##goalBase"), false)) selectGoal();
+                if (ImGui::Selectable(U8(u8"ゴールポール(旗)##goalFlag"), false)) selectGoal();
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+            continue;
+        }
         pieceRow(r.component, /*renamableId=*/0, PieceDisplayName(id));
     }
 
@@ -5266,6 +5296,31 @@ void StageEditorController::PushMarkerOverridesToGame() const
     m_owner.SetEditorPlayOverrides(hasSpawn, spawnPos, hasGoal, goalPos);
 }
 
+BuildingPieceComponent* StageEditorController::FindGoalMarkerPiece() const
+{
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (!r.component || !r.gameObject || r.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        const auto mit = m_pieceMarkers.find(PieceId(r.component));
+        if (mit != m_pieceMarkers.end() && mit->second == MarkerKind::Goal) {
+            return r.component;
+        }
+    }
+    return nullptr;
+}
+
+void StageEditorController::SyncGoalFlagToMarker() const
+{
+    const BuildingPieceComponent* goal = FindGoalMarkerPiece();
+    if (!goal) {
+        return;
+    }
+    // 足場の上面 = ゴールの足元(PushMarkerOverridesToGame と同じ基準)。
+    const BuildingPiecePlacement& p = goal->GetPlacement();
+    m_owner.MoveGoalFlagTo(Vector3(p.position.x, p.position.y + p.size.y * 0.5f, p.position.z));
+}
+
 std::vector<StageEditorController::StageIssue> StageEditorController::RunStageCheck() const
 {
     std::vector<StageIssue> issues;
@@ -5541,6 +5596,9 @@ BuildingPieceComponent* StageEditorController::ScriptResolvePiece(const std::str
     }
     if (token == "selected") {
         return m_selected;
+    }
+    if (token == "goal") {
+        return FindGoalMarkerPiece();
     }
     if (token.rfind("id:", 0) == 0) {
         const int want = std::atoi(token.c_str() + 3);
@@ -6221,6 +6279,41 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         }
         d.Normalize();
         PickPieceAlongRay(o, d, 100000.0f);
+        return "";
+    }
+    if (command == "EDITOR_ASSERT_GOAL_FLAG_AT") {
+        // ゴールの旗の足元(と到達判定の位置)が x y z(±tol)にあるか。
+        // "marker" を渡すと Goal の足場の上面と比べる。
+        float x = 0.0f, y = 0.0f, z = 0.0f, tol = 1.0f;
+        std::string first;
+        args >> first;
+        if (first == "marker") {
+            const BuildingPieceComponent* goal = FindGoalMarkerPiece();
+            if (!goal) return "EDITOR_ASSERT_GOAL_FLAG_AT: no goal marker";
+            const BuildingPiecePlacement& gp = goal->GetPlacement();
+            x = gp.position.x;
+            y = gp.position.y + gp.size.y * 0.5f;
+            z = gp.position.z;
+        }
+        else {
+            std::istringstream xs(first);
+            if (!(xs >> x) || !(args >> y >> z)) return "EDITOR_ASSERT_GOAL_FLAG_AT: bad args";
+        }
+        args >> tol;
+        if (!m_owner.m_goalMarkerObject) return "EDITOR_ASSERT_GOAL_FLAG_AT: no flag";
+        const Vector3 f = m_owner.m_goalMarkerObject->GetTransform().GetPosition();
+        constexpr float kFlagBaseHeight = 6.0f;   // GameScene.cpp の kStageMarkerHeight と同じ(旗の台座の厚み)
+        const Vector3 foot(f.x, f.y - kFlagBaseHeight * 0.5f, f.z);
+        const Vector3 g = m_owner.m_goalPosition;
+        const auto near3 = [&](const Vector3& v) {
+            return std::abs(v.x - x) <= tol && std::abs(v.y - y) <= tol && std::abs(v.z - z) <= tol;
+        };
+        if (!near3(foot) || !near3(g)) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "EDITOR_ASSERT_GOAL_FLAG_AT: flag %.1f %.1f %.1f goal %.1f %.1f %.1f",
+                foot.x, foot.y, foot.z, g.x, g.y, g.z);
+            return buf;
+        }
         return "";
     }
     if (command == "EDITOR_ASSERT_SELECTED_TYPE") {
