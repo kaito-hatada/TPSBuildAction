@@ -509,7 +509,7 @@ void StageEditorController::DrawObjectPalette()
     ImGui::SeparatorText("Gimmick");
     if (ImGui::Button(U8(u8"Crusher (迫る壁)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Crusher); }
     ImGui::SetItemTooltip("%s", U8(u8"左右2枚の板と動きを1式で置く。開閉の速さ・止まる時間は Inspector で(左右共通)"));
-    if (ImGui::Button(U8(u8"Crusher Trap (わな)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CrusherTrap); }
+    if (ImGui::Button(U8(u8"Crusher Trap (迫る壁(わな))"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CrusherTrap); }
     ImGui::SetItemTooltip("%s", U8(u8"範囲に入った瞬間に閉じる迫る壁"));
     if (ImGui::Button("Spike Field", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Spikes); }
     ImGui::SetItemTooltip("%s", U8(u8"とげの範囲。範囲内で killY より下に来たらやられる"));
@@ -556,7 +556,7 @@ void StageEditorController::DrawObjectHierarchy()
     const bool anyGimmick = !s.crushers.empty() || !s.spikes.empty() || !s.noBuilds.empty();
     if (ImGui::TreeNodeEx("Gimmicks##hObjGim", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
         for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) {
-            row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (わな)") : U8(u8"  (迫る壁)")));
+            row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (迫る壁(わな))") : U8(u8"  (迫る壁)")));
         }
         for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) row(ObjKind::Spikes, i, s.spikes[i].name + U8(u8"  (とげ)"));
         for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) row(ObjKind::NoBuild, i, s.noBuilds[i].name + U8(u8"  (建築禁止)"));
@@ -673,7 +673,7 @@ void StageEditorController::DrawObjectInspector()
     switch (m_objKind) {
     case ObjKind::Crusher: {
         CrusherDef& d = s.crushers[i];
-        ImGui::Text("%s", U8(u8"種類 : 迫る壁(左右2枚で1式)"));
+        ImGui::Text("%s", (d.mode == CrusherMode::Trap ? U8(u8"種類 : 迫る壁(わな)(左右2枚で1式)") : U8(u8"種類 : 迫る壁(左右2枚で1式)")));
         nameField(d.name);
         int mode = (d.mode == CrusherMode::Trap) ? 1 : 0;
         const char* modes[] = { "Cycle", "Trap" };
