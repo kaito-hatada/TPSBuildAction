@@ -414,6 +414,8 @@ private:
     void UpdateGameStateSystem(uint64_t deltatime);
     void EnterGameState(GameState newState);
     void RestartStage();
+    void RestartFromResultScreen();
+    void RemovePlayerPlacedPieces();
 
     bool IsPlayerNearGoal() const;
     bool HasPlayerFallen() const;
@@ -1028,6 +1030,7 @@ private:
         BuildingPieceComponent* component = nullptr;
         BuildingType type = BuildingType::Wall;
         BuildingGridCoord gridCoord{};
+        bool isStagePiece = false;   // CreateStage Mode で置いた(やり直しでも消さない)
     };
     std::vector<PlayerPlacedPiece> m_playerPlacedHistory;
 

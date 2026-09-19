@@ -2500,7 +2500,7 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
-    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord });
+    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord, m_isCreateStageMode });
 
     // 建築バー: この種類を1度でも置いたら、そのスロットを明るく出す。
     switch (m_buildPieceMode) {
@@ -2949,15 +2949,53 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
     case GameState::GameOver:
         if (confirmPressed) {
             SoundManager::PlaySE(SeId::UiSelect);
-            // StageEditer の Play テスト中は、Play 中に開けた壁の穴・建てた壁を
-            // Play 開始時点へ戻してから再スタートする(authored 形状ピースは触らない)。
-            if (m_isStageEditorEditor && m_editor) {
-                m_editor->RestartEditableToPlayStart();
-            }
-            RestartStage();
+            RestartFromResultScreen();
         }
         break;
     }
+}
+
+// -----------------------------
+//  Clear/GameOver 画面から Enter/Space でやり直す。
+// -----------------------------
+void GameScene::RestartFromResultScreen()
+{
+    // プレイヤーが建てたピース(階段・床など編集できない種類も含む)を消してから始める。
+    RemovePlayerPlacedPieces();
+    // StageEditer の Play テスト中は、Play 中に開けた壁の穴・建てた壁を
+    // Play 開始時点へ戻してから再スタートする(authored 形状ピースは触らない)。
+    if (m_isStageEditorEditor && m_editor) {
+        m_editor->RestartEditableToPlayStart();
+    }
+    RestartStage();
+}
+
+// -----------------------------
+//  プレイヤーが置いたピースを全部消す(CreateStage Mode で置いたステージのピースは残す)。
+// -----------------------------
+void GameScene::RemovePlayerPlacedPieces()
+{
+    for (const PlayerPlacedPiece& placed : m_playerPlacedHistory) {
+        if (placed.isStagePiece) {
+            continue;
+        }
+        // 破壊・崩壊等で既に無くなったピースは飛ばす。
+        bool alive = false;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component == placed.component && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+                alive = true;
+                break;
+            }
+        }
+        if (!alive) {
+            continue;
+        }
+        if (m_editTargetWallComponent == placed.component) {
+            CancelWallEdit();
+        }
+        m_buildingManager.RemovePiece(placed.component);
+    }
+    m_playerPlacedHistory.clear();
 }
 
 // -----------------------------
@@ -4908,6 +4946,10 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "UNDO") {
         DeleteLastWall();
+    }
+    else if (command == "RESTART_FROM_RESULT") {
+        // Clear/GameOver 画面で Enter/Space を押した時と同じやり直し。
+        RestartFromResultScreen();
     }
     else if (command == "DESTROY_AT") {
         ExecuteDebugScriptDestroyAt(stream);
