@@ -2730,14 +2730,51 @@ void StageEditorController::PickPieceAlongRay(const Vector3& nearP, const Vector
             Vector3(pp.x - r, pp.y, pp.z - r), Vector3(pp.x + r, pp.y + h, pp.z + r), playerT);
     }
 
-    BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, len + 1.0f);
+    const float maxT = len + 1.0f;
+    float hitDistance = maxT;
+    BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, maxT, false, &hitDistance);
+
+    // 階段の当たり判定は高さの真ん中の薄い板なので、見えている斜面をクリックしても外れやすい。
+    // 選択では階段の見た目の箱(1段分の高さ)で当てる。
+    const auto nearestStairs = [&](float limit, float& outT) -> BuildingPieceRecord* {
+        const BuildingPieceRecord* best = nullptr;
+        for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+            if (r.placement.type != BuildingType::Stairs || !r.gameObject || r.gameObject->IsDestroyRequested()) {
+                continue;
+            }
+            const BuildingPiecePlacement& p = r.placement;
+            const bool swap = (std::abs(p.yawQuarterTurns) % 2) != 0;
+            const Vector3 half((swap ? p.size.z : p.size.x) * 0.5f,
+                std::max(1.0f, p.gridSize) * 0.5f,
+                (swap ? p.size.x : p.size.z) * 0.5f);
+            float t = 0.0f;
+            if (RayIntersectsAabb(nearP, dir, p.position - half, p.position + half, t) && t < limit) {
+                limit = t;
+                outT = t;
+                best = &r;
+            }
+        }
+        return best ? m_owner.m_buildingManager.FindRecordByComponent(best->component) : nullptr;
+    };
+    {
+        float stairsT = 0.0f;
+        if (BuildingPieceRecord* stairs = nearestStairs(hitDistance, stairsT)) {
+            hit = stairs;
+            hitDistance = stairsT;
+        }
+    }
 
     // RespawnZone 等の見えない範囲の箱は、中にあるピースより先に当たってしまう。
     // 箱の中で当たったピースがあれば、そちらを選ぶ(箱の底面に接する床は箱の中とみなさない)。
     if (hit && hit->placement.isMarker) {
-        float solidDistance = 0.0f;
+        float solidDistance = maxT;
         BuildingPieceRecord* solid = m_owner.m_buildingManager.FindPieceAlongRay(
-            nearP, dir, len + 1.0f, /*skipMarkers=*/true, &solidDistance);
+            nearP, dir, maxT, /*skipMarkers=*/true, &solidDistance);
+        float stairsT = 0.0f;
+        if (BuildingPieceRecord* stairs = nearestStairs(solid ? solidDistance : maxT, stairsT)) {
+            solid = stairs;
+            solidDistance = stairsT;
+        }
         if (solid) {
             constexpr float kInsideMargin = 1.0f;
             const Vector3 p = nearP + dir * solidDistance;
@@ -4744,7 +4781,8 @@ StageEditorController::EditorSnapshot StageEditorController::CaptureSnapshot() c
 {
     EditorSnapshot s;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
-        if (r.placement.isEditable || !r.component) {
+        // Play 中にプレイヤーが置いたピースは控えない(Undo でステージのピースとして復活させない)。
+        if (r.placement.isEditable || !r.component || r.component->IsPlayerPlaced()) {
             continue;
         }
         const auto it = m_pieceIds.find(r.component);
@@ -4792,7 +4830,8 @@ void StageEditorController::RestoreSnapshot(const EditorSnapshot& snap, bool inc
     // 現存ピース: want にあれば placement を反映、無ければ削除。
     std::vector<BuildingPieceComponent*> toRemove;
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
-        if (r.placement.isEditable || !r.component) {
+        // プレイヤーが置いたピースは控えの対象外なので、Undo/Redo では触らない。
+        if (r.placement.isEditable || !r.component || r.component->IsPlayerPlaced()) {
             continue;
         }
         const int id = PieceId(r.component);
