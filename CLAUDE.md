@@ -79,6 +79,22 @@
 - 迫る壁は**壁（Wall）でだけ止まる**（A案）。挟まれたら `DeathCause::Crush`（ハート−1・直前の復活地点へ）。建築禁止は「置けるか」の判定に条件を足すだけで、既存の建築ルールは変えない。
 - エディタの Inspector の数値は**スライダー＋直接入力の2段**、日本語ツールチップ付き。
 
+## 4.0 作業フォルダの分け方（2026-09-20 依頼者確定）
+
+依頼者と Claude が同時に作業できるよう、フォルダを分けている。
+
+| フォルダ | ブランチ | 使う人 |
+|---|---|---|
+| `...\就職作品\TPSBuildAction` | `hatada` | **依頼者**（VS でビルド・プレイ・ステージ調整）。Claude は**ここでビルド・テスト・ファイル編集をしない**（読むのは可） |
+| `...\就職作品\TPSBuildAction_claude`（git worktree） | `claude-work` | **Claude**。実装・ビルド・テスト・コミットはすべてここ |
+
+- 作業の始めに、`TPSBuildAction_claude` で `git merge hatada` をして依頼者側の最新コミットを取り込む（依頼者がコミットした変更がある時）。依頼者が調整中の未コミットのファイル（`TutorialStageLayout*.txt` 等）は、必要なら依頼者のフォルダから**読むだけ**。
+- **作業の始めに、依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を `TPSBuildAction_claude` へ写す**。テストは依頼者の今の設定（歩く速さ・カメラ等）を前提にしているため、コミット版の設定だとテストが落ちる。写したファイルは `claude-work` にもコミットしない。
+- 作業が終わったら `claude-work` にコミットし、**依頼者に確認してから**依頼者のフォルダで `git merge --ff-only claude-work` を行う（依頼者のビルド中は行わない）。push も依頼者に確認してから。
+- 取り込みで依頼者の未コミットのファイルとぶつかる時は止めて依頼者に相談する（上書きしない）。
+- テストは `tools/run_test.ps1`（1本）/ `tools/run_all_tests.ps1`（6本まとめて）。`TPSBuildAction_claude` のフォルダで動くので、依頼者の exe・`imgui.ini`・ステージのファイルには触れない。テストで書き換わった `imgui.ini` / `debug_output/camera_probe_log.txt` などは、`TPSBuildAction_claude` の中で `git checkout --` で戻してよい（依頼者のフォルダでは禁止のまま）。
+- 「exe が使用中でも別の OutDir にビルドしない」ルールは同じフォルダの中の話。フォルダ自体が別なので、`TPSBuildAction_claude` の通常の出力先（`x64\<構成>`）へビルドしてよい。
+
 ## 4. AI自走操作環境（DebugScript）
 
 `DirectInput` を使用しているため、AI による OS レベルのキー入力再現には依存しない。代わりに `DebugScript.txt`（プロジェクトルート）による Debug/Develop 限定の自動操作経路を使う。
