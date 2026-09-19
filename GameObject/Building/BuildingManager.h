@@ -131,7 +131,9 @@ public:
     BuildingPieceRecord* FindPieceAlongRay(
         const Vector3& origin,
         const Vector3& direction,
-        float maxDistance);
+        float maxDistance,
+        bool skipMarkers = false,   // true: RespawnZone 等の目印(isMarker)を無視する
+        float* outDistance = nullptr);
 
     // 床建築の照準・壁越し判定用: ray に最初に当たる壁と、その距離を返す。
     // 当たり判定と同じく、編集で開けた穴(無効セル)は素通りする。

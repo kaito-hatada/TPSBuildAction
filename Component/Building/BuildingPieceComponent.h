@@ -83,6 +83,9 @@ public:
     // 貼るテクスチャの種類。通常プレイで Player が置いた Plain Floor/Stairs は
     // isEditable=false だが建築素材にしたいため、生成側から Build を指定する。
     void SetMaterialKind(BuildingMaterialKind kind);
+    // 通常プレイでプレイヤーが置いたピースか。やり直しで消し、Apply To Stage では保存しない。
+    void SetPlayerPlaced(bool playerPlaced) { m_isPlayerPlaced = playerPlaced; }
+    bool IsPlayerPlaced() const { return m_isPlayerPlaced; }
     // プレビューの見た目(置ける=テクスチャ+水色 / 置けない=赤い板)。
     void SetPreviewStyle(BuildingPreviewStyle style);
     // 建築を構えている時、カーソルが当たっている同じ種類のピースを赤く見せる。
@@ -159,6 +162,7 @@ private:
     BuildingPreviewStyle m_previewStyle = BuildingPreviewStyle::Blocked;
     Color m_customTint = Color(0.0f, 0.0f, 0.0f, 0.0f);
     bool m_isAimed = false;
+    bool m_isPlayerPlaced = false;
     bool m_isPreview = false;
     bool m_showEditOverlay = false;
     std::array<bool, 9> m_selectedEditCells = {

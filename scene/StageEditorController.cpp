@@ -1857,7 +1857,8 @@ void StageEditorController::BuildApplyRows()
 
     // 現存ピース: Modified / Added
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
-        if (r.placement.isEditable || !r.component) {
+        // Play 中にプレイヤーが置いたピース(階段・床など)はステージの形ではないので保存しない。
+        if (r.placement.isEditable || !r.component || r.component->IsPlayerPlaced()) {
             continue;
         }
         const int id = PieceId(r.component);
@@ -2706,7 +2707,11 @@ void StageEditorController::PickPieceAt(
         return;
     }
     dir /= len;
+    PickPieceAlongRay(nearP, dir, len);
+}
 
+void StageEditorController::PickPieceAlongRay(const Vector3& nearP, const Vector3& dir, float len)
+{
     // SceneView クリックでの選択は常に個別ピース。グループ選択は解除する
     // (グループを選ぶのは Hierarchy のグループ行から)。
     m_selectedGroupId = 0;
@@ -2723,6 +2728,27 @@ void StageEditorController::PickPieceAt(
     }
 
     BuildingPieceRecord* hit = m_owner.m_buildingManager.FindPieceAlongRay(nearP, dir, len + 1.0f);
+
+    // RespawnZone 等の見えない範囲の箱は、中にあるピースより先に当たってしまう。
+    // 箱の中で当たったピースがあれば、そちらを選ぶ(箱の底面に接する床は箱の中とみなさない)。
+    if (hit && hit->placement.isMarker) {
+        float solidDistance = 0.0f;
+        BuildingPieceRecord* solid = m_owner.m_buildingManager.FindPieceAlongRay(
+            nearP, dir, len + 1.0f, /*skipMarkers=*/true, &solidDistance);
+        if (solid) {
+            constexpr float kInsideMargin = 1.0f;
+            const Vector3 p = nearP + dir * solidDistance;
+            const Vector3 c = hit->placement.position;
+            const Vector3 h = hit->placement.size * 0.5f;
+            const bool inside =
+                p.x > c.x - h.x + kInsideMargin && p.x < c.x + h.x - kInsideMargin
+                && p.y > c.y - h.y + kInsideMargin && p.y < c.y + h.y - kInsideMargin
+                && p.z > c.z - h.z + kInsideMargin && p.z < c.z + h.z - kInsideMargin;
+            if (inside) {
+                hit = solid;
+            }
+        }
+    }
 
     // SceneView クリックでの選択変更 → Hierarchy を対応行までスクロールさせる。
     m_hierarchyScrollToSelection = true;
@@ -6186,6 +6212,28 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_DROP_RESPAWN") {
         return DropSelectedRespawnPointToFloor()
             ? "" : "EDITOR_DROP_RESPAWN: no floor below (or selection is not a RespawnZone)";
+    }
+    if (command == "EDITOR_PICK_RAY") {
+        // SceneView のクリックと同じ選択。EDITOR_PICK_RAY 始点x y z 向きx y z
+        Vector3 o, d;
+        if (!(args >> o.x >> o.y >> o.z >> d.x >> d.y >> d.z) || d.Length() < 0.0001f) {
+            return "EDITOR_PICK_RAY: bad args";
+        }
+        d.Normalize();
+        PickPieceAlongRay(o, d, 100000.0f);
+        return "";
+    }
+    if (command == "EDITOR_ASSERT_SELECTED_TYPE") {
+        // 選択中のピースの種類(wall/floor/stairs/zone/none)を確かめる。
+        std::string want; args >> want;
+        std::string got = "none";
+        if (m_selected) {
+            const BuildingPiecePlacement& p = m_selected->GetPlacement();
+            got = p.isRespawnZone ? "zone"
+                : (p.type == BuildingType::Wall) ? "wall" : (p.type == BuildingType::Floor) ? "floor" : "stairs";
+        }
+        if (got != want) return "EDITOR_ASSERT_SELECTED_TYPE: expected " + want + " actual " + got;
+        return "";
     }
     if (command == "EDITOR_DELETE") {
         std::string tok;

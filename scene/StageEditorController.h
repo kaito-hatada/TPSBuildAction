@@ -232,6 +232,8 @@ private:
 
     void PickPieceAt(float localX, float localY, float imageW, float imageH,
         const Matrix4x4& view, const Matrix4x4& projection);
+    // SceneView クリックの本体(レイで選ぶ)。自走検証の EDITOR_PICK_RAY からも呼ぶ。
+    void PickPieceAlongRay(const Vector3& nearP, const Vector3& dir, float len);
     // レイ(origin + t*dir, t>=0)と軸並行ボックスの交差。交差時 tHit に最初のヒット距離。
     static bool RayIntersectsAabb(const Vector3& origin, const Vector3& dir,
         const Vector3& boxMin, const Vector3& boxMax, float& tHit);

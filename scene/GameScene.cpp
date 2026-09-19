@@ -2500,7 +2500,9 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
-    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord, m_isCreateStageMode });
+    // CreateStage Mode で置いた分はステージのピースとして扱う(やり直しで消さない・保存する)。
+    wallComponent->SetPlayerPlaced(!m_isCreateStageMode);
+    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord });
 
     // 建築バー: この種類を1度でも置いたら、そのスロットを明るく出す。
     switch (m_buildPieceMode) {
@@ -2975,25 +2977,18 @@ void GameScene::RestartFromResultScreen()
 // -----------------------------
 void GameScene::RemovePlayerPlacedPieces()
 {
-    for (const PlayerPlacedPiece& placed : m_playerPlacedHistory) {
-        if (placed.isStagePiece) {
-            continue;
+    std::vector<BuildingPieceComponent*> toRemove;
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (record.component && record.component->IsPlayerPlaced()
+            && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+            toRemove.push_back(record.component);
         }
-        // 破壊・崩壊等で既に無くなったピースは飛ばす。
-        bool alive = false;
-        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
-            if (record.component == placed.component && record.gameObject && !record.gameObject->IsDestroyRequested()) {
-                alive = true;
-                break;
-            }
-        }
-        if (!alive) {
-            continue;
-        }
-        if (m_editTargetWallComponent == placed.component) {
+    }
+    for (BuildingPieceComponent* component : toRemove) {
+        if (m_editTargetWallComponent == component) {
             CancelWallEdit();
         }
-        m_buildingManager.RemovePiece(placed.component);
+        m_buildingManager.RemovePiece(component);
     }
     m_playerPlacedHistory.clear();
 }
@@ -4946,6 +4941,23 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "UNDO") {
         DeleteLastWall();
+    }
+    else if (command == "ASSERT_PLAYER_PLACED_COUNT") {
+        // プレイヤーが置いたピース(やり直しで消す・Apply しない物)の数。
+        std::size_t expected = 0;
+        stream >> expected;
+        std::size_t actual = 0;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component && record.component->IsPlayerPlaced()
+                && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+                ++actual;
+            }
+        }
+        if (actual != expected) {
+            m_debugScriptStatus = "ASSERT_PLAYER_PLACED_COUNT: expected " + std::to_string(expected)
+                + " actual " + std::to_string(actual);
+            m_debugScriptActive = false;
+        }
     }
     else if (command == "RESTART_FROM_RESULT") {
         // Clear/GameOver 画面で Enter/Space を押した時と同じやり直し。

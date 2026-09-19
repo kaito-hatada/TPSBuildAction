@@ -1030,7 +1030,6 @@ private:
         BuildingPieceComponent* component = nullptr;
         BuildingType type = BuildingType::Wall;
         BuildingGridCoord gridCoord{};
-        bool isStagePiece = false;   // CreateStage Mode で置いた(やり直しでも消さない)
     };
     std::vector<PlayerPlacedPiece> m_playerPlacedHistory;
 

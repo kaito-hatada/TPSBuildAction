@@ -970,13 +970,18 @@ BuildingPieceRecord* BuildingManager::FindEditablePieceAlongRay(
 BuildingPieceRecord* BuildingManager::FindPieceAlongRay(
     const Vector3& origin,
     const Vector3& direction,
-    float maxDistance)
+    float maxDistance,
+    bool skipMarkers,
+    float* outDistance)
 {
     BuildingPieceRecord* nearest = nullptr;
     float nearestDistance = maxDistance;
 
     for (BuildingPieceRecord& record : m_pieces) {
         if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        if (skipMarkers && record.placement.isMarker) {
             continue;
         }
 
@@ -990,6 +995,9 @@ BuildingPieceRecord* BuildingManager::FindPieceAlongRay(
         }
     }
 
+    if (nearest && outDistance) {
+        *outDistance = nearestDistance;
+    }
     return nearest;
 }
 
