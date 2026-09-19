@@ -5,7 +5,7 @@
 - ルート: `C:\Users\kaito\Desktop\work\HAL\就職関連フォルダ\就職作品\TPSBuildAction`
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。過去をゼロから再調査せず、現在のコードとこの引き継ぎを基準にする。
 - 参考: **[docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md)（§16 に実装で決まったこと）** / [docs/チュートリアルステージ_配置図.html](docs/チュートリアルステージ_配置図.html) / [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/StageEditer_完成仕様書.md](docs/StageEditer_完成仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
-- ブランチ `hatada`。9/19 に `origin/hatada` へ push 済み（`2dea090` まで）。それ以降の 9/19 実機フィードバック対応は未 push。push は依頼者に確認してから。
+- ブランチ `hatada`。9/20 に `origin/hatada` へ push 済み（`394f0b3` まで）。push は依頼者に確認してから。
 
 ## 前提（重要）
 
@@ -38,7 +38,7 @@
 - **性能修正**: `RefreshPlacedWallsForGridSettings` が毎フレーム全ピースの根本キャッシュを消していた（ピース数の2乗、1085 ピースで 250ms/フレーム）→ 値が変わった時だけ。Develop 60 FPS。
 - スクリプト: `WAIT_CRUSHER` / `WAIT_GAME_STATE` / `WAIT_POS`（条件待ち。待つ間は次のフレームまで止まる＝`m_debugScriptYield`）、`EXPECT_FAIL <cmd>`、`ASSERT_GAME_FPS` ほか（一覧は仕様書 §7・§16）。
 
-### 9/19 実機フィードバック対応（未 push）
+### 9/19 実機フィードバック対応（push 済み）
 
 - **F フォーカス**: Hierarchy で選んだ直後（Hierarchy にマウスが乗っている／フォーカスがある時）も F で寄る。ギミック（迫る壁・とげ・範囲・テキストUI 等）も対象（`GetObjectFocusBounds`）。
 - **迫る壁の Thickness** の上限 90 → 360（CR_A の左右の隙間から場外へ出られる件。値の調整は依頼者）。
