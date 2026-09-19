@@ -8349,6 +8349,7 @@ void GameScene::DrawCreateStageDebugWindow()
     ImGui::Checkbox("Death Feedback (Before/After)##DeathFeedback", &m_deathFeedbackEnabled);
 
     // とげゾーンに来た時のカメラ演出。Test で今の位置から再生、Save で GameSceneDebugSettings.txt へ保存する。
+    // Enabled は新チュートリアルのカメラ演出(CAMCUE)の ON/OFF も兼ねる。
     if (ImGui::TreeNode("Camera Cue (Spike Zone)##CameraCue")) {
         ImGui::Checkbox("Enabled##CameraCue", &m_cameraCueEnabled);
         ImGui::SameLine();

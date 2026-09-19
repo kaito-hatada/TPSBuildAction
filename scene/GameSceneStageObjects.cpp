@@ -694,6 +694,11 @@ void GameScene::UpdateStageCamCues(float deltaSeconds)
         if (m_gameState != GameState::Playing || m_isDying) {
             return;
         }
+        // カメラ演出 OFF(資料の Before 撮影用)の時は新しく始めない。
+        if (!m_cameraCueEnabled) {
+            m_stageCueSpawnPending = false;
+            return;
+        }
         const Vector3 p = m_playerObject->GetTransform().GetPosition();
         for (int i = 0; i < static_cast<int>(m_stageObjects.camCues.size()); ++i) {
             const CamCueDef& q = m_stageObjects.camCues[i];

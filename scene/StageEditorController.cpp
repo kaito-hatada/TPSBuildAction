@@ -4253,6 +4253,14 @@ void StageEditorController::DrawStageManagerInspector()
         m_owner.SaveDebugSettings();
     }
 
+    // ---- カメラ演出(ギミックフォーカスカメラ)。資料の Before/After 撮影用。切り替えたらすぐ保存する ----
+    ImGui::SeparatorText(U8(u8"カメラ演出"));
+    if (ImGui::Checkbox(U8(u8"ギミックフォーカスカメラを使う"), &m_owner.m_cameraCueEnabled)) {
+        m_owner.SaveDebugSettings();
+    }
+    ImGui::SetItemTooltip("%s", U8(u8"OFF にすると CAM_INTRO / CAM_BRACE などのカメラ演出が再生されなくなります。\n"
+                                      u8"ステージのファイルは変わりません。撮影が終わったら ON に戻してください。"));
+
     // ---- ライフ制(既定3。0でゲームオーバー) ----
     ImGui::SeparatorText("Lives");
     int lifeStock = m_owner.m_lifeStock;
