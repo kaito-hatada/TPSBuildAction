@@ -165,16 +165,8 @@ void StageClearScene::DrawClearText(float centerX, float centerY) const
         IM_COL32(150, 240, 170, 255),
         kHeadline, 180);
 
-    char clearTimeText[64];
-    std::snprintf(clearTimeText, sizeof(clearTimeText), "Clear Time: %.2f s", s_clearTimeSeconds);
-
-    constexpr float kSubFontSize = 24.0f;
-    const ImVec2 subSize = SceneText::Measure(kSubFontSize, clearTimeText);
-    SceneText::Draw(
-        drawList, kSubFontSize,
-        ImVec2(centerX - subSize.x * 0.5f, centerY + headlineSize.y * 0.5f + 16.0f),
-        IM_COL32(236, 240, 232, 255),
-        clearTimeText, 170);
+    // クリアタイムの表示はしない(依頼者の指示。値自体は SetClearTimeSeconds で
+    // 受け取ったまま保持しておく)。
 }
 
 void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
