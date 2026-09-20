@@ -54,6 +54,9 @@ void LoadingScene::OnInit()
     m_textDotCount = 0;
     m_transitionRequested = false;
 
+    // 背景画像(Titleと同じ内装の雰囲気)。見つからない場合も従来の単色背景で動く。
+    m_background.Load("assets/texture/Loading_BG.png");
+
 #if GAME_ENABLE_DEBUG_UI
     m_debugCallbackId = DebugUI::RedistDebugFunction([this]() {
         DrawDebugWindow();
@@ -153,19 +156,34 @@ void LoadingScene::DrawBackground() const
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(
-        ImVec2(0.0f, 0.0f),
-        ImVec2(screenWidth, screenHeight),
-        IM_COL32(12, 14, 20, 255));
+
+    if (m_background.DrawCover(screenWidth, screenHeight)) {
+        // ロード表示(アイコン・進捗バー)は画面中央に重なるため、
+        // Titleより少し濃い暗幕にして文字を読みやすくする。
+        SceneBackground::DrawScrim(screenWidth, screenHeight, 75, 135);
+    }
+    else {
+        // 画像が無い場合は従来どおりの単色背景。
+        drawList->AddRectFilled(
+            ImVec2(0.0f, 0.0f),
+            ImVec2(screenWidth, screenHeight),
+            IM_COL32(12, 14, 20, 255));
+    }
 
     ImFont* font = ImGui::GetFont();
     const char* title = "LOADING";
     constexpr float kTitleFontSize = 40.0f;
     const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    const ImVec2 titlePos(screenWidth * 0.5f - titleSize.x * 0.5f, screenHeight * 0.5f - 130.0f);
     drawList->AddText(
         font, kTitleFontSize,
-        ImVec2(screenWidth * 0.5f - titleSize.x * 0.5f, screenHeight * 0.5f - 130.0f),
-        IM_COL32(235, 238, 245, 255),
+        ImVec2(titlePos.x + 3.0f, titlePos.y + 3.0f),
+        IM_COL32(0, 0, 0, 170),
+        title);
+    drawList->AddText(
+        font, kTitleFontSize,
+        titlePos,
+        IM_COL32(246, 240, 228, 255),
         title);
 }
 

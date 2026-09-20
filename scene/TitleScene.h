@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "system/BuildConfig.h"
+#include "system/SceneBackground.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 
@@ -70,6 +71,9 @@ private:
 #pragma region メンバー変数
 
     int m_selectedIndex = 0;
+
+    // タイトル画面の背景画像。読み込みに失敗した時は従来の単色背景になる。
+    SceneBackground m_background;
 
 #pragma endregion
 };

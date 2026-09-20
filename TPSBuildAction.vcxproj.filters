@@ -225,6 +225,9 @@
     <ClInclude Include="system\Scene\scenemanager.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\SceneBackground.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\ShadowMap.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -498,6 +501,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\Scene\scenemanager.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\SceneBackground.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\ShadowMap.cpp">

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -287,6 +287,7 @@
     <ClInclude Include="system\Scene\SceneBase.h" />
     <ClInclude Include="system\Scene\SceneClassFactory.h" />
     <ClInclude Include="system\Scene\scenemanager.h" />
+    <ClInclude Include="system\SceneBackground.h" />
     <ClInclude Include="system\ShadowMap.h" />
     <ClInclude Include="system\SkyRenderer.h" />
     <ClInclude Include="system\SphereDrawer.h" />
@@ -392,6 +393,7 @@
     <ClCompile Include="system\renderer.cpp" />
     <ClCompile Include="system\Scene\SceneBase.cpp" />
     <ClCompile Include="system\Scene\scenemanager.cpp" />
+    <ClCompile Include="system\SceneBackground.cpp" />
     <ClCompile Include="system\ShadowMap.cpp" />
     <ClCompile Include="system\SkyRenderer.cpp" />
     <ClCompile Include="system\SphereDrawer.cpp" />

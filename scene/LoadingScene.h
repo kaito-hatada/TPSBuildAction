@@ -9,6 +9,7 @@
 #include <string>
 
 #include "system/BuildConfig.h"
+#include "system/SceneBackground.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 
@@ -111,6 +112,10 @@ private:
     static inline std::string s_nextSceneName = "GameScene";
 
     LoadingState m_state = LoadingState::FadeIn;
+
+    // ロード画面の背景画像(Titleと同じ雰囲気の内装)。
+    // 読み込みに失敗した時は従来の単色背景になる。
+    SceneBackground m_background;
 
     // LoadingScene開始からの経過時間(秒)。状態遷移の判定は全てこの値の
     // 絶対しきい値で行い、フェーズごとにリセットしない。

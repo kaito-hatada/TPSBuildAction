@@ -23,6 +23,9 @@ void TitleScene::OnInit()
 {
     m_selectedIndex = 0;
 
+    // 背景画像。見つからない場合も従来の単色背景で起動できるようにする。
+    m_background.Load("assets/texture/Title_BG.png");
+
     // Title専用BGM。GameSceneのBGM(BgmId::Game)とは別IDのため、
     // StageSelect/GameSceneへ進んで初めて切り替わる。
     SoundManager::PlayBGM(BgmId::Title, true);
@@ -101,6 +104,14 @@ void TitleScene::DrawBackground() const
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
+    if (m_background.DrawCover(screenWidth, screenHeight)) {
+        // 背景の明るい壁の上でも文字が読めるように暗幕を重ねる
+        // (下側はメニューが載るので少し濃くする)。
+        SceneBackground::DrawScrim(screenWidth, screenHeight, 55, 120);
+        return;
+    }
+
+    // 画像が無い場合は従来どおりの単色背景。
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
     drawList->AddRectFilled(
         ImVec2(0.0f, 0.0f),
@@ -116,10 +127,18 @@ void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
     constexpr float kTitleFontSize = 56.0f;
     const char* title = "TPSBuildAction";
     const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    const ImVec2 titlePos(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f);
+
+    // 背景画像の上でも文字が沈まないよう、影を敷いてから本体を描く。
     drawList->AddText(
         font, kTitleFontSize,
-        ImVec2(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f),
-        IM_COL32(235, 238, 245, 255),
+        ImVec2(titlePos.x + 3.0f, titlePos.y + 3.0f),
+        IM_COL32(0, 0, 0, 170),
+        title);
+    drawList->AddText(
+        font, kTitleFontSize,
+        titlePos,
+        IM_COL32(246, 240, 228, 255),
         title);
 }
 
