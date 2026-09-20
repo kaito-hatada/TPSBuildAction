@@ -20,6 +20,7 @@
 
 ## 1. 今回実装した内容（9/20 分。すべて `hatada` に取り込み済み・未 push）
 
+- **タイトル/ロード画面の背景テクスチャ**（`7e3c258`。まだ `hatada` に取り込んでいない）: `system/SceneBackground.{h,cpp}` を追加し、`assets/texture/Title_BG.png` / `Loading_BG.png` を縦横比を保ったまま画面全体に描く。画像が無い時は従来の単色背景に戻る。タイトル画像を差し替えたい時は同じファイル名で上書きするだけでよい。
 - **わなの表示を「迫る壁(わな)」に揃える**（`d1ebf26`）: Hierarchy・パレット・Inspector の「種類」。`mode=Trap` を「わな」とだけ呼んでいたのをやめた。
 - **やり直しでプレイヤーが建てたピースを消す**（`6ba00f2`）: GameOver / Clear 画面から Enter/Space でやり直す時、プレイヤーが置いたピースを種類に関係なく消す（階段・床など編集できない種類も）。処理は `GameScene::RestartFromResultScreen` / `RemovePlayerPlacedPieces`。
 - **プレイヤーが置いたピースを Apply To Stage で保存しない**（`4046e08` / `7c2ae91`）: `BuildingPieceComponent::IsPlayerPlaced()` の印で判定。Undo の控え（`CaptureSnapshot` / `RestoreSnapshot`）にも入れない（Undo でステージのピースとして復活し、Apply に入る不具合があった）。CreateStage Mode で置いた分はこれまでどおりステージ扱い。
