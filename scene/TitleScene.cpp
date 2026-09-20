@@ -129,6 +129,24 @@ void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
     const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
     const ImVec2 titlePos(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f);
 
+    // 背景の明るい壁とタイトル文字が同じ明るさにならないよう、
+    // 文字の高さにだけ薄い帯を敷く(画面全体を暗くせずに読みやすくする)。
+    {
+        const float screenWidth = static_cast<float>(Application::GetWidth());
+        constexpr float kBandHalfHeight = 78.0f;
+        constexpr int kBandAlpha = 105;
+        drawList->AddRectFilledMultiColor(
+            ImVec2(0.0f, titleCenterY - kBandHalfHeight),
+            ImVec2(screenWidth, titleCenterY),
+            IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
+            IM_COL32(0, 0, 0, kBandAlpha), IM_COL32(0, 0, 0, kBandAlpha));
+        drawList->AddRectFilledMultiColor(
+            ImVec2(0.0f, titleCenterY),
+            ImVec2(screenWidth, titleCenterY + kBandHalfHeight),
+            IM_COL32(0, 0, 0, kBandAlpha), IM_COL32(0, 0, 0, kBandAlpha),
+            IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
+    }
+
     // 背景画像の上でも文字が沈まないよう、影を敷いてから本体を描く。
     drawList->AddText(
         font, kTitleFontSize,
