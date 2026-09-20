@@ -8,11 +8,25 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/ImGuiSystem.h"
 #include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
 #pragma endregion
+
+namespace {
+// 情報パネルのラベルと操作案内。OnInitでフォントへ焼くよう頼むため、ここへまとめる。
+const char* const kHighScoreLabel = "\xE3\x83\x8F\xE3\x82\xA4\xE3\x82\xB9\xE3\x82\xB3\xE3\x82\xA2";  // ハイスコア
+const char* const kClearTimeLabel = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xA2\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\xA0";  // クリアタイム
+
+// W/S: 選択   Enter/Space: 決定   Esc: 戻る
+const char* const kHintText =
+    "W/S: "
+    "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
+    "\xE6\xB1\xBA\xE5\xAE\x9A" "   Esc: "
+    "\xE6\x88\xBB\xE3\x82\x8B";
+}
 
 // -----------------------------
 //  SceneBaseからオーバーライドする関数をまとめる。
@@ -66,6 +80,18 @@ void StageSelectScene::OnInit()
             "None"
         };
     }
+
+    // 背景画像(ロード画面と同じ内装を使い回す)。無い場合は従来の単色背景になる。
+    m_background.Load("assets/texture/Loading_BG.png");
+
+    // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
+    ImGuiSystem::RequestHudGlyphs(kHighScoreLabel);
+    ImGuiSystem::RequestHudGlyphs(kClearTimeLabel);
+    ImGuiSystem::RequestHudGlyphs(kHintText);
+    for (const StageEntry& stage : m_stages) {
+        ImGuiSystem::RequestHudGlyphs(stage.listLabel.c_str());
+        ImGuiSystem::RequestHudGlyphs(stage.description.c_str());
+    }
 }
 
 void StageSelectScene::OnUpdate(uint64_t deltatime)
@@ -81,11 +107,17 @@ void StageSelectScene::OnDraw(uint64_t deltatime)
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(
-        ImVec2(0.0f, 0.0f),
-        ImVec2(screenWidth, screenHeight),
-        IM_COL32(18, 22, 34, 255));
+    if (m_background.DrawCover(screenWidth, screenHeight)) {
+        // 一覧・情報パネルを載せるので、Titleより濃いめの暗幕にする。
+        SceneBackground::DrawScrim(screenWidth, screenHeight, 110, 165);
+    }
+    else {
+        // 画像が無い場合は従来どおりの単色背景。
+        ImGui::GetForegroundDrawList()->AddRectFilled(
+            ImVec2(0.0f, 0.0f),
+            ImVec2(screenWidth, screenHeight),
+            IM_COL32(18, 22, 34, 255));
+    }
 
     DrawTitleText(screenWidth * 0.5f);
 
@@ -159,22 +191,20 @@ void StageSelectScene::DrawTitleText(float centerX) const
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     constexpr float kTitleFontSize = 40.0f;
     const char* title = "StageSelect";
-    const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
-    drawList->AddText(
-        font, kTitleFontSize,
+    const ImVec2 titleSize = SceneText::Measure(kTitleFontSize, title);
+    SceneText::Draw(
+        drawList, kTitleFontSize,
         ImVec2(centerX - titleSize.x * 0.5f, screenHeight * 0.08f),
-        IM_COL32(235, 238, 245, 255),
-        title);
+        IM_COL32(246, 240, 228, 255),
+        title, 170);
 }
 
 void StageSelectScene::DrawStageListPanel(float panelX, float panelY, float panelWidth, float panelHeight) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     const ImVec2 panelMin(panelX, panelY);
     const ImVec2 panelMax(panelX + panelWidth, panelY + panelHeight);
@@ -207,9 +237,9 @@ void StageSelectScene::DrawStageListPanel(float panelX, float panelY, float pane
             textColor = IM_COL32(120, 124, 136, 255);
         }
 
-        const ImVec2 textSize = font->CalcTextSizeA(kItemFontSize, 10000.0f, 0.0f, stage.listLabel.c_str());
-        drawList->AddText(
-            font, kItemFontSize,
+        const ImVec2 textSize = SceneText::Measure(kItemFontSize, stage.listLabel.c_str());
+        SceneText::Draw(
+            drawList, kItemFontSize,
             ImVec2(panelMin.x + kLeftPadding, rowTop + (rowHeight - textSize.y) * 0.5f),
             textColor,
             stage.listLabel.c_str());
@@ -219,7 +249,6 @@ void StageSelectScene::DrawStageListPanel(float panelX, float panelY, float pane
 void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float panelWidth, float panelHeight) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     const ImVec2 panelMin(panelX, panelY);
     const ImVec2 panelMax(panelX + panelWidth, panelY + panelHeight);
@@ -239,27 +268,24 @@ void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float pane
     const float highScoreY = panelMin.y + 28.0f;
     const float clearTimeY = highScoreY + kRowSpacing;
 
-    static const char* kHighScoreLabel = "\xE3\x83\x8F\xE3\x82\xA4\xE3\x82\xB9\xE3\x82\xB3\xE3\x82\xA2";  // ハイスコア
-    static const char* kClearTimeLabel = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xA2\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\xA0";  // クリアタイム
-
-    drawList->AddText(
-        font, kLabelFontSize,
+    SceneText::Draw(
+        drawList, kLabelFontSize,
         ImVec2(panelMin.x + kLeftPadding, highScoreY),
         IM_COL32(210, 214, 224, 255),
         kHighScoreLabel);
-    drawList->AddText(
-        font, kLabelFontSize,
+    SceneText::Draw(
+        drawList, kLabelFontSize,
         ImVec2(panelMin.x + kLeftPadding + kValueColumnOffset, highScoreY),
         IM_COL32(235, 238, 245, 255),
         stage.highScoreValueText.c_str());
 
-    drawList->AddText(
-        font, kLabelFontSize,
+    SceneText::Draw(
+        drawList, kLabelFontSize,
         ImVec2(panelMin.x + kLeftPadding, clearTimeY),
         IM_COL32(210, 214, 224, 255),
         kClearTimeLabel);
-    drawList->AddText(
-        font, kLabelFontSize,
+    SceneText::Draw(
+        drawList, kLabelFontSize,
         ImVec2(panelMin.x + kLeftPadding + kValueColumnOffset, clearTimeY),
         IM_COL32(235, 238, 245, 255),
         stage.clearTimeValueText.c_str());
@@ -267,8 +293,8 @@ void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float pane
     // 説明文はハイスコア/クリアタイムの下に配置する。
     constexpr float kDescriptionFontSize = 19.0f;
     const float descriptionY = clearTimeY + kRowSpacing + 20.0f;
-    drawList->AddText(
-        font, kDescriptionFontSize,
+    SceneText::Draw(
+        drawList, kDescriptionFontSize,
         ImVec2(panelMin.x + kLeftPadding, descriptionY),
         IM_COL32(200, 204, 214, 255),
         stage.description.c_str());
@@ -279,22 +305,17 @@ void StageSelectScene::DrawKeyHints() const
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
-    // W/S: 選択   Enter/Space: 決定   Esc: 戻る
-    static const char* kHintText =
-        "W/S: "
-        "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
-        "\xE6\xB1\xBA\xE5\xAE\x9A" "   Esc: "
-        "\xE6\x88\xBB\xE3\x82\x8B";
-
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    const ImVec2 textSize = ImGui::CalcTextSize(kHintText);
+
+    constexpr float kHintFontSize = 19.0f;
+    const ImVec2 textSize = SceneText::Measure(kHintFontSize, kHintText);
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
         screenWidth - kMargin - textSize.x,
         screenHeight - kMargin - textSize.y);
 
-    drawList->AddText(textPos, IM_COL32(170, 174, 186, 255), kHintText);
+    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), kHintText, 150);
 }
 
 #pragma endregion

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include "system/ImGuiSystem.h"
 #include "system/imgui/imgui.h"
 
 #pragma endregion
@@ -99,4 +100,87 @@ void SceneBackground::DrawScrim(float screenWidth, float screenHeight, int topAl
         IM_COL32(0, 0, 0, top),
         IM_COL32(0, 0, 0, bottom),
         IM_COL32(0, 0, 0, bottom));
+}
+
+// -----------------------------
+//  文字描画(にじみ防止)。
+// -----------------------------
+namespace SceneText
+{
+namespace {
+// 文字列に日本語(ASCII外)が含まれるか。
+bool ContainsNonAscii(const char* text)
+{
+    for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
+        if (static_cast<unsigned char>(*p) >= 0x80) {
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+ImFont* PickFont(float desiredSize, const char* text)
+{
+#if GAME_ENABLE_IMGUI
+    // 小さい順。日本語を焼いてあるのは Large まで(Title/Display は英数字と
+    // RequestHudGlyphs で頼まれた字のみ)。
+    static const ImGuiSystem::HudFont kOrder[] = {
+        ImGuiSystem::HudFont::Small,
+        ImGuiSystem::HudFont::Body,
+        ImGuiSystem::HudFont::Large,
+        ImGuiSystem::HudFont::Title,
+        ImGuiSystem::HudFont::Display,
+    };
+    constexpr int kJapaneseCount = 3;   // Small / Body / Large
+    constexpr int kAllCount = 5;
+
+    const int count = ContainsNonAscii(text) ? kJapaneseCount : kAllCount;
+    ImFont* largest = nullptr;
+    for (int i = 0; i < count; ++i) {
+        ImFont* font = ImGuiSystem::GetHudFont(kOrder[i]);
+        if (font == nullptr) {
+            continue;
+        }
+        largest = font;
+        // 要求サイズ以上で一番小さいもの(= 縮小して描けるもの)を選ぶ。
+        if (font->FontSize >= desiredSize) {
+            return font;
+        }
+    }
+    if (largest != nullptr) {
+        return largest;
+    }
+#else
+    (void)desiredSize;
+    (void)text;
+#endif
+    return ImGui::GetFont();
+}
+
+ImVec2 Measure(float desiredSize, const char* text)
+{
+    ImFont* font = PickFont(desiredSize, text);
+    return font->CalcTextSizeA(desiredSize, 10000.0f, 0.0f, text);
+}
+
+void Draw(ImDrawList* drawList, float desiredSize, const ImVec2& position, ImU32 color,
+          const char* text, int shadowAlpha)
+{
+    if (drawList == nullptr || text == nullptr) {
+        return;
+    }
+
+    ImFont* font = PickFont(desiredSize, text);
+    if (shadowAlpha > 0) {
+        // 影の量は文字の大きさに合わせる(小さい字に太い影が付かないように)。
+        const float offset = std::max(1.0f, desiredSize * 0.055f);
+        drawList->AddText(
+            font, desiredSize,
+            ImVec2(position.x + offset, position.y + offset),
+            IM_COL32(0, 0, 0, std::clamp(shadowAlpha, 0, 255)),
+            text);
+    }
+    drawList->AddText(font, desiredSize, position, color, text);
+}
 }

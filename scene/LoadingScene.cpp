@@ -18,6 +18,9 @@
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kDegToRad = kPi / 180.0f;
+
+// 「Loading...」と進捗の%表示の文字サイズ。
+constexpr float kStatusFontSize = 19.0f;
 }
 
 // -----------------------------
@@ -170,21 +173,11 @@ void LoadingScene::DrawBackground() const
             IM_COL32(12, 14, 20, 255));
     }
 
-    ImFont* font = ImGui::GetFont();
     const char* title = "LOADING";
     constexpr float kTitleFontSize = 40.0f;
-    const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    const ImVec2 titleSize = SceneText::Measure(kTitleFontSize, title);
     const ImVec2 titlePos(screenWidth * 0.5f - titleSize.x * 0.5f, screenHeight * 0.5f - 130.0f);
-    drawList->AddText(
-        font, kTitleFontSize,
-        ImVec2(titlePos.x + 3.0f, titlePos.y + 3.0f),
-        IM_COL32(0, 0, 0, 170),
-        title);
-    drawList->AddText(
-        font, kTitleFontSize,
-        titlePos,
-        IM_COL32(246, 240, 228, 255),
-        title);
+    SceneText::Draw(drawList, kTitleFontSize, titlePos, IM_COL32(246, 240, 228, 255), title, 170);
 }
 
 void LoadingScene::DrawLoadingIcon(float centerX, float centerY) const
@@ -211,11 +204,12 @@ void LoadingScene::DrawLoadingText(float centerX, float centerY) const
     text.append(static_cast<std::size_t>(m_textDotCount), '.');
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    const ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
-    drawList->AddText(
+    const ImVec2 textSize = SceneText::Measure(kStatusFontSize, text.c_str());
+    SceneText::Draw(
+        drawList, kStatusFontSize,
         ImVec2(centerX - textSize.x * 0.5f, centerY),
-        IM_COL32(210, 214, 224, 255),
-        text.c_str());
+        IM_COL32(222, 226, 234, 255),
+        text.c_str(), 150);
 }
 
 void LoadingScene::DrawProgressBar(float centerX, float centerY) const
@@ -238,11 +232,12 @@ void LoadingScene::DrawProgressBar(float centerX, float centerY) const
 
     char percentText[8]{};
     std::snprintf(percentText, sizeof(percentText), "%d%%", static_cast<int>(progress * 100.0f));
-    const ImVec2 percentSize = ImGui::CalcTextSize(percentText);
-    drawList->AddText(
+    const ImVec2 percentSize = SceneText::Measure(kStatusFontSize, percentText);
+    SceneText::Draw(
+        drawList, kStatusFontSize,
         ImVec2(barMax.x + 10.0f, centerY - percentSize.y * 0.5f + kBarHeight * 0.5f),
-        IM_COL32(210, 214, 224, 255),
-        percentText);
+        IM_COL32(222, 226, 234, 255),
+        percentText, 150);
 }
 
 void LoadingScene::DrawFadeInOverlay() const

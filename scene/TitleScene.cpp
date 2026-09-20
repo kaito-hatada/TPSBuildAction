@@ -8,11 +8,26 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/ImGuiSystem.h"
 #include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
 #pragma endregion
+
+namespace {
+// メニューと操作案内の文言。OnInitでフォントへ焼くよう頼むため、ここへまとめる。
+const char* const kMenuLabels[] = {
+    "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE9\x96\x8B\xE5\xA7\x8B",   // ゲーム開始
+    "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE7\xB5\x82\xE4\xBA\x86",  // ゲーム終了
+};
+
+// W/S(または上下キー): 選択   Enter/Space: 決定
+const char* const kHintText =
+    "W/S: "
+    "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
+    "\xE6\xB1\xBA\xE5\xAE\x9A";
+}
 
 // -----------------------------
 //  SceneBaseからオーバーライドする関数をまとめる。
@@ -22,6 +37,12 @@
 void TitleScene::OnInit()
 {
     m_selectedIndex = 0;
+
+    // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
+    for (const char* label : kMenuLabels) {
+        ImGuiSystem::RequestHudGlyphs(label);
+    }
+    ImGuiSystem::RequestHudGlyphs(kHintText);
 
     // 背景画像。見つからない場合も従来の単色背景で起動できるようにする。
     m_background.Load("assets/texture/Title_BG.png");
@@ -122,11 +143,10 @@ void TitleScene::DrawBackground() const
 void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     constexpr float kTitleFontSize = 56.0f;
     const char* title = "TPSBuildAction";
-    const ImVec2 titleSize = font->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, title);
+    const ImVec2 titleSize = SceneText::Measure(kTitleFontSize, title);
     const ImVec2 titlePos(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f);
 
     // 背景の明るい壁とタイトル文字が同じ明るさにならないよう、
@@ -148,27 +168,12 @@ void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
     }
 
     // 背景画像の上でも文字が沈まないよう、影を敷いてから本体を描く。
-    drawList->AddText(
-        font, kTitleFontSize,
-        ImVec2(titlePos.x + 3.0f, titlePos.y + 3.0f),
-        IM_COL32(0, 0, 0, 170),
-        title);
-    drawList->AddText(
-        font, kTitleFontSize,
-        titlePos,
-        IM_COL32(246, 240, 228, 255),
-        title);
+    SceneText::Draw(drawList, kTitleFontSize, titlePos, IM_COL32(246, 240, 228, 255), title, 170);
 }
 
 void TitleScene::DrawMenu(float centerX, float menuCenterY) const
 {
-    static const char* kMenuLabels[static_cast<int>(MenuItem::Count)] = {
-        "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE9\x96\x8B\xE5\xA7\x8B",   // ゲーム開始
-        "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE7\xB5\x82\xE4\xBA\x86",  // ゲーム終了
-    };
-
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     constexpr float kItemFontSize = 26.0f;
     constexpr float kItemHeight = 46.0f;
@@ -195,9 +200,9 @@ void TitleScene::DrawMenu(float centerX, float menuCenterY) const
         }
 
         const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 194, 205, 255);
-        const ImVec2 textSize = font->CalcTextSizeA(kItemFontSize, 10000.0f, 0.0f, kMenuLabels[i]);
-        drawList->AddText(
-            font, kItemFontSize,
+        const ImVec2 textSize = SceneText::Measure(kItemFontSize, kMenuLabels[i]);
+        SceneText::Draw(
+            drawList, kItemFontSize,
             ImVec2(centerX - textSize.x * 0.5f, itemTop + (kItemHeight - textSize.y) * 0.5f),
             textColor,
             kMenuLabels[i]);
@@ -209,21 +214,17 @@ void TitleScene::DrawKeyHints() const
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
-    // W/S(または上下キー): 選択   Enter/Space: 決定
-    static const char* kHintText =
-        "W/S: "
-        "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
-        "\xE6\xB1\xBA\xE5\xAE\x9A";
-
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    const ImVec2 textSize = ImGui::CalcTextSize(kHintText);
+
+    constexpr float kHintFontSize = 19.0f;
+    const ImVec2 textSize = SceneText::Measure(kHintFontSize, kHintText);
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
         screenWidth - kMargin - textSize.x,
         screenHeight - kMargin - textSize.y);
 
-    drawList->AddText(textPos, IM_COL32(170, 174, 186, 255), kHintText);
+    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), kHintText, 150);
 }
 
 #pragma endregion

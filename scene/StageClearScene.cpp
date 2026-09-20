@@ -10,11 +10,29 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/ImGuiSystem.h"
 #include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
 #pragma endregion
+
+namespace {
+// メニューと操作案内の文言。OnInitでフォントへ焼くよう頼むため、ここへまとめる。
+const char* const kMenuLabels[] = {
+    "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x82\xBB\xE3\x83\xAC\xE3\x82\xAF\xE3\x83\x88\xE3\x81\xB8",  // ステージセレクトへ
+    "\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\x88\xE3\x83\xAB\xE3\x81\xB8",  // タイトルへ
+};
+
+// W/S(または上下キー): 選択   Enter/Space: 決定
+const char* const kHintText =
+    "W/S: "
+    "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
+    "\xE6\xB1\xBA\xE5\xAE\x9A";
+
+// 全角の「！！」込みで見出しを表示する。
+const char* const kHeadline = "StageClear\xEF\xBC\x81\xEF\xBC\x81";  // StageClear！！
+}
 
 // -----------------------------
 //  static関数。
@@ -36,6 +54,17 @@ void StageClearScene::SetClearTimeSeconds(float clearTimeSeconds)
 void StageClearScene::OnInit()
 {
     m_selectedIndex = 0;
+
+    // 背景画像(ロード画面と同じ内装を使い回す)。無い場合は従来の単色背景になる。
+    m_background.Load("assets/texture/Loading_BG.png");
+
+    // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
+    for (const char* label : kMenuLabels) {
+        ImGuiSystem::RequestHudGlyphs(label);
+    }
+    ImGuiSystem::RequestHudGlyphs(kHintText);
+    ImGuiSystem::RequestHudGlyphs(kHeadline);
+
     SoundManager::PlaySE(SeId::UiSelect);
 }
 
@@ -110,6 +139,13 @@ void StageClearScene::DrawBackground() const
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
+    if (m_background.DrawCover(screenWidth, screenHeight)) {
+        // 見出し・メニューを載せるので、Titleより濃いめの暗幕にする。
+        SceneBackground::DrawScrim(screenWidth, screenHeight, 110, 165);
+        return;
+    }
+
+    // 画像が無い場合は従来どおりの単色背景。
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
     drawList->AddRectFilled(
         ImVec2(0.0f, 0.0f),
@@ -120,39 +156,30 @@ void StageClearScene::DrawBackground() const
 void StageClearScene::DrawClearText(float centerX, float centerY) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     constexpr float kHeadlineFontSize = 52.0f;
-    // 全角の「！！」込みで見出しを表示する。
-    const char* headline = "StageClear\xEF\xBC\x81\xEF\xBC\x81";  // StageClear！！
-    const ImVec2 headlineSize = font->CalcTextSizeA(kHeadlineFontSize, 10000.0f, 0.0f, headline);
-    drawList->AddText(
-        font, kHeadlineFontSize,
+    const ImVec2 headlineSize = SceneText::Measure(kHeadlineFontSize, kHeadline);
+    SceneText::Draw(
+        drawList, kHeadlineFontSize,
         ImVec2(centerX - headlineSize.x * 0.5f, centerY - headlineSize.y * 0.5f),
-        IM_COL32(140, 235, 160, 255),
-        headline);
+        IM_COL32(150, 240, 170, 255),
+        kHeadline, 180);
 
     char clearTimeText[64];
     std::snprintf(clearTimeText, sizeof(clearTimeText), "Clear Time: %.2f s", s_clearTimeSeconds);
 
     constexpr float kSubFontSize = 24.0f;
-    const ImVec2 subSize = font->CalcTextSizeA(kSubFontSize, 10000.0f, 0.0f, clearTimeText);
-    drawList->AddText(
-        font, kSubFontSize,
+    const ImVec2 subSize = SceneText::Measure(kSubFontSize, clearTimeText);
+    SceneText::Draw(
+        drawList, kSubFontSize,
         ImVec2(centerX - subSize.x * 0.5f, centerY + headlineSize.y * 0.5f + 16.0f),
-        IM_COL32(230, 235, 225, 255),
-        clearTimeText);
+        IM_COL32(236, 240, 232, 255),
+        clearTimeText, 170);
 }
 
 void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
 {
-    static const char* kMenuLabels[static_cast<int>(MenuItem::Count)] = {
-        "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x82\xBB\xE3\x83\xAC\xE3\x82\xAF\xE3\x83\x88\xE3\x81\xB8",  // ステージセレクトへ
-        "\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\x88\xE3\x83\xAB\xE3\x81\xB8",  // タイトルへ
-    };
-
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
 
     constexpr float kItemFontSize = 24.0f;
     constexpr float kItemHeight = 44.0f;
@@ -178,9 +205,9 @@ void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
         }
 
         const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 210, 200, 255);
-        const ImVec2 textSize = font->CalcTextSizeA(kItemFontSize, 10000.0f, 0.0f, kMenuLabels[i]);
-        drawList->AddText(
-            font, kItemFontSize,
+        const ImVec2 textSize = SceneText::Measure(kItemFontSize, kMenuLabels[i]);
+        SceneText::Draw(
+            drawList, kItemFontSize,
             ImVec2(centerX - textSize.x * 0.5f, itemTop + (kItemHeight - textSize.y) * 0.5f),
             textColor,
             kMenuLabels[i]);
@@ -192,21 +219,17 @@ void StageClearScene::DrawKeyHints() const
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
 
-    // W/S(または上下キー): 選択   Enter/Space: 決定
-    static const char* kHintText =
-        "W/S: "
-        "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
-        "\xE6\xB1\xBA\xE5\xAE\x9A";
-
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    const ImVec2 textSize = ImGui::CalcTextSize(kHintText);
+
+    constexpr float kHintFontSize = 19.0f;
+    const ImVec2 textSize = SceneText::Measure(kHintFontSize, kHintText);
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
         screenWidth - kMargin - textSize.x,
         screenHeight - kMargin - textSize.y);
 
-    drawList->AddText(textPos, IM_COL32(190, 210, 195, 255), kHintText);
+    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(200, 214, 204, 255), kHintText, 150);
 }
 
 #pragma endregion

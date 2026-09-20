@@ -24,10 +24,13 @@ constexpr float kHudFontBasePixelSizes[kHudFontCount] = { 15.0f, 20.0f, 34.0f, 4
 // HUDで使う漢字(UTF-8)。かな・英数字は範囲指定で全て焼くので、HUDの文言に
 // 漢字を足した時はここにも足す(焼いていない字は「?」で表示される)。
 // 置 戻 選 元 編 集 壁 床 階 段 左 右 決 定 / 串 刺 死 落 下 押(死因の表示)
+// 択 開 始 終 了 建 築 使 最 初 作 ！(Title/StageSelect/StageClear のメニュー文字)
 constexpr const char kHudKanjiUtf8[] =
     "\xE7\xBD\xAE\xE6\x88\xBB\xE9\x81\xB8\xE5\x85\x83\xE7\xB7\xA8\xE9\x9B\x86\xE5\xA3\x81"
     "\xE5\xBA\x8A\xE9\x9A\x8E\xE6\xAE\xB5\xE5\xB7\xA6\xE5\x8F\xB3\xE6\xB1\xBA\xE5\xAE\x9A"
-    "\xE4\xB8\xB2\xE5\x88\xBA\xE6\xAD\xBB\xE8\x90\xBD\xE4\xB8\x8B\xE6\x8A\xBC";
+    "\xE4\xB8\xB2\xE5\x88\xBA\xE6\xAD\xBB\xE8\x90\xBD\xE4\xB8\x8B\xE6\x8A\xBC"
+    "\xE6\x8A\x9E\xE9\x96\x8B\xE5\xA7\x8B\xE7\xB5\x82\xE4\xBA\x86\xE5\xBB\xBA\xE7\xAF\x89"
+    "\xE4\xBD\xBF\xE6\x9C\x80\xE5\x88\x9D\xE4\xBD\x9C\xEF\xBC\x81";
 
 // テキストUIで要求された字(UTF-8)。Display フォント(96px。拡大してもぼやけにくいよう大きく焼く)は
 // この字と ASCII だけを焼く。新しい字が来たら次のフレームの頭でアトラスを焼き直す。
@@ -82,6 +85,9 @@ void AddHudFonts(ImGuiIO& io)
     static const ImWchar kKanaRanges[] = { 0x3000, 0x30FF, 0 };
     builder.AddRanges(kKanaRanges);
     builder.AddText(kHudKanjiUtf8);
+    // Scene側から RequestHudGlyphs で頼まれた字(ステージ名・説明文など)も
+    // Small/Body/Large に焼いておく(これらのフォントでメニューの文字を描くため)。
+    builder.AddText(g_hudExtraGlyphText.c_str());
     builder.BuildRanges(&g_hudJapaneseRanges);
 
     // Display(テキストUI)は ASCII + 要求された字だけ(大きく焼くのでアトラスを膨らませない)。

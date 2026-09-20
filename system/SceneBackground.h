@@ -8,6 +8,7 @@
 #include <string>
 
 #include "system/CTexture.h"
+#include "system/imgui/imgui.h"
 
 #pragma endregion
 
@@ -49,3 +50,23 @@ private:
     float m_textureWidth = 0.0f;
     float m_textureHeight = 0.0f;
 };
+
+// -----------------------------
+//  Title / Loading / StageSelect / StageClear の文字描画。
+//  既定フォント(18px)を拡大して描くと字がにじむため、ImGuiSystem が
+//  「表示サイズそのまま」で焼いてあるHUDフォントのうち、要求サイズ以上の
+//  一番小さいものを選んで縮小描画する(拡大しない)。
+//  日本語を含む文字列は日本語を焼いてあるフォント(Small/Body/Large)から選ぶ。
+// -----------------------------
+namespace SceneText
+{
+// 文字列の描画に使うフォントを選ぶ。焼いたフォントが無ければ既定フォントを返す。
+ImFont* PickFont(float desiredSize, const char* text);
+
+// PickFont で選んだフォントを使って desiredSize で測る。
+ImVec2 Measure(float desiredSize, const char* text);
+
+// PickFont で選んだフォントを使って描く。shadowAlpha>0 なら先に影を敷く。
+void Draw(ImDrawList* drawList, float desiredSize, const ImVec2& position, ImU32 color,
+          const char* text, int shadowAlpha = 0);
+}
