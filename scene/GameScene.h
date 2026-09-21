@@ -16,6 +16,7 @@
 #include "GameObject/Stage/StageObjects.h"
 #include "system/BuildConfig.h"
 #include "system/CTexture.h"
+#include "system/RemoteControlServer.h"
 #include "system/GameSettings.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
@@ -625,6 +626,36 @@ private:
     void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
     void CaptureDebugScreenshotIfPending();
+
+#if GAME_ENABLE_DEBUG_TOOLS
+    // -----------------------------
+    //  遠隔検証サーバ(TCP)からのコマンド。docs/TCP検証サーバ_実装仕様書.md を参照。
+    //  受け取った1行をゲームスレッドで実行し、完了したら1行返す。
+    // -----------------------------
+    void UpdateRemoteCommands(uint64_t deltatime);
+    RemoteControlServer::Result HandleRemoteCommand(const std::string& line, bool firstCall, std::string& reply);
+    RemoteControlServer::Result HandleRemoteExec(const std::string& rest, bool firstCall, std::string& reply);
+    RemoteControlServer::Result HandleRemoteKey(std::istringstream& args, bool firstCall, std::string& reply);
+    RemoteControlServer::Result HandleRemoteClick(std::istringstream& args, bool firstCall, std::string& reply);
+    RemoteControlServer::Result HandleRemoteShot(std::istringstream& args, bool firstCall, std::string& reply);
+    RemoteControlServer::Result HandleRemoteAnim(std::istringstream& args, std::string& reply);
+    bool HandleRemoteGet(std::istringstream& args, std::string& reply);
+    void UpdateRemoteAnimationLog();
+
+    // 遠隔コマンドの途中経過。
+    float m_remoteDeltaSeconds = 0.0f;         // 今のフレームの秒数
+    int m_remoteExecPhase = 0;                 // EXEC: 0=未実行, 1=WAIT/SCREENSHOT待ち
+    int m_remoteKeyCode = -1;                  // KEY: 押しているDIKコード
+    float m_remoteKeyRemainingSeconds = 0.0f;  // KEY: 残り時間
+    int m_remoteClickButton = -1;              // CLICK: 押しているボタン
+    int m_remoteSeqRemaining = 0;              // SHOT SEQ: 残り枚数
+    int m_remoteSeqIndex = 0;                  // SHOT SEQ: 何枚目か
+    float m_remoteSeqIntervalSeconds = 0.0f;   // SHOT SEQ: 撮影間隔
+    float m_remoteSeqTimerSeconds = 0.0f;      // SHOT SEQ: 次の撮影までの残り
+    std::string m_remoteSeqName;               // SHOT SEQ: 連番の名前
+    bool m_remoteAnimLogEnabled = false;       // LOG ANIM: 記録中か
+    float m_remoteAnimLogSeconds = 0.0f;       // LOG ANIM: 記録開始からの経過
+#endif
 
     std::vector<std::string> m_debugScriptLines;
     std::size_t m_debugScriptIndex = 0;

@@ -235,3 +235,56 @@ tools\tps.ps1 -Start -Config Develop     # ゲームを起動してから送る
 - **自動撮影**: カメラを指定の構図に置いて連番で撮り、資料の Before/After 図を作り直す作業をコマンド1本にする。
 - **性能計測**: 影 ON/OFF・ピース数を変えながら FPS を連続測定して表にする。審査会で実装の理由を数字で説明できる。
 - **記録と再生**: 依頼者が手で再現した不具合を記録し、同じ入力を再生して調べる。※FPS 差で完全一致はしない点に注意。
+
+---
+
+## 13. 実装結果（2026-09-21）
+
+範囲は依頼者確定で **必須＋推奨A＋推奨B**。§5-4（任意の `SET`）は入れていない。
+
+### 使い方
+
+```powershell
+# ゲームを起動して待ち受けまで待つ(依頼者のフォルダには触れない)
+powershell -File tools/tps.ps1 -Start -Config Develop -Stage Tutorial -UseStageLayout -LayoutFile tests/TutorialStageLayout.txt
+
+# 1行ずつ送る(複数指定可)。返事は "<送った行> -> <返事>" で出る
+powershell -File tools/tps.ps1 "GET POS" "KEY W 0.6" "GET POS"
+
+# ファイルから順に送る / 終わったらゲームも閉じる
+powershell -File tools/tps.ps1 -File commands.txt
+powershell -File tools/tps.ps1 "QUIT" -StopGame
+```
+
+`-Start` は `TPS_ENABLE_REMOTE=1` と `TPS_DEBUG_SCRIPT_FILE=tools/EmptyScript.txt`（`DebugScript.txt` を実行させないための空の台本）を立てて起動する。
+
+### 実際に確認した応答
+
+| 送った行 | 返事 |
+|---|---|
+| `PING` | `OK` |
+| `GET STATE` | `OK Playing life=5 build=EditableWall` |
+| `GET CLIPS` | `OK 9/9 Idle=1 WalkStart=1 … Climb=1`（読み込み途中は `2/9` と返る＝素材の読み込み待ちが見える） |
+| `KEY W 0.6` | `OK`（座標が 135.00 → 209.89 へ進む＝入力注入が効いている） |
+| `MOUSE 200 0` | `OK`（`GET CAM` の yaw が 0.00 → 40.11） |
+| `EXEC TELEPORT 300 90 300` | `OK` |
+| `EXEC ASSERT_PIECE_COUNT 0` | `NG ASSERT_PIECE_COUNT: expected 0 actual 1085`（逆の期待値の確認） |
+| `ANIM Climb` / `ANIM Nope` | `OK Climb` / `NG unknown_state` |
+| `SHOT SEQ 0.05 6 animseq` | `OK debug_output/animseq_01.png x6` |
+| 2本目の接続 | `NG busy`（1本目はそのまま使える） |
+| `BOGUS` | `NG unknown_command` |
+
+`LOG ANIM on` で記録した状態列（`debug_output/anim_log.txt`）:
+`Idle → WalkStart → Walk → WalkStop → Jump → Climb`。**`WalkStop` が飛ばずに入る**ことを目視なしで確認できた。
+
+### 安全ゲートの確認
+
+- `TPS_ENABLE_REMOTE` を立てずに Develop を起動 → `127.0.0.1:50501` へ接続できない（窓口が開かない）。
+- Release の exe に `RemoteControlServer` / `NG busy` / `no_scene` / `unknown_command` / `anim_log.txt` の文字列が**入っていない**（Develop には入っている）。
+
+### 実装で決まったこと（仕様からの補足）
+
+- `GameSceneRemoteControl.cpp` は `GameScene.h` を読むだけで `unique_ptr<StageEditorController>` の破棄が要求されるため、**`scene/StageEditorController.h` を `#if` の外で**読む必要がある。
+- `EXEC` の失敗は既存の仕組み（ASSERT 失敗で `m_debugScriptActive` が false になる）で拾う。実行前に true を立て、実行後に必ず false へ戻す（`UpdateDebugScript` と混ざらないように）。
+- `WAIT` 系の残り時間は遠隔側で自前に減らす（`UpdateDebugScript` は `m_debugScriptActive` が false なので動かないため）。
+- `GET GRID` は「今いるマス」を返す用途なので `gridY=0 / yaw=0` で変換している。

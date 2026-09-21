@@ -22,9 +22,38 @@ private:
 	HWND					m_hwnd{};
 	bool					m_isCursorHidden{};		// カーソルを非表示にしているか
 	bool					m_isCursorConfined{};	// カーソルをウィンドウ内に固定(ClipCursor)しているか
+	char					m_remoteKeybuffer[256]{};	// 遠隔検証(TPS_ENABLE_REMOTE)で注入されるキーの状態
+	LONG					m_remoteMouseMoveX{};		// 遠隔検証で注入される視点移動量X
+	LONG					m_remoteMouseMoveY{};		// 遠隔検証で注入される視点移動量Y
+	BYTE					m_remoteMouseButtons[8]{};	// 遠隔検証で注入されるマウスボタン
 	CDirectInput() :m_dinput(nullptr), m_dikeyboard(nullptr), m_dimouse(nullptr) {
 	}
 public:
+
+	// -----------------------------
+	//  遠隔検証(TPS_ENABLE_REMOTE)からの入力注入。
+	//  この時は本物の入力を読まないので、そのまま上書きしてよい。
+	// -----------------------------
+	void SetRemoteKey(int keyno, bool down) {
+		if (keyno >= 0 && keyno < 256) {
+			m_remoteKeybuffer[keyno] = down ? static_cast<char>(0x80) : 0;
+		}
+	}
+	void SetRemoteMouseButton(int buttonIndex, bool down) {
+		if (buttonIndex >= 0 && buttonIndex < 8) {
+			m_remoteMouseButtons[buttonIndex] = down ? static_cast<BYTE>(0x80) : 0;
+		}
+	}
+	void AddRemoteMouseMove(int deltaX, int deltaY) {
+		m_remoteMouseMoveX += deltaX;
+		m_remoteMouseMoveY += deltaY;
+	}
+	void ClearRemoteInput() {
+		memset(m_remoteKeybuffer, 0, sizeof(m_remoteKeybuffer));
+		memset(m_remoteMouseButtons, 0, sizeof(m_remoteMouseButtons));
+		m_remoteMouseMoveX = 0;
+		m_remoteMouseMoveY = 0;
+	}
 
 	CDirectInput(const CDirectInput&) = delete;
 	CDirectInput& operator=(const CDirectInput&) = delete;
@@ -41,7 +70,7 @@ public:
 	// 中央へ戻さない)。スクリプトは本物の入力を使わないので、本物のマウス・キーボード入力も読まない。
 	static bool IsAutomationLaunch(){
 		static const bool automation = [](){
-			const char* names[] = { "TPS_ENABLE_DEBUG_SCRIPT", "TPS_ENABLE_EDITOR_SCRIPT" };
+			const char* names[] = { "TPS_ENABLE_DEBUG_SCRIPT", "TPS_ENABLE_EDITOR_SCRIPT", "TPS_ENABLE_REMOTE" };
 			for (const char* name : names) {
 				char value[8]{};
 				const DWORD length = GetEnvironmentVariableA(name, value, sizeof(value));
@@ -158,6 +187,16 @@ public:
 			// 自走検証中は本物のマウス入力を読まない。
 			m_MouseState = {};
 			m_MouseStateTrigger = {};
+			// 遠隔検証(TPS_ENABLE_REMOTE)から注入された視点移動・ボタンを反映する。
+			m_MouseState.lX = m_remoteMouseMoveX;
+			m_MouseState.lY = m_remoteMouseMoveY;
+			m_remoteMouseMoveX = 0;
+			m_remoteMouseMoveY = 0;
+			for (int cnt = 0; cnt < 8; cnt++) {
+				const BYTE now = m_remoteMouseButtons[cnt];
+				m_MouseStateTrigger.rgbButtons[cnt] = ((mouseStateOld.rgbButtons[cnt] ^ now) & now);
+				m_MouseState.rgbButtons[cnt] = now;
+			}
 			return;
 		}
 
@@ -301,6 +340,8 @@ public:
 			// 自走検証中は本物のキーボード入力を読まない。
 			memcpy(&m_oldkeybuffer, m_keybuffer, sizeof(m_keybuffer));
 			memset(m_keybuffer, 0, sizeof(m_keybuffer));
+			// 遠隔検証(TPS_ENABLE_REMOTE)から注入されたキーの状態を反映する。
+			memcpy(m_keybuffer, m_remoteKeybuffer, sizeof(m_keybuffer));
 			return;
 		}
 		// �f�o�C�X�̔F��

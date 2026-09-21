@@ -1,0 +1,1 @@
+# 遠隔検証(tools/tps.ps1)で起動する時に読ませる空の台本。DebugScript.txt を実行させないため。

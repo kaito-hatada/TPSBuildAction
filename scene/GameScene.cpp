@@ -475,6 +475,14 @@ void GameScene::OnInit()
 
     // AIが手動操作なしで検証できるよう、DebugScript.txtがあれば読み込んでおく。
     LoadDebugScriptIfPresent();
+
+#if GAME_ENABLE_DEBUG_TOOLS
+    // 遠隔検証サーバ(TCP)。環境変数 TPS_ENABLE_REMOTE=1 の時だけ窓口を開く。
+    if (RemoteControlServer::IsEnabled()) {
+        RemoteControlServer::GetInstance().Start();
+        RemoteControlServer::GetInstance().SetSceneReady(true);
+    }
+#endif
 #endif
 
     // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、
@@ -1253,6 +1261,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
 #if GAME_ENABLE_DEBUG_UI
         // F13: EditorScript.txt を 1 フレーム進める(Play 中でも Edit 中でも)。
         UpdateDebugScript(deltatime);
+        // 遠隔検証サーバからのコマンドを1フレーム分進める。
+        UpdateRemoteCommands(deltatime);
 #endif
         GameSettings::GetInstance().SetInputSuppressed(m_editor->IsGameInputSuppressed());
         if (!m_editor->IsPlaying()) {
@@ -1349,6 +1359,7 @@ void GameScene::OnUpdate(uint64_t deltatime)
     // エディタモードでは上の分岐で既に進めているため、ここでは二重に進めない。
     if (!m_isStageEditorEditor) {
         UpdateDebugScript(deltatime);
+        UpdateRemoteCommands(deltatime);
     }
 #endif
 }
@@ -8584,6 +8595,12 @@ void GameScene::OnDispose()
     // Sceneで登録したCameraを解除し、次のSceneへ参照を残さない。
     CameraManager::RemoveCamera("TPSCamera");
     m_tpsCamera = nullptr;
+
+#if GAME_ENABLE_DEBUG_TOOLS
+    // GameScene を出たら遠隔コマンドを受け付けない(サーバ自体は起動したまま残す)。
+    RemoteControlServer::GetInstance().SetSceneReady(false);
+    CDirectInput::GetInstance().ClearRemoteInput();
+#endif
 
     // GameObjectの所有権はSceneBaseにあるため、ここでは非所有ポインタを無効化する。
     m_groundObject = nullptr;

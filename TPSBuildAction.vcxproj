@@ -240,6 +240,7 @@
     <ClInclude Include="system\CConeMesh.h" />
     <ClInclude Include="system\CCylinderMesh.h" />
     <ClInclude Include="system\CDirectInput.h" />
+    <ClInclude Include="system\RemoteControlServer.h" />
     <ClInclude Include="system\CIndexBuffer.h" />
     <ClInclude Include="system\CLineMesh.h" />
     <ClInclude Include="system\CMaterial.h" />
@@ -304,6 +305,7 @@
     <ClCompile Include="scene\CarScene.cpp" />
     <ClCompile Include="scene\DevelopmentScene.cpp" />
     <ClCompile Include="scene\GameScene.cpp" />
+    <ClCompile Include="scene\GameSceneRemoteControl.cpp" />
     <ClCompile Include="scene\GameSceneStageObjects.cpp" />
     <ClCompile Include="scene\StageEditorObjects.cpp" />
     <ClCompile Include="GameObject\Stage\StageObjects.cpp" />
@@ -351,6 +353,7 @@
     <ClCompile Include="system\CPlane.cpp" />
     <ClCompile Include="system\CShader.cpp" />
     <ClCompile Include="system\CSprite.cpp" />
+    <ClCompile Include="system\RemoteControlServer.cpp" />
     <ClCompile Include="system\CStaticMesh.cpp" />
     <ClCompile Include="system\CStaticMeshRenderer.cpp" />
     <ClCompile Include="system\CTexture.cpp" />

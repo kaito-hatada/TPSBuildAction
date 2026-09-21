@@ -200,6 +200,23 @@ public:
     bool HasClip(PlayerAnimationState state) const;
 
     // -----------------------------
+    //  現在の状態になってからの経過秒。遠隔検証(GET ANIM)で使う。
+    // -----------------------------
+    float GetStateElapsedSeconds() const { return m_stateElapsedSeconds; }
+
+    // -----------------------------
+    //  遷移のブレンド率(0=切り替えた直後、1=混ぜ終わり)。遠隔検証(GET ANIM)で使う。
+    // -----------------------------
+    float GetBlendRate() const
+    {
+        if (m_blendDurationSeconds <= 0.0f) {
+            return 1.0f;
+        }
+        const float rate = m_blendElapsedSeconds / m_blendDurationSeconds;
+        return (rate < 0.0f) ? 0.0f : ((rate > 1.0f) ? 1.0f : rate);
+    }
+
+    // -----------------------------
     //  モデルの描画だけを止める(アニメーションの更新は続ける)。リスポーン直後の点滅用。
     // -----------------------------
     void SetModelHidden(bool hidden) { m_modelHidden = hidden; }

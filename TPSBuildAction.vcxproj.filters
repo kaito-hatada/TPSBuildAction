@@ -123,6 +123,12 @@
     <ClInclude Include="system\CCylinderMesh.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\RemoteControlServer.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClCompile Include="system\RemoteControlServer.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClInclude Include="system\CDirectInput.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -570,6 +576,9 @@
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene.cpp">
+      <Filter>ソース ファイル\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\GameSceneRemoteControl.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameSceneStageObjects.cpp">
