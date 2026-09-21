@@ -1,6 +1,6 @@
 ﻿# HANDOFF
 
-更新日: 2026-09-21
+更新日: 2026-09-21（遠隔検証サーバ①まで）
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
 - 参考: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md)（§13 調整箇所、§16 実装で決まったこと）/ [docs/チュートリアルステージ_配置図.html](docs/チュートリアルステージ_配置図.html) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
@@ -15,8 +15,21 @@
 - チャットのカレント（Bash の初期位置）は依頼者のフォルダ。**コマンドは必ず絶対パス（`git -C <TPSBuildAction_claude>` 等）で Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` を写す（テストは依頼者の今の設定が前提。コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work` → push も確認してから。
-- **現在: `hatada` = `claude-work` = `e69b92a`**（この HANDOFF 更新のコミットを除く）。`origin/hatada` は `d1ebf26` まで。**未 push が11件**。
+- **現在: `claude-work` = 遠隔検証サーバまで。`hatada` は `16ebe1a`（仕様書まで）。** `origin/hatada` は `d1ebf26` まで。**未 push が13件以上**。
 - 依頼者のフォルダの未コミットの変更（触らない・コミットしない）: 設定ファイル4つ、`imgui.ini`、調整中の `TutorialStageLayout.txt` / `.objects.txt` / `.hierarchy.txt`、`assets/texture/Title_BG.png.png`（タイトル画像の元。もう不要なので依頼者が消してよい）。
+
+## 0. 遠隔検証サーバ（9/21。`claude-work` の `b39e146`。スケジュール①）
+
+ゲームを起動したまま TCP で1行送って1行返す経路。**Claude の検証が「起動し直して30〜60秒」から「1〜2秒」になる。**
+仕様と実装結果・使い方は [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md)（§13 に確認済みの応答一覧）。
+
+- 新規: `system/RemoteControlServer.{h,cpp}`（受信スレッド1本＋キュー。ゲームのデータはゲームスレッドからのみ触る）、`scene/GameSceneRemoteControl.cpp`（コマンドの橋渡し）、`tools/tps.ps1`（送信用）、`tools/EmptyScript.txt`。
+- コマンド: `PING` / `GET POS|GRID|FPS|STATE|CAM|ANIM|CLIPS` / `EXEC <台本の1行>` / `KEY` `KEYDOWN` `KEYUP` `MOUSE` `CLICK` / `SHOT` `SHOT SEQ` / `ANIM <状態>` / `LOG ANIM on|off` / `QUIT`。
+- `EXEC` は既存の `ExecuteDebugScriptLine` をそのまま呼ぶので、**台本の40種以上のコマンドが無改造で使える**。ASSERT 失敗は `NG <理由>` で返る。
+- 入力注入は `CDirectInput::GetKeyBuffer()` / `GetMouseState()` の**自走起動時の分岐に足しただけ**。OS のキー入力は出さない＝依頼者の他のアプリは操作しない。
+- 安全ゲート4重（`#if GAME_ENABLE_DEBUG_TOOLS` / `TPS_ENABLE_REMOTE=1` / `127.0.0.1` 限定 / 同時1接続）。**Release の exe に `RemoteControlServer` 等の文字列が無いことを確認済み**。環境変数なしでは窓口が開かないことも確認済み。
+- アニメーション: `LOG ANIM` の記録で `Idle → WalkStart → Walk → WalkStop → Jump → Climb` を取得（遷移の飛びを目視なしで判定できる）。`SHOT SEQ 0.05 6` のコマ送り画像も確認済み。
+- **`SET`（デバッグ設定のその場変更）は今回の範囲外**（依頼者確定）。必要になったら仕様書 §5-4 の通りに足す。
 
 ## 1. 今回実装した内容（9/20夜〜9/21。すべて `hatada` に取り込み済み・未 push）
 
@@ -80,20 +93,22 @@
 - 実機確認: Debug と Release を起動し、Loading → Title → StageSelect → StageClear の4画面をキャプチャして表示を確認。StageSelect / StageClear は `DebugBootScene.txt` にシーン名を書いて起動した（`TPS_ENABLE_DEBUG_SCRIPT=1`）。
 - 自走テスト（Develop）:
 
-| スクリプト | 結果 |
+| スクリプト | 結果（9/21 Develop・VS を閉じた状態） |
 |---|---|
 | `DebugScript.txt` | 562/562 |
+| `TutorialScript.txt` | 392/392（FPS も通過） |
 | `TutorialPlaythroughScript.txt` | 233/233 |
-| `TutorialScript.txt` | `ASSERT_GAME_FPS 45` で停止（実測 30〜40 FPS）|
-| `PrototypeScript.txt` / `TutorialEditorScript.txt` / `EditorScript.txt` | **今回は未実施**（9/20 昼は全件通過） |
+| `PrototypeScript.txt` | 30/30 |
+| `TutorialEditorScript.txt` | 318/318（14 PASS / 0 FAIL） |
+| `EditorScript.txt` | 2580/2580（82 PASS / 0 FAIL） |
 
-- `TutorialScript.txt` の FPS 失敗は**今回の変更が原因ではない**。変更を一時的に stash して同じテストを流したところ **30.0 FPS でさらに悪かった**。Visual Studio ほか多数のアプリが動いていて CPU 負荷が高いため。VS を閉じた状態で流せば通る見込み。
+- 9/20 の `TutorialScript.txt` の FPS 失敗は環境要因だった（VS を閉じた 9/21 の実行で 392/392 通過）。
 - 依頼者の実機確認は4画面とも OK（StageClear の Clear Time 非表示まで確認済み）。
 
 ## 5. 未解決の問題
 
-1. **`TutorialScript.txt` の `ASSERT_GAME_FPS 45`** — 環境要因（CPU 負荷）。VS を閉じた静かな状態で再実行して通ることを確認する。
-2. **未実施のテスト3本**（`PrototypeScript.txt` / `TutorialEditorScript.txt` / `EditorScript.txt`）を Develop で1回流す。
+1. ~~`TutorialScript.txt` の FPS 失敗~~ → **9/21 に解消**。VS を閉じた状態で Develop の6本を流し、392/392 で通った（環境要因だったことを確認）。
+2. ~~未実施のテスト3本~~ → **9/21 に6本すべて実行し全件通過**（§4 の表を参照）。
 3. **未 push が11件**（`d1ebf26` より後）。push するか依頼者に確認する。
 4. 死亡カットの影響で、動画 0:38 付近でハートが 5→4 に減って見える（依頼者判断で**そのまま**）。
 5. 新チュートリアルの遊び心地は依頼者が調整中（仕様書 §13）。調整で設計の前提が変わったら `tests/` の写しとテストを更新する。
@@ -114,7 +129,7 @@
 
 | # | 項目 | 状態 |
 |---|---|---|
-| ① | TCP サーバで入力処理を取る（Claude の自走範囲を広げる） | **仕様書あり・未着手**。[docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md)（調査結果・コマンド一覧・安全ゲート・テスト計画・日割りまで記載。範囲の最終承認だけ未取得） |
+| ① | TCP サーバで入力処理を取る（Claude の自走範囲を広げる） | **完了(9/21)**。必須＋入力注入＋アニメーション。仕様と実装結果は [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md)（§13 が使い方と確認済みの応答）。使い方: `powershell -File tools/tps.ps1 -Start -Config Develop -Stage Tutorial -UseStageLayout -LayoutFile tests/TutorialStageLayout.txt` の後に `powershell -File tools/tps.ps1 "GET POS" "KEY W 0.6"` |
 | ② | ファイル分け（`scene/GameScene.cpp` が 8604 行） | 未着手 |
 | ③ | ステージ進捗バー | 未着手 |
 | ④ | ゲームモード追加（初心者=ヒント全/中級者=一部/上級者=なし。ポーズとステージセレクトから変更） | 未着手 |
@@ -123,7 +138,7 @@
 - 依頼者はアニメーションの検証に関心あり。できること・できないことは仕様書 §5-3 と §12 に集約してある。
 
 1. **提出（動画＋資料 ver2.4）は完了できる状態**。提出後の追加依頼を待つ。
-2. VS を閉じた状態で `TutorialScript.txt` を再実行し、FPS の失敗が環境要因だったことを確認する。ついでに未実施の3本も流す。
+2. ~~FPS の再確認と未実施3本~~ → 完了。
 3. 未 push の11件を push するか依頼者に確認する。
 4. ポーズ/設定画面の文字も `SceneText` と同じ考え方（拡大しない）で直せる。依頼があれば対応する。
 5. タイトル画面の「Please Enter Key...」アニメーション（`動画構成.pdf` の1行目）は**時間の都合で見送った**。やるならゲーム側の改修＋タイトル部分の撮り直しが必要。
