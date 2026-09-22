@@ -1,6 +1,6 @@
 ﻿# HANDOFF
 
-更新日: 2026-09-21（遠隔検証サーバ①まで）
+更新日: 2026-09-23（遠隔検証サーバ①・ファイル分け②まで）
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
 - 参考: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md)（§13 調整箇所、§16 実装で決まったこと）/ [docs/チュートリアルステージ_配置図.html](docs/チュートリアルステージ_配置図.html) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
@@ -30,6 +30,17 @@
 - 安全ゲート4重（`#if GAME_ENABLE_DEBUG_TOOLS` / `TPS_ENABLE_REMOTE=1` / `127.0.0.1` 限定 / 同時1接続）。**Release の exe に `RemoteControlServer` 等の文字列が無いことを確認済み**。環境変数なしでは窓口が開かないことも確認済み。
 - アニメーション: `LOG ANIM` の記録で `Idle → WalkStart → Walk → WalkStop → Jump → Climb` を取得（遷移の飛びを目視なしで判定できる）。`SHOT SEQ 0.05 6` のコマ送り画像も確認済み。
 - **`SET`（デバッグ設定のその場変更）は今回の範囲外**（依頼者確定）。必要になったら仕様書 §5-4 の通りに足す。
+
+
+## 0.1 GameScene のファイル分け（9/23。`claude-work` の `e418d74`。スケジュール②）
+
+`scene/GameScene.cpp` 8621行 → **役割ごとに8ファイル**へ分けた。**純粋な移動**で、処理の中身・関数の順番・`GameScene.h` は変えていない。
+分け方・各ファイルの中身・依存関係は [docs/GameScene_ファイル分け.md](docs/GameScene_ファイル分け.md)。
+
+- `GameScene.cpp` 1075行（生成と毎フレームの入口）/ `GameSceneBuild.cpp` 1393（建築）/ `GameScenePlay.cpp` 989（進行・死亡復活・ポーズ操作）/ `GameSceneEdit.cpp` 498（3x3編集）/ `GameSceneStageLayout.cpp` 202（保存読込）/ `GameSceneDebugScript.cpp` 1940（台本。全体が `#if GAME_ENABLE_DEBUG_UI`）/ `GameSceneDraw.cpp` 1390（描画とゲームUI）/ `GameSceneDebugUI.cpp` 840（ImGui）。既存の `GameSceneStageObjects.cpp` `GameSceneRemoteControl.cpp` はそのまま。
+- **`scene/GameSceneInternal.h`（新規）**: 無名 namespace にあった共通の定数・補助関数を `namespace GameSceneInternal` へ集約。各ファイルは `#include "scene/GameSceneInternal.h"` と `using namespace GameSceneInternal;` を書く。**このヘッダは `scene/GameScene*.cpp` からだけ読む。**
+- 切る位置は **`#if GAME_ENABLE_*` の範囲をまたがない**ようにしてある。
+- 確認: Debug/Develop/Release ビルド成功、回帰テスト6本全件通過（分割前と同じ結果）、**分割前後の非空行を突き合わせて中身が落ちていないことを確認**（差分は構造の行と `inline` を付けた11行だけ）。
 
 ## 1. 今回実装した内容（9/20夜〜9/21。すべて `hatada` に取り込み済み・未 push）
 
@@ -130,7 +141,7 @@
 | # | 項目 | 状態 |
 |---|---|---|
 | ① | TCP サーバで入力処理を取る（Claude の自走範囲を広げる） | **完了(9/21)**。必須＋入力注入＋アニメーション。仕様と実装結果は [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md)（§13 が使い方と確認済みの応答）。使い方: `powershell -File tools/tps.ps1 -Start -Config Develop -Stage Tutorial -UseStageLayout -LayoutFile tests/TutorialStageLayout.txt` の後に `powershell -File tools/tps.ps1 "GET POS" "KEY W 0.6"` |
-| ② | ファイル分け（`scene/GameScene.cpp` が 8604 行） | 未着手 |
+| ② | ファイル分け（`scene/GameScene.cpp` が 8621 行） | **完了(9/23)**。8ファイルへ分割。[docs/GameScene_ファイル分け.md](docs/GameScene_ファイル分け.md) |
 | ③ | ステージ進捗バー | 未着手 |
 | ④ | ゲームモード追加（初心者=ヒント全/中級者=一部/上級者=なし。ポーズとステージセレクトから変更） | 未着手 |
 
