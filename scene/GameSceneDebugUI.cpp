@@ -632,6 +632,8 @@ void GameScene::DrawCreateStageDebugWindow()
     ImGui::Checkbox("Hide Guide Arrow (Screenshot)##GuideArrow", &m_debugHideGuideArrow);
     // 資料の Before/After 撮影用。OFF でやられた時の死因表示と待ち時間を無くす(従来の見た目。保存はしない)。
     ImGui::Checkbox("Death Feedback (Before/After)##DeathFeedback", &m_deathFeedbackEnabled);
+    // ステージ進捗バーの表示切り替え(資料の撮影用。保存はしない)。
+    ImGui::Checkbox("Stage Progress Bar##ProgressBar", &m_stageProgressBarEnabled);
 
     // とげゾーンに来た時のカメラ演出。Test で今の位置から再生、Save で GameSceneDebugSettings.txt へ保存する。
     // Enabled は新チュートリアルのカメラ演出(CAMCUE)の ON/OFF も兼ねる。

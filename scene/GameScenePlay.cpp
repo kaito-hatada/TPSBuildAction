@@ -187,6 +187,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         m_respawnInvincibleRemaining = std::max(0.0f, m_respawnInvincibleRemaining - deltaSeconds);
         UpdateTutorialGuide();
         UpdateStageGuide();
+        UpdateStageProgress(deltaSeconds);
         if (!m_isDying) {
             UpdateRespawnZones();
         }
@@ -557,6 +558,8 @@ void GameScene::RestartStage()
     CancelWallEdit();
     m_isBuildingMode = false;
     m_guideWaypointIndex = 0;
+    m_stageProgress01 = 0.0f;
+    m_stageProgressTarget01 = 0.0f;
     if (m_wallPreviewObject) {
         m_wallPreviewObject->SetActive(false);
     }
@@ -969,6 +972,122 @@ Vector3 GameScene::GetGuideTargetPosition() const
     }
     return m_goalPosition;
 }
+
+
+// -----------------------------
+//  ステージ進捗バーの道のりを作る。スタート → 中継地点(順番) → ゴール。
+//  中継地点は、行動誘導の矢印が使っているものをそのまま使う(別の道を持たない)。
+// -----------------------------
+bool GameScene::BuildStageProgressRoute(std::vector<Vector3>& outRoute) const
+{
+    outRoute.clear();
+    if (!DoesCurrentStageUseGoal()) {
+        return false;
+    }
+
+    outRoute.push_back(GetStageSpawnPosition());
+    if (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesPrototypeScript) {
+        for (const Vector3& waypoint : kPrototypeGuideWaypoints) {
+            outRoute.push_back(waypoint);
+        }
+    }
+    else if (m_stageObjectsActive) {
+        for (const GuideDef& guide : m_stageObjects.guides) {
+            outRoute.push_back(guide.pos);
+        }
+    }
+    outRoute.push_back(m_goalPosition);
+    return outRoute.size() >= 2;
+}
+
+// -----------------------------
+//  今の位置が道のりのどこかを 0〜1 で返す。
+//  高さは見ない(段差や階段で進み具合が飛ばないように)。
+//  今どの区間にいるかは、行動誘導と同じ「通過済みの中継地点の数」で決める。
+// -----------------------------
+float GameScene::ComputeStageProgressTarget() const
+{
+    std::vector<Vector3> route;
+    if (!m_playerObject || !BuildStageProgressRoute(route)) {
+        return 0.0f;
+    }
+
+    const std::size_t segmentCount = route.size() - 1;
+    std::vector<float> lengths(segmentCount, 0.0f);
+    float total = 0.0f;
+    for (std::size_t index = 0; index < segmentCount; ++index) {
+        Vector3 delta = route[index + 1] - route[index];
+        delta.y = 0.0f;
+        lengths[index] = delta.Length();
+        total += lengths[index];
+    }
+    if (total <= 0.0001f) {
+        return 0.0f;
+    }
+
+    const std::size_t segment = std::min(m_guideWaypointIndex, segmentCount - 1);
+    float passed = 0.0f;
+    for (std::size_t index = 0; index < segment; ++index) {
+        passed += lengths[index];
+    }
+
+    Vector3 toPlayer = m_playerObject->GetTransform().GetPosition() - route[segment];
+    toPlayer.y = 0.0f;
+    Vector3 direction = route[segment + 1] - route[segment];
+    direction.y = 0.0f;
+
+    const float segmentLength = lengths[segment];
+    const float ratioInSegment = (segmentLength > 0.0001f)
+        ? std::clamp(toPlayer.Dot(direction) / (segmentLength * segmentLength), 0.0f, 1.0f)
+        : 0.0f;
+
+    return std::clamp((passed + ratioInSegment * segmentLength) / total, 0.0f, 1.0f);
+}
+
+// -----------------------------
+//  バーに打つ目盛り(中継地点)の位置を 0〜1 で返す。スタートとゴールは含めない。
+// -----------------------------
+void GameScene::GetStageProgressTickRatios(std::vector<float>& outRatios) const
+{
+    outRatios.clear();
+    std::vector<Vector3> route;
+    if (!BuildStageProgressRoute(route) || route.size() < 3) {
+        return;
+    }
+
+    const std::size_t segmentCount = route.size() - 1;
+    std::vector<float> lengths(segmentCount, 0.0f);
+    float total = 0.0f;
+    for (std::size_t index = 0; index < segmentCount; ++index) {
+        Vector3 delta = route[index + 1] - route[index];
+        delta.y = 0.0f;
+        lengths[index] = delta.Length();
+        total += lengths[index];
+    }
+    if (total <= 0.0001f) {
+        return;
+    }
+
+    float passed = 0.0f;
+    for (std::size_t index = 0; index + 1 < segmentCount; ++index) {
+        passed += lengths[index];
+        outRatios.push_back(std::clamp(passed / total, 0.0f, 1.0f));
+    }
+}
+
+// -----------------------------
+//  進捗バーの値を更新する。表示がガタつかないよう、目標へ少しずつ寄せる。
+// -----------------------------
+void GameScene::UpdateStageProgress(float deltaSeconds)
+{
+    m_stageProgressTarget01 = (m_gameState == GameState::Clear)
+        ? 1.0f : ComputeStageProgressTarget();
+
+    const float rate = std::clamp(deltaSeconds * 6.0f, 0.0f, 1.0f);
+    m_stageProgress01 += (m_stageProgressTarget01 - m_stageProgress01) * rate;
+    m_stageProgress01 = std::clamp(m_stageProgress01, 0.0f, 1.0f);
+}
+
 
 bool GameScene::DoesCurrentStageUseTimeLimit() const
 {

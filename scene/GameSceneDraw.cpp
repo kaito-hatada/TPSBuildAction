@@ -358,6 +358,7 @@ void GameScene::DrawGameUI()
             DrawTimerUI();
         }
         DrawLifeUI();
+        DrawStageProgressBar();
         DrawDeathMessageUI();
         DrawBuildCursor();
         DrawEditPrompt();
@@ -930,6 +931,80 @@ void GameScene::DrawLifeUI()
         }
         DrawHudHeart(drawList, center, heartSize, color);
     }
+}
+
+
+// -----------------------------
+//  ステージ進捗バー。スタート→中継地点→ゴールの道のりの、どこまで来たかを
+//  画面の上中央に出す。ゴールのあるステージ(FreeBuild以外)でだけ表示する。
+//  仕様: docs/ステージ進捗バー_仕様.md
+// -----------------------------
+void GameScene::DrawStageProgressBar()
+{
+    if (!m_stageProgressBarEnabled || !DoesCurrentStageUseGoal()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+    const float barWidth = std::min(screenWidth * 0.42f, HudPx(520.0f));
+    const float barHeight = HudPx(12.0f);
+    const float left = vpX + (screenWidth - barWidth) * 0.5f;
+    const float top = vpY + HudPx(26.0f);
+    const float radius = barHeight * 0.5f;
+    const float pad = HudPx(7.0f);
+
+    // 3D背景の上でも形が読めるよう、後ろに暗い帯を敷く(ライフ表示と同じ考え方)。
+    drawList->AddRectFilled(ImVec2(left - pad, top - pad), ImVec2(left + barWidth + pad, top + barHeight + pad),
+        IM_COL32(0, 0, 0, 90), radius + pad);
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + barWidth, top + barHeight),
+        IM_COL32(26, 30, 38, 225), radius);
+
+    // 進んだ分。0 の時も丸く見えるよう、最低でもバーの高さ分は塗る。
+    const float fillWidth = std::max(barHeight, barWidth * m_stageProgress01);
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + fillWidth, top + barHeight),
+        IM_COL32(242, 204, 38, 235), radius);
+    drawList->AddRect(ImVec2(left, top), ImVec2(left + barWidth, top + barHeight),
+        IM_COL32(255, 255, 255, 70), radius, 0, HudPx(1.0f));
+
+    // 中継地点の目盛り。通過済みは暗く、これからの分は明るく出す。
+    std::vector<float> ticks;
+    GetStageProgressTickRatios(ticks);
+    for (const float ratio : ticks) {
+        const float x = left + barWidth * ratio;
+        const bool passed = (ratio <= m_stageProgress01);
+        drawList->AddRectFilled(ImVec2(x - HudPx(1.0f), top + HudPx(2.0f)),
+            ImVec2(x + HudPx(1.0f), top + barHeight - HudPx(2.0f)),
+            passed ? IM_COL32(120, 95, 10, 200) : IM_COL32(255, 255, 255, 110));
+    }
+
+    // 今いる場所のつまみ。
+    const float markerX = left + barWidth * m_stageProgress01;
+    const float markerY = top + barHeight * 0.5f;
+    drawList->AddCircleFilled(ImVec2(markerX, markerY), radius + HudPx(3.0f), IM_COL32(20, 22, 28, 220));
+    drawList->AddCircleFilled(ImVec2(markerX, markerY), radius + HudPx(1.0f), IM_COL32(255, 255, 255, 250));
+
+    // 両端の文字と、今の割合。
+    const char* startLabel = "START";
+    const char* goalLabel = "GOAL";
+    const ImVec2 startSize = CalcHudTextSize(HudFont::Small, startLabel);
+    const ImVec2 goalSize = CalcHudTextSize(HudFont::Small, goalLabel);
+    const float labelY = top + barHeight + pad + HudPx(2.0f);
+    DrawHudText(drawList, HudFont::Small, ImVec2(left, labelY), IM_COL32(210, 215, 230, 230), startLabel, true);
+    DrawHudText(drawList, HudFont::Small, ImVec2(left + barWidth - goalSize.x, labelY),
+        IM_COL32(242, 204, 38, 240), goalLabel, true);
+
+    char percentText[8]{};
+    std::snprintf(percentText, sizeof(percentText), "%d%%", static_cast<int>(m_stageProgress01 * 100.0f + 0.5f));
+    const ImVec2 percentSize = CalcHudTextSize(HudFont::Small, percentText);
+    DrawHudText(drawList, HudFont::Small,
+        ImVec2(left + (barWidth - percentSize.x) * 0.5f, labelY),
+        IM_COL32(255, 255, 255, 235), percentText, true);
+
+    (void)startSize;
 }
 
 // -----------------------------

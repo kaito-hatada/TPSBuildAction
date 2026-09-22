@@ -542,6 +542,15 @@ private:
     void ResolvePlayerVsCrushers();
     void UpdateSpikeFields();
     void UpdateStageGuide();
+
+    // -----------------------------
+    //  ステージ進捗バー(スタート→中継地点→ゴールの道のりの、どこまで来たか)。
+    //  仕様: docs/ステージ進捗バー_仕様.md
+    // -----------------------------
+    void UpdateStageProgress(float deltaSeconds);
+    bool BuildStageProgressRoute(std::vector<Vector3>& outRoute) const;
+    float ComputeStageProgressTarget() const;
+    void GetStageProgressTickRatios(std::vector<float>& outRatios) const;
     void UpdateStageCamCues(float deltaSeconds);
     void StartStageCamCue(int index);
     void StopStageCamCue();
@@ -738,6 +747,7 @@ private:
 
     // 左上のライフ(ハート)と、中央上寄りの死因表示(「串刺しになって死んだ」など)。
     void DrawLifeUI();
+    void DrawStageProgressBar();
     void DrawDeathMessageUI();
 
     // -----------------------------
@@ -866,6 +876,10 @@ private:
     bool m_useLegacyTestStage = false;
     // 行動誘導の矢印が指している中継地点の番号(全て通過するとゴールを指す)。
     std::size_t m_guideWaypointIndex = 0;
+    // ステージ進捗バー: 0=スタート、1=ゴール。m_stageProgress01 は表示用に目標へ寄せた値。
+    float m_stageProgress01 = 0.0f;
+    float m_stageProgressTarget01 = 0.0f;
+    bool m_stageProgressBarEnabled = true;
 #if GAME_ENABLE_DEBUG_UI
     // 資料の Before/After 撮影用: 行動誘導の矢印を一時的に消す(Debug/Develop 限定。保存はしない)。
     bool m_debugHideGuideArrow = false;

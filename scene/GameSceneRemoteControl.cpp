@@ -528,6 +528,12 @@ bool GameScene::HandleRemoteGet(std::istringstream& args, std::string& reply)
         return true;
     }
 
+    if (what == "PROGRESS") {
+        // ステージ進捗バー: 表示中の値と、寄せる前の目標値。
+        reply = "OK " + FormatFloat(m_stageProgress01) + " target=" + FormatFloat(ComputeStageProgressTarget());
+        return true;
+    }
+
     if (what == "CAM") {
         if (!m_tpsCamera) {
             reply = "NG no_camera";

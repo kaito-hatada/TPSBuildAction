@@ -67,6 +67,8 @@ void GameScene::OnInit()
     m_goalPosition = m_stageGoalPosition;
     m_goalReachRadius = m_defaultGoalReachRadius;
     m_guideWaypointIndex = 0;
+    m_stageProgress01 = 0.0f;
+    m_stageProgressTarget01 = 0.0f;
 
     GameSettings::GetInstance().Load();
     LoadDebugSettings();

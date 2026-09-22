@@ -10,6 +10,8 @@ WAIT 3800
 ASSERT_CAMCUE_ACTIVE none
 FACE_YAW 0
 CAMERA_YAW 0
+# ステージ進捗バー: 開始直後はほぼ 0。
+ASSERT_PROGRESS 0 0.05
 CAMERA_PITCH 0
 # ① 吊り橋 → 1マスの穴をジャンプ
 WALK 0 1 20
@@ -231,3 +233,7 @@ ASSERT_LIVES 9
 ASSERT_DEATH_CAUSE none
 # ゴール(スタートの真正面)
 WAIT_GAME_STATE clear 8000
+# ステージ進捗バー: ゴールに着いたら道のりを進み切っている。
+ASSERT_PROGRESS 0.95 1.0
+# 逆の期待値(まだ序盤)なら FAIL すること。
+EXPECT_FAIL ASSERT_PROGRESS 0 0.2

@@ -61,6 +61,7 @@ using namespace GameSceneInternal;
 //    ASSERT_RAY_HIT ox oy oz dx dy dz expected  レイ判定の有無を検証する
 //    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
 //    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
+//    ASSERT_PROGRESS min max              ステージ進捗バーの値(0〜1)が範囲内か検証する
 //    SHADOW 0|1                 シャドウマップの有効/無効を切り替える(保存はしない)
 //    ASSERT_SHADOWED x y z 0|1  指定ワールド座標が影の中かを検証する
 //    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
@@ -669,6 +670,21 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "ASSERT_STAGE") {
         ExecuteDebugScriptAssertStage(stream);
+    }
+    else if (command == "ASSERT_PROGRESS") {
+        // ASSERT_PROGRESS min max: ステージ進捗(0〜1)が範囲内か。表示用の寄せる前の値で見る。
+        float low = 0.0f;
+        float high = 1.0f;
+        stream >> low >> high;
+        const float progress = ComputeStageProgressTarget();
+        if (progress < low || progress > high) {
+            m_debugScriptStatus = "ASSERT_PROGRESS: got " + std::to_string(progress)
+                + " want " + std::to_string(low) + "-" + std::to_string(high);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_PROGRESS: OK " + std::to_string(progress);
+        }
     }
     else if (command == "ASSERT_TIME_LIMIT") {
         ExecuteDebugScriptAssertTimeLimit(stream);
