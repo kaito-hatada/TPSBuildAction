@@ -152,6 +152,59 @@ GameSettings::GameSettings()
     ResetToDefault();
 }
 
+// -----------------------------
+//  ゲームモード(難易度)の名前。表示は日本語、保存は英語の短い名前にする。
+// -----------------------------
+const char* GetDifficultyDisplayName(GameDifficulty difficulty)
+{
+    switch (difficulty) {
+    case GameDifficulty::Intermediate: return "\xE4\xB8\xAD\xE7\xB4\x9A\xE8\x80\x85";   // 中級者
+    case GameDifficulty::Expert:       return "\xE4\xB8\x8A\xE7\xB4\x9A\xE8\x80\x85";   // 上級者
+    default:                           return "\xE5\x88\x9D\xE5\xBF\x83\xE8\x80\x85";   // 初心者
+    }
+}
+
+const char* GetDifficultyDescription(GameDifficulty difficulty)
+{
+    switch (difficulty) {
+    // 矢印と操作の札を消す(ステージの説明とカメラ演出は残る)
+    case GameDifficulty::Intermediate:
+        return "\xE7\x9F\xA2\xE5\x8D\xB0\xE3\x81\xA8\xE6\x93\x8D\xE4\xBD\x9C\xE3\x81\xAE\xE6\x9C\xAD\xE3\x82\x92\xE6\xB6\x88\xE3\x81\x99";
+    // ヒントをすべて消す
+    case GameDifficulty::Expert:
+        return "\xE3\x83\x92\xE3\x83\xB3\xE3\x83\x88\xE3\x82\x92\xE3\x81\x99\xE3\x81\xB9\xE3\x81\xA6\xE6\xB6\x88\xE3\x81\x99";
+    // ヒントをすべて出す
+    default:
+        return "\xE3\x83\x92\xE3\x83\xB3\xE3\x83\x88\xE3\x82\x92\xE3\x81\x99\xE3\x81\xB9\xE3\x81\xA6\xE5\x87\xBA\xE3\x81\x99";
+    }
+}
+
+const char* GetDifficultySaveName(GameDifficulty difficulty)
+{
+    switch (difficulty) {
+    case GameDifficulty::Intermediate: return "Intermediate";
+    case GameDifficulty::Expert:       return "Expert";
+    default:                           return "Beginner";
+    }
+}
+
+bool TryParseDifficultyName(const std::string& name, GameDifficulty& outDifficulty)
+{
+    if (name == "Beginner")     { outDifficulty = GameDifficulty::Beginner;     return true; }
+    if (name == "Intermediate") { outDifficulty = GameDifficulty::Intermediate; return true; }
+    if (name == "Expert")       { outDifficulty = GameDifficulty::Expert;       return true; }
+    return false;
+}
+
+void GameSettings::SetDifficulty(GameDifficulty difficulty)
+{
+    if (static_cast<int>(difficulty) < 0 || difficulty >= GameDifficulty::Count) {
+        return;
+    }
+    m_difficulty = difficulty;
+}
+
+
 void GameSettings::Load()
 {
     ResetToDefault();
@@ -167,6 +220,15 @@ void GameSettings::Load()
         std::string key;
         stream >> key;
         if (key.empty() || key[0] == '#') {
+            continue;
+        }
+
+        if (key == "Difficulty") {
+            std::string name;
+            GameDifficulty parsed = GameDifficulty::Beginner;
+            if ((stream >> name) && TryParseDifficultyName(name, parsed)) {
+                m_difficulty = parsed;
+            }
             continue;
         }
 
@@ -216,6 +278,7 @@ bool GameSettings::Save() const
     }
 
     file << "Version 1\n";
+    file << "Difficulty " << GetDifficultySaveName(m_difficulty) << "\n";
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
     file << "MouseSensitivityY " << m_mouseSensitivityYPercent << '\n';
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
@@ -232,6 +295,7 @@ void GameSettings::ResetToDefault()
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
         m_bindings[i] = DefaultBinding(static_cast<InputAction>(i));
     }
+    m_difficulty = GameDifficulty::Beginner;
     m_mouseSensitivityXPercent = 35;
     m_mouseSensitivityYPercent = 35;
 }
@@ -240,6 +304,7 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
 {
     GameSettingsSnapshot snapshot;
     snapshot.bindings = m_bindings;
+    snapshot.difficulty = m_difficulty;
     snapshot.mouseSensitivityXPercent = m_mouseSensitivityXPercent;
     snapshot.mouseSensitivityYPercent = m_mouseSensitivityYPercent;
     return snapshot;
@@ -251,6 +316,7 @@ GameSettingsSnapshot GameSettings::CreateDefaultSnapshot()
     for (std::size_t i = 0; i < snapshot.bindings.size(); ++i) {
         snapshot.bindings[i] = DefaultBinding(static_cast<InputAction>(i));
     }
+    snapshot.difficulty = GameDifficulty::Beginner;
     snapshot.mouseSensitivityXPercent = 35;
     snapshot.mouseSensitivityYPercent = 35;
     return snapshot;
@@ -259,6 +325,7 @@ GameSettingsSnapshot GameSettings::CreateDefaultSnapshot()
 void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
 {
     m_bindings = snapshot.bindings;
+    SetDifficulty(snapshot.difficulty);
     m_mouseSensitivityXPercent = ClampPercent(snapshot.mouseSensitivityXPercent);
     m_mouseSensitivityYPercent = ClampPercent(snapshot.mouseSensitivityYPercent);
 }

@@ -528,6 +528,16 @@ bool GameScene::HandleRemoteGet(std::istringstream& args, std::string& reply)
         return true;
     }
 
+    if (what == "DIFFICULTY") {
+        // ゲームモード(難易度)と、その時に出すヒント。
+        reply = std::string("OK ") + GetDifficultySaveName(GameSettings::GetInstance().GetDifficulty())
+            + " arrow=" + (IsHintEnabled(HintKind::GuideArrow) ? "1" : "0")
+            + " guide=" + (IsHintEnabled(HintKind::ControlGuide) ? "1" : "0")
+            + " text=" + (IsHintEnabled(HintKind::StageText) ? "1" : "0")
+            + " camera=" + (IsHintEnabled(HintKind::CameraCue) ? "1" : "0");
+        return true;
+    }
+
     if (what == "PROGRESS") {
         // ステージ進捗バー: 表示中の値と、寄せる前の目標値。
         reply = "OK " + FormatFloat(m_stageProgress01) + " target=" + FormatFloat(ComputeStageProgressTarget());

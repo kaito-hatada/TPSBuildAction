@@ -658,6 +658,9 @@ void GameScene::DrawSettingsUI()
     else if (m_settingsTab == SettingsTab::KeyboardControls) {
         DrawKeyboardControlsUI();
     }
+    else if (m_settingsTab == SettingsTab::Game) {
+        DrawGameSettingsUI();
+    }
     else {
         ImGui::SetCursorPos(ImVec2(120.0f, 180.0f));
         ImGui::TextDisabled("%s", kUiNoSettingsInTab);
@@ -679,6 +682,51 @@ void GameScene::DrawSettingsUI()
         StepBackPauseUi();
     }
 }
+
+// -----------------------------
+//  設定画面の GAME タブ。ゲームモード(難易度)を選ぶ。
+//  APPLY を押すまでは m_editingSettings の中だけが変わる(他の設定と同じ流儀)。
+//  仕様: docs/ゲームモード_仕様.md
+// -----------------------------
+void GameScene::DrawGameSettingsUI()
+{
+    ImGui::SetCursorPos(ImVec2(120.0f, 178.0f));
+    ImGui::BeginChild("##GameSettingsList", ImVec2(720.0f, 380.0f), false);
+
+    ImGui::Text("%s", kUiDifficultyLabel);
+    ImGui::Spacing();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(18.0f, 12.0f));
+    for (int index = 0; index < static_cast<int>(GameDifficulty::Count); ++index) {
+        const auto difficulty = static_cast<GameDifficulty>(index);
+        const bool selected = (m_editingSettings.difficulty == difficulty);
+        if (index > 0) {
+            ImGui::SameLine();
+        }
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+        }
+        if (ImGui::Button(GetDifficultyDisplayName(difficulty), ImVec2(200.0f, 52.0f))) {
+            m_editingSettings.difficulty = difficulty;
+        }
+        if (selected) {
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::PopStyleVar(2);
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", GetDifficultyDescription(m_editingSettings.difficulty));
+
+    ImGui::Spacing();
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", kUiDifficultyHelp);
+
+    ImGui::EndChild();
+}
+
 
 void GameScene::DrawMouseSettingsUI()
 {
@@ -1132,6 +1180,9 @@ void GameScene::DrawBuildCursor()
 // -----------------------------
 void GameScene::DrawEditPrompt()
 {
+    if (!IsHintEnabled(HintKind::ControlGuide)) {
+        return;
+    }
     if (m_isWallEditMode) {
         // 編集中は編集オーバーレイ自体が表示されるため、開始案内は出さない。
         return;
@@ -1163,6 +1214,9 @@ void GameScene::DrawEditPrompt()
 // -----------------------------
 void GameScene::DrawDestroyPrompt()
 {
+    if (!IsHintEnabled(HintKind::ControlGuide)) {
+        return;
+    }
     if (m_isWallEditMode) {
         // 編集中は破壊キーを受け付けないため、案内も出さない。
         return;
@@ -1194,6 +1248,10 @@ void GameScene::DrawDestroyPrompt()
 // -----------------------------
 void GameScene::DrawControlGuide(float buildBarLeft)
 {
+    // ゲームモード(難易度)で操作の札を出さないことがある。
+    if (!IsHintEnabled(HintKind::ControlGuide)) {
+        return;
+    }
     auto& settings = GameSettings::GetInstance();
     const auto keyOf = [&settings](InputAction action) {
         return GetHudKeyLabel(settings.GetBinding(action));
@@ -1351,6 +1409,10 @@ float GameScene::DrawBuildBar()
 // -----------------------------
 void GameScene::DrawGoalArrow() const
 {
+    // ゲームモード(難易度)で矢印を出さないことがある。
+    if (!IsHintEnabled(HintKind::GuideArrow)) {
+        return;
+    }
     if (!DoesCurrentStageUseGoal()) {
         return;
     }

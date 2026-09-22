@@ -558,5 +558,50 @@ TELEPORT 380 0 1035
 WAIT 300
 SCREENSHOT scale90_05_wall4_opened_passed
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ==== ゲームモード(難易度)でヒントの出し分けが変わる ====
+SET_DIFFICULTY Beginner
+ASSERT_HINT arrow on
+ASSERT_HINT guide on
+ASSERT_HINT text on
+ASSERT_HINT camera on
+SET_DIFFICULTY Intermediate
+ASSERT_HINT arrow off
+ASSERT_HINT guide off
+ASSERT_HINT text on
+ASSERT_HINT camera on
+SET_DIFFICULTY Expert
+ASSERT_HINT arrow off
+ASSERT_HINT guide off
+ASSERT_HINT text off
+ASSERT_HINT camera off
+# 逆の期待値なら FAIL すること
+EXPECT_FAIL ASSERT_HINT arrow on
+# 後の行に影響しないよう既定へ戻す
+SET_DIFFICULTY Beginner
+ASSERT_HINT arrow on
+
 # ゴール到達(この直後にStageClearSceneへ自動遷移する)
 TELEPORT 585 0 1035

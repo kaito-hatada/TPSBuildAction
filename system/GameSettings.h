@@ -44,9 +44,29 @@ struct InputBinding
     }
 };
 
+// -----------------------------
+//  ゲームモード(難易度)。ヒントをどれだけ出すかだけが変わる。
+//  どのヒントを出すかの表は GameScene::IsHintEnabled にまとめてある。
+//  仕様: docs/ゲームモード_仕様.md
+// -----------------------------
+enum class GameDifficulty
+{
+    Beginner,      // 初心者: ヒント全あり
+    Intermediate,  // 中級者: 一部のヒントのみ
+    Expert,        // 上級者: ヒントなし
+    Count
+};
+
+// 表示名(日本語)と、設定ファイルへ書く名前。
+const char* GetDifficultyDisplayName(GameDifficulty difficulty);
+const char* GetDifficultyDescription(GameDifficulty difficulty);
+const char* GetDifficultySaveName(GameDifficulty difficulty);
+bool TryParseDifficultyName(const std::string& name, GameDifficulty& outDifficulty);
+
 struct GameSettingsSnapshot
 {
     std::array<InputBinding, static_cast<std::size_t>(InputAction::Count)> bindings{};
+    GameDifficulty difficulty = GameDifficulty::Beginner;
     int mouseSensitivityXPercent = 35;
     int mouseSensitivityYPercent = 35;
 };
@@ -77,6 +97,9 @@ public:
     std::optional<InputAction> FindActionByBinding(const InputBinding& binding, InputAction ignoredAction) const;
     std::optional<InputBinding> PollTriggeredBinding(bool includeEscape) const;
 
+    GameDifficulty GetDifficulty() const { return m_difficulty; }
+    void SetDifficulty(GameDifficulty difficulty);
+
     int GetMouseSensitivityXPercent() const { return m_mouseSensitivityXPercent; }
     int GetMouseSensitivityYPercent() const { return m_mouseSensitivityYPercent; }
     void SetMouseSensitivityXPercent(int value);
@@ -104,6 +127,7 @@ private:
     bool IsBindingTriggered(const InputBinding& binding) const;
 
     std::array<InputBinding, static_cast<std::size_t>(InputAction::Count)> m_bindings{};
+    GameDifficulty m_difficulty = GameDifficulty::Beginner;
     int m_mouseSensitivityXPercent = 35;
     int m_mouseSensitivityYPercent = 35;
     bool m_inputSuppressed = false;

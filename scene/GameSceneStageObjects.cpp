@@ -751,6 +751,10 @@ void GameScene::UpdateStageCamCues(float deltaSeconds)
 
 void GameScene::StartStageCamCue(int index)
 {
+    // ゲームモード(難易度)でカメラ演出を行わないことがある。
+    if (!IsHintEnabled(HintKind::CameraCue)) {
+        return;
+    }
     if (!m_tpsCamera || index < 0 || index >= static_cast<int>(m_stageObjects.camCues.size())) {
         return;
     }
@@ -896,6 +900,10 @@ bool GameScene::ComputeTextUiQuad(int index, float vpX, float vpY, float vpW, fl
 #if GAME_ENABLE_GAME_UI
 void GameScene::DrawStageTextUi()
 {
+    // ゲームモード(難易度)でステージのテキスト演出を出さないことがある。
+    if (!IsHintEnabled(HintKind::StageText)) {
+        return;
+    }
     if (!m_stageObjectsActive || m_stageObjects.texts.empty()) {
         return;
     }

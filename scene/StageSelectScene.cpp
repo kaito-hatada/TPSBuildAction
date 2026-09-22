@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/GameSettings.h"
 #include "system/ImGuiSystem.h"
 #include "system/Scene/scenemanager.h"
 #include "system/Sound/SoundManager.h"
@@ -21,6 +22,10 @@ const char* const kHighScoreLabel = "\xE3\x83\x8F\xE3\x82\xA4\xE3\x82\xB9\xE3\x8
 const char* const kClearTimeLabel = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xA2\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\xA0";  // クリアタイム
 
 // W/S: 選択   Enter/Space: 決定   Esc: 戻る
+// ゲームモード(難易度)の見出しと、操作案内に足す文言。
+const char* const kDifficultyLabel = "\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0\xe3\x83\xa2\xe3\x83\xbc\xe3\x83\x89";
+const char* const kDifficultyHint = "\x20\x20\x20\x41\x2f\x44\x3a\x20\xe3\x83\xa2\xe3\x83\xbc\xe3\x83\x89";
+
 const char* const kHintText =
     "W/S: "
     "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
@@ -88,6 +93,11 @@ void StageSelectScene::OnInit()
     ImGuiSystem::RequestHudGlyphs(kHighScoreLabel);
     ImGuiSystem::RequestHudGlyphs(kClearTimeLabel);
     ImGuiSystem::RequestHudGlyphs(kHintText);
+    ImGuiSystem::RequestHudGlyphs(kDifficultyLabel);
+    ImGuiSystem::RequestHudGlyphs(kDifficultyHint);
+    for (int i = 0; i < static_cast<int>(GameDifficulty::Count); ++i) {
+        ImGuiSystem::RequestHudGlyphs(GetDifficultyDisplayName(static_cast<GameDifficulty>(i)));
+    }
     for (const StageEntry& stage : m_stages) {
         ImGuiSystem::RequestHudGlyphs(stage.listLabel.c_str());
         ImGuiSystem::RequestHudGlyphs(stage.description.c_str());
@@ -156,6 +166,23 @@ void StageSelectScene::UpdateSelectionInput()
     }
     else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
         m_selectedIndex = (m_selectedIndex + 1) % kStageCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+
+    // A/D でゲームモード(難易度)を切り替える。選んだ内容は GameSettings.txt へ保存する。
+    auto& settings = GameSettings::GetInstance();
+    const int difficultyCount = static_cast<int>(GameDifficulty::Count);
+    int difficultyIndex = static_cast<int>(settings.GetDifficulty());
+    if (input.CheckKeyBufferTrigger(DIK_A) || input.CheckKeyBufferTrigger(DIK_LEFT)) {
+        difficultyIndex = (difficultyIndex + difficultyCount - 1) % difficultyCount;
+        settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
+        settings.Save();
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+    else if (input.CheckKeyBufferTrigger(DIK_D) || input.CheckKeyBufferTrigger(DIK_RIGHT)) {
+        difficultyIndex = (difficultyIndex + 1) % difficultyCount;
+        settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
+        settings.Save();
         SoundManager::PlaySE(SeId::UiSelect);
     }
 
@@ -308,14 +335,23 @@ void StageSelectScene::DrawKeyHints() const
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     constexpr float kHintFontSize = 19.0f;
-    const ImVec2 textSize = SceneText::Measure(kHintFontSize, kHintText);
+    const std::string hintText = std::string(kHintText) + kDifficultyHint;
+    const ImVec2 textSize = SceneText::Measure(kHintFontSize, hintText.c_str());
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
         screenWidth - kMargin - textSize.x,
         screenHeight - kMargin - textSize.y);
 
-    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), kHintText, 150);
+    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), hintText.c_str(), 150);
+
+    // 今のゲームモード(難易度)。左下に出す。
+    const GameDifficulty difficulty = GameSettings::GetInstance().GetDifficulty();
+    std::string modeText = std::string(kDifficultyLabel) + ": " + GetDifficultyDisplayName(difficulty);
+    const ImVec2 modeSize = SceneText::Measure(kHintFontSize, modeText.c_str());
+    SceneText::Draw(drawList, kHintFontSize,
+        ImVec2(kMargin, screenHeight - kMargin - modeSize.y),
+        IM_COL32(242, 204, 38, 255), modeText.c_str(), 170);
 }
 
 #pragma endregion

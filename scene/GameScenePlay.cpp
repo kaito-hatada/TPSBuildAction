@@ -879,7 +879,7 @@ void GameScene::UpdateTutorialCameraCue(float deltaSeconds)
     }
 
     if (!m_cameraCueActive) {
-        if (!m_cameraCueEnabled || m_cameraCuePlayed || m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript
+        if (!m_cameraCueEnabled || !IsHintEnabled(HintKind::CameraCue) || m_cameraCuePlayed || m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript
             || m_gameState != GameState::Playing) {
             return;
         }
@@ -1086,6 +1086,30 @@ void GameScene::UpdateStageProgress(float deltaSeconds)
     const float rate = std::clamp(deltaSeconds * 6.0f, 0.0f, 1.0f);
     m_stageProgress01 += (m_stageProgressTarget01 - m_stageProgress01) * rate;
     m_stageProgress01 = std::clamp(m_stageProgress01, 0.0f, 1.0f);
+}
+
+
+// -----------------------------
+//  ゲームモード(難易度)ごとに、どのヒントを出すかの表。
+//  ここ1か所を直せば出し分けが変わる。仕様: docs/ゲームモード_仕様.md
+//
+//                     初心者  中級者  上級者
+//   行動誘導の矢印      ○      ×      ×
+//   操作の札            ○      ×      ×
+//   ステージのテキスト  ○      ○      ×
+//   カメラ演出          ○      ○      ×
+// -----------------------------
+bool GameScene::IsHintEnabled(HintKind kind) const
+{
+    const GameDifficulty difficulty = GameSettings::GetInstance().GetDifficulty();
+    if (difficulty == GameDifficulty::Beginner) {
+        return true;
+    }
+    if (difficulty == GameDifficulty::Expert) {
+        return false;
+    }
+    // 中級者: 矢印と操作の札だけ消す(ステージの説明と見せ場は残す)。
+    return (kind == HintKind::StageText) || (kind == HintKind::CameraCue);
 }
 
 

@@ -88,6 +88,23 @@ public:
         PlainStairs
     };
 
+
+    // -----------------------------
+    //  ゲームモード(難易度)で出し分けるヒントの種類。
+    //  どのモードで何を出すかは GameScene::IsHintEnabled の表にまとめる。
+    //  仕様: docs/ゲームモード_仕様.md
+    // -----------------------------
+    enum class HintKind
+    {
+        GuideArrow,   // 行動誘導の矢印(次に行く先を指す)
+        ControlGuide, // 操作の札(Space ジャンプ / Shift ダッシュ / F 編集 など)
+        StageText,    // ステージのテキスト演出(「ゴールを目指せ！！」など)
+        CameraCue,    // ギミックへのフォーカスカメラ演出
+        Count
+    };
+
+    bool IsHintEnabled(HintKind kind) const;
+
     enum class PauseUiState
     {
         Gameplay,
@@ -730,6 +747,7 @@ private:
 
     void DrawGameUI();
 
+    void DrawGameSettingsUI();
     // ゲームHUDの描画基準矩形(x,y,w,h)。エディタ Play 中は GameView パネル、
     // 通常プレイでは全画面。SetGameUiViewport 未設定(w<=1)なら全画面を返す。
     void GetGameUiViewport(float& x, float& y, float& w, float& h) const;

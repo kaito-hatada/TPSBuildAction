@@ -62,6 +62,8 @@ using namespace GameSceneInternal;
 //    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
 //    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
 //    ASSERT_PROGRESS min max              ステージ進捗バーの値(0〜1)が範囲内か検証する
+//    SET_DIFFICULTY Beginner|Intermediate|Expert  ゲームモード(難易度)を変える(保存しない)
+//    ASSERT_HINT arrow|guide|text|camera on|off   そのヒントを出す設定かを検証する
 //    SHADOW 0|1                 シャドウマップの有効/無効を切り替える(保存はしない)
 //    ASSERT_SHADOWED x y z 0|1  指定ワールド座標が影の中かを検証する
 //    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
@@ -667,6 +669,45 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "ASSERT_RAY_HIT") {
         ExecuteDebugScriptAssertRayHit(stream);
+    }
+    else if (command == "SET_DIFFICULTY") {
+        // SET_DIFFICULTY Beginner|Intermediate|Expert: ゲームモード(難易度)を変える。保存はしない。
+        std::string name;
+        GameDifficulty parsed = GameDifficulty::Beginner;
+        if ((stream >> name) && TryParseDifficultyName(name, parsed)) {
+            GameSettings::GetInstance().SetDifficulty(parsed);
+            m_debugScriptStatus = "SET_DIFFICULTY: " + name;
+        }
+        else {
+            m_debugScriptStatus = "SET_DIFFICULTY: bad args";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_HINT") {
+        // ASSERT_HINT arrow|guide|text|camera on|off: そのヒントを出す設定かを検証する。
+        std::string kindName;
+        std::string expected;
+        stream >> kindName >> expected;
+        HintKind kind = HintKind::GuideArrow;
+        bool known = true;
+        if (kindName == "arrow")       { kind = HintKind::GuideArrow; }
+        else if (kindName == "guide")  { kind = HintKind::ControlGuide; }
+        else if (kindName == "text")   { kind = HintKind::StageText; }
+        else if (kindName == "camera") { kind = HintKind::CameraCue; }
+        else { known = false; }
+        const bool want = (expected == "on" || expected == "1");
+        if (!known) {
+            m_debugScriptStatus = "ASSERT_HINT: unknown kind " + kindName;
+            m_debugScriptActive = false;
+        }
+        else if (IsHintEnabled(kind) != want) {
+            m_debugScriptStatus = "ASSERT_HINT: " + kindName + " is "
+                + (IsHintEnabled(kind) ? "on" : "off") + " want " + expected;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_HINT: OK " + kindName;
+        }
     }
     else if (command == "ASSERT_STAGE") {
         ExecuteDebugScriptAssertStage(stream);
