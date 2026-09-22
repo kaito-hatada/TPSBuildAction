@@ -1,0 +1,361 @@
+﻿// -----------------------------
+//  GameScene を複数の .cpp に分けたときに共通で使う、インクルードとファイル内定数・補助関数。
+//  ここは GameScene の実装ファイル(scene/GameScene*.cpp)からだけ読み込む。他から使わない。
+//  分け方は docs/GameScene_ファイル分け.md を参照。
+// -----------------------------
+#pragma once
+
+#pragma region 共通インクルード
+
+#include "GameScene.h"
+
+#include <algorithm>
+#include <chrono>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "Application.h"
+#include "system/C3DShape.h"
+#include "Component/Building/BuildingGridRenderComponent.h"
+#include "Component/Building/BuildingPieceComponent.h"
+#include "Component/Debug/TransformDebugControlComponent.h"
+#include "Component/Player/PlayerAnimationComponent.h"
+#include "Component/Player/PlayerBuildingCollisionComponent.h"
+#include "Component/Player/PlayerControllerComponent.h"
+#include "Component/Player/PlayerGroundCollisionComponent.h"
+#include "Component/Renderer/GroundRenderComponent.h"
+#include "Component/Renderer/SpikeFieldRenderComponent.h"
+#include "Component/Renderer/GoalFlagRenderComponent.h"
+#include "Component/Transform/TransformComponent.h"
+#include "GameObject/Building/BuildingPlacementResolver.h"
+#include "GameObject/Building/BuildingTypes.h"
+#include "GameObject/Core/GameObject.h"
+#include "GameObject/Player/PlayerFactory.h"
+#include "system/Camera/CameraFov.h"
+#include "system/Camera/TPSCamera.h"
+#include "system/CameraManager.h"
+#include "system/CDirectInput.h"
+#include "system/GameSettings.h"
+#include "system/Scene/scenemanager.h"
+#include "system/ShadowMap.h"
+#include "system/SkyRenderer.h"
+#include "system/Sound/SoundManager.h"
+#include "system/utility.h"
+#include "scene/LoadingScene.h"
+#include "scene/StageClearScene.h"
+#include "scene/StageEditorController.h"
+
+#if GAME_ENABLE_DEBUG_CAMERA
+#include "system/DebugFreeCamera.h"
+#endif
+
+#if GAME_ENABLE_DEBUG_UI
+#include <filesystem>
+#include <wincodec.h>
+#include <ScreenGrab.h>
+#include "system/DebugUI.h"
+#include "system/renderer.h"
+#endif
+
+#if GAME_ENABLE_GAME_UI
+#include <vector>
+#include "system/ImGuiSystem.h"
+#include "system/imgui/imgui.h"
+#endif
+
+#pragma endregion
+
+// -----------------------------
+//  GameScene の実装ファイルだけで使う定数・補助関数。
+// -----------------------------
+namespace GameSceneInternal
+{
+
+// Y=-5(上面-3)は、Plain Floor(y=-1、厚み2→上面0/下面-2)の下面より低く保ち、
+// 装飾用地面とPlain Floorの上面が同じ高さになって起きていたZファイティング
+// (カメラを動かすと地面がチカチカする不具合)を避けるための値。
+const Vector3 kGroundInitialPosition(0.0f, -5.0f, 0.0f);
+const Vector3 kGroundInitialSize(1200.0f, 4.0f, 1200.0f);
+const Vector3 kFreeBuildGroundSize(3600.0f, 4.0f, 3600.0f);
+const Color kGroundInitialColor(0.22f, 0.30f, 0.24f,    1.0f);
+
+constexpr float kPlayerFootOffset = 0.0f;
+
+// ---- 新チュートリアル(TutorialStageLayout.txt + .objects.txt) ----
+// スタート・ゴールなどは objects ファイルが正。ここはファイルが無い時の保険の値
+// (docs/チュートリアルステージ_配置図.html と同じ値)。
+const Vector3 kTutorialSpawnPosition(135.0f, 90.0f, 135.0f);
+const Vector3 kTutorialGoalPosition(135.0f, 90.0f, 2925.0f);
+const Vector3 kTutorialGroundPosition(1035.0f, -5.0f, 1575.0f);
+const Vector3 kTutorialGroundSize(3200.0f, 4.0f, 3800.0f);
+
+// ---- プロトタイプ(最初に作ったチュートリアル。4ピラー) ----
+// 幅3マスの通路が3回曲がるS字ルート(1マス=90)。座標は StageLayout.txt と対応させる。
+//  A 視線誘導  : 列0-2 / 行0-8 の地面。スタートと低い柵(ジャンプ)。
+//  B 行動誘導  : 行6-8 を+Xへ。見本の階段(列5)の先の列6へ2段目を建て、高さ180の崖(x=630)を登る。
+//  C 即時FB    : 列9-11 を+Zへ。高台の上で、行11-14 の溝(4マス)に床を架ける。
+//  D 段階的理解: 行17-19 を-Xへ。x=630 の編集壁を開けた先にゴール。
+const Vector3 kPrototypeSpawnPosition(135.0f, kPlayerFootOffset, 200.0f);
+const Vector3 kPrototypeGoalPosition(405.0f, 180.0f, 1665.0f);
+// 装飾用地面は接地判定の範囲も兼ねるため、ステージ全体(x0-1080 / z0-1800)を覆う。
+const Vector3 kPrototypeGroundPosition(540.0f, -5.0f, 900.0f);
+const Vector3 kPrototypeGroundSize(2400.0f, 4.0f, 2800.0f);
+// 行動誘導の矢印が順に指す中継地点(角1・角2・角3)。全て通過したらゴールを指す。
+const Vector3 kPrototypeGuideWaypoints[] = {
+    Vector3(135.0f, 0.0f, 675.0f),
+    Vector3(945.0f, 180.0f, 675.0f),
+    Vector3(945.0f, 180.0f, 1665.0f),
+};
+// Cの溝(XZ範囲)。落ちたら溝の手前へ戻し、すぐ架け直せるようにする。
+const Vector3 kPrototypeTrenchMin(810.0f, 0.0f, 990.0f);
+const Vector3 kPrototypeTrenchMax(1080.0f, 0.0f, 1350.0f);
+const Vector3 kPrototypeTrenchRetryPosition(945.0f, 180.0f, 900.0f);
+constexpr float kPrototypePlatformTopY = 180.0f;
+// Cの溝の手前と奥の縁に引く注意色の線(見た目だけの薄い板)。
+const Color kPrototypeEdgeStripeColor(0.95f, 0.45f, 0.10f, 1.0f);
+// Cの溝の底(落ちた先)に敷くとげのトラップ(見た目だけ)。
+// 底の地面と同じ見た目だと「降りてもよい場所」に見えるため、素材を変えて
+// 「落ちてはいけない」と分かるようにする。当たり判定・建築判定には関わらない。
+// 地面の上面。地面の位置・厚みを変えても追従するよう、直接書かず計算で出す。
+const float kPrototypeGroundTopY = kPrototypeGroundPosition.y + kPrototypeGroundSize.y * 0.5f;
+constexpr float kPrototypeTrenchFloorThickness = 6.0f; // とげの土台(暗い板)の厚み。
+// 溝の深さ(高台180 - 底3 = 約177)の上から見下ろして形が分かる大きさにする。
+constexpr float kPrototypeSpikeRadius = 18.0f;
+constexpr float kPrototypeSpikeHeight = 70.0f;
+constexpr float kPrototypeSpikeSpacing = 50.0f;
+const Color kPrototypeTrenchFloorColor(0.16f, 0.13f, 0.12f, 1.0f); // 焦げた鉄板のような暗色。
+const Color kPrototypeSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);       // 金属質の明るい灰色。
+
+// ---- ライフ制と、やられた時の即時フィードバック ----
+// 死因ごとの表示文言(HUDの中央上寄り)と、スクリプト(KILL_PLAYER)用の名前。
+// 死ぬ条件を増やす時は GameScene::DeathCause と、ここに1行足す(文言の漢字は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す)。
+struct DeathCauseInfo
+{
+    const char* message;
+    const char* scriptName;
+};
+constexpr DeathCauseInfo kDeathCauseInfos[] = {
+    // 串刺しになって死んだ
+    { "\xE4\xB8\xB2\xE5\x88\xBA\xE3\x81\x97\xE3\x81\xAB\xE3\x81\xAA\xE3\x81\xA3\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "spike" },
+    // 落下して死んだ
+    { "\xE8\x90\xBD\xE4\xB8\x8B\xE3\x81\x97\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "fall" },
+    // 押しつぶされて死んだ
+    { "\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA4\xE3\x81\xB6\xE3\x81\x95\xE3\x82\x8C\xE3\x81\xA6\xE6\xAD\xBB\xE3\x82\x93\xE3\x81\xA0", "crush" },
+};
+static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
+    "kDeathCauseInfos must have one entry per GameScene::DeathCause");
+constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
+constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
+// リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
+constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)
+constexpr float kRespawnBlinkPeriodSeconds = 0.16f; // 無敵中の点滅の周期(半分の間だけ消える)
+constexpr float kRespawnFocusArmFraction = 0.2f;   // 復活直後のカメラの寄り(アームの長さの割合)。約1秒で元へ引く(9/15 もっと寄る指定で 0.35→0.2)
+constexpr int kMaxLifeStock = 9;
+
+inline const DeathCauseInfo& GetDeathCauseInfo(GameScene::DeathCause cause)
+{
+    const std::size_t index = std::min(static_cast<std::size_t>(cause), std::size(kDeathCauseInfos) - 1);
+    return kDeathCauseInfos[index];
+}
+
+// 自動テスト(DebugScript / EditorScript)が前提にしている旧レイアウト用の値。
+// スタート部屋(5x5Grid)の中央セル(2,2)と、Grid(6,11)のゴール。
+const Vector3 kLegacyTestSpawnPosition(225.0f, kPlayerFootOffset, 225.0f);
+const Vector3 kLegacyTestGoalPosition(585.0f, 0.0f, 1035.0f);
+// モデルは Y-up でそのまま直立するため X/Z 回転は 0。Y=180 は見た目の正面補正。
+const Vector3 kPlayerInitialRotationDegrees(0.0f, 180.0f, 0.0f);
+// Scale は素直に Y=身長 / X=横幅 / Z=前後厚み(モデルローカル軸そのまま)。
+const Vector3 kPlayerInitialScale(12.0f, 12.0f, 12.0f);
+
+constexpr float kBuildingGroundY = 0.0f;
+
+// 仕様確認用の編集壁4枚(CreateDesignedEditableWalls)を生成するか。
+// 新ステージ制作中は false。Tutorial 仕様の編集チュートリアルに戻す時は true。
+constexpr bool kSpawnDesignedEditableWalls = false;
+constexpr int kBuildGridHalfLineCount = 4;
+constexpr int kBuildGridVerticalCellCount = 4;
+constexpr float kMinimumGridSize = 90.0f;
+constexpr float kMaximumGridSize = 600.0f;
+constexpr std::size_t kMaxWallCount = 64;
+constexpr const char* kDebugSettingsFileName = "GameSceneDebugSettings.txt";
+constexpr const char* kPlayerPrsSettingsFileName = "PlayerPRSSettings.txt";
+constexpr const char* kStageEditerAutoStopEnvVar = "TPS_STAGE_EDITER_AUTO_STOP";
+constexpr const char* kStageEditerAutoApplyDialogEnvVar = "TPS_STAGE_EDITER_AUTO_OPEN_APPLY";
+
+constexpr const char* kUiKeyChangeCanceled = "\xE3\x82\xAD\xE3\x83\xBC\xE5\xA4\x89\xE6\x9B\xB4\xE3\x82\x92\xE3\x82\xAD\xE3\x83\xA3\xE3\x83\xB3\xE3\x82\xBB\xE3\x83\xAB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiSettingsApplied = "\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x8F\x8D\xE6\x98\xA0\xE3\x81\x97\xE3\x81\xA6\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiPressKeyForBinding = "\x20\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x8B\xE3\x82\xAD\xE3\x83\xBC\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82";
+constexpr const char* kUiKeyAlreadyAssigned = "\xE3\x81\x9D\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\xAF\xE3\x81\x99\xE3\x81\xA7\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x89\xE3\x82\x8C\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiNoSettingsInTab = "\xE3\x81\x93\xE3\x81\xAE\xE3\x82\xBF\xE3\x83\x96\xE3\x81\xAB\xE3\x81\xAF\xE7\x8F\xBE\xE5\x9C\xA8\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x82\x8B\xE9\xA0\x85\xE7\x9B\xAE\xE3\x81\x8C\xE3\x81\x82\xE3\x82\x8A\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93\xE3\x80\x82";
+constexpr const char* kUiMouseSensitivityHelp = "\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9\xE8\xA6\x96\xE7\x82\xB9\xE6\x84\x9F\xE5\xBA\xA6\xE3\x82\x92\x30\x25\xE3\x81\x8B\xE3\x82\x89\x31\x30\x30\x25\xE3\x81\xAE\xE7\xAF\x84\xE5\x9B\xB2\xE3\x81\xA7\xE8\xAA\xBF\xE6\x95\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82\xE3\x82\xB9\xE3\x83\xA9\xE3\x82\xA4\xE3\x83\x80\xE3\x83\xBC\xE3\x82\x92\xE9\x81\xB8\xE6\x8A\x9E\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8B\xE3\x82\x89\xE5\xB7\xA6\xE7\x9F\xA2\xE5\x8D\xB0\x2F\xE5\x8F\xB3\xE7\x9F\xA2\xE5\x8D\xB0\xE3\x82\xAD\xE3\x83\xBC\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x99\xE3\x81\xA8\xE3\x80\x81\x31\x25\xE3\x81\x9A\xE3\x81\xA4\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiWaitingForKey = "\xE3\x82\xAD\xE3\x83\xBC\xE5\x85\xA5\xE5\x8A\x9B\xE5\xBE\x85\xE3\x81\xA1";
+constexpr const char* kUiWaitingForKeyEllipsis = "\xE3\x82\xAD\xE3\x83\xBC\xE5\x85\xA5\xE5\x8A\x9B\xE5\xBE\x85\xE3\x81\xA1\x2E\x2E\x2E";
+constexpr const char* kUiEscCancelsKeyChange = "\x45\x53\x43\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x99\xE3\x81\xA8\xE7\x8F\xBE\xE5\x9C\xA8\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE5\xA4\x89\xE6\x9B\xB4\xE3\x82\x92\xE3\x82\xAD\xE3\x83\xA3\xE3\x83\xB3\xE3\x82\xBB\xE3\x83\xAB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiKeyboardHelp = "\xE5\xA4\x89\xE6\x9B\xB4\xE3\x81\x97\xE3\x81\x9F\xE3\x81\x84\xE3\x82\xAD\xE3\x83\xBC\xE6\x9E\xA0\xE3\x82\x92\xE5\xB7\xA6\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF\xE3\x81\xA7\xE9\x81\xB8\xE6\x8A\x9E\xE3\x81\x97\xE3\x80\x81\xE3\x81\x9D\xE3\x81\xAE\xE5\xBE\x8C\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x81\x9F\xE3\x81\x84\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\xBE\xE3\x81\x9F\xE3\x81\xAF\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9\xE3\x83\x9C\xE3\x82\xBF\xE3\x83\xB3\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82\x4D\x6F\x75\x73\x65\x20\x34\x20\x2F\x20\x4D\x6F\x75\x73\x65\x20\x35\xE3\x81\xAB\xE3\x82\x82\xE5\xAF\xBE\xE5\xBF\x9C\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+constexpr const char* kUiBindingCleared = "\x20\xE3\x81\xAE\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x92\xE8\xA7\xA3\xE9\x99\xA4\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82";
+constexpr const char* kUiRestartConfirm = "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE3\x82\x92\xE6\x9C\x80\xE5\x88\x9D\xE3\x81\x8B\xE3\x82\x89\xE3\x82\x84\xE3\x82\x8A\xE7\x9B\xB4\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiReturnToTitleConfirm = "\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\x88\xE3\x83\xAB\xE3\x81\xB8\xE6\x88\xBB\xE3\x82\x8A\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiResetBindingsConfirm = "\xE3\x81\x99\xE3\x81\xB9\xE3\x81\xA6\xE3\x81\xAE\xE3\x82\xAD\xE3\x83\xBC\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x88\x9D\xE6\x9C\x9F\xE7\x8A\xB6\xE6\x85\x8B\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x99\xE3\x81\x8B\xEF\xBC\x9F";
+constexpr const char* kUiBindingsReset = "\xE3\x82\xAD\xE3\x83\xBC\xE8\xA8\xAD\xE5\xAE\x9A\xE3\x82\x92\xE5\x88\x9D\xE6\x9C\x9F\xE7\x8A\xB6\xE6\x85\x8B\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\x99\xE3\x82\x8B\xE3\x81\xAB\xE3\x81\xAF\x41\x50\x50\x4C\x59\xE3\x82\x92\xE6\x8A\xBC\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x8F\xE3\x81\xA0\xE3\x81\x95\xE3\x81\x84\xE3\x80\x82";
+constexpr const char* kUiBindingConflictTitle = "\xE3\x82\xAD\xE3\x83\xBC\xE3\x81\x8C\xE9\x87\x8D\xE8\xA4\x87\xE3\x81\x97\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99";
+constexpr const char* kUiBindingConflictFormat = "\x25\x73\x20\xE3\x81\xAF\xE3\x81\x99\xE3\x81\xA7\xE3\x81\xAB\x20\x25\x73\x20\xE3\x81\xAB\xE5\x89\xB2\xE3\x82\x8A\xE5\xBD\x93\xE3\x81\xA6\xE3\x82\x89\xE3\x82\x8C\xE3\x81\xA6\xE3\x81\x84\xE3\x81\xBE\xE3\x81\x99\xE3\x80\x82";
+
+const Color kWallPlacedColor(0.55f, 0.30f, 0.12f, 1.0f);
+const Color kFloorPlacedColor(0.34f, 0.55f, 0.72f, 1.0f);
+const Color kWallPreviewValidColor(0.10f, 0.80f, 0.45f, 0.55f);
+const Color kWallPreviewInvalidColor(0.90f, 0.18f, 0.12f, 0.55f);
+// 床を持って地面を狙った時に、そのマス1つ分へ重ねる赤。
+const Color kAimedGroundColor(0.90f, 0.20f, 0.15f, 0.50f);
+// 地面の目印の厚み(地面に埋まらないよう少し浮かせて描く)。
+constexpr float kAimedGroundThickness = 3.0f;
+
+// Plain Wall/Floor/Stairs(編集不可のステージ用ピース)は、Playerが建築する
+// 編集可能な壁(茶色)と見分けが付くよう、種類ごとに別の色で表示する。
+const Color kPlainWallColor(0.55f, 0.55f, 0.58f, 1.0f);
+const Color kPlainFloorColor(0.45f, 0.40f, 0.32f, 1.0f);
+const Color kPlainStairsColor(0.70f, 0.55f, 0.20f, 1.0f);
+
+// Wall/Floor/Stairsの厚み調整範囲。
+constexpr float kMinimumPieceThickness = 1.0f;
+constexpr float kMinimumFloorThickness = 2.0f;
+constexpr float kMaximumPieceThickness = 80.0f;
+constexpr float kPlacementRearRejectGridScale = 0.15f;
+constexpr float kPlacementWideSideForwardGridScale = 0.35f;
+constexpr float kPlacementWideSideGridScale = 1.35f;
+// 床の置き方(9/15 依頼者指定)の壁越し判定に使う、足元から肩までの高さ。見た目の身長(約55)の8割ほど。
+constexpr float kPlayerShoulderHeight = 45.0f;
+// 空中でこの角度より下を向いていたら「真下」とみなし、階段をキャラの真下に出す(0°=水平。カメラの下限は約−80°)。
+constexpr float kStairsBelowAimPitchDegrees = -60.0f;
+
+// ステージ上のスタート/ゴール目印は薄い板として表示する。
+constexpr float kStageMarkerSize = 48.0f;
+constexpr float kStageMarkerHeight = 6.0f;
+const Color kStartMarkerColor(0.25f, 0.55f, 0.95f, 1.0f);
+const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
+
+// ステージ配置(Plain Wall/Floor/Stairs)の保存先ファイル。
+constexpr const char* kStageLayoutFileName = "StageLayout.txt";
+constexpr const char* kTutorialStageLayoutFileName = "TutorialStageLayout.txt";
+
+// -----------------------------
+//  ステージごとの設定(読むファイルと、旧チュートリアル固有の処理を動かすか)。
+// -----------------------------
+struct StageProfile
+{
+    const char* layoutFile = kStageLayoutFileName;
+    bool usesObjectsFile = false;        // <レイアウト名>.objects.txt を読む(ギミック・UI・スタート/ゴール)
+    bool persistEditablePieces = false;  // エディタの Apply で編集できるピースも書き出す
+    bool usesPrototypeScript = false;    // 旧チュートリアルの固定処理(溝のとげ・編集壁・矢印・カメラ演出)
+};
+
+inline const StageProfile& GetStageProfile(StageId id)
+{
+    static const StageProfile kTutorial{ kTutorialStageLayoutFileName, true, true, false };
+    static const StageProfile kPrototype{ kStageLayoutFileName, false, false, true };
+    static const StageProfile kFreeBuild{ kStageLayoutFileName, false, false, false };
+    switch (id) {
+    case StageId::Prototype: return kPrototype;
+    case StageId::FreeBuild: return kFreeBuild;
+    case StageId::Tutorial:
+    default:                 return kTutorial;
+    }
+}
+
+#if GAME_ENABLE_DEBUG_UI
+// 自動テスト専用の旧レイアウト。本番の StageLayout.txt を作り替えてもテストが壊れないよう分離する。
+// テスト中の Apply で原本を書き換えないよう、debug_output へ複製したものを読む。
+constexpr const char* kTestStageLayoutFileName = "TestStageLayout.txt";
+constexpr const char* kTestStageLayoutRuntimeFileName = "debug_output/TestStageLayout.runtime.txt";
+constexpr const char* kTestStageHierarchyRuntimeFileName = "debug_output/TestStageLayout.runtime.hierarchy.txt";
+// 立てると、自動テスト中でも本番の StageLayout.txt を読む(本番ステージの自走確認用)。
+constexpr const char* kScriptUseStageLayoutEnvVar = "TPS_SCRIPT_USE_STAGE_LAYOUT";
+#endif
+
+inline float SnapGridSizeToMultipleOfThree(float value)
+{
+    const float clamped = std::clamp(value, kMinimumGridSize, kMaximumGridSize);
+    return std::max(3.0f, std::round(clamped / 3.0f) * 3.0f);
+}
+
+inline Vector3 DirectionFromYawQuarterTurns(int yawQuarterTurns)
+{
+    switch ((yawQuarterTurns % 4 + 4) % 4) {
+    case 1:
+        return Vector3(1.0f, 0.0f, 0.0f);
+    case 2:
+        return Vector3(0.0f, 0.0f, -1.0f);
+    case 3:
+        return Vector3(-1.0f, 0.0f, 0.0f);
+    default:
+        return Vector3(0.0f, 0.0f, 1.0f);
+    }
+}
+
+inline Vector3 RightFromForward(const Vector3& forward)
+{
+    return Vector3(forward.z, 0.0f, -forward.x);
+}
+
+inline bool IsAltCursorReleaseHeld()
+{
+    auto& input = CDirectInput::GetInstance();
+    return input.CheckKeyBuffer(DIK_LMENU)
+        || input.CheckKeyBuffer(DIK_RMENU)
+        || (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+}
+
+inline bool IsEnvironmentFlagEnabled(const char* name)
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, name);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
+
+#if GAME_ENABLE_DEBUG_UI
+inline std::string GetEnvironmentString(const char* name)
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, name);
+    std::string result = (err == 0 && value != nullptr) ? std::string(value) : std::string();
+    std::free(value);
+    return result;
+}
+
+inline std::string PrepareTestStageLayoutFile()
+{
+    // 1プロセスで1回だけ複製する(テスト中の Apply → シーン再読込で書いた内容を保つため)。
+    static bool prepared = false;
+    if (!prepared) {
+        std::error_code ec;
+        std::filesystem::create_directories("debug_output", ec);
+        std::filesystem::copy_file(kTestStageLayoutFileName, kTestStageLayoutRuntimeFileName,
+            std::filesystem::copy_options::overwrite_existing, ec);
+        std::filesystem::remove(kTestStageHierarchyRuntimeFileName, ec);
+        prepared = true;
+    }
+    return kTestStageLayoutRuntimeFileName;
+}
+#endif
+
+inline float DegreesToRadians(float degrees)
+{
+    return degrees * PI / 180.0f;
+}
+
+inline float RadiansToDegrees(float radians)
+{
+    return radians * 180.0f / PI;
+}
+
+
+}

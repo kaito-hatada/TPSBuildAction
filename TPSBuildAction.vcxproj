@@ -240,6 +240,7 @@
     <ClInclude Include="system\CConeMesh.h" />
     <ClInclude Include="system\CCylinderMesh.h" />
     <ClInclude Include="system\CDirectInput.h" />
+    <ClInclude Include="scene\GameSceneInternal.h" />
     <ClInclude Include="system\RemoteControlServer.h" />
     <ClInclude Include="system\CIndexBuffer.h" />
     <ClInclude Include="system\CLineMesh.h" />
@@ -305,6 +306,13 @@
     <ClCompile Include="scene\CarScene.cpp" />
     <ClCompile Include="scene\DevelopmentScene.cpp" />
     <ClCompile Include="scene\GameScene.cpp" />
+    <ClCompile Include="scene\GameSceneBuild.cpp" />
+    <ClCompile Include="scene\GameScenePlay.cpp" />
+    <ClCompile Include="scene\GameSceneEdit.cpp" />
+    <ClCompile Include="scene\GameSceneStageLayout.cpp" />
+    <ClCompile Include="scene\GameSceneDebugScript.cpp" />
+    <ClCompile Include="scene\GameSceneDraw.cpp" />
+    <ClCompile Include="scene\GameSceneDebugUI.cpp" />
     <ClCompile Include="scene\GameSceneRemoteControl.cpp" />
     <ClCompile Include="scene\GameSceneStageObjects.cpp" />
     <ClCompile Include="scene\StageEditorObjects.cpp" />

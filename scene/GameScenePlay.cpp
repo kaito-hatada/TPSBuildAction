@@ -1,0 +1,989 @@
+﻿// -----------------------------
+//  プレイヤーとカメラ、ゲームの進行(クリア/ゲームオーバー・死亡と復活・ガイド・ポーズ操作)。
+//  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
+// -----------------------------
+
+#include "scene/GameSceneInternal.h"
+
+using namespace GameSceneInternal;
+
+void GameScene::ApplyPlayerDebugParameters()
+{
+    m_playerMoveSpeed = std::clamp(m_playerMoveSpeed, 1.0f, 600.0f);
+    m_playerSprintSpeed = std::clamp(std::max(m_playerSprintSpeed, m_playerMoveSpeed), 1.0f, 900.0f);
+    m_playerJumpPower = std::clamp(m_playerJumpPower, 0.0f, 1200.0f);
+    m_playerGravity = std::clamp(m_playerGravity, 0.0f, 2400.0f);
+    m_playerCollisionRadius = std::clamp(m_playerCollisionRadius, 1.0f, 120.0f);
+    m_playerCollisionHeight = std::clamp(m_playerCollisionHeight, 1.0f, 300.0f);
+    m_playerFootSupportMargin = std::clamp(m_playerFootSupportMargin, 0.0f, 120.0f);
+    m_playerStairsStepUpHeight = std::clamp(m_playerStairsStepUpHeight, 0.0f, 90.0f);
+    m_tpsMouseSensitivity = std::clamp(m_tpsMouseSensitivity, 0.0001f, 0.02f);
+
+    m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
+
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetMoveSpeed(m_playerMoveSpeed);
+        m_playerControllerComponent->SetDashSpeedMultiplier(m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
+        m_playerControllerComponent->SetJumpVelocity(m_playerJumpPower);
+        m_playerControllerComponent->SetYawFollowDeadzoneDegrees(m_playerYawFollowDeadzoneDegrees);
+        m_playerControllerComponent->SetYawFollowTurnSpeedDegrees(m_playerYawFollowTurnSpeedDegrees);
+    }
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
+        m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+        m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+        m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
+    }
+    if (m_playerBuildingCollisionComponent) {
+        m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+        m_playerBuildingCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+    }
+    if (m_tpsCamera) {
+        m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
+        m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
+    }
+
+    UpdateCameraDistanceAndCollision();
+}
+
+// -----------------------------
+//  建築物を貫通させないためのCamera Collisionと、Groundに潜り込ませないための
+//  制限を計算し、TPSCameraへ反映する。Build/ステージ作成モード中の距離
+//  ズームアウトは不要のため廃止し、Camera距離は常にm_tpsCameraDistanceを使う。
+// -----------------------------
+void GameScene::UpdateCameraDistanceAndCollision()
+{
+    if (!m_tpsCamera || !m_playerObject) {
+        return;
+    }
+
+    m_tpsCamera->SetDistance(m_tpsCameraDistance);
+    // 肩越しの横オフセット L = 最大距離 × 0.157(docs/カメラ_仕様書.md §2.1)。
+    // 距離を変えても画面上の寄り具合が変わらないよう、距離に比例させる。
+    m_tpsCamera->SetLateralOffset(m_tpsCameraDistance * kCameraLateralOffsetRatio);
+
+    Vector3 targetOffset(0.0f, m_tpsCameraTargetHeight, 0.0f);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    float ceilingBottomY = 0.0f;
+    if (m_buildingManager.TryGetNearestCeilingBottomY(playerPosition, m_playerCollisionRadius, playerPosition.y, ceilingBottomY)) {
+        constexpr float kPivotCeilingClearance = 40.0f;
+        constexpr float kMinimumTargetHeight = 6.0f;
+        const float maxTargetHeightUnderCeiling = ceilingBottomY - playerPosition.y - kPivotCeilingClearance;
+        targetOffset.y = std::clamp(maxTargetHeightUnderCeiling, kMinimumTargetHeight, m_tpsCameraTargetHeight);
+    }
+    m_tpsCamera->SetTargetOffset(targetOffset);
+
+    // --- 遮蔽プローブはこの1本だけ(docs/カメラ_仕様書.md §3) ---
+    //  pivot(Player 真上) から「遮蔽が無い時にカメラが座る点」へ球スイープする。
+    //  現在のカメラ位置も現在のアーム長も入力に使わないため、出力が入力へ戻る
+    //  フィードバック経路が存在しない = 距離の往復(グワングワン)が構造的に起きない。
+    //  縮む側を即時・伸びる側だけ補間する非対称処理は TPSCamera 側が持つ。
+    const Vector3 pivot = m_tpsCamera->GetPivotPosition();
+    const Vector3 desiredCameraPos = m_tpsCamera->GetDesiredCameraPosition();
+    const Vector3 toDesired = desiredCameraPos - pivot;
+    const float segmentLength =
+        std::sqrt(toDesired.x * toDesired.x + toDesired.y * toDesired.y + toDesired.z * toDesired.z);
+    if (segmentLength < 1.0f) {
+        m_tpsCamera->SetArmClearFraction(1.0f);
+        return;
+    }
+    const Vector3 direction = toDesired * (1.0f / segmentLength);
+
+    // [修正4] 球スイープ半径。半径 r で掃査するとカメラ中心は必ず全ての面から
+    //  r 以上離れることが幾何的に保証されるため、「面に触れる前に先回りして避ける」が
+    //  制御を増やさずに手に入る(依頼者提案の狙いを1本のプローブで実現)。
+    //  ニアクリップ面(1.0)の対角半径は約 1.5 なので、貫通防止にはこれで十分。
+    //  ※ 一度 12 を試したが、Player 身長 40 に対して大きすぎて階段の帯が実質 28 厚に
+    //     なり、開けた場所でも不要に寄ってしまった。参考実装(UE)も身長比 6% 程度。
+    constexpr float kCameraProbeRadius = 6.0f;
+    constexpr float kCollisionMargin = 2.0f;     // 面からさらに離す余裕
+
+    // 最小アーム(下限クランプ)は設けない。カメラは掃査の当たり位置より奥へは絶対に置かない。
+    //  一度「最小 0.55」を入れたが、背後のせり上がる斜面に 0.2 で当たっているのに 0.55 まで
+    //  押し出し、斜面を突き抜けて階段の裏側にカメラを置いていた(依頼者ログ: 217 フレーム中
+    //  216 がこの下限で押し出し)。下限を入れた目的(注視点が足元へ沈んで貼り付く)は
+    //  TPSCamera::UpdatePivotFollow の下側クランプで解決済み。仕様書 §2 のとおり下限なし。
+
+    float clearFraction = 1.0f;
+    float hitDistance = segmentLength;
+    // [一時診断] 掃査の内訳を毎フレーム記録する(原因確定後に撤去)。
+    BuildingManager::CameraProbeDebugInfo probeDebug;
+    const bool hit = m_buildingManager.FindNearestPieceHitDistance(
+        pivot, direction, segmentLength, hitDistance,
+        kCameraProbeRadius, /*forCamera=*/true, &probeDebug);
+    if (hit) {
+        clearFraction = std::clamp((hitDistance - kCollisionMargin) / segmentLength, 0.0f, 1.0f);
+    }
+    m_tpsCamera->SetArmClearFraction(clearFraction);
+
+    // [一時診断] 直近フレームのカメラ掃査状態。StageEditorController が標本化する。
+    m_cameraProbeDebug = probeDebug;
+    m_cameraProbeDebugHit = hit;
+    m_cameraProbeDebugClearFraction = clearFraction;
+    m_cameraProbeDebugPivot = pivot;
+    m_cameraProbeDebugSegmentLength = segmentLength;
+    m_cameraProbeDebugPlayerY = playerPosition.y;
+}
+
+void GameScene::ResetPlayerPosition()
+{
+    if (!m_playerObject) {
+        return;
+    }
+
+    // StageEditer の Play では、エディタで置いた PlayerSpawn マーカー位置へ出す。
+    // マーカーが無ければ従来のハードコード値へフォールバックする。
+    const Vector3 spawnPosition =
+        m_hasEditorSpawnOverride ? m_editorSpawnOverride : m_stageSpawnPosition;
+    m_playerObject->GetTransform().SetPosition(spawnPosition);
+    // 位置だけでなく向きも初期化する。Stop / Clear・GameOver リトライで、
+    // プレイ終了時のプレイヤー / カメラの向きが残らないようにする。
+    m_playerObject->GetTransform().SetRotation(Vector3(
+        DegreesToRadians(kPlayerInitialRotationDegrees.x),
+        DegreesToRadians(kPlayerInitialRotationDegrees.y),
+        DegreesToRadians(kPlayerInitialRotationDegrees.z)));
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(spawnPosition.y);
+    }
+    if (m_tpsCamera) {
+        m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
+        m_tpsCamera->SetPitch(m_initialTpsCameraPitch);
+        m_tpsCamera->SnapToTarget();   // スポーン位置へ即座に合わせる(縦追従の残差を消す)
+    }
+}
+
+void GameScene::TeleportPlayerToDebugPosition()
+{
+    if (!m_playerObject) {
+        return;
+    }
+
+    m_playerObject->GetTransform().SetPosition(m_playerTeleportPosition);
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(m_playerTeleportPosition.y);
+    }
+}
+
+// -----------------------------
+//  Clear/GameOverの入力待ちと、ゴール到達/落下判定を行う。
+// -----------------------------
+void GameScene::UpdateGameStateSystem(uint64_t deltatime)
+{
+    auto& input = CDirectInput::GetInstance();
+    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
+
+    switch (m_gameState) {
+    case GameState::Playing: {
+        // やられた後の待ち時間中は、ゴール・落下・タイマーを止める(待ち時間の後に復活かゲームオーバー)。
+        const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+        // 迫る壁はやられて復活を待つ間も動かし続ける。テキストUIも同じ。
+        UpdateCrushers(deltaSeconds);
+        UpdateTextUi(deltaSeconds);
+        if (UpdateDeathSequence(deltaSeconds)) {
+            break;
+        }
+        m_respawnInvincibleRemaining = std::max(0.0f, m_respawnInvincibleRemaining - deltaSeconds);
+        UpdateTutorialGuide();
+        UpdateStageGuide();
+        if (!m_isDying) {
+            UpdateRespawnZones();
+        }
+        ResolvePlayerVsCrushers();
+        UpdateSpikeFields();
+        if (m_isDying) {
+            break;   // 溝のとげにやられた
+        }
+        if (IsPlayerNearGoal()) {
+            // Goalとタイマーの競合防止: Goal到達を落下判定・タイマー更新より先に
+            // 判定し、必ず先にタイマーを止めてからClearへ入る。これにより、
+            // 同じフレームでタイマーが0になっていてもGameOverへは飛ばない。
+            m_isStageTimerRunning = false;
+            EnterGameState(GameState::Clear);
+        }
+        else if (HasPlayerFallen()) {
+            // 落下もライフを1つ失ってスタート位置からやり直す(ライフが尽きたらゲームオーバー)。
+            KillPlayer(DeathCause::Fall, GetStageSpawnPosition());
+        }
+        else {
+            UpdateStageTimer(deltatime);
+        }
+        break;
+    }
+    case GameState::Clear:
+    case GameState::GameOver:
+        if (confirmPressed) {
+            SoundManager::PlaySE(SeId::UiSelect);
+            RestartFromResultScreen();
+        }
+        break;
+    }
+}
+
+// -----------------------------
+//  Clear/GameOver 画面から Enter/Space でやり直す。
+// -----------------------------
+void GameScene::RestartFromResultScreen()
+{
+    // プレイヤーが建てたピース(階段・床など編集できない種類も含む)を消してから始める。
+    RemovePlayerPlacedPieces();
+    // StageEditer の Play テスト中は、Play 中に開けた壁の穴・建てた壁を
+    // Play 開始時点へ戻してから再スタートする(authored 形状ピースは触らない)。
+    if (m_isStageEditorEditor && m_editor) {
+        m_editor->RestartEditableToPlayStart();
+    }
+    RestartStage();
+}
+
+// -----------------------------
+//  プレイヤーが置いたピースを全部消す(CreateStage Mode で置いたステージのピースは残す)。
+// -----------------------------
+void GameScene::RemovePlayerPlacedPieces()
+{
+    std::vector<BuildingPieceComponent*> toRemove;
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (record.component && record.component->IsPlayerPlaced()
+            && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+            toRemove.push_back(record.component);
+        }
+    }
+    for (BuildingPieceComponent* component : toRemove) {
+        if (m_editTargetWallComponent == component) {
+            CancelWallEdit();
+        }
+        m_buildingManager.RemovePiece(component);
+    }
+    m_playerPlacedHistory.clear();
+}
+
+// -----------------------------
+//  制限時間タイマーを更新する。0秒に達したら1回だけGameOverScene遷移を発行する。
+// -----------------------------
+void GameScene::UpdateStageTimer(uint64_t deltatime)
+{
+    if (!m_isStageTimerRunning) {
+        return;
+    }
+
+    // Loading完了直後は、Playerが実際にWASDで動き出すまでタイマーを15.0のまま
+    // 止めておく(ロード時間の揺れや、操作に慣れる間の待ち時間が制限時間を
+    // 圧迫しないようにするため)。一度動き出したら、以降はGoal/GameOverまで
+    // ずっと減少を続ける(立ち止まっても時間を止め直したりはしない)。
+    if (!m_hasPlayerStartedMoving) {
+        if (!IsPlayerProvidingMovementInput()) {
+            return;
+        }
+        m_hasPlayerStartedMoving = true;
+    }
+
+    const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
+    // クリアタイムはタイマーの ON/OFF に関わらず数える。OFF の時は残り時間を減らさない(ライフ制のみ)。
+    m_stageElapsedSeconds += deltaSeconds;
+    if (!DoesCurrentStageUseTimeLimit()) {
+        return;
+    }
+    m_stageTimeRemaining -= deltaSeconds;
+
+    if (m_stageTimeRemaining <= 0.0f) {
+        m_stageTimeRemaining = 0.0f;
+        m_isStageTimerRunning = false;
+        EnterGameState(GameState::GameOver);
+    }
+}
+
+// -----------------------------
+//  WASDのいずれかが押されているか(タイマー開始トリガー用)。
+// -----------------------------
+bool GameScene::IsPlayerProvidingMovementInput() const
+{
+    auto& settings = GameSettings::GetInstance();
+    return settings.IsActionPressed(InputAction::MoveForward)
+        || settings.IsActionPressed(InputAction::MoveBackward)
+        || settings.IsActionPressed(InputAction::MoveLeft)
+        || settings.IsActionPressed(InputAction::MoveRight);
+}
+
+void GameScene::UpdatePauseUiInput()
+{
+    auto& input = CDirectInput::GetInstance();
+    auto& settings = GameSettings::GetInstance();
+
+    if (m_waitingForInputAction != InputAction::Count) {
+        if (input.CheckKeyBufferTrigger(DIK_ESCAPE)) {
+            m_waitingForInputAction = InputAction::Count;
+            m_waitingForBindingMouseRelease = false;
+            m_ignoreNextMouseLeftBinding = false;
+            m_keyConfigMessage = kUiKeyChangeCanceled;
+            return;
+        }
+
+        if (m_waitingForBindingMouseRelease) {
+            bool anyMouseButtonPressed = false;
+            for (int button = 0; button < 8; ++button) {
+                anyMouseButtonPressed = anyMouseButtonPressed || input.GetMouseButtonCheck(button);
+            }
+            if (anyMouseButtonPressed) {
+                return;
+            }
+
+            m_waitingForBindingMouseRelease = false;
+            return;
+        }
+
+        const auto binding = settings.PollTriggeredBinding(false);
+        if (!binding) {
+            return;
+        }
+
+        if (m_ignoreNextMouseLeftBinding
+            && binding->device == InputBindingDevice::MouseButton
+            && binding->code == 0) {
+            m_ignoreNextMouseLeftBinding = false;
+            return;
+        }
+        m_ignoreNextMouseLeftBinding = false;
+
+        m_pendingBindingAction = m_waitingForInputAction;
+        m_pendingBinding = *binding;
+        m_waitingForInputAction = InputAction::Count;
+
+        for (std::size_t i = 0; i < m_editingSettings.bindings.size(); ++i) {
+            const auto action = static_cast<InputAction>(i);
+            if (action == m_pendingBindingAction) {
+                continue;
+            }
+            if (m_editingSettings.bindings[i] == *binding) {
+                m_conflictingBindingAction = action;
+                m_confirmDialog = PauseConfirmDialog::ReplaceBinding;
+                return;
+            }
+        }
+
+        CommitPendingBinding(false);
+        return;
+    }
+
+    if (m_confirmDialog != PauseConfirmDialog::None) {
+        return;
+    }
+
+    if (m_pauseUiState == PauseUiState::Gameplay) {
+        if (m_gameState == GameState::Playing && settings.IsActionTriggered(InputAction::Pause)) {
+            OpenPauseMenu();
+        }
+        return;
+    }
+
+    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause)) {
+        StepBackPauseUi();
+    }
+}
+
+void GameScene::OpenPauseMenu()
+{
+    m_pauseUiState = PauseUiState::PauseMenu;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    if (m_isWallEditMode) {
+        CancelWallEdit();
+    }
+}
+
+void GameScene::ResumeGameplay()
+{
+    m_pauseUiState = PauseUiState::Gameplay;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    m_hasEditingSettings = false;
+}
+
+void GameScene::OpenSettings()
+{
+    m_editingSettings = GameSettings::GetInstance().CreateSnapshot();
+    m_hasEditingSettings = true;
+    m_settingsTab = SettingsTab::Mouse;
+    m_pauseUiState = PauseUiState::Settings;
+    m_keyConfigMessage.clear();
+}
+
+void GameScene::StepBackPauseUi()
+{
+    if (m_pauseUiState == PauseUiState::Settings) {
+        CancelEditedSettings();
+        m_pauseUiState = PauseUiState::PauseMenu;
+        return;
+    }
+
+    if (m_pauseUiState == PauseUiState::PauseMenu) {
+        ResumeGameplay();
+    }
+}
+
+void GameScene::ApplyEditedSettings()
+{
+    if (!m_hasEditingSettings) {
+        return;
+    }
+    GameSettings::GetInstance().ApplySnapshot(m_editingSettings);
+    GameSettings::GetInstance().Save();
+    ApplyDebugSettings();
+    m_keyConfigMessage = kUiSettingsApplied;
+}
+
+void GameScene::CancelEditedSettings()
+{
+    m_waitingForInputAction = InputAction::Count;
+    m_waitingForBindingMouseRelease = false;
+    m_ignoreNextMouseLeftBinding = false;
+    m_confirmDialog = PauseConfirmDialog::None;
+    m_pendingBindingAction = InputAction::Count;
+    m_conflictingBindingAction = InputAction::Count;
+    m_keyConfigMessage.clear();
+}
+
+void GameScene::BeginBindingWait(InputAction action)
+{
+    m_waitingForInputAction = action;
+    m_waitingForBindingMouseRelease = true;
+    m_ignoreNextMouseLeftBinding = true;
+    m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(action)) + kUiPressKeyForBinding;
+}
+
+void GameScene::CommitPendingBinding(bool replaceExisting)
+{
+    if (m_pendingBindingAction == InputAction::Count) {
+        return;
+    }
+
+    const std::size_t targetIndex = static_cast<std::size_t>(m_pendingBindingAction);
+    if (targetIndex >= m_editingSettings.bindings.size()) {
+        return;
+    }
+
+    bool hasConflict = false;
+    for (std::size_t i = 0; i < m_editingSettings.bindings.size(); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        if (action == m_pendingBindingAction) {
+            continue;
+        }
+        if (m_editingSettings.bindings[i] == m_pendingBinding) {
+            hasConflict = true;
+            if (replaceExisting) {
+                m_editingSettings.bindings[i] = InputBinding{};
+            }
+        }
+    }
+
+    if (!hasConflict || replaceExisting) {
+        m_editingSettings.bindings[targetIndex] = m_pendingBinding;
+        m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(m_pendingBindingAction))
+            + " = " + GameSettings::GetBindingDisplayName(m_pendingBinding);
+    }
+    else {
+        m_keyConfigMessage = kUiKeyAlreadyAssigned;
+    }
+
+    m_pendingBindingAction = InputAction::Count;
+    m_conflictingBindingAction = InputAction::Count;
+    m_confirmDialog = PauseConfirmDialog::None;
+}
+
+void GameScene::ActivateBuildPieceMode(BuildPieceMode mode)
+{
+    if (m_isWallEditMode) {
+        CancelWallEdit();
+    }
+
+    m_isCreateStageMode = false;
+    m_isBuildingMode = true;
+    m_buildPieceMode = mode;
+    RefreshWallPreview();
+}
+
+// -----------------------------
+//  ゲーム進行状態を切り替え、Player操作の有効/無効を合わせる。
+// -----------------------------
+void GameScene::EnterGameState(GameState newState)
+{
+    m_gameState = newState;
+
+    // Playing以外はPlayerの移動・重力更新を止め、その場に固定する。
+    const bool playerControlEnabled = (newState == GameState::Playing);
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetEnabled(playerControlEnabled);
+    }
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled);
+    }
+
+    // StageEditer エディタの Play 中は Scene 遷移せず、その場に Clear/GameOver の
+    // オーバーレイを出すだけにする(Enter/Space で RestartStage、Stop で編集へ戻る)。
+    // これをしないと 15 秒でエディタごと GameOverScene へ抜けてしまい編集を試せない。
+    if (m_isStageEditorEditor) {
+        return;
+    }
+
+    if (newState == GameState::GameOver && !m_gameOverSceneRequested) {
+        // 0秒到達/落下によるGame Over。GameOverScene は重い読み込みが無いため、
+        // ロード画面を挟まず直接遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
+        m_gameOverSceneRequested = true;
+        SceneManager::RequestSceneChange("GameOverScene");
+    }
+    else if (newState == GameState::Clear && !m_gameClearSceneRequested) {
+        // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
+        // タイマーが実際に減っていた秒数)をStageClearSceneへ引き継いでから遷移する。
+        m_gameClearSceneRequested = true;
+        StageClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
+        // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
+        SceneManager::RequestSceneChange("StageClearScene");
+    }
+}
+
+// -----------------------------
+//  Playerをスタート位置へ戻し、Playing状態(タイマー15秒)を開始する。
+// -----------------------------
+void GameScene::RestartStage()
+{
+    // カメラ演出は再生中なら止め、やり直し後にもう一度1回だけ再生できるようにする。
+    StopTutorialCameraCue();
+    m_cameraCuePlayed = false;
+    ResetStageObjectState();
+    ResetPlayerPosition();
+    CancelWallEdit();
+    m_isBuildingMode = false;
+    m_guideWaypointIndex = 0;
+    if (m_wallPreviewObject) {
+        m_wallPreviewObject->SetActive(false);
+    }
+
+    // タイマーは表示上15.0(m_stageTimeLimitSeconds)にリセットするが、
+    // 実際に減り始めるのはPlayerが最初にWASDで動き出した瞬間から
+    // (UpdateStageTimer側でIsPlayerProvidingMovementInput()を見て制御する)。
+    m_stageTimeRemaining = m_stageTimeLimitSeconds;
+    // タイマーを使わない時もクリアタイムを数えるため、ゴールのあるステージでは常に動かす
+    // (残り時間を減らすかどうかは UpdateStageTimer が DoesCurrentStageUseTimeLimit で決める)。
+    m_isStageTimerRunning = DoesCurrentStageUseGoal();
+    m_stageElapsedSeconds = 0.0f;
+    m_hasPlayerStartedMoving = false;
+    m_gameOverSceneRequested = false;
+    m_gameClearSceneRequested = false;
+
+    // ライフを満タンに戻し、やられた後の待ち時間・死因の表示を消す。
+    m_livesRemaining = m_lifeStock;
+    m_isDying = false;
+    m_deathElapsed = 0.0f;
+    m_deathMessageRemaining = 0.0f;
+    // チェックポイントも消す(やり直しは最初から)。
+    m_hasCheckpoint = false;
+    m_respawnInvincibleRemaining = 0.0f;
+
+    EnterGameState(GameState::Playing);
+}
+
+// -----------------------------
+//  PlayerがゴールのXZ範囲内に入っているか確認する。
+// -----------------------------
+bool GameScene::IsPlayerNearGoal() const
+{
+    if (!DoesCurrentStageUseGoal() || !m_playerObject) {
+        return false;
+    }
+
+    Vector3 distance = m_playerObject->GetTransform().GetPosition() - m_goalPosition;
+    // 高台の上のゴールに、真下の地面から XZ だけ重なっても到達にしない。
+    if (std::abs(distance.y) > std::max(1.0f, m_buildGridSpacing)) {
+        return false;
+    }
+    distance.y = 0.0f;
+    return distance.LengthSquared() <= m_goalReachRadius * m_goalReachRadius;
+}
+
+// -----------------------------
+//  Playerが落下死判定ラインを下回ったか確認する。
+// -----------------------------
+bool GameScene::HasPlayerFallen() const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    return m_playerObject->GetTransform().GetPosition().y <= m_stageFallDeathY;
+}
+
+// -----------------------------
+//  やられた時の共通処理。ライフを1つ減らし、死因を表示する間だけ操作を止めてから
+//  respawnPosition へ戻す(UpdateDeathSequence)。ライフが尽きたら待ち時間の後にゲームオーバー。
+// -----------------------------
+void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
+{
+    if (m_isDying || m_gameState != GameState::Playing || !m_playerObject) {
+        return;
+    }
+    // 復活直後の無敵中は、とげではやられない(落下は無敵でも防げないので対象外)。
+    if (cause == DeathCause::Spike && IsRespawnInvincible()) {
+        return;
+    }
+
+    m_lastDeathCause = cause;
+    m_hasDiedSinceRestart = true;
+    StopStageCamCue();
+    // チェックポイント(リスポーンゾーン)を通過済みなら、死因ごとの既定の戻り先よりそちらを優先する。
+    m_pendingRespawnPosition = m_hasCheckpoint ? m_checkpointRespawnPosition : respawnPosition;
+    if (UsesLives()) {
+        m_livesRemaining = std::max(0, m_livesRemaining - 1);
+    }
+    StopTutorialCameraCue();
+    CancelWallEdit();
+
+    const bool outOfLives = UsesLives() && m_livesRemaining <= 0;
+    if (!m_deathFeedbackEnabled && !outOfLives) {
+        // Before 撮影用: 従来どおり、表示も待ち時間も無くその場で戻す。
+        RespawnPlayer();
+        return;
+    }
+
+    m_isDying = true;
+    m_deathElapsed = 0.0f;
+    m_deathMessageRemaining = m_deathFeedbackEnabled ? kDeathMessageSeconds : 0.0f;
+    // 待ち時間中は動けない(建築・編集は UpdateBuildingSystem 側で止める)。
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetEnabled(false);
+    }
+}
+
+bool GameScene::UpdateDeathSequence(float deltaSeconds)
+{
+    m_deathMessageRemaining = std::max(0.0f, m_deathMessageRemaining - deltaSeconds);
+    if (!m_isDying) {
+        return false;
+    }
+
+    m_deathElapsed += std::max(0.0f, deltaSeconds);
+    if (m_deathElapsed < kDeathRespawnDelaySeconds) {
+        return true;
+    }
+
+    if (UsesLives() && m_livesRemaining <= 0) {
+        m_isDying = false;
+        m_isStageTimerRunning = false;
+        EnterGameState(GameState::GameOver);
+        return true;
+    }
+
+    RespawnPlayer();
+    return true;
+}
+
+void GameScene::RespawnPlayer()
+{
+    m_isDying = false;
+    m_deathElapsed = 0.0f;
+    if (!m_playerObject) {
+        return;
+    }
+
+    m_playerObject->GetTransform().SetPosition(m_pendingRespawnPosition);
+    if (m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->ResetVerticalVelocity();
+        m_playerGroundCollisionComponent->SetLastGroundedY(m_pendingRespawnPosition.y);
+    }
+    if (m_playerControllerComponent) {
+        m_playerControllerComponent->SetEnabled(true);
+    }
+    if (m_tpsCamera) {
+        // 本番ステージの復活地点(スタート / Cの溝の手前)はどちらも進行方向がスタート時の向きと同じ。
+        m_tpsCamera->SetYaw(m_initialTpsCameraYaw);
+        m_tpsCamera->SnapToTarget();
+        if (m_deathFeedbackEnabled) {
+            // キャラへ寄った状態から始め、約1秒で元の距離へ引く(ここから再開、と分かるように)。
+            m_tpsCamera->StartArmFocus(kRespawnFocusArmFraction);
+        }
+    }
+    // 無敵・点滅も B3 の After のみ。Before(Death Feedback OFF)は従来どおり何も無し。
+    m_respawnInvincibleRemaining = m_deathFeedbackEnabled ? kRespawnInvincibleSeconds : 0.0f;
+}
+
+Vector3 GameScene::GetStageSpawnPosition() const
+{
+    return m_hasEditorSpawnOverride ? m_editorSpawnOverride : m_stageSpawnPosition;
+}
+
+bool GameScene::UsesLives() const
+{
+    return DoesCurrentStageUseGoal();
+}
+
+bool GameScene::IsFreeBuildStage() const
+{
+    return m_currentStageId == StageId::FreeBuild;
+}
+
+bool GameScene::DoesCurrentStageUseGoal() const
+{
+    return !IsFreeBuildStage();
+}
+
+// -----------------------------
+//  行動誘導の矢印が指す「次の目的地」を進める。角の中継地点を順に通過したら次へ、
+//  全て通過したらゴールを指す。Cの溝に落ちたら溝の手前へ戻す(すぐやり直せる)。
+// -----------------------------
+void GameScene::UpdateTutorialGuide()
+{
+    if (m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript || !m_playerObject) {
+        return;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    // 中継地点は幅3マスの通路の中央にあるため、1.5マス = 角のマスの半分の幅。
+    const float reach = gridSize * 1.5f;
+    // 先の中継地点へ直接着いた場合も、そこまでまとめて進める。
+    for (std::size_t index = m_guideWaypointIndex; index < std::size(kPrototypeGuideWaypoints); ++index) {
+        const Vector3& waypoint = kPrototypeGuideWaypoints[index];
+        Vector3 offset = playerPosition - waypoint;
+        const float offsetY = offset.y;
+        offset.y = 0.0f;
+        if (std::abs(offsetY) > gridSize) {
+            continue;   // 高台の下など、別の高さにいる間は通過扱いにしない
+        }
+
+        // 手前の区間の進行方向。角の内側を斜めに曲がると中継地点の円に入らないため、
+        // 「進行方向で角のマスの手前の縁を越えた」ことでも通過とみなす。
+        const Vector3& previous = (index == 0) ? kPrototypeSpawnPosition : kPrototypeGuideWaypoints[index - 1];
+        Vector3 incoming = waypoint - previous;
+        incoming.y = 0.0f;
+        const float incomingLength = incoming.Length();
+        const float along = (incomingLength > 0.0001f) ? offset.Dot(incoming) / incomingLength : -reach * 2.0f;
+
+        if (offset.LengthSquared() <= reach * reach || along >= -reach) {
+            m_guideWaypointIndex = index + 1;
+        }
+    }
+
+    const bool insideTrench =
+        playerPosition.x > kPrototypeTrenchMin.x && playerPosition.x < kPrototypeTrenchMax.x
+        && playerPosition.z > kPrototypeTrenchMin.z && playerPosition.z < kPrototypeTrenchMax.z;
+    if (insideTrench && playerPosition.y < kPrototypePlatformTopY - gridSize) {
+        // 溝の底(とげ)まで落ちたら、とげにやられた扱いにして溝の手前から復活させる。
+        KillPlayer(DeathCause::Spike, kPrototypeTrenchRetryPosition);
+    }
+}
+
+// -----------------------------
+//  リスポーンゾーン(isRespawnZoneなピース)= チェックポイント。Playerの位置がいずれかの範囲
+//  (position±size/2)に入っていたら、その respawnPoint を以後の復活地点として登録する。
+//  範囲に入っても死なない(9/14 依頼者と合意。以前は範囲=即死ゾーンだった)。
+//  ゾーンを追加するだけで済むよう、ここにゾーン固有のコードは書かない。
+// -----------------------------
+void GameScene::UpdateRespawnZones()
+{
+    // UpdateTutorialGuide と違い、ここにチュートリアル固有のハードコード値は無い
+    // (isRespawnZone なピースがあるかどうかだけを見る)ため、m_useLegacyTestStage
+    // (EditorScript/DebugScript が既定で使う旧レイアウト)でも動く必要がある。
+    if (IsFreeBuildStage() || !m_playerObject || m_isDying) {
+        return;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.placement.isRespawnZone) {
+            continue;
+        }
+        const Vector3& c = record.placement.position;
+        Vector3 half = record.placement.size * 0.5f;
+        // Yaw が 90°/270° の時は横幅と奥行きが入れ替わる(エディタの赤い選択枠 PieceHalfExtent と同じ扱い)。
+        if ((std::abs(record.placement.yawQuarterTurns) % 2) != 0) {
+            std::swap(half.x, half.z);
+        }
+        if (playerPosition.x < c.x - half.x || playerPosition.x > c.x + half.x) continue;
+        if (playerPosition.y < c.y - half.y || playerPosition.y > c.y + half.y) continue;
+        if (playerPosition.z < c.z - half.z || playerPosition.z > c.z + half.z) continue;
+
+        // 重なったゾーンは先に見つかった方を使う(毎フレーム上書きするので、今いる範囲が常に反映される)。
+        m_hasCheckpoint = true;
+        m_checkpointRespawnPosition = record.placement.respawnPoint;
+        return;
+    }
+}
+
+bool GameScene::TryGetFloorTopBelow(const Vector3& point, float& outTopY) const
+{
+    constexpr float kEpsilon = 1.0f;   // ちょうど床の上面にある点も「真下」に含める
+    bool found = false;
+    float bestTopY = 0.0f;
+    const auto consider = [&](float topY) {
+        if (topY > point.y + kEpsilon) {
+            return;   // 点より上にある床は対象外
+        }
+        if (!found || topY > bestTopY) {
+            bestTopY = topY;
+            found = true;
+        }
+    };
+
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        const BuildingPiecePlacement& p = record.placement;
+        if (!record.component || p.isMarker) {
+            continue;
+        }
+        if (p.type != BuildingType::Floor && p.type != BuildingType::Stairs) {
+            continue;
+        }
+        Vector3 half = p.size * 0.5f;
+        if ((std::abs(p.yawQuarterTurns) % 2) != 0) {
+            std::swap(half.x, half.z);
+        }
+        if (p.type == BuildingType::Stairs) {
+            // 階段は斜面だが、ここでは 1 マス分の外接箱の上端で近似する(真下に置く用途では十分)。
+            half.y = std::max({ half.x, half.z, p.gridSize * 0.5f });
+        }
+        if (point.x < p.position.x - half.x || point.x > p.position.x + half.x
+            || point.z < p.position.z - half.z || point.z > p.position.z + half.z) {
+            continue;
+        }
+        consider(p.position.y + half.y);
+    }
+
+    // 地面(ステージ全体を覆う装飾用の板)も候補にする。
+    if (m_groundObject && m_groundRenderComponent) {
+        const Vector3 groundPosition = m_groundObject->GetTransform().GetPosition();
+        const Vector3& groundSize = m_groundRenderComponent->GetSize();
+        if (std::abs(point.x - groundPosition.x) <= groundSize.x * 0.5f
+            && std::abs(point.z - groundPosition.z) <= groundSize.z * 0.5f) {
+            consider(groundPosition.y + groundSize.y * 0.5f);
+        }
+    }
+
+    if (found) {
+        outTopY = bestTopY;
+    }
+    return found;
+}
+
+// -----------------------------
+//  とげゾーン(ゾーンC)に来た時に1回だけ、カメラを溝のとげへ向けて元へ戻す演出。
+//  「向ける → 止める → 戻す」の3段階。トリガー範囲・向ける先・時間は DebugUI で調整できる。
+// -----------------------------
+void GameScene::UpdateTutorialCameraCue(float deltaSeconds)
+{
+    if (!m_tpsCamera || !m_playerObject) {
+        return;
+    }
+
+    if (!m_cameraCueActive) {
+        if (!m_cameraCueEnabled || m_cameraCuePlayed || m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesPrototypeScript
+            || m_gameState != GameState::Playing) {
+            return;
+        }
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        const Vector3& lo = m_cameraCueTriggerMin;
+        const Vector3& hi = m_cameraCueTriggerMax;
+        if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) {
+            return;
+        }
+        StartTutorialCameraCue();
+    }
+
+    m_cameraCueElapsed += std::max(0.0f, deltaSeconds);
+    const float turnSeconds = std::max(0.01f, m_cameraCueTurnSeconds);
+    const float holdSeconds = std::max(0.0f, m_cameraCueHoldSeconds);
+    const float returnSeconds = std::max(0.01f, m_cameraCueReturnSeconds);
+    const float t = m_cameraCueElapsed;
+    if (t >= turnSeconds + holdSeconds + returnSeconds) {
+        StopTutorialCameraCue();   // 元の向きへ戻して終了
+        return;
+    }
+
+    const auto smoothStep = [](float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    };
+    float blend = 1.0f;   // 0 = 元の向き / 1 = とげの方向
+    if (t < turnSeconds) {
+        blend = smoothStep(t / turnSeconds);
+    }
+    else if (t >= turnSeconds + holdSeconds) {
+        blend = 1.0f - smoothStep((t - turnSeconds - holdSeconds) / returnSeconds);
+    }
+
+    // ヨーの差は -π〜π に丸め、近い回り方向で補間する。
+    const float yawDelta = std::atan2(
+        std::sin(m_cameraCueTargetYaw - m_cameraCueStartYaw),
+        std::cos(m_cameraCueTargetYaw - m_cameraCueStartYaw));
+    m_tpsCamera->SetYaw(m_cameraCueStartYaw + yawDelta * blend);
+    m_tpsCamera->SetPitch(m_cameraCueStartPitch + (m_cameraCueTargetPitch - m_cameraCueStartPitch) * blend);
+    m_tpsCamera->SetMouseLookEnabled(false);
+    if (m_cameraCueLockInput) {
+        GameSettings::GetInstance().SetInputSuppressed(true);
+        m_cameraCueSuppressingInput = true;
+    }
+}
+
+void GameScene::StartTutorialCameraCue()
+{
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_cameraCuePlayed = true;
+    m_cameraCueActive = true;
+    m_cameraCueElapsed = 0.0f;
+    m_cameraCueStartYaw = m_tpsCamera->GetYaw();
+    m_cameraCueStartPitch = m_tpsCamera->GetPitch();
+
+    // 注視点から向ける先への方向を、TPSCamera のヨー/ピッチ(前方 = (sinY·cosP, sinP, cosY·cosP))へ直す。
+    const Vector3 toTarget = m_cameraCueLookTarget - m_tpsCamera->GetPivotPosition();
+    const float horizontal = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+    m_cameraCueTargetYaw = (horizontal > 0.001f) ? std::atan2(toTarget.x, toTarget.z) : m_cameraCueStartYaw;
+    // TPSCamera のピッチ上限(約±80°)より内側に収める。
+    m_cameraCueTargetPitch = std::clamp(std::atan2(toTarget.y, std::max(horizontal, 0.001f)), -1.3f, 1.3f);
+}
+
+void GameScene::StopTutorialCameraCue()
+{
+    if (m_cameraCueActive && m_tpsCamera) {
+        m_tpsCamera->SetYaw(m_cameraCueStartYaw);
+        m_tpsCamera->SetPitch(m_cameraCueStartPitch);
+    }
+    m_cameraCueActive = false;
+    m_cameraCueElapsed = 0.0f;
+    if (m_cameraCueSuppressingInput) {
+        GameSettings::GetInstance().SetInputSuppressed(false);
+        m_cameraCueSuppressingInput = false;
+    }
+}
+
+Vector3 GameScene::GetGuideTargetPosition() const
+{
+    if (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesPrototypeScript
+        && m_guideWaypointIndex < std::size(kPrototypeGuideWaypoints)) {
+        return kPrototypeGuideWaypoints[m_guideWaypointIndex];
+    }
+    if (m_stageObjectsActive && m_guideWaypointIndex < m_stageObjects.guides.size()) {
+        return m_stageObjects.guides[m_guideWaypointIndex].pos;
+    }
+    return m_goalPosition;
+}
+
+bool GameScene::DoesCurrentStageUseTimeLimit() const
+{
+    return m_stageTimerEnabled && !IsFreeBuildStage();
+}
+
+const char* GameScene::GetCurrentStageDebugName() const
+{
+    switch (m_currentStageId) {
+    case StageId::FreeBuild:
+        return "FreeBuild";
+    case StageId::Prototype:
+        return "Prototype";
+    case StageId::Tutorial:
+    default:
+        return "Tutorial";
+    }
+}

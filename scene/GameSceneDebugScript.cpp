@@ -1,0 +1,1940 @@
+﻿// -----------------------------
+//  AI 自走検証用の台本(DebugScript.txt)の読み込み・実行・ASSERT・スクリーンショット。
+//  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
+// -----------------------------
+
+#include "scene/GameSceneInternal.h"
+
+using namespace GameSceneInternal;
+
+#if GAME_ENABLE_DEBUG_UI
+
+// -----------------------------
+//  AIが手動操作なしで建築・編集を検証するためのデバッグスクリプト。
+//  1行1コマンドのテキストファイル(DebugScript.txt)を起動時に読み込み、
+//  キー/マウス入力を介さず既存のprivate関数を直接呼び出して実行する。
+//
+//  対応コマンド:
+//    TELEPORT x y z            Playerを指定座標へ瞬間移動する
+//    FACE_YAW n                 Playerの向きを4方向(0-3)のいずれかにする
+//    COLLISION_VISIBLE a b c [d e]
+//                               当たり判定の可視化を0|1で切り替える
+//                               (体 / 足場判定の円 / 頭の円 / 見た目の身長の線 / 接地面と段差の線)
+//    FOOT_SUPPORT_MARGIN value  足場判定の余裕を実行中だけ上書きする(設定ファイルへは保存しない)
+//    STAIRS_STEP_UP_HEIGHT value 階段を歩いて登れる段差の上限を実行中だけ上書きする(同上)
+//    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
+//    CAMERA_TARGET_HEIGHT value TPSCameraの注視点の高さを実行中だけ上書きする(同上)
+//    CAMERA_YAW degrees         TPSCameraのYawを度数で直接設定する(マウス不要)
+//    CAMERA_PITCH degrees       TPSCameraのPitchを度数で直接設定する(カーソルの
+//                               縦向き=頭上グリッド候補への切り替えを検証する用)
+//    START_PLAYING               Playing状態を開始する(移動・重力もこれで有効化)
+//    SET_BUILD_MODE mode        EditableWall/EditableFloor/PlainWall/PlainFloor/PlainStairs
+//    PLACE                      現在のプレビュー位置へ配置する
+//    UNDO                       最後に置いたピースを削除する
+//    DESTROY_AT type x y z      指定した種類(Wall/Floor/Stairs)・グリッド座標の
+//                               ピースを1つ破壊する(根本(Root/Support)の崩壊を
+//                               Undoの順序に関係なく検証するための経路)
+//    PLACE_GRID type x y z yaw editable fixed
+//                               指定グリッドへ検証用ピースを置く
+//    CREATE_STAGE_MODE on|off   CreateStage Mode(Cキー相当)を切り替える
+//    QUICK_PLACE mode           CreateStage Mode中に、指定ピースを即座に配置する
+//                               (PlainWall/PlainFloor/PlainStairs)
+//    JUMP                       Spaceキー相当。接地中なら実際のジャンプ速度を入れる
+//    WALK dx dz seconds [dash]  指定した向きへ指定秒数だけ歩く(通常の移動処理を通す。dash=1で走る)
+//    TRACK_BEGIN                毎フレームの位置の記録を開始する
+//    TRACK_ASSERT maxStep maxFlips minY maxY notInside
+//                               TRACK_BEGIN からの全フレームを検査する(すり抜け・押し出し・ガタつき)
+//    ASSERT_INSIDE_PIECE x y z 0|1  その座標で体がピースの中に入っているかを検証する
+//    CLIMB                      Eキー相当。空中でよじ登り条件を満たす時だけ実際に登る
+//    BEGIN_EDIT                 画面中央のEditable Wall/Floorの編集を開始する
+//    BEGIN_EDIT_AT type x y z   指定グリッドのEditable Wall/Floorを編集対象にする
+//    SELECT_PATTERN name        壁/床の検証用パターンを選択する
+//    APPLY_EDIT                 選択パターンを適用する
+//    RESET_EDIT                 編集対象を初期形状へ戻す
+//    CANCEL_EDIT                編集を終了する
+//    ASSERT_PIECE_COUNT n       現在の建築ピース数を検証する
+//    ASSERT_FLOOR_CELLS x y z a b c d  床2x2セル状態を検証する
+//    ASSERT_PIECE_EXISTS type x y z / ASSERT_NO_PIECE type x y z
+//    ASSERT_FLOOR_SUPPORT x y z expected  足場判定の有無を検証する
+//    ASSERT_CEILING x y z expected        天井判定の有無を検証する
+//    ASSERT_BODY_BLOCKED x y z expected   体が床の板にぶつかって押し戻されるかを検証する
+//    ASSERT_RAY_HIT ox oy oz dx dy dz expected  レイ判定の有無を検証する
+//    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
+//    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
+//    SHADOW 0|1                 シャドウマップの有効/無効を切り替える(保存はしない)
+//    ASSERT_SHADOWED x y z 0|1  指定ワールド座標が影の中かを検証する
+//    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
+//    ASSERT_PLACEMENT_ALLOWED type x y z yaw expected  指定グリッドの配置可否を検証する
+//    DUMP_PREVIEW name          現在の建築プレビュー候補をdebug_output/name.txtへ保存する
+//    WAIT ms                    指定ミリ秒待つ(次のPresentまで結果を反映させる用)
+//    SCREENSHOT name             debug_output/name.png へ保存する
+//    # から始まる行、空行は無視する
+// -----------------------------
+#pragma region AIデバッグスクリプト
+
+namespace
+{
+constexpr const char* kDebugScriptFileName = "DebugScript.txt";
+constexpr const char* kDebugStageOverrideFileName = "DebugStage.txt";
+constexpr const char* kDebugScreenshotDirectory = "debug_output";
+// DebugScript.txtが存在するだけで実行されないよう、環境変数による明示的な
+// 有効化を必須にする(通常のダブルクリック/Visual StudioのF5起動では絶対に
+// 有効にならない)。AIが自動検証でexeを起動する時だけこの環境変数を立てて
+// 使う。DebugScript.txtの中身を消し忘れても、依頼者の通常起動には一切影響しない。
+constexpr const char* kDebugScriptEnableEnvVar = "TPS_ENABLE_DEBUG_SCRIPT";
+// F13: エディタ自動検証。DebugScript とは別ゲート・別ファイル・別結果ファイル。
+constexpr const char* kEditorScriptFileName = "EditorScript.txt";
+constexpr const char* kEditorScriptEnableEnvVar = "TPS_ENABLE_EDITOR_SCRIPT";
+
+bool IsDebugScriptEnabledByEnvironment()
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    // MSVCではgetenvがC4996(非推奨)のため、_dupenv_sを使う。
+    const errno_t err = _dupenv_s(&value, &valueLength, kDebugScriptEnableEnvVar);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
+
+bool IsEditorScriptEnabledByEnvironment()
+{
+    char* value = nullptr;
+    std::size_t valueLength = 0;
+    const errno_t err = _dupenv_s(&value, &valueLength, kEditorScriptEnableEnvVar);
+    const bool enabled = (err == 0 && value != nullptr && std::string(value) == "1");
+    std::free(value);
+    return enabled;
+}
+}
+
+void GameScene::ApplyDebugStageOverrideIfPresent()
+{
+    if (!IsDebugScriptEnabledByEnvironment()) {
+        return;
+    }
+
+    std::ifstream file(kDebugStageOverrideFileName);
+    std::string stageName;
+    if (!file || !(file >> stageName)) {
+        return;
+    }
+
+    if (stageName == "Tutorial") {
+        m_currentStageId = StageId::Tutorial;
+    }
+    else if (stageName == "Prototype") {
+        m_currentStageId = StageId::Prototype;
+    }
+    else if (stageName == "FreeBuild") {
+        m_currentStageId = StageId::FreeBuild;
+    }
+    else {
+        m_debugScriptStatus = "DebugStage: unknown stage " + stageName;
+    }
+}
+
+void GameScene::LoadDebugScriptIfPresent()
+{
+    if (!IsDebugScriptEnabledByEnvironment()) {
+        return;
+    }
+
+    // 本番ステージの自走確認など、回帰用以外のスクリプトを流す時だけファイルを差し替える。
+    const std::string overrideFile = GetEnvironmentString("TPS_DEBUG_SCRIPT_FILE");
+    std::ifstream file(overrideFile.empty() ? std::string(kDebugScriptFileName) : overrideFile);
+    if (!file) {
+        return;
+    }
+
+    m_debugScriptLines.clear();
+    std::string line;
+    while (std::getline(file, line)) {
+        m_debugScriptLines.push_back(line);
+    }
+
+    m_debugScriptIndex = 0;
+    m_debugScriptWaitRemainingMicroseconds = 0;
+    m_pendingScreenshotName.clear();
+    m_debugScriptActive = !m_debugScriptLines.empty();
+    m_debugScriptStatus = m_debugScriptActive ? "Running" : "Empty Script";
+}
+
+// -----------------------------
+//  F13: エディタ自走検証。TPS_ENABLE_EDITOR_SCRIPT=1 かつエディタモードの時だけ、
+//  EditorScript.txt を DebugScript と同じ実行系へ読み込む。ゲートが無ければ中身が
+//  何でも通常起動に一切影響しない(DebugScript と同じ安全設計)。
+// -----------------------------
+void GameScene::LoadEditorScriptIfPresent()
+{
+    if (!IsEditorScriptEnabledByEnvironment() || !m_isStageEditorEditor) {
+        return;
+    }
+    if (IsDebugScriptEnabledByEnvironment()) {
+        // 両方立っている場合は DebugScript を優先する。
+        m_debugScriptStatus = "EditorScript skipped (TPS_ENABLE_DEBUG_SCRIPT also set)";
+        return;
+    }
+
+    const std::string overrideFile = GetEnvironmentString("TPS_EDITOR_SCRIPT_FILE");
+    std::ifstream file(overrideFile.empty() ? std::string(kEditorScriptFileName) : overrideFile);
+    if (!file) {
+        return;
+    }
+
+    m_debugScriptLines.clear();
+    std::string line;
+    while (std::getline(file, line)) {
+        m_debugScriptLines.push_back(line);
+    }
+
+    m_debugScriptIndex = 0;
+    m_debugScriptWaitRemainingMicroseconds = 0;
+    m_pendingScreenshotName.clear();
+    m_debugScriptActive = !m_debugScriptLines.empty();
+    m_debugScriptStatus = m_debugScriptActive ? "Running" : "Empty Script";
+    m_editorScriptMode = true;
+    m_selftestResults.clear();
+    m_selftestWritten = false;
+    if (m_editor) {
+        m_editor->ScriptCaptureBaseline();
+    }
+}
+
+void GameScene::WriteEditorSelfTest()
+{
+    if (m_selftestWritten) {
+        return;
+    }
+    m_selftestWritten = true;
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+    std::ofstream f(std::string(kDebugScreenshotDirectory) + "/stage_editor_selftest.txt");
+    if (!f) {
+        return;
+    }
+    int pass = 0;
+    int fail = 0;
+    f << "StageEditer SelfTest\n";
+    f << "------------------------------------\n";
+    for (const auto& r : m_selftestResults) {
+        std::string st = r.second;
+        if (st == "?") {
+            st = "NOT RUN";
+        }
+        if (st.rfind("PASS", 0) == 0) {
+            ++pass;
+        }
+        else if (st.rfind("FAIL", 0) == 0) {
+            ++fail;
+        }
+        f << r.first << "  " << st << "\n";
+    }
+    f << "------------------------------------\n";
+    f << "TOTAL: " << pass << " PASS / " << fail << " FAIL\n";
+    f << "Script: Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size()
+      << "  Status " << m_debugScriptStatus << "\n";
+}
+
+void GameScene::UpdateDebugScript(uint64_t deltatime)
+{
+    if (!m_debugScriptActive) {
+        return;
+    }
+
+    // TRACK_BEGIN 〜 TRACK_ASSERT の間は、毎フレームの位置を記録する(歩いている途中の
+    // すり抜け・押し出し・ガタつきは、終わった後の位置だけを見ても分からないため)。
+    if (m_debugTrackActive && m_playerObject && m_debugTrackPositions.size() < kDebugTrackMaxFrames) {
+        m_debugTrackPositions.push_back(m_playerObject->GetTransform().GetPosition());
+    }
+
+    if (m_debugScriptWaitRemainingMicroseconds > 0) {
+        m_debugScriptWaitRemainingMicroseconds =
+            (deltatime < m_debugScriptWaitRemainingMicroseconds)
+            ? (m_debugScriptWaitRemainingMicroseconds - deltatime)
+            : 0;
+        return;
+    }
+
+    const char* statusFileName = m_editorScriptMode
+        ? "/editor_script_status.txt" : "/debug_script_status.txt";
+
+    // WAIT/SCREENSHOTに当たるまで、1フレームで複数コマンドをまとめて処理する。
+    while (m_debugScriptIndex < m_debugScriptLines.size()) {
+        const std::string line = m_debugScriptLines[m_debugScriptIndex];
+        ++m_debugScriptIndex;
+        ExecuteDebugScriptLine(line);
+
+        // F13: ASSERT 失敗等でスクリプトが止まったら、進行中の SELFTEST 区間を FAIL 扱いに。
+        if (m_editorScriptMode && !m_debugScriptActive && m_debugScriptStatus != "Finished"
+            && !m_selftestResults.empty() && m_selftestResults.back().second == "?") {
+            m_selftestResults.back().second = "FAIL (" + line + " -> " + m_debugScriptStatus + ")";
+        }
+
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+            std::ofstream file(std::string(kDebugScreenshotDirectory) + statusFileName);
+            if (file) {
+                file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
+                    << "Status " << m_debugScriptStatus << '\n'
+                    << "Active " << (m_debugScriptActive ? 1 : 0) << '\n'
+                    << "Command " << line << '\n';
+            }
+        }
+        if (!m_debugScriptActive) {
+            break;
+        }
+        if (m_debugScriptWaitRemainingMicroseconds > 0 || !m_pendingScreenshotName.empty()) {
+            break;
+        }
+        if (m_debugScriptYield) {
+            m_debugScriptYield = false;
+            break;
+        }
+    }
+
+    // 最後の行で ASSERT が失敗した時に「Finished」で上書きして失敗を隠さない(9/18 発見)。
+    if (m_debugScriptIndex >= m_debugScriptLines.size() && m_debugScriptActive) {
+        m_debugScriptActive = false;
+        m_debugScriptStatus = "Finished";
+        std::error_code ec;
+        std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+        std::ofstream file(std::string(kDebugScreenshotDirectory) + statusFileName);
+        if (file) {
+            file << "Line " << m_debugScriptIndex << " / " << m_debugScriptLines.size() << '\n'
+                << "Status " << m_debugScriptStatus << '\n'
+                << "Active 0\n"
+                << "Command <finished>\n";
+        }
+    }
+
+    if (m_editorScriptMode && !m_debugScriptActive) {
+        WriteEditorSelfTest();
+    }
+}
+
+void GameScene::ExecuteDebugScriptLine(const std::string& line)
+{
+    std::istringstream stream(line);
+    std::string command;
+    stream >> command;
+
+    if (command.empty() || command[0] == '#') {
+        return;
+    }
+
+    if (command == "TELEPORT") {
+        ExecuteDebugScriptTeleport(stream);
+    }
+    else if (command == "FACE_YAW") {
+        ExecuteDebugScriptFaceYaw(stream);
+    }
+    else if (command == "CAMERA_YAW") {
+        ExecuteDebugScriptCameraYaw(stream);
+    }
+    else if (command == "CAMERA_PITCH") {
+        ExecuteDebugScriptCameraPitch(stream);
+    }
+    else if (command == "CAMERA_SNAP") {
+        // 自走検証用: カメラを今の Player 位置へ即座に合わせる(TELEPORT 直後の縦追従の遅れを消す)。
+        if (m_tpsCamera) {
+            m_tpsCamera->SnapToTarget();
+        }
+    }
+    else if (command == "ASSERT_PREVIEW_NONE") {
+        // 床でカーソルの先に置ける場所が無い(1マスより遠い・何にも当たらない)ため、プレビューを出していないか。
+        RefreshWallPreview();
+        if (m_wallPreviewHasTarget) {
+            const BuildingGridCoord& coord = m_wallPreviewPlacement.gridCoord;
+            m_debugScriptStatus = "ASSERT_PREVIEW_NONE: preview at (" + std::to_string(coord.x) + ","
+                + std::to_string(coord.y) + "," + std::to_string(coord.z) + ")";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_PREVIEW_NONE: OK";
+        }
+    }
+    else if (command == "CAMERA_DISTANCE" || command == "CAMERA_TARGET_HEIGHT") {
+        // 自走検証用: カメラの最大距離 / 注視点の高さを実行中だけ上書きする(設定ファイルへは保存しない)。
+        //  建築の照準はカメラ位置から撃つので、プレビュー候補の期待値を持つスクリプトは
+        //  依頼者のカメラ調整に左右されないよう、作成時の値へ固定するのに使う。
+        float value = 0.0f;
+        if (!(stream >> value)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else if (command == "CAMERA_DISTANCE") {
+            m_tpsCameraDistance = std::max(10.0f, value);
+        }
+        else {
+            m_tpsCameraTargetHeight = std::max(0.0f, value);
+        }
+    }
+    else if (command == "FOOT_SUPPORT_MARGIN" || command == "STAIRS_STEP_UP_HEIGHT") {
+        // 自走検証用: Inspectorで調整できる判定値を実行中だけ上書きする(設定ファイルへは保存しない)。
+        float value = 0.0f;
+        if (!(stream >> value)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            if (command == "FOOT_SUPPORT_MARGIN") {
+                m_playerFootSupportMargin = value;
+            }
+            else {
+                m_playerStairsStepUpHeight = value;
+            }
+            ApplyPlayerDebugParameters();
+        }
+    }
+    else if (command == "COLLISION_VISIBLE") {
+        // 自走検証用: 当たり判定の可視化(体 / 足場判定の円 / 頭の円)を切り替える。
+        int body = 0, support = 0, head = 0;
+        if (!(stream >> body >> support >> head)) {
+            m_debugScriptStatus = "COLLISION_VISIBLE: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            // 見た目の身長の線・接地面/段差の線は省略可(省略時はオフ)。
+            int visualHeight = 0, stepLine = 0;
+            stream >> visualHeight >> stepLine;
+            m_showPlayerCollision = body != 0;
+            m_showPlayerSupportCircle = support != 0;
+            m_showPlayerHeadCircle = head != 0;
+            m_showPlayerVisualHeightLine = visualHeight != 0;
+            m_showPlayerStepLine = stepLine != 0;
+        }
+    }
+    else if (command == "START_PLAYING") {
+        RestartStage();
+    }
+    else if (command == "TIMER_ENABLED") {
+        // 制限時間(タイマー)を 1=使う 0=使わない にする(ゲームシーン窓の Use Timer と同じ。保存はしない)。
+        int enabled = 0;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = "TIMER_ENABLED: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_stageTimerEnabled = (enabled != 0);
+        }
+    }
+    else if (command == "SHADOW") {
+        // シャドウマップの有効/無効を切り替える(DebugUIのEnabledチェックと同じ。保存はしない)。
+        int enabled = 0;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = "SHADOW: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            ShadowMap::GetSettings().enabled = (enabled != 0);
+        }
+    }
+    else if (command == "ASSERT_SHADOWED") {
+        ExecuteDebugScriptAssertShadowed(stream);
+    }
+    else if (command == "GUIDE_ARROW" || command == "CAMERA_CUE" || command == "DEATH_FEEDBACK") {
+        // 資料の Before/After 撮影用: 行動誘導の矢印 / とげゾーンのカメラ演出 /
+        // やられた時の死因表示と待ち時間 を 1=有効 0=無効 にする。
+        int enabled = 1;
+        if (!(stream >> enabled)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else if (command == "GUIDE_ARROW") {
+            m_debugHideGuideArrow = (enabled == 0);
+        }
+        else if (command == "CAMERA_CUE") {
+            m_cameraCueEnabled = (enabled != 0);
+        }
+        else {
+            m_deathFeedbackEnabled = (enabled != 0);
+        }
+    }
+    else if (command == "LIFE_STOCK") {
+        // ライフの数を変える(次の START_PLAYING / やり直しで反映。保存はしない)。
+        int lifeStock = 0;
+        if (!(stream >> lifeStock)) {
+            m_debugScriptStatus = "LIFE_STOCK: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_lifeStock = std::clamp(lifeStock, 1, kMaxLifeStock);
+        }
+    }
+    else if (command == "KILL_PLAYER") {
+        // 指定の死因(spike / fall)でやられた扱いにする。復活地点はスタート位置(チェックポイント通過済みならそこ)。
+        std::string causeName;
+        stream >> causeName;
+        bool found = false;
+        for (std::size_t i = 0; i < std::size(kDeathCauseInfos); ++i) {
+            if (causeName == kDeathCauseInfos[i].scriptName) {
+                KillPlayer(static_cast<DeathCause>(i), GetStageSpawnPosition());
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            m_debugScriptStatus = "KILL_PLAYER: bad args";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_LIVES") {
+        int expected = -1;
+        if (!(stream >> expected) || expected != m_livesRemaining) {
+            m_debugScriptStatus = "ASSERT_LIVES: want " + std::to_string(expected)
+                + " got " + std::to_string(m_livesRemaining);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_LIVES: OK";
+        }
+    }
+    else if (command == "ASSERT_RESPAWN_INVINCIBLE") {
+        // 復活直後の無敵中か(1)/ でないか(0)。
+        int expected = -1;
+        const int actual = IsRespawnInvincible() ? 1 : 0;
+        if (!(stream >> expected) || expected != actual) {
+            m_debugScriptStatus = "ASSERT_RESPAWN_INVINCIBLE: want " + std::to_string(expected)
+                + " got " + std::to_string(actual);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_RESPAWN_INVINCIBLE: OK";
+        }
+    }
+    else if (command == "ASSERT_CAMERA_ARM") {
+        // TPSCamera の今のアームの長さの割合が [min, max] に入っているか(リスポーン時のフォーカスの検証用)。
+        float minFraction = 0.0f, maxFraction = 1.0f;
+        const float actual = m_tpsCamera ? m_tpsCamera->GetArmFraction() : -1.0f;
+        if (!(stream >> minFraction >> maxFraction) || actual < minFraction || actual > maxFraction) {
+            m_debugScriptStatus = "ASSERT_CAMERA_ARM: got " + std::to_string(actual)
+                + " want [" + std::to_string(minFraction) + "," + std::to_string(maxFraction) + "]";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_CAMERA_ARM: OK";
+        }
+    }
+    else if (command == "ASSERT_GAME_STATE") {
+        std::string expected;
+        stream >> expected;
+        const char* actual = (m_gameState == GameState::Playing) ? "playing"
+            : (m_gameState == GameState::Clear) ? "clear" : "gameover";
+        if (expected != actual) {
+            m_debugScriptStatus = "ASSERT_GAME_STATE: want " + expected + " got " + actual;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_GAME_STATE: OK";
+        }
+    }
+    else if (command == "SET_BUILD_MODE") {
+        ExecuteDebugScriptSetBuildMode(stream);
+    }
+    else if (command == "PLACE") {
+        TryPlacePreviewWall();
+    }
+    else if (command == "UNDO") {
+        DeleteLastWall();
+    }
+    else if (command == "ASSERT_PLAYER_PLACED_COUNT") {
+        // プレイヤーが置いたピース(やり直しで消す・Apply しない物)の数。
+        std::size_t expected = 0;
+        stream >> expected;
+        std::size_t actual = 0;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component && record.component->IsPlayerPlaced()
+                && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+                ++actual;
+            }
+        }
+        if (actual != expected) {
+            m_debugScriptStatus = "ASSERT_PLAYER_PLACED_COUNT: expected " + std::to_string(expected)
+                + " actual " + std::to_string(actual);
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "RESTART_FROM_RESULT") {
+        // Clear/GameOver 画面で Enter/Space を押した時と同じやり直し。
+        RestartFromResultScreen();
+    }
+    else if (command == "DESTROY_AT") {
+        ExecuteDebugScriptDestroyAt(stream);
+    }
+    else if (command == "CREATE_STAGE_MODE") {
+        ExecuteDebugScriptCreateStageMode(stream);
+    }
+    else if (command == "QUICK_PLACE") {
+        ExecuteDebugScriptQuickPlace(stream);
+    }
+    else if (command == "PLACE_GRID") {
+        ExecuteDebugScriptPlaceGrid(stream);
+    }
+    else if (command == "PLACE_RESPAWN_ZONE") {
+        ExecuteDebugScriptPlaceRespawnZone(stream);
+    }
+    else if (command == "SAVE_STAGE_LAYOUT") {
+        if (!SaveStageLayout()) {
+            m_debugScriptStatus = "SAVE_STAGE_LAYOUT: failed";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "RELOAD_STAGE_LAYOUT") {
+        // 保存→再読込の往復検証用。isEditable=false の Plain/マーカー系ピースだけを一旦破棄してから
+        // 読み直す(SaveStageLayout が書き出す対象と同じ集合)。
+        std::vector<BuildingPieceComponent*> toRemove;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component && !record.placement.isEditable) {
+                toRemove.push_back(record.component);
+            }
+        }
+        for (BuildingPieceComponent* component : toRemove) {
+            RemoveStagePiece(component);
+        }
+        if (!LoadStageLayout()) {
+            m_debugScriptStatus = "RELOAD_STAGE_LAYOUT: failed";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_RESPAWN_AT") {
+        ExecuteDebugScriptAssertRespawnAt(stream);
+    }
+    else if (command == "JUMP") {
+        ExecuteDebugScriptJump();
+    }
+    else if (command == "WALK") {
+        ExecuteDebugScriptWalk(stream);
+    }
+    else if (command == "TRACK_BEGIN") {
+        ExecuteDebugScriptTrackBegin();
+    }
+    else if (command == "TRACK_ASSERT") {
+        ExecuteDebugScriptTrackAssert(stream);
+    }
+    else if (command == "ASSERT_INSIDE_PIECE") {
+        ExecuteDebugScriptAssertInsidePiece(stream);
+    }
+    else if (command == "CLIMB") {
+        ExecuteDebugScriptClimb();
+    }
+    else if (command == "TOGGLE_BUILD_MODE") {
+        // Bキーと同じ経路(m_isBuildingMode反転 + CreateStage Mode終了時のPiece種別リセット)を検証する。
+        m_isBuildingMode = !m_isBuildingMode;
+        ResetToEditableWallIfLeavingCreateStageMode();
+    }
+    else if (command == "BEGIN_EDIT") {
+        TryBeginWallEdit();
+    }
+    else if (command == "BEGIN_EDIT_AT") {
+        ExecuteDebugScriptBeginEditAt(stream);
+    }
+    else if (command == "SELECT_PATTERN") {
+        ExecuteDebugScriptSelectPattern(stream);
+    }
+    else if (command == "APPLY_EDIT") {
+        ApplySelectedEditPattern();
+    }
+    else if (command == "RESET_EDIT") {
+        ResetCurrentEditTarget();
+    }
+    else if (command == "CANCEL_EDIT") {
+        CancelWallEdit();
+    }
+    else if (command == "ASSERT_PIECE_COUNT") {
+        ExecuteDebugScriptAssertPieceCount(stream);
+    }
+    else if (command == "ASSERT_FLOOR_CELLS") {
+        ExecuteDebugScriptAssertFloorCells(stream);
+    }
+    else if (command == "ASSERT_PIECE_EXISTS") {
+        ExecuteDebugScriptAssertPiecePresence(stream, true);
+    }
+    else if (command == "ASSERT_NO_PIECE") {
+        ExecuteDebugScriptAssertPiecePresence(stream, false);
+    }
+    else if (command == "ASSERT_FLOOR_SUPPORT") {
+        ExecuteDebugScriptAssertFloorSupport(stream);
+    }
+    else if (command == "ASSERT_CEILING") {
+        ExecuteDebugScriptAssertCeiling(stream);
+    }
+    else if (command == "ASSERT_BODY_BLOCKED") {
+        ExecuteDebugScriptAssertBodyBlocked(stream);
+    }
+    else if (command == "ASSERT_RAY_HIT") {
+        ExecuteDebugScriptAssertRayHit(stream);
+    }
+    else if (command == "ASSERT_STAGE") {
+        ExecuteDebugScriptAssertStage(stream);
+    }
+    else if (command == "ASSERT_TIME_LIMIT") {
+        ExecuteDebugScriptAssertTimeLimit(stream);
+    }
+    else if (command == "ASSERT_PREVIEW") {
+        ExecuteDebugScriptAssertPreview(stream);
+    }
+    else if (command == "ASSERT_PLACEMENT_ALLOWED") {
+        ExecuteDebugScriptAssertPlacementAllowed(stream);
+    }
+    else if (command == "WAIT") {
+        ExecuteDebugScriptWait(stream);
+    }
+    else if (command == "DUMP_PREVIEW") {
+        ExecuteDebugScriptDumpPreview(stream);
+    }
+    else if (command == "SCREENSHOT") {
+        ExecuteDebugScriptScreenshot(stream);
+    }
+    else if (command == "SELFTEST_BEGIN") {
+        std::string name;
+        stream >> name;
+        m_selftestResults.emplace_back(name, "?");
+    }
+    else if (command == "SELFTEST_END") {
+        if (!m_selftestResults.empty() && m_selftestResults.back().second == "?") {
+            m_selftestResults.back().second = "PASS";
+        }
+    }
+    else if (ExecuteStageObjectScriptCommand(command, stream)) {
+        // 迫る壁・テキストUI など、ステージオブジェクトの検証コマンド(GameSceneStageObjects.cpp)。
+    }
+    else if (command.rfind("EDITOR_", 0) == 0
+        || command == "ASSERT_EDITOR_PHASE" || command == "ASSERT_EDITOR_SELECTED"
+        || command == "ASSERT_EDITOR_PAUSED" || command == "ASSERT_PIECE_TRANSFORM"
+        || command == "ASSERT_UNDO_DEPTH" || command == "ASSERT_REDO_DEPTH"
+        || command == "ASSERT_DIRTY_COUNT" || command == "ASSERT_APPLY_ROW"
+        || command == "ASSERT_LAYOUT_UNCHANGED" || command == "ASSERT_LAYOUT_CHANGED"
+        || command == "ASSERT_PANEL_MAXIMIZED" || command == "ASSERT_OBJECT_STILL"
+        || command == "ASSERT_OBJECT_MOVED" || command == "ASSERT_CAMERA_GIZMO_VISIBLE"
+        || command == "ASSERT_CAMERA_GIZMO_MOVED" || command == "ASSERT_STAGE_CHECK"
+        || command == "ASSERT_CONSOLE_CONTAINS" || command == "ASSERT_PIECE_EDGE_GAP"
+        || command == "ASSERT_MARKER_EXISTS" || command == "ASSERT_PIECE_GRID_ALIGNED"
+        || command == "ASSERT_EDITABLE_WALLS_SOLID" || command == "ASSERT_EDITABLE_WALL_HOLE"
+        || command == "ASSERT_ORBIT_TARGET_NEAR" || command == "ASSERT_ORBIT_DIST_MAX"
+        || command == "ASSERT_PIECE_NAME"
+        || command == "ASSERT_GROUP_COUNT" || command == "ASSERT_GROUP_CHILDREN"
+        || command == "ASSERT_CAMERA_ARM_FRACTION" || command == "ASSERT_CAMERA_SHOULDER_RIGHT"
+        || command == "ASSERT_CAMERA_NOT_UNDER_STAIRS" || command == "ASSERT_CAMERA_HEAD_ON_SCREEN"
+        // 以下は StageEditorController に実装がありながら、この allowlist から漏れていて
+        // 「書いてあるのに一度も実行されない」状態だった(2026-09-10 に発見して追加)。
+        || command == "ASSERT_CAMERA_ABOVE_FEET" || command == "ASSERT_CAMERA_DIST_MIN"
+        || command == "ASSERT_CAM_DIST_REVERSALS_MAX"
+        || command == "ASSERT_WALK_SURFACE_Y" || command == "ASSERT_WALK_SURFACE_CONTINUOUS"
+        || command == "ASSERT_CAN_EDIT" || command == "ASSERT_GUARD_EDIT"
+        || command == "ASSERT_PAUSE_MODAL" || command == "ASSERT_MIN_FPS"
+        || command == "ASSERT_EDITABLE_COUNT" || command == "ASSERT_NO_SLOT_OVERLAP"
+        || command == "ASSERT_PIECE_ROOTED" || command == "ASSERT_PLAYER_NEAR" || command == "ASSERT_PLAYER_Y"
+        || command == "ASSERT_GOAL_NEAR"
+        || command == "ASSERT_PIECE_DELTA") {
+        // 注: EDITOR_ で始まる EDITOR_CAM_PROBE_LOG_* は先頭の rfind 判定で通る。
+        if (!m_editor) {
+            m_debugScriptStatus = command + ": no editor";
+            m_debugScriptActive = false;
+        }
+        else {
+            const std::string err = m_editor->ExecuteScriptCommand(command, stream);
+            if (!err.empty()) {
+                m_debugScriptStatus = err;
+                m_debugScriptActive = false;
+            }
+            else {
+                m_debugScriptStatus = command + ": OK";
+            }
+        }
+    }
+    else {
+        m_debugScriptStatus = "Unknown Command: " + command;
+    }
+}
+
+void GameScene::ExecuteDebugScriptTeleport(std::istringstream& args)
+{
+    Vector3 position;
+    if (!(args >> position.x >> position.y >> position.z)) {
+        m_debugScriptStatus = "TELEPORT: bad args";
+        return;
+    }
+
+    m_playerTeleportPosition = position;
+    TeleportPlayerToDebugPosition();
+}
+
+void GameScene::ExecuteDebugScriptFaceYaw(std::istringstream& args)
+{
+    int quarterTurns = 0;
+    if (!(args >> quarterTurns)) {
+        m_debugScriptStatus = "FACE_YAW: bad args";
+        return;
+    }
+
+    if (!m_playerObject) {
+        return;
+    }
+
+    // playerYaw = rotation.y - PIの逆算に合わせて設定する(見た目正面の180度補正込み)。
+    Vector3 rotation = m_playerObject->GetTransform().GetRotation();
+    rotation.y = static_cast<float>(quarterTurns) * PI * 0.5f + PI;
+    m_playerObject->GetTransform().SetRotation(rotation);
+}
+
+// -----------------------------
+//  マウスを動かさずCamera Yawを直接設定する(度単位)。Yaw Follow(カメラ追従)の
+//  検証用。WASD相当の移動と組み合わせたい場合はDebugUIのPlayer情報ウィンドウの
+//  「Camera Yaw (Debug)」スライダーを使う(こちらはキー入力を伴わないため、
+//  移動なしでのカメラ回転のみを単体で確認する用途)。
+// -----------------------------
+void GameScene::ExecuteDebugScriptCameraYaw(std::istringstream& args)
+{
+    float degrees = 0.0f;
+    if (!(args >> degrees)) {
+        m_debugScriptStatus = "CAMERA_YAW: bad args";
+        return;
+    }
+
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_tpsCamera->SetYaw(DegreesToRadians(degrees));
+}
+
+// -----------------------------
+//  マウスを動かさずCamera Pitchを直接設定する(度単位)。カーソルを見上げた時に
+//  建築候補グリッドが頭上へ切り替わる挙動(CalculateCursorVerticalLayerOffset)を
+//  検証する用。
+// -----------------------------
+void GameScene::ExecuteDebugScriptCameraPitch(std::istringstream& args)
+{
+    float degrees = 0.0f;
+    if (!(args >> degrees)) {
+        m_debugScriptStatus = "CAMERA_PITCH: bad args";
+        return;
+    }
+
+    if (!m_tpsCamera) {
+        return;
+    }
+
+    m_tpsCamera->SetPitch(DegreesToRadians(degrees));
+}
+
+void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
+{
+    std::string modeName;
+    if (!(args >> modeName)) {
+        m_debugScriptStatus = "SET_BUILD_MODE: bad args";
+        return;
+    }
+
+    if (modeName == "Off") {
+        // 建築モードを解除する(建築を構えずに歩く検証用)。
+        m_isBuildingMode = false;
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+        ClearAimedPieceHighlight();
+        m_debugScriptStatus = "SET_BUILD_MODE: Off";
+        return;
+    }
+    if (modeName == "EditableWall") {
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+    else if (modeName == "EditableFloor") {
+        m_buildPieceMode = BuildPieceMode::EditableFloor;
+    }
+    else if (modeName == "PlainWall") {
+        m_buildPieceMode = BuildPieceMode::PlainWall;
+    }
+    else if (modeName == "PlainFloor") {
+        m_buildPieceMode = BuildPieceMode::PlainFloor;
+    }
+    else if (modeName == "PlainStairs") {
+        m_buildPieceMode = BuildPieceMode::PlainStairs;
+    }
+    else {
+        m_debugScriptStatus = "SET_BUILD_MODE: unknown mode " + modeName;
+        return;
+    }
+
+    m_isBuildingMode = true;
+    RefreshWallPreview();
+}
+
+void GameScene::ExecuteDebugScriptCreateStageMode(std::istringstream& args)
+{
+    std::string stateName;
+    if (!(args >> stateName)) {
+        m_debugScriptStatus = "CREATE_STAGE_MODE: bad args";
+        return;
+    }
+
+    if (stateName == "on") {
+        SetCreateStageMode(true);
+    }
+    else if (stateName == "off") {
+        SetCreateStageMode(false);
+    }
+    else {
+        m_debugScriptStatus = "CREATE_STAGE_MODE: unknown state " + stateName;
+    }
+}
+
+void GameScene::ExecuteDebugScriptQuickPlace(std::istringstream& args)
+{
+    std::string modeName;
+    if (!(args >> modeName)) {
+        m_debugScriptStatus = "QUICK_PLACE: bad args";
+        return;
+    }
+
+    BuildPieceMode mode;
+    if (modeName == "PlainWall") {
+        mode = BuildPieceMode::PlainWall;
+    }
+    else if (modeName == "PlainFloor") {
+        mode = BuildPieceMode::PlainFloor;
+    }
+    else if (modeName == "PlainStairs") {
+        mode = BuildPieceMode::PlainStairs;
+    }
+    else {
+        m_debugScriptStatus = "QUICK_PLACE: unknown mode " + modeName;
+        return;
+    }
+
+    if (!QuickPlaceStagePiece(mode)) {
+        m_debugScriptStatus = "QUICK_PLACE: failed (" + modeName + ")";
+    }
+}
+
+void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    int yawQuarterTurns = 0;
+    int editableValue = 1;
+    int fixedValue = 0;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z >> yawQuarterTurns >> editableValue >> fixedValue)) {
+        m_debugScriptStatus = "PLACE_GRID: bad args";
+        return;
+    }
+
+    BuildingType type;
+    Color pieceColor = kWallPlacedColor;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+        pieceColor = kWallPlacedColor;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+        pieceColor = kFloorPlacedColor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+        pieceColor = kPlainStairsColor;
+    }
+    else {
+        m_debugScriptStatus = "PLACE_GRID: unknown type " + typeName;
+        return;
+    }
+
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float thickness = (type == BuildingType::Stairs) ? m_stairsThickness : m_floorThickness;
+    BuildingPiecePlacement placement;
+    placement.type = type;
+    placement.gridCoord = gridCoord;
+    placement.gridSize = gridSize;
+    placement.yawQuarterTurns = yawQuarterTurns;
+    placement.isEditable = editableValue != 0;
+    placement.isFixedGeometry = fixedValue != 0;
+
+    if (type == BuildingType::Wall) {
+        placement.size = m_wallSize;
+        placement.wallThickness = m_wallThickness;
+        placement.position = GridCoordToWallWorldPosition(gridCoord, yawQuarterTurns);
+    }
+    else {
+        placement.size = Vector3(gridSize, thickness, gridSize);
+        placement.wallThickness = thickness;
+        const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
+        const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
+        if (type == BuildingType::Stairs) {
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+        }
+        else {
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+        }
+    }
+
+    if (!m_buildingManager.CanPlace(placement)) {
+        m_debugScriptStatus = "PLACE_GRID: occupied";
+        return;
+    }
+
+    GameObject* pieceObject = CreateGameObject(m_buildingManager.CreateObjectName(type));
+    if (!pieceObject) {
+        m_debugScriptStatus = "PLACE_GRID: object failed";
+        return;
+    }
+
+    auto* pieceComponent = pieceObject->AddComponent<BuildingPieceComponent>();
+    if (!pieceComponent) {
+        pieceObject->Destroy();
+        m_debugScriptStatus = "PLACE_GRID: component failed";
+        return;
+    }
+
+    pieceComponent->SetPreview(false);
+    pieceComponent->SetPlacement(placement);
+    pieceComponent->ResetWallCells();
+    pieceComponent->ResetFloorCells();
+    pieceComponent->SetColor(pieceColor);
+    placement.wallCells = pieceComponent->GetWallCells();
+    placement.floorCells = pieceComponent->GetFloorCells();
+    m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);
+    m_debugScriptStatus = "PLACE_GRID: OK";
+}
+
+// -----------------------------
+//  リスポーンゾーンを直接1つ配置する(StageEditerを介さない検証用)。
+//  PLACE_RESPAWN_ZONE cx cy cz sx sy sz rx ry rz
+// -----------------------------
+void GameScene::ExecuteDebugScriptPlaceRespawnZone(std::istringstream& args)
+{
+    Vector3 center;
+    Vector3 size;
+    Vector3 respawnPoint;
+    if (!(args >> center.x >> center.y >> center.z
+        >> size.x >> size.y >> size.z
+        >> respawnPoint.x >> respawnPoint.y >> respawnPoint.z)) {
+        m_debugScriptStatus = "PLACE_RESPAWN_ZONE: bad args";
+        return;
+    }
+
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Floor;
+    placement.position = center;
+    placement.size = Vector3(std::max(4.0f, size.x), std::max(4.0f, size.y), std::max(4.0f, size.z));
+    placement.isMarker = true;
+    placement.isRespawnZone = true;
+    placement.respawnPoint = respawnPoint;
+
+    if (!CreateStagePiece(placement)) {
+        m_debugScriptStatus = "PLACE_RESPAWN_ZONE: failed";
+        return;
+    }
+    m_debugScriptStatus = "PLACE_RESPAWN_ZONE: OK";
+}
+
+// -----------------------------
+//  (cx,cy,cz)付近のリスポーンゾーンが respawnPoint=(rx,ry,rz) を持つか検証する。
+//  ASSERT_RESPAWN_AT cx cy cz rx ry rz [tol]
+// -----------------------------
+void GameScene::ExecuteDebugScriptAssertRespawnAt(std::istringstream& args)
+{
+    Vector3 center;
+    Vector3 expectedPoint;
+    float tolerance = 5.0f;
+    if (!(args >> center.x >> center.y >> center.z
+        >> expectedPoint.x >> expectedPoint.y >> expectedPoint.z)) {
+        m_debugScriptStatus = "ASSERT_RESPAWN_AT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+    args >> tolerance;   // 任意。無ければ既定値のまま。
+
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.placement.isRespawnZone) {
+            continue;
+        }
+        const Vector3 d = record.placement.position - center;
+        if (d.LengthSquared() > tolerance * tolerance) {
+            continue;
+        }
+        const Vector3 pd = record.placement.respawnPoint - expectedPoint;
+        if (pd.LengthSquared() > tolerance * tolerance) {
+            m_debugScriptStatus = "ASSERT_RESPAWN_AT: respawnPoint mismatch ("
+                + std::to_string(record.placement.respawnPoint.x) + ","
+                + std::to_string(record.placement.respawnPoint.y) + ","
+                + std::to_string(record.placement.respawnPoint.z) + ")";
+            m_debugScriptActive = false;
+            return;
+        }
+        m_debugScriptStatus = "ASSERT_RESPAWN_AT: OK";
+        return;
+    }
+    m_debugScriptStatus = "ASSERT_RESPAWN_AT: no zone near ("
+        + std::to_string(center.x) + "," + std::to_string(center.y) + "," + std::to_string(center.z) + ")";
+    m_debugScriptActive = false;
+}
+
+void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: bad args";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: unsupported type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const BuildingPieceRecord* constRecord = m_buildingManager.FindPieceAtGrid(type, gridCoord);
+    // 壁は向きを付けられる(BEGIN_EDIT_AT Wall x y z yaw)。同じマスに向きの違う壁がある時に使う。
+    int wantYaw = -1;
+    if (args >> wantYaw) {
+        wantYaw = (wantYaw % 4 + 4) % 4;
+        constRecord = nullptr;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.placement.type == type && record.placement.gridCoord == gridCoord
+                && (record.placement.yawQuarterTurns % 4 + 4) % 4 == wantYaw) {
+                constRecord = &record;
+                break;
+            }
+        }
+    }
+    if (!constRecord || !constRecord->placement.isEditable || !constRecord->component) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: target not editable";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
+        return;
+    }
+
+    BuildingPieceRecord* targetRecord = m_buildingManager.FindRecordByComponent(constRecord->component);
+    if (!targetRecord || !targetRecord->component) {
+        m_debugScriptStatus = "BEGIN_EDIT_AT: target missing";
+        m_debugScriptActive = false;   // 失敗を見逃さないよう止める
+        return;
+    }
+
+    m_isBuildingMode = false;
+    if (m_wallPreviewObject) {
+        m_wallPreviewObject->SetActive(false);
+    }
+    m_isWallEditMode = true;
+    m_isSelectingEditCells = false;
+    m_editTargetWallComponent = targetRecord->component;
+    if (m_tpsCamera) {
+        m_tpsCamera->SetMouseLookEnabled(false);
+    }
+    ResetEditSelection();
+    RefreshEditOverlay();
+    m_debugScriptStatus = "BEGIN_EDIT_AT: OK";
+}
+
+void GameScene::ExecuteDebugScriptJump()
+{
+    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestJump(m_playerJumpPower)) {
+        m_debugScriptStatus = "JUMP: failed (not grounded)";
+    }
+}
+
+// -----------------------------
+//  自走検証用: 指定した向き(dx,dz)へ、指定秒数だけ歩かせる(通常の移動処理をそのまま通す)。
+//  静止した位置での判定だけでは見つからない「歩いている最中の当たり判定」を検証するために追加した。
+//  4つ目の引数を 1 にするとダッシュ相当の速度になる(速度によるすり抜けの検証用)。
+// -----------------------------
+void GameScene::ExecuteDebugScriptWalk(std::istringstream& args)
+{
+    float dirX = 0.0f, dirZ = 0.0f, seconds = 0.0f;
+    if (!(args >> dirX >> dirZ >> seconds)) {
+        m_debugScriptStatus = "WALK: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+    int dash = 0;
+    args >> dash;
+    if (!m_playerControllerComponent) {
+        m_debugScriptStatus = "WALK: no controller";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_playerControllerComponent->SetDebugMoveOverride(Vector3(dirX, 0.0f, dirZ), seconds, dash != 0);
+    m_debugScriptStatus = "WALK: OK";
+}
+
+// -----------------------------
+//  自走検証用: 毎フレームの位置の記録を開始する(TRACK_ASSERT でまとめて検査する)。
+// -----------------------------
+void GameScene::ExecuteDebugScriptTrackBegin()
+{
+    m_debugTrackPositions.clear();
+    m_debugTrackActive = true;
+    m_debugScriptStatus = "TRACK_BEGIN: OK";
+}
+
+// -----------------------------
+//  自走検証用: TRACK_BEGIN からの全フレームをまとめて検査する。
+//    TRACK_ASSERT maxStep maxFlips minY maxY notInside
+//      maxStep  : 1フレームの移動量の上限(ワープ・押し出しの検出)
+//      maxFlips : 進行方向が反転した回数の上限(ガタつきの検出)
+//      minY/maxY: 足元の高さの範囲(すり抜け・落下の検出)
+//      notInside: 1 なら「どのフレームでも体がピースの中に入っていない」ことを要求する
+// -----------------------------
+void GameScene::ExecuteDebugScriptTrackAssert(std::istringstream& args)
+{
+    float maxStep = 0.0f, minY = 0.0f, maxY = 0.0f;
+    int maxFlips = 0, notInside = 0;
+    if (!(args >> maxStep >> maxFlips >> minY >> maxY >> notInside)) {
+        m_debugScriptStatus = "TRACK_ASSERT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugTrackActive = false;
+    if (m_debugTrackPositions.size() < 2) {
+        m_debugScriptStatus = "TRACK_ASSERT: no frames recorded";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const auto fail = [&](const std::string& reason) {
+        m_debugScriptStatus = "TRACK_ASSERT: " + reason;
+        m_debugScriptActive = false;
+    };
+
+    constexpr float kFlipStep = 0.5f;   // これ未満の動きは止まっているとみなす
+    int flips = 0;
+    Vector3 previousStep(0.0f, 0.0f, 0.0f);
+    for (std::size_t i = 0; i < m_debugTrackPositions.size(); ++i) {
+        const Vector3& p = m_debugTrackPositions[i];
+        if (p.y < minY || p.y > maxY) {
+            fail("frame " + std::to_string(i) + " y=" + std::to_string(p.y)
+                + " out of [" + std::to_string(minY) + "," + std::to_string(maxY) + "]");
+            return;
+        }
+        if (notInside != 0
+            && m_buildingManager.IsBodyInsidePiece(p, m_playerCollisionRadius, m_playerCollisionHeight)) {
+            fail("frame " + std::to_string(i) + " inside piece at ("
+                + std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + ")");
+            return;
+        }
+        if (i == 0) {
+            continue;
+        }
+
+        const Vector3 step = p - m_debugTrackPositions[i - 1];
+        const float stepLength = step.Length();
+        if (stepLength > maxStep) {
+            fail("frame " + std::to_string(i) + " step=" + std::to_string(stepLength)
+                + " > " + std::to_string(maxStep));
+            return;
+        }
+
+        const Vector3 flatStep(step.x, 0.0f, step.z);
+        if (flatStep.Length() >= kFlipStep) {
+            if (previousStep.LengthSquared() > 0.0f
+                && (flatStep.x * previousStep.x + flatStep.z * previousStep.z) < 0.0f) {
+                ++flips;
+            }
+            previousStep = flatStep;
+        }
+    }
+
+    if (flips > maxFlips) {
+        fail("direction flips " + std::to_string(flips) + " > " + std::to_string(maxFlips));
+        return;
+    }
+
+    m_debugScriptStatus = "TRACK_ASSERT: OK (" + std::to_string(m_debugTrackPositions.size()) + " frames)";
+}
+
+// -----------------------------
+//  自走検証用: 指定座標で体(半径18・高さ40)がピースの中に入っているかを検証する。
+// -----------------------------
+void GameScene::ExecuteDebugScriptAssertInsidePiece(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_INSIDE_PIECE: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actual = m_buildingManager.IsBodyInsidePiece(position, m_playerCollisionRadius, m_playerCollisionHeight);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_INSIDE_PIECE: expected ")
+            + (expected ? "inside" : "outside")
+            + " actual "
+            + (actual ? "inside" : "outside");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_INSIDE_PIECE: OK";
+}
+
+void GameScene::ExecuteDebugScriptClimb()
+{
+    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestClimb()) {
+        m_debugScriptStatus = "CLIMB: failed (condition not met)";
+    }
+}
+
+// -----------------------------
+//  指定した種類・グリッド座標のピースを1つ破壊する。UNDOと違い配置順序に
+//  関係なく任意のピースを狙えるため、根本(Root/Support)を失ったピースが
+//  実際に崩壊・削除されるかをAIが自動検証するために追加した。
+// -----------------------------
+void GameScene::ExecuteDebugScriptDestroyAt(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "DESTROY_AT: bad args";
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "DESTROY_AT: unknown type " + typeName;
+        return;
+    }
+
+    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+        m_debugScriptStatus = "DESTROY_AT: not found";
+        return;
+    }
+
+    RefreshWallPreview();
+}
+
+void GameScene::ExecuteDebugScriptSelectPattern(std::istringstream& args)
+{
+    std::string patternName;
+    if (!(args >> patternName)) {
+        m_debugScriptStatus = "SELECT_PATTERN: bad args";
+        return;
+    }
+
+    // ApplySelectedEditPatternが認識する3パターンと同じ配列を直接設定する
+    // (マウスレイを介さないことでDirectInputの自動操作の限界を回避する)。
+    if (patternName == "center") {
+        m_selectedEditCells = {
+            false, false, false,
+            false, true, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "left_lower") {
+        m_selectedEditCells = {
+            false, false, false,
+            true, true, false,
+            true, true, false
+        };
+    }
+    else if (patternName == "right_lower") {
+        m_selectedEditCells = {
+            false, false, false,
+            false, true, true,
+            false, true, true
+        };
+    }
+    else if (patternName == "floor_one_1") {
+        m_selectedEditCells = {
+            true, false, false,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_one_4") {
+        m_selectedEditCells = {
+            false, false, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_front") {
+        m_selectedEditCells = {
+            false, false, true,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_back") {
+        m_selectedEditCells = {
+            true, true, false,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_left") {
+        m_selectedEditCells = {
+            true, false, true,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_two_right") {
+        m_selectedEditCells = {
+            false, true, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_diag_14") {
+        m_selectedEditCells = {
+            true, false, false,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_three_except_4") {
+        m_selectedEditCells = {
+            true, true, true,
+            false, false, false,
+            false, false, false
+        };
+    }
+    else if (patternName == "floor_all") {
+        m_selectedEditCells = {
+            true, true, true,
+            true, false, false,
+            false, false, false
+        };
+    }
+    else {
+        m_debugScriptStatus = "SELECT_PATTERN: unknown pattern " + patternName;
+        return;
+    }
+
+    RefreshEditOverlay();
+}
+
+void GameScene::ExecuteDebugScriptAssertPieceCount(std::istringstream& args)
+{
+    std::size_t expectedCount = 0;
+    if (!(args >> expectedCount)) {
+        m_debugScriptStatus = "ASSERT_PIECE_COUNT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const std::size_t actualCount = m_buildingManager.GetPlacedCount();
+    if (actualCount != expectedCount) {
+        m_debugScriptStatus = "ASSERT_PIECE_COUNT: expected "
+            + std::to_string(expectedCount) + " actual " + std::to_string(actualCount);
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PIECE_COUNT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertFloorCells(std::istringstream& args)
+{
+    BuildingGridCoord gridCoord;
+    int expectedValues[4] = {};
+    if (!(args >> gridCoord.x >> gridCoord.y >> gridCoord.z
+        >> expectedValues[0] >> expectedValues[1] >> expectedValues[2] >> expectedValues[3])) {
+        m_debugScriptStatus = "ASSERT_FLOOR_CELLS: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const BuildingPieceRecord* record = m_buildingManager.FindPieceAtGrid(BuildingType::Floor, gridCoord);
+    if (!record) {
+        m_debugScriptStatus = "ASSERT_FLOOR_CELLS: floor not found";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    for (int index = 0; index < 4; ++index) {
+        const bool expected = expectedValues[index] != 0;
+        if (record->placement.floorCells[index] != expected) {
+            m_debugScriptStatus = "ASSERT_FLOOR_CELLS: mismatch at "
+                + std::to_string(index + 1);
+            m_debugScriptActive = false;
+            return;
+        }
+    }
+
+    m_debugScriptStatus = "ASSERT_FLOOR_CELLS: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPiecePresence(std::istringstream& args, bool expectedPresent)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z)) {
+        m_debugScriptStatus = "ASSERT_PIECE: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PIECE: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actualPresent = m_buildingManager.FindPieceAtGrid(type, gridCoord) != nullptr;
+    if (actualPresent != expectedPresent) {
+        m_debugScriptStatus = std::string(expectedPresent ? "ASSERT_PIECE_EXISTS" : "ASSERT_NO_PIECE")
+            + ": failed";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = std::string(expectedPresent ? "ASSERT_PIECE_EXISTS" : "ASSERT_NO_PIECE")
+        + ": OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertFloorSupport(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_FLOOR_SUPPORT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    float supportTopY = 0.0f;
+    const bool actual = m_buildingManager.TryGetFloorSupportTopY(
+        position,
+        m_playerFootSupportMargin,
+        position.y,
+        true,
+        supportTopY);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_FLOOR_SUPPORT: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_FLOOR_SUPPORT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertCeiling(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_CEILING: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    float ceilingBottomY = 0.0f;
+    const bool actual = m_buildingManager.TryGetNearestCeilingBottomY(
+        position,
+        m_playerCollisionRadius,
+        position.y,
+        ceilingBottomY);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_CEILING: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_CEILING: OK";
+}
+
+// -----------------------------
+//  指定座標で、体(腰〜頭)が床の板にぶつかって押し戻されるかを検証する。
+//  階段の上に床がある時、その下をくぐって階段の下へ抜けられないことの回帰用。
+// -----------------------------
+void GameScene::ExecuteDebugScriptAssertBodyBlocked(std::istringstream& args)
+{
+    Vector3 position;
+    int expectedValue = 0;
+    if (!(args >> position.x >> position.y >> position.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_BODY_BLOCKED: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const float lastGroundedY = m_playerGroundCollisionComponent ? m_playerGroundCollisionComponent->GetLastGroundedY() : position.y;
+    const bool actual = m_buildingManager.IsHeadInsideFloorSlab(position, lastGroundedY);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_BODY_BLOCKED: expected ")
+            + (expected ? "blocked" : "free")
+            + " actual "
+            + (actual ? "blocked" : "free");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_BODY_BLOCKED: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertRayHit(std::istringstream& args)
+{
+    Vector3 origin;
+    Vector3 direction;
+    int expectedValue = 0;
+    if (!(args >> origin.x >> origin.y >> origin.z >> direction.x >> direction.y >> direction.z >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_RAY_HIT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    if (direction.LengthSquared() <= 0.000001f) {
+        m_debugScriptStatus = "ASSERT_RAY_HIT: zero direction";
+        m_debugScriptActive = false;
+        return;
+    }
+    direction.Normalize();
+
+    float hitDistance = 0.0f;
+    const bool actual = m_buildingManager.FindNearestPieceHitDistance(origin, direction, m_buildMaxDistance, hitDistance);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_RAY_HIT: expected ")
+            + (expected ? "hit" : "miss")
+            + " actual "
+            + (actual ? "hit" : "miss");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_RAY_HIT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertStage(std::istringstream& args)
+{
+    std::string expectedName;
+    if (!(args >> expectedName)) {
+        m_debugScriptStatus = "ASSERT_STAGE: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const std::string actualName = GetCurrentStageDebugName();
+    if (actualName != expectedName) {
+        m_debugScriptStatus = "ASSERT_STAGE: expected " + expectedName + " actual " + actualName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_STAGE: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertTimeLimit(std::istringstream& args)
+{
+    std::string expectedName;
+    if (!(args >> expectedName)) {
+        m_debugScriptStatus = "ASSERT_TIME_LIMIT: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool expected = (expectedName == "on");
+    if (!expected && expectedName != "off") {
+        m_debugScriptStatus = "ASSERT_TIME_LIMIT: expected on/off";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actual = DoesCurrentStageUseTimeLimit();
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_TIME_LIMIT: expected ")
+            + (expected ? "on" : "off")
+            + " actual "
+            + (actual ? "on" : "off");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_TIME_LIMIT: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertShadowed(std::istringstream& args)
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    int expected = 0;
+    if (!(args >> x >> y >> z >> expected)) {
+        m_debugScriptStatus = "ASSERT_SHADOWED: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const bool actual = ShadowMap::DebugIsPointShadowed(Vector3(x, y, z));
+    if (actual != (expected != 0)) {
+        m_debugScriptStatus = std::string("ASSERT_SHADOWED: expected ")
+            + (expected ? "1" : "0")
+            + " actual "
+            + (actual ? "1" : "0");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_SHADOWED: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPreview(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord expectedCoord;
+    int expectedYaw = 0;
+    int expectedPlaceableValue = 0;
+    if (!(args >> typeName >> expectedCoord.x >> expectedCoord.y >> expectedCoord.z >> expectedYaw >> expectedPlaceableValue)) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType expectedType;
+    if (typeName == "Wall") {
+        expectedType = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        expectedType = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        expectedType = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PREVIEW: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    RefreshWallPreview();
+    if (!m_wallPreviewHasTarget) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: no preview (cursor target out of range)";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
+    const int normalizedExpectedYaw = (expectedYaw % 4 + 4) % 4;
+    const int normalizedActualYaw = (actual.yawQuarterTurns % 4 + 4) % 4;
+    const bool expectedPlaceable = expectedPlaceableValue != 0;
+    if (actual.type != expectedType
+        || !(actual.gridCoord == expectedCoord)
+        || normalizedActualYaw != normalizedExpectedYaw
+        || m_isWallPreviewPlaceable != expectedPlaceable) {
+        m_debugScriptStatus = "ASSERT_PREVIEW: expected "
+            + typeName
+            + " ("
+            + std::to_string(expectedCoord.x) + ","
+            + std::to_string(expectedCoord.y) + ","
+            + std::to_string(expectedCoord.z) + ") yaw "
+            + std::to_string(normalizedExpectedYaw)
+            + (expectedPlaceable ? " OK" : " NG")
+            + " actual ("
+            + std::to_string(actual.gridCoord.x) + ","
+            + std::to_string(actual.gridCoord.y) + ","
+            + std::to_string(actual.gridCoord.z) + ") yaw "
+            + std::to_string(normalizedActualYaw)
+            + (m_isWallPreviewPlaceable ? " OK" : " NG");
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PREVIEW: OK";
+}
+
+void GameScene::ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args)
+{
+    std::string typeName;
+    BuildingGridCoord gridCoord;
+    int yawQuarterTurns = 0;
+    int expectedValue = 0;
+    if (!(args >> typeName >> gridCoord.x >> gridCoord.y >> gridCoord.z >> yawQuarterTurns >> expectedValue)) {
+        m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: bad args";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingType type;
+    if (typeName == "Wall") {
+        type = BuildingType::Wall;
+    }
+    else if (typeName == "Floor") {
+        type = BuildingType::Floor;
+    }
+    else if (typeName == "Stairs") {
+        type = BuildingType::Stairs;
+    }
+    else {
+        m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: unknown type " + typeName;
+        m_debugScriptActive = false;
+        return;
+    }
+
+    BuildingPiecePlacement placement;
+    if (type == BuildingType::Wall) {
+        placement = CreateWallPlacementAtGrid(gridCoord, yawQuarterTurns);
+    }
+    else {
+        placement = CreateFloorOrStairsPlacementAtGrid(type, gridCoord, yawQuarterTurns);
+    }
+
+    const bool actual = IsWallPlacementAllowed(placement);
+    const bool expected = expectedValue != 0;
+    if (actual != expected) {
+        m_debugScriptStatus = std::string("ASSERT_PLACEMENT_ALLOWED: expected ")
+            + (expected ? "OK" : "NG")
+            + " actual "
+            + (actual ? "OK" : "NG")
+            + " at ("
+            + std::to_string(gridCoord.x) + ","
+            + std::to_string(gridCoord.y) + ","
+            + std::to_string(gridCoord.z) + ")";
+        m_debugScriptActive = false;
+        return;
+    }
+
+    m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: OK";
+}
+
+void GameScene::ExecuteDebugScriptWait(std::istringstream& args)
+{
+    float milliseconds = 0.0f;
+    if (!(args >> milliseconds)) {
+        m_debugScriptStatus = "WAIT: bad args";
+        return;
+    }
+
+    m_debugScriptWaitRemainingMicroseconds = static_cast<uint64_t>(std::max(0.0f, milliseconds) * 1000.0f);
+}
+
+void GameScene::ExecuteDebugScriptDumpPreview(std::istringstream& args)
+{
+    std::string name;
+    if (!(args >> name)) {
+        name = "preview_dump";
+    }
+
+    RefreshWallPreview();
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+
+    const std::string path = std::string(kDebugScreenshotDirectory) + "/" + name + ".txt";
+    std::ofstream file(path);
+    if (!file) {
+        m_debugScriptStatus = "DUMP_PREVIEW: failed";
+        return;
+    }
+
+    const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
+    const char* typeName = "Unknown";
+    switch (actual.type) {
+    case BuildingType::Wall:
+        typeName = "Wall";
+        break;
+    case BuildingType::Floor:
+        typeName = "Floor";
+        break;
+    case BuildingType::Stairs:
+        typeName = "Stairs";
+        break;
+    default:
+        break;
+    }
+
+    file << "Type " << typeName << '\n'
+        << "Grid " << actual.gridCoord.x << ' ' << actual.gridCoord.y << ' ' << actual.gridCoord.z << '\n'
+        << "Yaw " << ((actual.yawQuarterTurns % 4 + 4) % 4) << '\n'
+        << "Placeable " << (m_isWallPreviewPlaceable ? 1 : 0) << '\n'
+        << "Position " << actual.position.x << ' ' << actual.position.y << ' ' << actual.position.z << '\n';
+    if (m_playerObject) {
+        const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        const Vector3 playerRotation = m_playerObject->GetTransform().GetRotation();
+        const Vector3 playerForward = CalculatePlayerFacingForward();
+        file << "PlayerPosition " << playerPosition.x << ' ' << playerPosition.y << ' ' << playerPosition.z << '\n'
+            << "PlayerRotationRad " << playerRotation.x << ' ' << playerRotation.y << ' ' << playerRotation.z << '\n'
+            << "PlayerForward " << playerForward.x << ' ' << playerForward.y << ' ' << playerForward.z << '\n';
+    }
+    {
+        const Vector3 cameraForward = CalculateCameraForward();
+        const Vector3 aimDirection = CalculateCursorAimDirection();
+        file << "CameraForward " << cameraForward.x << ' ' << cameraForward.y << ' ' << cameraForward.z << '\n'
+            << "AimDirection " << aimDirection.x << ' ' << aimDirection.y << ' ' << aimDirection.z << '\n';
+    }
+    m_debugScriptStatus = "DUMP_PREVIEW: " + path;
+}
+
+void GameScene::ExecuteDebugScriptScreenshot(std::istringstream& args)
+{
+    std::string name;
+    if (!(args >> name)) {
+        name = "screenshot";
+    }
+
+    m_pendingScreenshotName = name;
+}
+
+void GameScene::CaptureDebugScreenshotIfPending()
+{
+    if (m_pendingScreenshotName.empty()) {
+        return;
+    }
+
+    const std::string name = m_pendingScreenshotName;
+    m_pendingScreenshotName.clear();
+
+    std::error_code ec;
+    std::filesystem::create_directories(kDebugScreenshotDirectory, ec);
+
+    IDXGISwapChain* swapChain = Renderer::GetSwapChain();
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    if (!swapChain || FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+        m_debugScriptStatus = "Screenshot Failed (GetBuffer)";
+        return;
+    }
+
+    const std::string path = std::string(kDebugScreenshotDirectory) + "/" + name + ".png";
+    const std::wstring widePath = std::filesystem::path(path).wstring();
+
+    const HRESULT hr = DirectX::SaveWICTextureToFile(
+        Renderer::GetDeviceContext(),
+        backBuffer.Get(),
+        GUID_ContainerFormatPng,
+        widePath.c_str());
+
+    m_debugScriptStatus = SUCCEEDED(hr) ? ("Screenshot: " + path) : "Screenshot Failed (Save)";
+}
+
+#pragma endregion
+
+#endif // GAME_ENABLE_DEBUG_UI

@@ -1,0 +1,1393 @@
+﻿// -----------------------------
+//  建築(壁・床・階段)の入力・プレビュー・配置可否の判定と、グリッドと座標の変換。
+//  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
+// -----------------------------
+
+#include "scene/GameSceneInternal.h"
+
+using namespace GameSceneInternal;
+
+// -----------------------------
+//  壁建築の入力・プレビュー・配置を更新する。
+// -----------------------------
+void GameScene::UpdateBuildingSystem()
+{
+    auto& settings = GameSettings::GetInstance();
+
+    ApplyDebugSettings();
+
+    if (m_gameState != GameState::Playing || m_isDying) {
+        // Title/Clear/GameOver中と、やられた後の待ち時間中は建築・編集入力を受け付けない。
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+        ClearAimedPieceHighlight();
+        return;
+    }
+
+    if (settings.IsActionTriggered(InputAction::Edit)) {
+        if (m_isWallEditMode) {
+            CancelWallEdit();
+        }
+        else {
+            TryBeginWallEdit();
+        }
+    }
+
+    if (m_isWallEditMode) {
+        UpdateWallEditSystem();
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+        // 編集モード中は「カーソルの先を赤くする」対象外(2026-09-17 依頼者確定)。
+        ClearAimedPieceHighlight();
+        return;
+    }
+
+    // 建築キー(壁/床/階段): 同じ種類を建築中にもう一度押すと建築モードを抜けてプレビューを消す。
+    // 別の種類のキーならその種類へ切り替える(CreateStage Mode からは通常の建築へ戻す)。
+    const auto toggleBuildPiece = [this](BuildPieceMode mode) {
+        if (m_isBuildingMode && !m_isCreateStageMode && m_buildPieceMode == mode) {
+            m_isBuildingMode = false;
+            return;
+        }
+        ActivateBuildPieceMode(mode);
+    };
+    if (settings.IsActionTriggered(InputAction::BuildWall)) {
+        toggleBuildPiece(BuildPieceMode::EditableWall);
+    }
+    if (settings.IsActionTriggered(InputAction::BuildFloor)) {
+        toggleBuildPiece(BuildPieceMode::EditableFloor);
+    }
+    if (settings.IsActionTriggered(InputAction::BuildStair)) {
+        toggleBuildPiece(BuildPieceMode::PlainStairs);
+    }
+
+    // [一時診断] プレビュー更新の所要時間を Play→Stop ログ(camera_probe_log)へ出す。
+    const auto previewStart = std::chrono::steady_clock::now();
+    RefreshWallPreview();
+    m_debugPreviewMicros = std::chrono::duration<double, std::micro>(
+        std::chrono::steady_clock::now() - previewStart).count();
+
+    // 置けない時、カーソルの先の同じ種類のピース(床なら地面も)を赤くする。
+    UpdateAimedPieceHighlight();
+
+    if (m_isCreateStageMode) {
+        // CreateStage Mode中は1/2/3キーでPlain Wall/Floor/Stairsを即座に配置する。
+        auto& input = CDirectInput::GetInstance();
+        if (input.CheckKeyBufferTrigger(DIK_1)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainWall);
+        }
+        else if (input.CheckKeyBufferTrigger(DIK_2)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainFloor);
+        }
+        else if (input.CheckKeyBufferTrigger(DIK_3)) {
+            QuickPlaceStagePiece(BuildPieceMode::PlainStairs);
+        }
+    }
+
+    if (m_isBuildingMode
+        && (settings.IsActionTriggered(InputAction::ConfirmEdit) || CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN))) {
+        TryPlacePreviewWall();
+    }
+
+    if (settings.IsActionTriggered(InputAction::UndoBuild)) {
+        DeleteLastWall();
+    }
+
+    if (settings.IsActionTriggered(InputAction::Destroy)) {
+        TryDestroyPieceUnderCursor();
+    }
+}
+
+void GameScene::UpdateWallEditSystem()
+{
+    auto& settings = GameSettings::GetInstance();
+    auto& input = CDirectInput::GetInstance();
+
+    if (settings.IsActionTriggered(InputAction::ResetEdit)) {
+        if (ResetCurrentEditTarget()) {
+            CancelWallEdit();
+        }
+        return;
+    }
+
+    const bool selectingEditCell =
+        settings.IsActionPressed(InputAction::ConfirmEdit)
+        || input.GetMouseLButtonCheck();
+
+    if (selectingEditCell) {
+        m_isSelectingEditCells = true;
+        SelectCurrentEditCell();
+        RefreshEditOverlay();
+        return;
+    }
+
+    if (m_isSelectingEditCells) {
+        m_isSelectingEditCells = false;
+        if (ApplySelectedEditPattern()) {
+            CancelWallEdit();
+        }
+        else {
+            ResetEditSelection();
+            m_lastEditMessage = "Invalid Edit Pattern";
+            RefreshEditOverlay();
+        }
+    }
+    else {
+        TryGetEditCellFromAim(m_hoveredEditCell);
+    }
+}
+
+// -----------------------------
+//  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にする。
+//  壁編集中(マウスでセルを狙う必要がある)は表示に戻すが、ウィンドウ外へ
+//  出て操作不能にならないようウィンドウ内固定(ClipCursor)はそのまま維持する。
+//  Altキーを押している間は非表示/固定の両方を解放する(デバッグ用の逃げ道)。
+// -----------------------------
+void GameScene::UpdateCursorCaptureState()
+{
+    auto& input = CDirectInput::GetInstance();
+
+    // StageEditer エディタモードはゲーム進行状態(m_gameState)ではなく
+    // エディタ自身の状態でカーソルを決める。
+    //  隠す(+ウィンドウ内固定)のは「Play 中 かつ GameView パネルを操作中 かつ Alt 非押下」の時だけ。
+    //  Edit(frozen)中・他パネル操作中・Alt 長押し中は常にカーソル表示。
+    if (m_isStageEditorEditor && m_editor) {
+        const bool altHeld = IsAltCursorReleaseHeld();
+        const bool controllingGameView = m_editor->IsPlaying() && m_editor->IsGameViewFocused();
+        // 壁編集モード中は編集セル選択にマウスを使うのでカーソルを出す(通常プレイと同じ挙動)。
+        const bool hide = controllingGameView && !altHeld && !m_isWallEditMode;
+        const bool confine = controllingGameView && !altHeld;
+        input.UpdateCursorCapture(hide, confine);
+        return;
+    }
+
+    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
+    const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
+    const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
+    const bool shouldConfine = isPlaying && !altHeld;
+
+    input.UpdateCursorCapture(shouldHide, shouldConfine);
+}
+
+// -----------------------------
+//  壁プレビューの位置と配置可否を更新する。
+// -----------------------------
+void GameScene::RefreshWallPreview()
+{
+    if (!m_wallPreviewObject || !m_wallPreviewComponent) {
+        return;
+    }
+
+    m_wallPreviewObject->SetActive(m_isBuildingMode);
+
+    if (!m_isBuildingMode) {
+        m_isWallPreviewPlaceable = false;
+        return;
+    }
+
+    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
+    m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
+    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
+    // 床でカーソルの先に置ける場所が無い時(1マスより遠い・何にも当たらない)は、プレビューを出さない。
+    if (!m_wallPreviewHasTarget) {
+        m_wallPreviewObject->SetActive(false);
+        return;
+    }
+
+    m_wallPreviewComponent->SetPlacement(m_wallPreviewPlacement);
+    m_wallPreviewComponent->SetColor(m_isWallPreviewPlaceable ? kWallPreviewValidColor : kWallPreviewInvalidColor);
+    // プレビューの素材は「実際に置いた時の素材」。通常プレイは建築素材(木)、
+    // CreateStage Mode(開発用)は今までどおり単色のまま出す。
+    m_wallPreviewComponent->SetMaterialKind(m_isCreateStageMode
+        ? BuildingMaterialKind::Stage
+        : BuildingMaterialKind::Build);
+    m_wallPreviewComponent->SetPreviewStyle((m_isWallPreviewPlaceable && !m_isCreateStageMode)
+        ? BuildingPreviewStyle::Placeable
+        : BuildingPreviewStyle::Blocked);
+}
+
+// -----------------------------
+//  建築を構えている間、カーソルの先にある「同じ種類」のピースを赤く見せる。
+//  赤いプレビューだけだと「そこに何があるのか」が見えないため、置けない時は
+//  プレビューを消して対象そのものを赤くする(2026-09-17 依頼者確定)。
+// -----------------------------
+void GameScene::UpdateAimedPieceHighlight()
+{
+    ClearAimedPieceHighlight();
+
+    if (!m_isBuildingMode || m_isWallEditMode || m_isCreateStageMode || !m_playerObject) {
+        return;
+    }
+    // 置ける時は水色のプレビューだけ出す(赤くしない)。
+    if (m_isWallPreviewPlaceable) {
+        return;
+    }
+
+    BuildingType heldType = BuildingType::Wall;
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
+    case BuildPieceMode::PlainFloor:
+        heldType = BuildingType::Floor;
+        break;
+    case BuildPieceMode::PlainStairs:
+        heldType = BuildingType::Stairs;
+        break;
+    default:
+        heldType = BuildingType::Wall;
+        break;
+    }
+
+    // 階段を持っていて、置けない理由が「そのマスに階段がある」時は、照準の線が当たるかどうか
+    // (視点)に関係なく、いつもその階段を赤く染める(9/19 依頼者確定。赤いプレビューと入れ替わらない)。
+    if (heldType == BuildingType::Stairs && m_wallPreviewHasTarget) {
+        if (const BuildingPieceRecord* occupied = m_buildingManager.FindPieceAtGrid(
+                BuildingType::Stairs, m_wallPreviewPlacement.gridCoord)) {
+            if (!occupied->placement.isMarker && !occupied->placement.isRespawnZone && occupied->component) {
+                occupied->component->SetAimed(true);
+                if (m_wallPreviewObject) {
+                    m_wallPreviewObject->SetActive(false);
+                }
+                return;
+            }
+        }
+    }
+
+    const Vector3 aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    // カーソルが届くのは「キャラから1マス以内」。レイはカメラから撃つので、
+    // カメラ〜キャラの距離に1マス分を足した所で打ち切る。
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float maxDistance = (playerPosition - aimOrigin).Length() + gridSize * 1.5f;
+
+    if (BuildingPieceRecord* record = m_buildingManager.FindPieceAlongRay(aimOrigin, aimDirection, maxDistance)) {
+        const BuildingPiecePlacement& placement = record->placement;
+        const bool isSameKind = (placement.type == heldType)
+            && !placement.isMarker
+            && !placement.isRespawnZone;
+        if (isSameKind && record->component) {
+            record->component->SetAimed(true);
+            if (m_wallPreviewObject) {
+                m_wallPreviewObject->SetActive(false);
+            }
+            return;
+        }
+    }
+
+    // 床を持っている時は地面も対象。
+    if (heldType == BuildingType::Floor
+        && TryShowGroundAimHighlight(aimOrigin, aimDirection, maxDistance)) {
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+    }
+}
+
+// -----------------------------
+//  赤くしていたピース/地面の目印を元に戻す。ピースは破棄されている場合があるため
+//  ポインタを持ち越さず、毎フレーム全ピースのフラグを落としてから付け直す。
+// -----------------------------
+void GameScene::ClearAimedPieceHighlight()
+{
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (record.component) {
+            record.component->SetAimed(false);
+        }
+    }
+    if (m_groundAimHighlightObject) {
+        m_groundAimHighlightObject->SetActive(false);
+    }
+}
+
+// -----------------------------
+//  地面(1枚の大きな板)を狙った時は、そのマス1つ分だけを赤い板で示す。
+// -----------------------------
+bool GameScene::TryShowGroundAimHighlight(const Vector3& origin, const Vector3& direction, float maxDistance)
+{
+    if (!m_groundAimHighlightObject || !m_groundAimHighlightComponent) {
+        return false;
+    }
+    if (direction.y > -0.0001f) {
+        return false;   // 下を向いていない＝地面に当たらない
+    }
+
+    const float distance = (kBuildingGroundY - origin.y) / direction.y;
+    if (distance < 0.0f || distance > maxDistance) {
+        return false;
+    }
+
+    const Vector3 hit = origin + direction * distance;
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Floor;
+    placement.size = Vector3(gridSize, kAimedGroundThickness, gridSize);
+    placement.position = Vector3(
+        (std::floor(hit.x / gridSize) + 0.5f) * gridSize,
+        kBuildingGroundY + kAimedGroundThickness * 0.5f,
+        (std::floor(hit.z / gridSize) + 0.5f) * gridSize);
+    placement.isEditable = false;
+    placement.isFixedGeometry = true;
+
+    m_groundAimHighlightComponent->SetPlacement(placement);
+    m_groundAimHighlightComponent->SetColor(kAimedGroundColor);
+    m_groundAimHighlightObject->SetActive(true);
+    return true;
+}
+
+// -----------------------------
+//  現在のBuildPieceModeに応じてプレビュー配置情報を作る。
+// -----------------------------
+BuildingPiecePlacement GameScene::CreatePreviewPlacement() const
+{
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
+    case BuildPieceMode::PlainFloor:
+        return CreateFloorOrStairsPlacement(BuildingType::Floor);
+    case BuildPieceMode::PlainStairs:
+        return CreateFloorOrStairsPlacement(BuildingType::Stairs);
+    case BuildPieceMode::EditableWall:
+    case BuildPieceMode::PlainWall:
+    default:
+        return CreateWallPreviewPlacement();
+    }
+}
+
+bool GameScene::TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) const
+{
+    // 通常プレイの床だけ、カーソル基準の新しい置き方にする(CreateStage Mode のステージ作りは従来どおり)。
+    const bool isFloorMode = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor);
+    if (isFloorMode && !m_isCreateStageMode) {
+        return TryCreateCursorFloorPlacement(outPlacement);
+    }
+    const bool isWallMode = (m_buildPieceMode == BuildPieceMode::EditableWall || m_buildPieceMode == BuildPieceMode::PlainWall);
+    if (isWallMode && !m_isCreateStageMode) {
+        return TryCreateCursorWallPlacement(outPlacement);
+    }
+
+    outPlacement = CreatePreviewPlacement();
+    return true;
+}
+
+// -----------------------------
+//  壁の置き場所(9/16 依頼者指定: カーソルの所に置く)。
+//  以前は既存ピースへの接続候補を「キャラからの近さ」で選んでいたため、照準の先ではなく
+//  足元のマスの辺(斜めを見た時・マスの端に立った時は横の辺)に出ることがあった。
+//  ① 空中で目の前の壁に向かっている時は、その壁の上に積む(従来どおり)。
+//  ② 照準(Ray)はキャラから1マスで打ち切る。その中で既存の壁に当たったら、その壁の位置
+//     (置けないので赤で出る)。1マスより先の壁は無視する = 遠くに赤プレビューを出さない。
+//  ③ 置ける線はキャラの前の辺(今いるマスの前の辺)1本だけ。横は左右1マスまで。
+//  ④ 段は、その辺の面と照準が交わる高さで決める(足元の段と、その1段上まで)。
+//  ※ 階段は壁配置の遮蔽物にしない(階段越しには壁を置ける)。ただし範囲は上の1マスのまま。
+// -----------------------------
+bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacement) const
+{
+    if (!m_playerObject || !m_tpsCamera) {
+        return false;
+    }
+
+    const auto applyMode = [&](BuildingPiecePlacement& placement) {
+        placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
+        placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainWall);
+    };
+
+    constexpr float kWallReachGrid = 0.9f;
+    constexpr float kStandingLayerEpsilon = 5.0f;
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float feetY = playerPosition.y - kPlayerFootOffset;
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / gridSize));
+    const Vector3 lookForward = CalculateCameraForward();
+    const int yaw = CalculateYawQuarterTurnsFromForward(lookForward);
+    const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    // 接地中は自分が立っている段まで。1段上(前の壁の上)に積めるのはジャンプ中だけ
+    // (9/16 依頼者指定 ③)。
+    const bool isGrounded = !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded();
+    const int topLayer = standingLayer + (isGrounded ? 0 : 1);
+
+    // 置ける線は「今いるマスの前の辺」1本だけ(9/16 依頼者指定 ②)。横は左右1マスまで残す。
+    const bool wallRunsAlongZ = (yaw % 2) != 0;
+    const float lookAxis = wallRunsAlongZ ? lookForward.x : lookForward.z;
+    const int playerLineCell = static_cast<int>(std::floor((wallRunsAlongZ ? playerPosition.x : playerPosition.z) / gridSize));
+    const int playerSpanCell = static_cast<int>(std::floor((wallRunsAlongZ ? playerPosition.z : playerPosition.x) / gridSize));
+    const int allowedLine = (lookAxis >= 0.0f) ? playerLineCell + 1 : playerLineCell;
+
+    // 足元の段の床の面に照準が当たる距離(見下ろしている時だけ)。
+    float planeDistance = -1.0f;
+    if (aimDirection.y < -0.0001f) {
+        const float planeY = kBuildingGroundY + static_cast<float>(standingLayer) * gridSize;
+        const float t = (planeY - aimOrigin.y) / aimDirection.y;
+        if (t > 0.0f) {
+            planeDistance = t;
+        }
+    }
+
+    // ④ 照準(Ray)はキャラから1マスで打ち切る。以前は「カメラ距離+2マス」まで探していたため、
+    //    何マスも先の壁に最初に当たってしまい、1マス以内の辺(左の壁とL字になる辺など)を選べなかった。
+    const float maxReach = gridSize;
+    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - m_playerCollisionRadius);
+    const float aimReachEnd = m_tpsCamera->GetDistance() + maxReach;
+    const float wallSearchEnd = (planeDistance > 0.0f) ? std::min(planeDistance, aimReachEnd) : aimReachEnd;
+    float wallHitDistance = 0.0f;
+    const BuildingPieceRecord* hitWall = (wallSearchEnd > skipDistance)
+        ? m_buildingManager.FindWallAlongRay(aimOrigin + aimDirection * skipDistance, aimDirection, wallSearchEnd - skipDistance, wallHitDistance)
+        : nullptr;
+    if (hitWall) {
+        // 1マス以内の壁に当たった時だけ、その壁の位置(埋まっているので赤)。遠い壁・遠い段は無視する
+        //  = 置けない場所に赤プレビューを出さない(③)。
+        Vector3 toWall = hitWall->placement.position - playerPosition;
+        toWall.y = 0.0f;
+        const float nearLimit = maxReach * 1.5f;
+        const int hitLayer = hitWall->placement.gridCoord.y;
+        if (toWall.LengthSquared() <= nearLimit * nearLimit
+            && hitLayer >= standingLayer && hitLayer <= topLayer) {
+            outPlacement = CreateWallPlacementAtGrid(hitWall->placement.gridCoord, hitWall->placement.yawQuarterTurns);
+            applyMode(outPlacement);
+            return true;
+        }
+    }
+
+    // 段は「候補の壁面と照準が交わる高さ」から決める(足元の段から topLayer まで)。
+    //    以前は見上げ30度を超えた時だけ+1だったため、2段の壁の上側を狙っても下の段に出ていた。
+    int layer = standingLayer + CalculateCursorVerticalLayerOffset();
+    const float planeCoord = static_cast<float>(allowedLine) * gridSize;
+    const float axisOrigin = wallRunsAlongZ ? aimOrigin.x : aimOrigin.z;
+    const float axisDirection = wallRunsAlongZ ? aimDirection.x : aimDirection.z;
+    if (std::abs(axisDirection) > 0.0001f) {
+        const float t = (planeCoord - axisOrigin) / axisDirection;
+        if (t > 0.0f) {
+            const float hitY = aimOrigin.y + aimDirection.y * t;
+            layer = static_cast<int>(std::floor((hitY - kBuildingGroundY) / gridSize));
+        }
+    }
+    layer = std::clamp(layer, standingLayer, topLayer);
+
+    // 照準の先の点(水平位置)。見下ろしている時は足元の段の床の面に当たる点を使う。
+    Vector3 target = playerPosition + lookForward * (gridSize * kWallReachGrid);
+    if (planeDistance > 0.0f) {
+        target = aimOrigin + aimDirection * planeDistance;
+    }
+    BuildingGridCoord coord = WorldPositionToGridCoord(target, layer, yaw);
+
+    int& line = wallRunsAlongZ ? coord.x : coord.z;
+    int& span = wallRunsAlongZ ? coord.z : coord.x;
+    line = allowedLine;
+    span = std::clamp(span, playerSpanCell - 1, playerSpanCell + 1);
+
+    // ① 壁越しには置かない。候補の辺との間に壁があれば、自分がいるマスの前の辺に戻す
+    //    (階段は遮蔽物にしない = 階段越しには置ける。9/16 の例外はそのまま)。
+    if (span != playerSpanCell && IsWallBlockedFromPlayer(coord, yaw)) {
+        span = playerSpanCell;
+    }
+
+    // ④ ジャンプ中だけ、その列に壁があればその上に積む(カーソルの左右で列を選べるようにする。
+    //    以前は正面の壁の列に固定されていて、右を向いても左の壁にしか出なかった)。
+    if (!isGrounded) {
+        if (const BuildingPieceRecord* topWall = m_buildingManager.FindHighestWallAtColumn(coord.x, coord.z, yaw)) {
+            const int stackedLayer = topWall->placement.gridCoord.y + 1;
+            if (stackedLayer > coord.y && stackedLayer <= topLayer) {
+                coord.y = stackedLayer;
+            }
+        }
+    }
+
+    outPlacement = CreateWallPlacementAtGrid(coord, yaw);
+    applyMode(outPlacement);
+    return true;
+}
+
+// -----------------------------
+//  候補の壁の位置との間に、別の壁が挟まっているかを返す(9/16 依頼者指定 ①: 壁越しには置けない)。
+//  階段は遮蔽物にしない = 階段越しには今までどおり置ける。
+// -----------------------------
+bool GameScene::IsWallBlockedFromPlayer(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const Vector3 candidate = GridCoordToWallWorldPosition(gridCoord, yawQuarterTurns);
+    Vector3 toCandidate(candidate.x - playerPosition.x, 0.0f, candidate.z - playerPosition.z);
+    const float distance = toCandidate.Length();
+    if (distance <= 0.001f) {
+        return false;
+    }
+    toCandidate.Normalize();
+
+    // 候補の位置にある壁そのものに当たらないよう、少し手前で打ち切る。
+    const float searchLength = distance - (m_wallThickness * 0.5f + 2.0f);
+    if (searchLength <= 0.0f) {
+        return false;
+    }
+
+    const Vector3 shoulderOrigin(
+        playerPosition.x,
+        playerPosition.y - kPlayerFootOffset + kPlayerShoulderHeight,
+        playerPosition.z);
+    float blockDistance = 0.0f;
+    return m_buildingManager.FindWallAlongRay(shoulderOrigin, toCandidate, searchLength, blockDistance) != nullptr;
+}
+
+// -----------------------------
+//  床の置き場所(9/15 依頼者指定)。
+//  ① 届くのはキャラのいるマスとその周り1マス(上下も1段)まで。
+//  ② まずカーソルが指すマスに出す。1マスより遠い／床の高さの面に当たらない時は置けない(false)。
+//  ③ 壁越しには置けない。ただし肩〜頭が壁の上端より上に出ている時は、壁の奥の上端の高さに置く。
+//  ④ カーソルが壁に当たったら、壁の真ん中より下なら手前の下側、上(または見上げている)なら手前の上側。
+// -----------------------------
+bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlacement) const
+{
+    if (!m_playerObject || !m_tpsCamera) {
+        return false;
+    }
+
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float feetY = playerPosition.y - kPlayerFootOffset;
+    const float shoulderY = feetY + kPlayerShoulderHeight;
+    const int playerCellX = static_cast<int>(std::floor(playerPosition.x / gridSize));
+    const int playerCellZ = static_cast<int>(std::floor(playerPosition.z / gridSize));
+    // 足元の段 = 足元以下で一番近い床の高さ。ジャンプ中に四捨五入すると足より上の段になり、
+    // 見下ろしたカーソルが壁より手前のその面に当たってしまうため切り捨てる(床の上面ぴったりの誤差分だけ余裕を持たせる)。
+    constexpr float kStandingLayerEpsilon = 5.0f;
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / gridSize));
+
+    // 照準の線は、肩越しオフセットを除いたカメラ位置から注視点(キャラ)を通ってカーソルの方向へ伸びる。
+    const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const bool lookingUp = aimDirection.y > 0.0f;
+
+    const auto tryMakeFloor = [&](int cellX, int layer, int cellZ) {
+        if (std::abs(cellX - playerCellX) > 1 || std::abs(cellZ - playerCellZ) > 1 || std::abs(layer - standingLayer) > 1) {
+            return false;   // ① キャラの周り1マスより遠い
+        }
+        outPlacement = CreateFloorOrStairsPlacementAtGrid(BuildingType::Floor, BuildingGridCoord{ cellX, layer, cellZ }, 0);
+        return true;
+    };
+
+    // 壁の手前(キャラ側)と奥のマス。壁はグリッド線上にあり、yaw 1/3 は X の線、yaw 0/2 は Z の線。
+    const auto getWallSideCells = [&](const BuildingPiecePlacement& wall, int& nearX, int& nearZ, int& farX, int& farZ) {
+        const BuildingGridCoord& coord = wall.gridCoord;
+        if ((std::abs(wall.yawQuarterTurns) % 2) != 0) {
+            const bool playerOnLowSide = playerPosition.x < static_cast<float>(coord.x) * gridSize;
+            nearX = playerOnLowSide ? coord.x - 1 : coord.x;
+            farX = playerOnLowSide ? coord.x : coord.x - 1;
+            nearZ = coord.z;
+            farZ = coord.z;
+        }
+        else {
+            const bool playerOnLowSide = playerPosition.z < static_cast<float>(coord.z) * gridSize;
+            nearZ = playerOnLowSide ? coord.z - 1 : coord.z;
+            farZ = playerOnLowSide ? coord.z : coord.z - 1;
+            nearX = coord.x;
+            farX = coord.x;
+        }
+    };
+
+    // カーソルが床の高さの面(見下ろし=足元の段 / 見上げ=頭上の段)に当たる距離。
+    const int planeLayer = standingLayer + (lookingUp ? 1 : 0);
+    const float planeY = kBuildingGroundY + static_cast<float>(planeLayer) * gridSize;
+    float planeDistance = -1.0f;
+    if (std::abs(aimDirection.y) > 0.0001f) {
+        const float t = (planeY - aimOrigin.y) / aimDirection.y;
+        if (t > 0.0f) {
+            planeDistance = t;
+        }
+    }
+
+    // ④ 床の面より手前でカーソルが壁に当たったら、その壁を基準にする。
+    //    カメラからキャラまでの間(キャラの後ろ)にある壁は対象外にする。
+    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - m_playerCollisionRadius);
+    const float wallSearchEnd = (planeDistance > 0.0f)
+        ? planeDistance
+        : m_tpsCamera->GetDistance() + gridSize * 3.0f;
+    float wallHitDistance = 0.0f;
+    const BuildingPieceRecord* hitWall = (wallSearchEnd > skipDistance)
+        ? m_buildingManager.FindWallAlongRay(aimOrigin + aimDirection * skipDistance, aimDirection, wallSearchEnd - skipDistance, wallHitDistance)
+        : nullptr;
+    if (hitWall) {
+        const BuildingPiecePlacement& wall = hitWall->placement;
+        int nearX = 0, nearZ = 0, farX = 0, farZ = 0;
+        getWallSideCells(wall, nearX, nearZ, farX, farZ);
+        const float wallBottomY = kBuildingGroundY + static_cast<float>(wall.gridCoord.y) * gridSize;
+        if (shoulderY > wallBottomY + gridSize) {
+            // ③ 例外: 肩〜頭が壁の上端より上に出ている時は、壁の奥の上端の高さに置く。
+            return tryMakeFloor(farX, wall.gridCoord.y + 1, farZ);
+        }
+        const float hitY = aimOrigin.y + aimDirection.y * (skipDistance + wallHitDistance);
+        const bool upperSide = lookingUp || hitY > wallBottomY + gridSize * 0.5f;
+        return tryMakeFloor(nearX, wall.gridCoord.y + (upperSide ? 1 : 0), nearZ);
+    }
+
+    if (planeDistance <= 0.0f) {
+        return false;   // ② 床の高さの面に当たらない(水平に近い)= 置けない
+    }
+
+    const Vector3 planeHit = aimOrigin + aimDirection * planeDistance;
+    const int cellX = static_cast<int>(std::floor(planeHit.x / gridSize));
+    const int cellZ = static_cast<int>(std::floor(planeHit.z / gridSize));
+    int layer = planeLayer;
+
+    // ③ キャラとそのマスの間に壁があれば壁越し。肩の高さで当たれば置けない。
+    //    肩より下だけに当たる(肩〜頭が壁の上端より上に出ている)なら、壁の奥の上端の高さに置く。
+    if (cellX != playerCellX || cellZ != playerCellZ) {
+        Vector3 toTarget(
+            (static_cast<float>(cellX) + 0.5f) * gridSize - playerPosition.x,
+            0.0f,
+            (static_cast<float>(cellZ) + 0.5f) * gridSize - playerPosition.z);
+        const float length = toTarget.Length();
+        if (length > 0.001f) {
+            toTarget.Normalize();
+            float blockDistance = 0.0f;
+            const Vector3 shoulderOrigin(playerPosition.x, shoulderY, playerPosition.z);
+            if (const BuildingPieceRecord* blockingWall = m_buildingManager.FindWallAlongRay(shoulderOrigin, toTarget, length, blockDistance)) {
+                if (lookingUp) {
+                    // ④ 見上げている時は、壁越しではなく手前の上側に出す。
+                    int nearX = 0, nearZ = 0, farX = 0, farZ = 0;
+                    getWallSideCells(blockingWall->placement, nearX, nearZ, farX, farZ);
+                    return tryMakeFloor(nearX, blockingWall->placement.gridCoord.y + 1, nearZ);
+                }
+                return false;
+            }
+            const Vector3 feetOrigin(playerPosition.x, feetY + 5.0f, playerPosition.z);
+            if (const BuildingPieceRecord* lowWall = m_buildingManager.FindWallAlongRay(feetOrigin, toTarget, length, blockDistance)) {
+                layer = lowWall->placement.gridCoord.y + 1;
+            }
+        }
+    }
+
+    // 階段の途中に立っていて、その階段の上る側のすぐ先のマスを狙ったら、階段の上面の高さで続けて出す
+    // (9/16 依頼者指定 案②)。横・下る側のマスは足元の段(地面)のまま。
+    if (const BuildingPieceRecord* standingStairs = m_buildingManager.FindPieceAtGrid(
+            BuildingType::Stairs, BuildingGridCoord{ playerCellX, standingLayer, playerCellZ })) {
+        const Vector3 uphill = BuildingManager::GetWallForward(standingStairs->placement.yawQuarterTurns);
+        const int aheadX = playerCellX + static_cast<int>(std::lround(uphill.x));
+        const int aheadZ = playerCellZ + static_cast<int>(std::lround(uphill.z));
+        if (cellX == aheadX && cellZ == aheadZ && layer == standingStairs->placement.gridCoord.y) {
+            layer = standingStairs->placement.gridCoord.y + 1;
+        }
+    }
+
+    // 照準が階段のあるマスに当たったら、階段の中(下)ではなく階段の上面の段に出す(9/16 依頼者指定)。
+    if (m_buildingManager.FindPieceAtGrid(BuildingType::Stairs, BuildingGridCoord{ cellX, layer, cellZ })) {
+        ++layer;
+    }
+
+    return tryMakeFloor(cellX, layer, cellZ);
+}
+
+// -----------------------------
+//  現在の入力状態から壁プレビュー配置情報を作る。
+// -----------------------------
+BuildingPiecePlacement GameScene::CreateWallPreviewPlacement() const
+{
+    BuildingPiecePlacement placement;
+    if (!TryCreateAttachedWallPlacement(placement) && !TryCreateStackedWallPlacement(placement)) {
+        placement = CreateGroundWallPlacement();
+    }
+
+    // Plain Wall Modeなら編集不可のただの壁として配置する。
+    placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
+    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainWall);
+    return placement;
+}
+
+// -----------------------------
+//  Playerが立っている高さに上面を合わせて、Floor/Stairsを配置する。
+// -----------------------------
+BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    // 空中で真下(−60°より下)を向いている時は、階段をキャラの真下のマスに、足元の段で出す
+    // (そのまま着地できる。9/15 依頼者指定)。地面に立っている時は従来どおり1マス先。
+    if (type == BuildingType::Stairs && !m_isCreateStageMode && m_playerObject
+        && m_playerGroundCollisionComponent && !m_playerGroundCollisionComponent->IsGrounded()
+        && CalculateCursorAimDirection().y <= std::sin(DegreesToRadians(kStairsBelowAimPitchDegrees))) {
+        const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        const float feetY = playerPosition.y - kPlayerFootOffset;
+        const BuildingGridCoord belowCoord{
+            static_cast<int>(std::floor(playerPosition.x / gridSize)),
+            static_cast<int>(std::floor((feetY - kBuildingGroundY) / gridSize)),
+            static_cast<int>(std::floor(playerPosition.z / gridSize)) };
+        return CreateFloorOrStairsPlacementAtGrid(
+            type, belowCoord, CalculateYawQuarterTurnsFromForward(CalculateCameraForward()));
+    }
+    if (type == BuildingType::Floor) {
+        BuildingPiecePlacement attachedPlacement;
+        if (TryCreateAttachedFloorPlacement(attachedPlacement)) {
+            return attachedPlacement;
+        }
+    }
+
+    Vector3 basePosition(0.0f, 0.0f, 0.0f);
+    float standingY = 0.0f;
+    if (m_playerObject) {
+        basePosition = m_playerObject->GetTransform().GetPosition();
+        standingY = basePosition.y;
+    }
+
+    // カーソル(カメラ)が向いている水平方向を建築候補の方向として使う。
+    // Playerの体の向きはカメラ追従に遊び(デッドゾーン)があり最大45度ずれるため、
+    // 画面中央のカーソルと候補位置を一致させるにはカメラ向きを直接使う必要がある。
+    const Vector3 forward = CalculateCameraForward();
+    // Fortnite同様、置ける場所は常にPlayerの正面&一番近いグリッド1マスにする。
+    // (Build Distanceのような固定距離ではなく、現在いるセルから見て必ず1マス先に
+    // スナップさせることで、距離設定や立ち位置に関わらず狙った位置へ安定して置ける)
+    const Vector3 targetPosition = basePosition + forward * gridSize;
+
+    int gridX = static_cast<int>(std::floor(targetPosition.x / gridSize));
+    int gridZ = static_cast<int>(std::floor(targetPosition.z / gridSize));
+
+    // 階段は壁越しに置けないようにする(9/16 依頼者指定 ①)。1マス先との間に壁があれば、
+    // キャラが立っているマスに出す(床の TryCreateCursorFloorPlacement と同じ考え方)。
+    if (type == BuildingType::Stairs && !m_isCreateStageMode && m_playerObject) {
+        const int playerCellX = static_cast<int>(std::floor(basePosition.x / gridSize));
+        const int playerCellZ = static_cast<int>(std::floor(basePosition.z / gridSize));
+        if (gridX != playerCellX || gridZ != playerCellZ) {
+            Vector3 toTarget(
+                (static_cast<float>(gridX) + 0.5f) * gridSize - basePosition.x,
+                0.0f,
+                (static_cast<float>(gridZ) + 0.5f) * gridSize - basePosition.z);
+            const float length = toTarget.Length();
+            if (length > 0.001f) {
+                toTarget.Normalize();
+                const Vector3 shoulderOrigin(
+                    basePosition.x,
+                    basePosition.y - kPlayerFootOffset + kPlayerShoulderHeight,
+                    basePosition.z);
+                float blockDistance = 0.0f;
+                if (m_buildingManager.FindWallAlongRay(shoulderOrigin, toTarget, length, blockDistance)) {
+                    gridX = playerCellX;
+                    gridZ = playerCellZ;
+                }
+            }
+        }
+    }
+
+    // Floor/Stairsは壁と同じグリッド層(gridSize単位)の境界にスナップする。
+    // これにより、1つの壁ピースの一番下・一番上のどちらにもぴったり接続できる。
+    // カーソルを見上げている間は、Playerが今いる層ではなく1段上(頭上の床/天井)を
+    // 候補にする(動画20〜23秒付近の「見上げると頭上の床候補に変わる」挙動)。
+    // Stairsは連続設置(登りながら次々に置く)の安定性を優先し、見上げ動作による
+    // 層オフセットの対象からは除外する(見上げただけで1段飛ばしになり、
+    // 登れない隙間ができてしまうため)。
+    const int verticalLayerOffset = (type == BuildingType::Floor) ? CalculateCursorVerticalLayerOffset() : 0;
+    int gridY = 0;
+    if (m_isCreateStageMode) {
+        // ステージ作りは従来どおり四捨五入(常に地面や床の上に立って組むため差が出ない)。
+        gridY = static_cast<int>(std::round(standingY / gridSize));
+    }
+    else {
+        // 通常プレイは足元の段(切り捨て)に固定する。四捨五入だと地面からジャンプしただけで
+        // 跳躍の頂点が1マスの半分を超えて1段上の層に切り替わり、着地するとキャラの頭上に
+        // 階段/床ができて「階段の下に行く」状態になる(9/17 依頼者指摘)。
+        gridY = static_cast<int>(std::floor((standingY - kBuildingGroundY) / gridSize));
+        // ただし階段の上に立っている間は1段上に出す(登りながら続けて置けるようにするため)。
+        if (type == BuildingType::Stairs) {
+            const int playerCellX = static_cast<int>(std::floor(basePosition.x / gridSize));
+            const int playerCellZ = static_cast<int>(std::floor(basePosition.z / gridSize));
+            if (m_buildingManager.FindPieceAtGrid(
+                    BuildingType::Stairs, BuildingGridCoord{ playerCellX, gridY, playerCellZ }) != nullptr) {
+                ++gridY;
+            }
+        }
+    }
+    gridY += verticalLayerOffset;
+    return CreateFloorOrStairsPlacementAtGrid(
+        type,
+        BuildingGridCoord{ gridX, gridY, gridZ },
+        (type == BuildingType::Stairs) ? CalculateYawQuarterTurnsFromForward(forward) : 0);
+}
+
+BuildingPiecePlacement GameScene::CreateGroundWallPlacement() const
+{
+    Vector3 basePosition(0.0f, 0.0f, 0.0f);
+    if (m_playerObject) {
+        basePosition = m_playerObject->GetTransform().GetPosition();
+    }
+
+    // カーソル(カメラ)が向いている水平方向を建築候補の方向として使う
+    // (CreateFloorOrStairsPlacementと同じ理由。Playerの体の向きには追従の遊びがある)。
+    const Vector3 forward = CalculateCameraForward();
+    // Fortnite同様、置ける場所は常にPlayerの正面&一番近いグリッド1マスにする。
+    // (Build Distanceのような固定距離ではなく、現在いるセルから見て必ず1マス先に
+    // スナップさせることで、距離設定や立ち位置に関わらず狙った位置へ安定して置ける)
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    Vector3 targetPosition = basePosition + forward * gridSize;
+
+    // Playerが今いるグリッド層を基準にし、カーソルを見上げている間は1段上を候補にする
+    // (以前は常に層0固定だったため、高い場所に立っている時に壁が置けなかった)。
+    const int baseLayerY = static_cast<int>(std::floor((basePosition.y - kBuildingGroundY) / gridSize));
+    const int gridY = baseLayerY + CalculateCursorVerticalLayerOffset();
+
+    const BuildingGridCoord gridCoord = WorldPositionToGridCoord(targetPosition, gridY, m_wallYawQuarterTurns);
+    return CreateWallPlacementAtGrid(gridCoord, m_wallYawQuarterTurns);
+}
+
+bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject || !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded()) {
+        return false;
+    }
+
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const Vector3 forward = CalculateCameraForward();
+    const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.55f);
+    const BuildingPieceRecord* frontWall = m_buildingManager.FindWallInFront(
+        playerPosition,
+        forward,
+        m_buildMaxDistance,
+        lateralRange);
+    if (!frontWall) {
+        return false;
+    }
+
+    const BuildingPieceRecord* topWall = m_buildingManager.FindHighestWallAtColumn(
+        frontWall->placement.gridCoord.x,
+        frontWall->placement.gridCoord.z,
+        frontWall->placement.yawQuarterTurns);
+    if (!topWall) {
+        return false;
+    }
+
+    placement = topWall->placement;
+    placement.gridCoord.y = topWall->placement.gridCoord.y + 1;
+    placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
+    placement.size = m_wallSize;
+    placement.gridSize = m_buildGridSpacing;
+    placement.wallThickness = m_wallThickness;
+    return true;
+}
+
+bool GameScene::TryCreateAttachedWallPlacement(BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    BuildingPlacementResolverContext context;
+    context.buildingManager = &m_buildingManager;
+    context.playerPosition = m_playerObject->GetTransform().GetPosition();
+    context.playerForward = CalculatePlayerFacingForward();
+    context.cameraForward = CalculateCameraForward();
+    // 照準は肩越しオフセットを除いたカメラ位置から(画面中央=クロスヘアを通す)。
+    context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+    context.aimDirection = CalculateCursorAimDirection();
+    context.gridSize = std::max(1.0f, m_buildGridSpacing);
+    context.buildMaxDistance = m_buildMaxDistance;
+    context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
+    context.createWallPlacement = [this](const BuildingGridCoord& gridCoord, int yawQuarterTurns)
+    {
+        return CreateWallPlacementAtGrid(gridCoord, yawQuarterTurns);
+    };
+    context.isPlacementAllowed = [this](const BuildingPiecePlacement& candidate)
+    {
+        return IsWallPlacementAllowed(candidate);
+    };
+
+    BuildingPlacementResolver resolver;
+    return resolver.TryCreateAttachedWallPlacement(context, placement);
+}
+
+bool GameScene::TryCreateAttachedFloorPlacement(BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    BuildingPlacementResolverContext context;
+    context.buildingManager = &m_buildingManager;
+    context.playerPosition = m_playerObject->GetTransform().GetPosition();
+    context.playerForward = CalculatePlayerFacingForward();
+    context.cameraForward = CalculateCameraForward();
+    // 照準は肩越しオフセットを除いたカメラ位置から(画面中央=クロスヘアを通す)。
+    context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+    context.aimDirection = CalculateCursorAimDirection();
+    context.gridSize = std::max(1.0f, m_buildGridSpacing);
+    context.buildMaxDistance = m_buildMaxDistance;
+    context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
+    context.createFloorOrStairsPlacement = [this](BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns)
+    {
+        return CreateFloorOrStairsPlacementAtGrid(type, gridCoord, yawQuarterTurns);
+    };
+    context.isPlacementAllowed = [this](const BuildingPiecePlacement& candidate)
+    {
+        return IsWallPlacementAllowed(candidate);
+    };
+
+    BuildingPlacementResolver resolver;
+    return resolver.TryCreateAttachedFloorPlacement(context, placement);
+}
+
+BuildingPiecePlacement GameScene::CreateWallPlacementAtGrid(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    BuildingPiecePlacement placement;
+    placement.type = BuildingType::Wall;
+    placement.size = m_wallSize;
+    placement.gridSize = m_buildGridSpacing;
+    placement.wallThickness = m_wallThickness;
+    placement.gridCoord = gridCoord;
+    placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
+    placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
+    placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
+    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainWall);
+    return placement;
+}
+
+BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacementAtGrid(BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float thickness = (type == BuildingType::Stairs) ? m_stairsThickness : m_floorThickness;
+
+    BuildingPiecePlacement placement;
+    placement.type = type;
+    placement.gridCoord = gridCoord;
+    placement.gridSize = gridSize;
+    placement.size = Vector3(gridSize, thickness, gridSize);
+    placement.wallThickness = thickness;
+    placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
+    placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableFloor);
+    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainFloor || m_buildPieceMode == BuildPieceMode::PlainStairs);
+
+    const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
+    const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
+    if (type == BuildingType::Stairs) {
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+    }
+    else {
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+    }
+
+    return placement;
+}
+
+bool GameScene::IsPlacementInPlayerForwardBuildArea(const BuildingPiecePlacement& placement) const
+{
+    if (m_isCreateStageMode) {
+        return true;
+    }
+
+    if (!m_playerObject) {
+        return false;
+    }
+
+    const float gridSize = std::max(1.0f, placement.gridSize);
+    const Vector3 forward = CalculatePlayerFacingForward();
+    const Vector3 right = RightFromForward(forward);
+
+    Vector3 toPlacement = placement.position - m_playerObject->GetTransform().GetPosition();
+    toPlacement.y = 0.0f;
+    if (toPlacement.LengthSquared() <= 0.000001f) {
+        return true;
+    }
+
+    const float forwardDistance = toPlacement.Dot(forward);
+    if (forwardDistance < -gridSize * kPlacementRearRejectGridScale) {
+        return false;
+    }
+
+    const float lateralDistance = std::abs(toPlacement.Dot(right));
+    if (lateralDistance > gridSize * kPlacementWideSideGridScale
+        && forwardDistance < gridSize * kPlacementWideSideForwardGridScale) {
+        return false;
+    }
+
+    return true;
+}
+
+Vector3 GameScene::CalculateCameraForward() const
+{
+    Vector3 forward = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
+    forward.y = 0.0f;
+
+    if (forward.LengthSquared() <= 0.000001f) {
+        return Vector3(0.0f, 0.0f, 1.0f);
+    }
+
+    forward.Normalize();
+    return forward;
+}
+
+Vector3 GameScene::CalculatePlayerFacingForward() const
+{
+    if (!m_playerObject) {
+        return CalculateCameraForward();
+    }
+
+    const float yaw = m_playerObject->GetTransform().GetRotation().y - PI;
+    Vector3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+    if (forward.LengthSquared() <= 0.000001f) {
+        return CalculateCameraForward();
+    }
+
+    forward.Normalize();
+    return forward;
+}
+
+// -----------------------------
+//  画面中央カーソル(=カメラの向き)を、ピッチ込みの3Dベクトルで返す。
+//  水平方向だけのCalculateCameraForward()と違い、見上げ/見下ろしの度合いを
+//  含んだまま返す(縦グリッド層の候補を選ぶために使う)。
+// -----------------------------
+Vector3 GameScene::CalculateCursorAimDirection() const
+{
+    Vector3 direction = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
+    if (direction.LengthSquared() <= 0.000001f) {
+        return Vector3(0.0f, 0.0f, 1.0f);
+    }
+
+    direction.Normalize();
+    return direction;
+}
+
+// -----------------------------
+//  カーソルの縦方向の傾きから、狙っているグリッド層のオフセットを求める。
+//  水平に近い間はPlayerが今いる層(オフセット0)のままにし、しきい値を超えて
+//  見上げた場合だけ1段上(頭上の床/壁)を建築候補にする
+//  (動画の「カーソルを上へ向けると頭上の床候補に切り替わる」挙動に対応)。
+//  TPSCameraのPitch可動域(約-8.6度〜+65.9度)は見下ろしがほぼ効かないため、
+//  見下ろし側のオフセットは扱わない。
+// -----------------------------
+int GameScene::CalculateCursorVerticalLayerOffset() const
+{
+    constexpr float kUpwardThresholdDegrees = 30.0f;
+
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    const float pitchDegrees = RadiansToDegrees(std::asin(std::clamp(aimDirection.y, -1.0f, 1.0f)));
+
+    return (pitchDegrees > kUpwardThresholdDegrees) ? 1 : 0;
+}
+
+// -----------------------------
+//  現在選択中の建築ピースを、カーソルが指す配置候補へ今すぐ置いた場合に
+//  成功するかを返す(カーソルUIの色に使う。Build ModeのON/OFFに関わらず、
+//  常に最終的な建築可能判定を評価する)。
+// -----------------------------
+bool GameScene::IsCurrentCursorPlacementValid() const
+{
+    if (m_gameState != GameState::Playing || m_isWallEditMode) {
+        return false;
+    }
+
+    BuildingPiecePlacement placement;
+    return TryCreatePreviewPlacement(placement) && IsWallPlacementAllowed(placement);
+}
+
+// -----------------------------
+//  水平方向を4方向の壁向きへ丸める。
+// -----------------------------
+int GameScene::CalculateYawQuarterTurnsFromForward(const Vector3& forward) const
+{
+    const float yaw = std::atan2(forward.x, forward.z);
+    const int quarterTurns = static_cast<int>(std::round(yaw / (PI * 0.5f)));
+    return (quarterTurns % 4 + 4) % 4;
+}
+
+// -----------------------------
+//  現在のプレビュー位置へ壁を配置する。
+// -----------------------------
+bool GameScene::TryPlacePreviewWall()
+{
+    if (!m_isBuildingMode || m_isWallEditMode) {
+        return false;
+    }
+
+    m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
+    m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
+    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
+    if (!m_isWallPreviewPlaceable) {
+        RefreshWallPreview();
+        return false;
+    }
+
+    GameObject* wallObject = CreateGameObject(m_buildingManager.CreateObjectName(m_wallPreviewPlacement.type));
+    if (!wallObject) {
+        return false;
+    }
+
+    auto* wallComponent = wallObject->AddComponent<BuildingPieceComponent>();
+    if (!wallComponent) {
+        wallObject->Destroy();
+        return false;
+    }
+
+    Color pieceColor = kWallPlacedColor;
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
+        pieceColor = kFloorPlacedColor;
+        break;
+    case BuildPieceMode::PlainWall:
+        pieceColor = kPlainWallColor;
+        break;
+    case BuildPieceMode::PlainFloor:
+        pieceColor = kPlainFloorColor;
+        break;
+    case BuildPieceMode::PlainStairs:
+        pieceColor = kPlainStairsColor;
+        break;
+    case BuildPieceMode::EditableWall:
+    default:
+        pieceColor = kWallPlacedColor;
+        break;
+    }
+
+    wallComponent->SetPreview(false);
+    wallComponent->SetPlacement(m_wallPreviewPlacement);
+    wallComponent->ResetWallCells();
+    wallComponent->ResetFloorCells();
+    wallComponent->SetColor(pieceColor);
+    // 通常プレイで Player が置いたピースは、Plain Floor/Stairs(isEditable=false)も
+    // 建築素材のテクスチャにする。CreateStage Mode で置く分はステージ素材のまま。
+    wallComponent->SetMaterialKind(m_isCreateStageMode
+        ? BuildingMaterialKind::Stage
+        : BuildingMaterialKind::Build);
+
+    m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
+    m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
+    m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
+    // CreateStage Mode で置いた分はステージのピースとして扱う(やり直しで消さない・保存する)。
+    wallComponent->SetPlayerPlaced(!m_isCreateStageMode);
+    m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord });
+
+    // 建築バー: この種類を1度でも置いたら、そのスロットを明るく出す。
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableWall:
+        m_hasPlacedBuildPiece[0] = true;
+        break;
+    case BuildPieceMode::EditableFloor:
+        m_hasPlacedBuildPiece[1] = true;
+        break;
+    case BuildPieceMode::PlainStairs:
+        m_hasPlacedBuildPiece[2] = true;
+        break;
+    default:
+        break;
+    }
+
+    RefreshWallPreview();
+    SoundManager::PlaySE(SeId::Build);
+    return true;
+}
+
+// -----------------------------
+//  配置済みの最後の壁を削除する。
+// -----------------------------
+bool GameScene::DeleteLastWall()
+{
+    // 「ひとつ戻す」はプレイヤーが自分で置いたピースだけを新しい順に消す。
+    // 全体の記録の末尾を消すと、置いた物を戻し切った後にステージのピース
+    // (最後に生成されるゾーンDの編集壁など)まで消えてしまうため、置いた履歴から戻す。
+    while (!m_playerPlacedHistory.empty()) {
+        const PlayerPlacedPiece last = m_playerPlacedHistory.back();
+        m_playerPlacedHistory.pop_back();
+
+        // 破壊キー・崩壊・やり直し等で既に無くなったピースは飛ばす。
+        bool alive = false;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component == last.component && record.gameObject && !record.gameObject->IsDestroyRequested()
+                && record.placement.type == last.type
+                && record.placement.gridCoord.x == last.gridCoord.x
+                && record.placement.gridCoord.y == last.gridCoord.y
+                && record.placement.gridCoord.z == last.gridCoord.z) {
+                alive = true;
+                break;
+            }
+        }
+        if (!alive) {
+            continue;
+        }
+
+        if (m_isWallEditMode && m_editTargetWallComponent == last.component) {
+            CancelWallEdit();
+        }
+        m_buildingManager.RemovePiece(last.component);
+        // 消したピースに支えられていた建築は、従来どおりまとめて崩壊させる。
+        m_buildingManager.CollapseUnsupportedPieces();
+        RefreshWallPreview();
+        return true;
+    }
+    return false;
+}
+
+// -----------------------------
+//  CキーとCreateStageウィンドウのチェックボックスから共通で呼ぶ、
+//  ステージ作成モードの切り替え処理。
+// -----------------------------
+void GameScene::SetCreateStageMode(bool enable)
+{
+    m_isCreateStageMode = enable;
+    m_isBuildingMode = enable;
+
+    if (enable) {
+        // 通常のBuild ModeとCreateStage Modeを同時に有効化しない。
+        if (m_isWallEditMode) {
+            CancelWallEdit();
+        }
+        m_buildPieceMode = BuildPieceMode::PlainWall;
+    }
+    else {
+        // CreateStage Modeで選択していたPiece種別(Floor/Stairs等)が
+        // 通常のBuild Modeへそのまま漏れないようにリセットする。
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+
+    RefreshWallPreview();
+}
+
+// -----------------------------
+//  Bキー・「Build Mode (B)」チェックボックスなど、通常Build Modeへの遷移操作から
+//  共通で呼ぶ。CreateStage Mode中だった場合のみ抜けて、選択中のPiece種別
+//  (Floor/Stairs等)が通常Build Modeへ漏れないようEditableWallへ戻す。
+// -----------------------------
+void GameScene::ResetToEditableWallIfLeavingCreateStageMode()
+{
+    if (m_isCreateStageMode) {
+        m_isCreateStageMode = false;
+        m_buildPieceMode = BuildPieceMode::EditableWall;
+    }
+}
+
+// -----------------------------
+//  CreateStage Mode中の1/2/3キー、およびCreateStageウィンドウのボタンから
+//  共通で呼ぶ、指定した種類のPlainピースをその場へ即座に配置する処理。
+// -----------------------------
+bool GameScene::QuickPlaceStagePiece(BuildPieceMode mode)
+{
+    if (!m_isCreateStageMode) {
+        return false;
+    }
+
+    m_buildPieceMode = mode;
+    RefreshWallPreview();
+    return TryPlacePreviewWall();
+}
+
+// -----------------------------
+//  壁配置がゲーム用ルールを満たしているか確認する。
+// -----------------------------
+bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const
+{
+    if (!m_playerObject) {
+        return false;
+    }
+
+    // 安い距離判定を先に行う(下の個数上限・スロット重複・根本判定はどれも全ピースを走査する)。
+    Vector3 distance = placement.position - m_playerObject->GetTransform().GetPosition();
+    distance.y = 0.0f;
+    if (distance.LengthSquared() > m_buildMaxDistance * m_buildMaxDistance) {
+        return false;
+    }
+
+    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
+        return false;
+    }
+
+    if (!IsPlacementInPlayerForwardBuildArea(placement)) {
+        return false;
+    }
+
+    if (!m_buildingManager.CanPlace(placement)) {
+        return false;
+    }
+
+    // 迫る壁の板と重なる位置・建築禁止の範囲には置けない(ステージ作成モードは対象外)。
+    if (!m_isCreateStageMode && IsPlacementBlockedByStageObjects(placement)) {
+        return false;
+    }
+
+    // 根本(Root/Support)判定: 空中への単独建築を禁止する。Create Stage Mode中
+    // (レベルデザイン用にステージ固定ジオメトリを手動配置している間)だけこの
+    // 判定を免除する。Plain Wall/Floor/Stairs(isFixedGeometry)であっても、
+    // 通常プレイ中に置く場合は他のピースと同様に根本判定の対象にする
+    // (isFixedGeometryだけで免除すると、通常プレイ中でもStairs/Floorが
+    // 常に空中配置できてしまっていたため)。
+    if (!m_isCreateStageMode && !m_buildingManager.IsGroundOrSupportReachable(placement)) {
+        return false;
+    }
+
+    return true;
+}
+
+BuildingGridCoord GameScene::WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    BuildingGridCoord coord;
+    coord.y = gridY;
+
+    const bool wallRunsAlongZ = (std::abs(yawQuarterTurns) % 2) != 0;
+    if (wallRunsAlongZ) {
+        coord.x = static_cast<int>(std::round(worldPosition.x / gridSize));
+        coord.z = static_cast<int>(std::floor(worldPosition.z / gridSize));
+    }
+    else {
+        coord.x = static_cast<int>(std::floor(worldPosition.x / gridSize));
+        coord.z = static_cast<int>(std::round(worldPosition.z / gridSize));
+    }
+
+    return coord;
+}
+
+Vector3 GameScene::GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const bool wallRunsAlongZ = (std::abs(yawQuarterTurns) % 2) != 0;
+    const float worldX = wallRunsAlongZ
+        ? static_cast<float>(gridCoord.x) * gridSize
+        : (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
+    const float worldZ = wallRunsAlongZ
+        ? (static_cast<float>(gridCoord.z) + 0.5f) * gridSize
+        : static_cast<float>(gridCoord.z) * gridSize;
+
+    return Vector3(
+        worldX,
+        kBuildingGroundY + (static_cast<float>(gridCoord.y) + 0.5f) * gridSize,
+        worldZ);
+}
+
+void GameScene::NormalizeBuildingGridSettings()
+{
+    m_buildGridSpacing = SnapGridSizeToMultipleOfThree(m_buildGridSpacing);
+    m_wallThickness = std::clamp(m_wallThickness, kMinimumPieceThickness, kMaximumPieceThickness);
+    m_floorThickness = std::clamp(m_floorThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    m_stairsThickness = std::clamp(m_stairsThickness, kMinimumFloorThickness, kMaximumPieceThickness);
+    m_wallSize = Vector3(m_buildGridSpacing, m_buildGridSpacing, m_wallThickness);
+    m_buildDistance = std::clamp(m_buildDistance, 1.0f, 900.0f);
+    m_buildMaxDistance = std::clamp(std::max(m_buildMaxDistance, m_buildDistance), 1.0f, 1200.0f);
+    m_editDistance = std::clamp(m_editDistance, 1.0f, 900.0f);
+}
+
+void GameScene::RefreshPlacedWallsForGridSettings()
+{
+    for (BuildingPieceRecord& record : m_buildingManager.GetMutablePieces()) {
+        if (record.placement.type != BuildingType::Wall || !record.component) {
+            continue;
+        }
+
+        if (record.placement.isFixedGeometry) {
+            // ステージ側で固定配置した障害物は、建築ツールのライブ設定変更で
+            // サイズや位置がズレないようにここで除外する。
+            continue;
+        }
+
+        // この関数は ApplyDebugSettings 経由で毎フレーム呼ばれる。値が変わっていない時まで
+        // 根元判定のキャッシュを捨てると、全ピース総当たりの作り直しが毎フレーム走り、
+        // ピース数が多いステージで大きく重くなる(9/18 新チュートリアルで 1 フレーム 250ms)。
+        const Vector3 newPosition = GridCoordToWallWorldPosition(record.placement.gridCoord, record.placement.yawQuarterTurns);
+        if (record.placement.size == m_wallSize
+            && record.placement.gridSize == m_buildGridSpacing
+            && record.placement.wallThickness == m_wallThickness
+            && record.placement.position == newPosition) {
+            continue;
+        }
+        record.placement.size = m_wallSize;
+        record.placement.gridSize = m_buildGridSpacing;
+        record.placement.wallThickness = m_wallThickness;
+        record.placement.position = newPosition;
+        record.component->SetPlacement(record.placement);
+        m_buildingManager.InvalidateRootCache();
+    }
+}

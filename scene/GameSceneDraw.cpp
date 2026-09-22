@@ -1,0 +1,1390 @@
+﻿// -----------------------------
+//  描画の入口と、ゲーム内 UI(HUD・ポーズ/設定画面・建築バー・ゴール矢印)。
+//  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
+// -----------------------------
+
+#include "scene/GameSceneInternal.h"
+
+using namespace GameSceneInternal;
+
+// -----------------------------
+//  本編用Sceneの描画入口。
+// -----------------------------
+// -----------------------------
+//  ShadowMapの影パスを1回実行する。カメラの行列を送る前(OnDrawの先頭)に呼ぶこと。
+//  StageEditer(SceneView/GameView)も同じフレームでこのシャドウマップを共用する。
+// -----------------------------
+void GameScene::RenderShadowPass()
+{
+    if (!m_playerObject) {
+        return;
+    }
+
+    const auto& shadow = ShadowMap::GetSettings();
+    Vector3 focus = m_playerObject->GetTransform().GetPosition();
+    const Vector3 forward = CalculateCameraForward();
+    focus += forward * (shadow.halfExtent * 0.4f);
+
+    if (!ShadowMap::BeginPass(focus)) {
+        return;
+    }
+    DrawShadowCasters(0);
+    ShadowMap::EndPass();
+}
+
+void GameScene::OnDraw(uint64_t deltatime)
+{
+    // 影のパスはカメラの行列を送る前に呼ぶ(以降のCameraManager::Draw/RenderWorldIntoが
+    // 通常のView/Projectionを送り直すため、戻す処理は不要)。
+    RenderShadowPass();
+
+    // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、通常のフルスクリーン
+    // world 描画・ゲームUIは行わず、m_editor が2つのRenderTargetへ描き分けて ImGui パネルへ出す。
+    if (m_isStageEditorEditor && m_editor) {
+        m_editor->Draw(deltatime);
+#if GAME_ENABLE_GAME_UI
+        // Play 中は GameView パネル上に本編の HUD(タイマー/照準/操作案内/Clear・GameOver)を重ねる。
+        // 描画基準は StageEditorController::DrawGameViewPanel が SetGameUiViewport 済み。
+        if (m_editor->IsPlaying()) {
+            DrawGameUI();
+        }
+#endif
+        return;
+    }
+
+    // Active CameraのView/ProjectionをRendererへ反映する。
+    CameraManager::Draw();
+    // 空は世界より先に描く(深度を書かないので、この後に描く物が必ず手前に出る)。
+    SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
+    DrawPlayerCollisionGizmos();
+    (void)deltatime;
+
+#if GAME_ENABLE_GAME_UI
+    DrawGameUI();
+#endif
+}
+
+// -----------------------------
+//  当たり判定の可視化。StageEditer は OnDraw を早期 return するため、
+//  ここを SceneView / GameView の描画からも呼ぶ(9/18 依頼者指摘: エディタで
+//  Collision の Visible にチェックを入れても何も出なかった)。
+// -----------------------------
+void GameScene::DrawPlayerCollisionGizmos() const
+{
+    if (m_playerObject) {
+        const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        if (m_showPlayerCollision) {
+            Capsule capsule(m_playerCollisionRadius, m_playerCollisionHeight);
+            capsule.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(1.0f, 0.9f, 0.1f, 0.35f));
+        }
+        // 足場判定の円: 床/階段の上面を掴む判定が、足元からどこまで外に効くか(緑の薄い円盤)。
+        if (m_showPlayerSupportCircle) {
+            constexpr float kSupportDiscThickness = 2.0f;
+            Cylinder disc(std::max(0.5f, m_playerFootSupportMargin), kSupportDiscThickness);
+            disc.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(0.2f, 1.0f, 0.5f, 0.45f));
+        }
+        // 頭の円: 床の板に頭を当てる判定だけに使う小さい球(半径10・足元から55)。
+        if (m_showPlayerHeadCircle) {
+            Sphere head(BuildingManager::kPlayerHeadRadius);
+            const Vector3 headCenter(
+                playerPosition.x,
+                playerPosition.y + BuildingManager::kPlayerHeadTopHeight - BuildingManager::kPlayerHeadRadius,
+                playerPosition.z);
+            head.Draw(Matrix4x4::CreateTranslation(headCenter), Color(0.2f, 0.8f, 1.0f, 0.45f));
+        }
+
+        // 高さの基準線は薄い円盤で描く(足元からの高さが横から見て分かるようにする)。
+        constexpr float kMarkerLineThickness = 1.5f;
+        const auto drawHeightLine = [&](float worldY, float radius, const Color& color) {
+            Cylinder line(std::max(0.5f, radius), kMarkerLineThickness);
+            const Vector3 center(playerPosition.x, worldY - kMarkerLineThickness * 0.5f, playerPosition.z);
+            line.Draw(Matrix4x4::CreateTranslation(center), color);
+        };
+
+        // 見た目の身長(足元から55)と、当たり判定の上端(足元から40)の差を見せる。
+        if (m_showPlayerVisualHeightLine) {
+            const float lineRadius = m_playerCollisionRadius * 1.5f;
+            drawHeightLine(playerPosition.y + BuildingManager::kPlayerHeadTopHeight, lineRadius,
+                Color(1.0f, 0.5f, 0.15f, 0.55f));    // 見た目の身長
+            drawHeightLine(playerPosition.y + m_playerCollisionHeight, lineRadius,
+                Color(1.0f, 0.78f, 0.45f, 0.45f));   // 当たり判定の上端
+        }
+
+        // 直近の接地面と、階段を歩いて登れる段差の上限(接地面+30)。
+        // 階段の斜面と交わる所が「ここまでは歩いて乗れる」の境目になるよう、
+        // 隣のマスへ届く大きさで描く。
+        if (m_showPlayerStepLine && m_playerGroundCollisionComponent) {
+            const float lastGroundedY = m_playerGroundCollisionComponent->GetLastGroundedY();
+            const float lineRadius = std::max(1.0f, m_buildGridSpacing) * 0.5f;
+            drawHeightLine(lastGroundedY, lineRadius,
+                Color(0.75f, 0.35f, 0.95f, 0.40f));   // 直近の接地面
+            drawHeightLine(lastGroundedY + m_playerStairsStepUpHeight, lineRadius,
+                Color(0.95f, 0.25f, 0.65f, 0.45f));   // 歩いて乗れる段差の上限
+        }
+    }
+}
+
+#if GAME_ENABLE_GAME_UI
+// -----------------------------
+//  本編用ゲームUI(Title/HUD/Clear/GameOver)を描画する。
+// -----------------------------
+#pragma region GameUI
+
+void GameScene::GetGameUiViewport(float& x, float& y, float& w, float& h) const
+{
+    if (m_gameUiViewportW > 1.0f && m_gameUiViewportH > 1.0f) {
+        x = m_gameUiViewportX;
+        y = m_gameUiViewportY;
+        w = m_gameUiViewportW;
+        h = m_gameUiViewportH;
+        return;
+    }
+    x = 0.0f;
+    y = 0.0f;
+    w = static_cast<float>(Application::GetWidth());
+    h = static_cast<float>(Application::GetHeight());
+}
+
+void GameScene::GetPickViewport(float& originX, float& originY, float& width, float& height,
+                                Matrix4x4& view, Matrix4x4& projection) const
+{
+    if (m_gameUiViewportW > 1.0f && m_gameUiViewportH > 1.0f) {
+        originX = m_gameUiViewportX;
+        originY = m_gameUiViewportY;
+        width = m_gameUiViewportW;
+        height = m_gameUiViewportH;
+        view = m_gameViewPickView;
+        projection = m_gameViewPickProjection;
+        return;
+    }
+    originX = 0.0f;
+    originY = 0.0f;
+    width = std::max(1.0f, static_cast<float>(Application::GetWidth()));
+    height = std::max(1.0f, static_cast<float>(Application::GetHeight()));
+    view = CameraManager::GetViewMatrix();
+    projection = CameraManager::GetProjectionMatrix();
+}
+
+// -----------------------------
+//  操作UI(HUD)の共通描画。文字は ImGuiSystem が「表示するピクセルサイズそのまま」で焼いた
+//  HUDフォントで描き、18pxのフォントを拡大した時のにじみを出さない。寸法はDPI倍率を掛けて整数へ丸める。
+// -----------------------------
+namespace
+{
+using HudFont = ImGuiSystem::HudFont;
+
+// HUDの文言(UTF-8)。漢字を足した時は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す。
+constexpr const char* kHudTextPlace = "\xE7\xBD\xAE\xE3\x81\x8F";                                                     // 置く
+constexpr const char* kHudTextQuit = "\xE3\x82\x84\xE3\x82\x81\xE3\x82\x8B";                                            // やめる
+constexpr const char* kHudTextUndo = "\xE3\x81\xB2\xE3\x81\xA8\xE3\x81\xA4\xE6\x88\xBB\xE3\x81\x99";                    // ひとつ戻す
+constexpr const char* kHudTextSelectCells = "\xE3\x81\xAA\xE3\x81\x9E\xE3\x81\xA3\xE3\x81\xA6\xE9\x81\xB8\xE3\x81\xB6"; // なぞって選ぶ
+constexpr const char* kHudTextResetEdit = "\xE5\x85\x83\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x99";                          // 元に戻す
+constexpr const char* kHudTextEdit = "\xE7\xB7\xA8\xE9\x9B\x86";                                                       // 編集
+constexpr const char* kHudTextDestroy = "\xE3\x81\x93\xE3\x82\x8F\xE3\x81\x99";                                         // こわす
+constexpr const char* kHudTextJump = "\xE3\x82\xB8\xE3\x83\xA3\xE3\x83\xB3\xE3\x83\x97";                                // ジャンプ
+constexpr const char* kHudTextDash = "\xE3\x83\x80\xE3\x83\x83\xE3\x82\xB7\xE3\x83\xA5";                                // ダッシュ
+constexpr const char* kHudTextWall = "\xE5\xA3\x81";                                                                   // 壁
+constexpr const char* kHudTextFloor = "\xE5\xBA\x8A";                                                                  // 床
+constexpr const char* kHudTextStairs = "\xE9\x9A\x8E\xE6\xAE\xB5";                                                     // 階段
+constexpr const char* kHudTextMouseLeft = "\xE5\xB7\xA6\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF";               // 左クリック
+constexpr const char* kHudTextMouseRight = "\xE5\x8F\xB3\xE3\x82\xAF\xE3\x83\xAA\xE3\x83\x83\xE3\x82\xAF";              // 右クリック
+constexpr const char* kHudTextMouseWheel = "\xE3\x83\x9B\xE3\x82\xA4\xE3\x83\xBC\xE3\x83\xAB";                          // ホイール
+constexpr const char* kHudTextMouse = "\xE3\x83\x9E\xE3\x82\xA6\xE3\x82\xB9";                                           // マウス
+constexpr const char* kHudTextFreeBuild = "\xE3\x83\x95\xE3\x83\xAA\xE3\x83\xBC\xE3\x83\x93\xE3\x83\xAB\xE3\x83\x89";   // フリービルド
+
+// HUDの寸法(96dpi時のピクセル)。
+constexpr float kHudMargin = 22.0f;      // 画面端からの余白
+constexpr float kHudChipHeight = 36.0f;  // キー+動詞の札の高さ
+constexpr float kHudChipGap = 10.0f;     // 札どうしの間隔
+constexpr float kHudSlotSize = 64.0f;    // 建築バーのスロット1個の大きさ
+constexpr float kHudSlotGap = 12.0f;     // スロットどうしの間隔
+
+// DPI倍率を掛けて整数ピクセルへ丸める(線や文字を半端な位置に置かず、にじませない)。
+float HudPx(float basePixels)
+{
+    return std::round(basePixels * ImGuiSystem::GetHudScale());
+}
+
+ImFont* GetHudFontOrDefault(HudFont font)
+{
+    ImFont* hudFont = ImGuiSystem::GetHudFont(font);
+    return hudFont ? hudFont : ImGui::GetFont();
+}
+
+ImVec2 CalcHudTextSize(HudFont font, const char* text)
+{
+    ImFont* hudFont = GetHudFontOrDefault(font);
+    return hudFont->CalcTextSizeA(hudFont->FontSize, 10000.0f, 0.0f, text);
+}
+
+// HUDの文字を焼いたサイズのまま描く。3D背景に直接置く文字は、読みやすいよう右下へ影を落とす。
+void DrawHudText(ImDrawList* drawList, HudFont font, const ImVec2& pos, ImU32 color, const char* text, bool withShadow)
+{
+    ImFont* hudFont = GetHudFontOrDefault(font);
+    const ImVec2 snapped(std::floor(pos.x), std::floor(pos.y));
+    if (withShadow) {
+        const float offset = std::max(1.0f, HudPx(1.0f));
+        const ImU32 alpha = (color >> IM_COL32_A_SHIFT) & 0xFF;
+        drawList->AddText(hudFont, hudFont->FontSize, ImVec2(snapped.x + offset, snapped.y + offset),
+            IM_COL32(0, 0, 0, alpha * 2 / 3), text);
+    }
+    drawList->AddText(hudFont, hudFont->FontSize, snapped, color, text);
+}
+
+// キー設定の表示名(設定画面向けの長い英大文字)を、キーキャップに収まる短い表記にする。
+std::string GetHudKeyLabel(const InputBinding& binding)
+{
+    if (binding.device == InputBindingDevice::MouseButton) {
+        switch (binding.code) {
+        case 0: return kHudTextMouseLeft;
+        case 1: return kHudTextMouseRight;
+        case 2: return kHudTextMouseWheel;
+        default: return std::string(kHudTextMouse) + std::to_string(binding.code + 1);
+        }
+    }
+
+    struct KeyAlias
+    {
+        const char* settingName;
+        const char* hudName;
+    };
+    static constexpr KeyAlias kAliases[] = {
+        { "LEFT SHIFT", "Shift" }, { "RIGHT SHIFT", "Shift" },
+        { "LEFT CTRL", "Ctrl" }, { "RIGHT CTRL", "Ctrl" },
+        { "LEFT ALT", "Alt" }, { "RIGHT ALT", "Alt" },
+        { "SPACE", "Space" }, { "BACKSPACE", "BackSpace" }, { "ENTER", "Enter" },
+        { "ESC", "Esc" }, { "TAB", "Tab" }, { "CAPS LOCK", "Caps" },
+        { "DELETE", "Del" }, { "INSERT", "Ins" }, { "HOME", "Home" }, { "END", "End" },
+        { "PAGE UP", "PgUp" }, { "PAGE DOWN", "PgDn" },
+        { "UP", "Up" }, { "DOWN", "Down" }, { "LEFT", "Left" }, { "RIGHT", "Right" },
+    };
+    const std::string name = GameSettings::GetBindingDisplayName(binding);
+    for (const KeyAlias& alias : kAliases) {
+        if (name == alias.settingName) {
+            return alias.hudName;
+        }
+    }
+    return name;
+}
+
+// 「キーキャップ(白地に黒文字) + 動詞」の札1枚。
+struct HudKeyChip
+{
+    std::string key;
+    const char* label = "";
+    ImU32 labelColor = IM_COL32(255, 255, 255, 255);
+};
+
+float CalcHudKeyCapWidth(const std::string& key)
+{
+    return std::max(HudPx(26.0f), std::ceil(CalcHudTextSize(HudFont::Small, key.c_str()).x) + HudPx(14.0f));
+}
+
+float CalcHudKeyChipWidth(const HudKeyChip& chip)
+{
+    return HudPx(6.0f) + CalcHudKeyCapWidth(chip.key) + HudPx(8.0f)
+        + std::ceil(CalcHudTextSize(HudFont::Body, chip.label).x) + HudPx(10.0f);
+}
+
+float CalcHudKeyChipRowWidth(const std::vector<HudKeyChip>& chips)
+{
+    float width = 0.0f;
+    for (const HudKeyChip& chip : chips) {
+        width += CalcHudKeyChipWidth(chip);
+    }
+    if (!chips.empty()) {
+        width += HudPx(kHudChipGap) * static_cast<float>(chips.size() - 1);
+    }
+    return width;
+}
+
+// キーキャップを描く(操作ガイドの札と、建築バーのスロット角で共通)。
+void DrawHudKeyCap(ImDrawList* drawList, const ImVec2& topLeft, float height, const std::string& key)
+{
+    const float width = CalcHudKeyCapWidth(key);
+    const ImVec2 p0(std::floor(topLeft.x), std::floor(topLeft.y));
+    const ImVec2 p1(p0.x + width, p0.y + height);
+    drawList->AddRectFilled(p0, p1, IM_COL32(242, 244, 248, 255), HudPx(5.0f));
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Small, key.c_str());
+    DrawHudText(drawList, HudFont::Small,
+        ImVec2(p0.x + (width - textSize.x) * 0.5f, p0.y + (height - textSize.y) * 0.5f),
+        IM_COL32(20, 22, 28, 255), key.c_str(), false);
+}
+
+// 札を1枚描き、その幅を返す。
+float DrawHudKeyChip(ImDrawList* drawList, const ImVec2& topLeft, const HudKeyChip& chip)
+{
+    const float width = CalcHudKeyChipWidth(chip);
+    const float height = HudPx(kHudChipHeight);
+    const ImVec2 p0(std::floor(topLeft.x), std::floor(topLeft.y));
+    drawList->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), IM_COL32(10, 12, 18, 180), HudPx(8.0f));
+
+    const float capHeight = HudPx(26.0f);
+    const ImVec2 capPos(p0.x + HudPx(6.0f), p0.y + std::floor((height - capHeight) * 0.5f));
+    DrawHudKeyCap(drawList, capPos, capHeight, chip.key);
+
+    const ImVec2 labelSize = CalcHudTextSize(HudFont::Body, chip.label);
+    DrawHudText(drawList, HudFont::Body,
+        ImVec2(capPos.x + CalcHudKeyCapWidth(chip.key) + HudPx(8.0f), p0.y + (height - labelSize.y) * 0.5f),
+        chip.labelColor, chip.label, false);
+    return width;
+}
+}
+
+void GameScene::DrawGameUI()
+{
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    constexpr ImGuiWindowFlags kOverlayFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
+
+    if (m_gameState == GameState::Playing) {
+        if (m_pauseUiState != PauseUiState::Gameplay) {
+            DrawPauseAndSettingsUI();
+            return;
+        }
+
+        // 左上はライフ表示用に空けておき、フリービルドの時だけモード名を出す。
+        // 操作の案内は常時の文章ではなく、下中央のガイド・右下の建築バー・照準の近くの札で状況に応じて出す。
+        if (IsFreeBuildStage()) {
+            DrawHudText(ImGui::GetForegroundDrawList(), HudFont::Body,
+                ImVec2(vpX + HudPx(kHudMargin), vpY + HudPx(18.0f)), IM_COL32(255, 255, 255, 235), kHudTextFreeBuild, true);
+        }
+
+        if (DoesCurrentStageUseTimeLimit()) {
+            DrawTimerUI();
+        }
+        DrawLifeUI();
+        DrawDeathMessageUI();
+        DrawBuildCursor();
+        DrawEditPrompt();
+        DrawDestroyPrompt();
+        DrawControlGuide(DrawBuildBar());
+        DrawGoalArrow();
+        DrawStageTextUi();
+        if (m_isStageEditerRuntime) {
+            DrawStageEditerRuntimeUI();
+        }
+        return;
+    }
+
+    const char* headline = nullptr;
+    const char* subline = nullptr;
+    switch (m_gameState) {
+    case GameState::Clear:
+        headline = "STAGE CLEAR!";
+        subline = "Press ENTER or SPACE to Retry";
+        break;
+    case GameState::GameOver:
+        headline = "GAME OVER";
+        subline = "Press ENTER or SPACE to Retry";
+        break;
+    default:
+        return;
+    }
+
+    ImGui::SetNextWindowPos(
+        ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::Begin("##StateOverlay", nullptr, kOverlayFlags);
+    // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Title));
+    ImGui::Text("%s", headline);
+    ImGui::PopFont();
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
+    ImGui::Text("%s", subline);
+    ImGui::PopFont();
+    ImGui::End();
+}
+
+void GameScene::DrawStageEditerRuntimeUI()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    ImGui::SetNextWindowPos(ImVec2(screenWidth * 0.5f - 195.0f, 64.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(390.0f, 210.0f), ImGuiCond_Always);
+    ImGui::Begin("StageEditer Runtime", nullptr, ImGuiWindowFlags_NoCollapse);
+
+    ImGui::Text("Runtime Scene: %s", GetCurrentStageDebugName());
+    ImGui::TextWrapped("Edit StageLayout is protected. Save/Load targets the Runtime copy until Apply is confirmed.");
+    ImGui::Text("Runtime File: %s", GetActiveStageLayoutFileName().c_str());
+
+    if (ImGui::Button("Apply To Stage", ImVec2(150.0f, 0.0f))) {
+        m_applyToStageConfirmOpen = true;
+        m_applyStageLayoutSelected = true;
+        ImGui::OpenPopup("Apply To Stage - Confirm");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Stop", ImVec2(100.0f, 0.0f))) {
+        StopStageEditerRuntime();
+    }
+
+    if (!m_stageEditerRuntimeMessage.empty()) {
+        ImGui::TextWrapped("%s", m_stageEditerRuntimeMessage.c_str());
+    }
+
+    if (m_applyToStageConfirmOpen) {
+        ImGui::OpenPopup("Apply To Stage - Confirm");
+    }
+
+    if (ImGui::BeginPopupModal("Apply To Stage - Confirm", &m_applyToStageConfirmOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Apply selected Runtime changes to the Edit Scene.");
+        ImGui::Separator();
+        ImGui::Text("Target Edit Scene : %s", GetCurrentStageDebugName());
+        ImGui::Text("Runtime Scene     : %s_Runtime", GetCurrentStageDebugName());
+        ImGui::Text("Change Count      : 1");
+        ImGui::Separator();
+        ImGui::Checkbox("Apply this change", &m_applyStageLayoutSelected);
+        ImGui::Text("[Modified] StageLayout.txt");
+        ImGui::BulletText("Before : %s", kStageLayoutFileName);
+        ImGui::BulletText("After  : %s", GetActiveStageLayoutFileName().c_str());
+        ImGui::BulletText("Delta  : Runtime StageLayout file content");
+        ImGui::BulletText("Source : StageEditer Runtime");
+        ImGui::BulletText("Reason : Apply To Stage was explicitly confirmed");
+        ImGui::Separator();
+
+        if (ImGui::Button("Apply To Stage", ImVec2(160.0f, 0.0f))) {
+            if (m_applyStageLayoutSelected) {
+                std::error_code ec;
+                std::filesystem::copy_file(
+                    GetActiveStageLayoutFileName(),
+                    kStageLayoutFileName,
+                    std::filesystem::copy_options::overwrite_existing,
+                    ec);
+                m_stageEditerRuntimeMessage = ec
+                    ? "Apply failed: StageLayout.txt was not changed."
+                    : "Apply completed: selected change was written to StageLayout.txt.";
+            }
+            else {
+                m_stageEditerRuntimeMessage = "Apply completed: no changes were selected.";
+            }
+            m_applyToStageConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f))) {
+            m_stageEditerRuntimeMessage = "Apply canceled: Edit Scene was not changed.";
+            m_applyToStageConfirmOpen = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::End();
+}
+
+void GameScene::StopStageEditerRuntime()
+{
+    if (!m_isStageEditerRuntime) {
+        return;
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(GetActiveStageLayoutFileName(), ec);
+    StageSelection::ClearStageEditerRuntime();
+    LoadingScene::RequestSceneChangeWithLoading("StageEditerScene");
+}
+
+// -----------------------------
+//  StageEditer エディタモードの Play / Stop。
+//  Play: GameObject 更新の凍結を解除し、Player を spawn へ戻してゲーム進行を開始する。
+//  Stop: Player を spawn へスナップして再凍結する。ピース編集(BuildingManager)は保持される。
+// -----------------------------
+void GameScene::EnterEditorPlay()
+{
+    SetGameObjectUpdateEnabled(true);
+    m_pauseUiState = PauseUiState::Gameplay;
+    RestartStage();
+}
+
+void GameScene::SetEditorPlayOverrides(bool hasSpawn, const Vector3& spawnPos,
+                                       bool hasGoal, const Vector3& goalPos)
+{
+    m_hasEditorSpawnOverride = hasSpawn;
+    m_editorSpawnOverride = spawnPos;
+
+    if (hasGoal) {
+        m_goalPosition = goalPos;
+        // マーカー(半セル幅)に「乗れば」クリアになるよう到達半径を少し広げる。
+        m_goalReachRadius = std::max(m_defaultGoalReachRadius, m_buildGridSpacing * 0.25f);
+    }
+    else {
+        m_goalPosition = m_stageGoalPosition;
+        m_goalReachRadius = m_defaultGoalReachRadius;
+    }
+
+    // 目印 GameObject もマーカー位置へ合わせておく(GameView の見た目用)。
+    if (m_goalMarkerObject) {
+        m_goalMarkerObject->GetTransform().SetPosition(
+            Vector3(m_goalPosition.x, m_goalPosition.y + kStageMarkerHeight * 0.5f, m_goalPosition.z));
+    }
+    if (m_startMarkerObject) {
+        const Vector3 s = hasSpawn ? spawnPos : m_stageSpawnPosition;
+        m_startMarkerObject->GetTransform().SetPosition(
+            Vector3(s.x, s.y + kStageMarkerHeight * 0.5f, s.z));
+    }
+}
+
+void GameScene::MoveGoalFlagTo(const Vector3& goalPos)
+{
+    // 到達判定の位置も旗と同じ所にする(見た目と判定をずらさない)。
+    m_goalPosition = goalPos;
+    if (m_goalMarkerObject) {
+        m_goalMarkerObject->GetTransform().SetPosition(
+            Vector3(goalPos.x, goalPos.y + kStageMarkerHeight * 0.5f, goalPos.z));
+    }
+}
+
+void GameScene::ExitEditorPlay()
+{
+    RestartStage();
+    SetGameObjectUpdateEnabled(false);
+}
+
+void GameScene::DrawPauseAndSettingsUI()
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    constexpr ImGuiWindowFlags shellFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(screenWidth, screenHeight), ImGuiCond_Always);
+    ImGui::Begin("##PauseSettingsShell", nullptr, shellFlags);
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetWindowPos();
+    const ImVec2 max(min.x + screenWidth, min.y + screenHeight);
+    drawList->AddRectFilledMultiColor(
+        min,
+        max,
+        IM_COL32(9, 42, 62, 244),
+        IM_COL32(10, 12, 31, 244),
+        IM_COL32(13, 62, 110, 244),
+        IM_COL32(9, 9, 24, 244));
+
+    if (m_pauseUiState == PauseUiState::PauseMenu) {
+        DrawPauseMenuUI();
+    }
+    else {
+        DrawSettingsUI();
+    }
+
+    DrawConfirmDialogUI();
+    ImGui::End();
+}
+
+void GameScene::DrawPauseMenuUI()
+{
+    ImGui::SetCursorPos(ImVec2(96.0f, 92.0f));
+    ImGui::SetWindowFontScale(2.2f);
+    ImGui::Text("PAUSE");
+    ImGui::SetWindowFontScale(1.0f);
+
+    ImGui::SetCursorPos(ImVec2(96.0f, 170.0f));
+    ImGui::BeginGroup();
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(24.0f, 14.0f));
+
+    if (ImGui::Button("CONTINUE", ImVec2(330.0f, 52.0f))) {
+        ResumeGameplay();
+    }
+    if (ImGui::Button("SETTINGS", ImVec2(330.0f, 52.0f))) {
+        OpenSettings();
+    }
+    if (ImGui::Button("RESTART", ImVec2(330.0f, 52.0f))) {
+        m_confirmDialog = PauseConfirmDialog::Restart;
+    }
+    if (ImGui::Button("RETURN TO TITLE", ImVec2(330.0f, 52.0f))) {
+        m_confirmDialog = PauseConfirmDialog::ReturnToTitle;
+    }
+
+    ImGui::PopStyleVar(2);
+    ImGui::EndGroup();
+}
+
+void GameScene::DrawSettingsUI()
+{
+    if (!m_hasEditingSettings) {
+        OpenSettings();
+    }
+
+    ImGui::SetCursorPos(ImVec2(72.0f, 28.0f));
+    ImGui::BeginGroup();
+    const struct TabDef {
+        SettingsTab tab;
+        const char* label;
+    } tabs[] = {
+        { SettingsTab::Game, "GAME" },
+        { SettingsTab::Audio, "AUDIO" },
+        { SettingsTab::Mouse, "MOUSE" },
+        { SettingsTab::KeyboardControls, "KEYBOARD CONTROLS" },
+    };
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    for (const TabDef& tab : tabs) {
+        if (tab.tab != SettingsTab::Game) {
+            ImGui::SameLine();
+        }
+        const bool selected = (m_settingsTab == tab.tab);
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+        }
+        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::KeyboardControls ? 230.0f : 110.0f, 42.0f))) {
+            m_settingsTab = tab.tab;
+        }
+        if (selected) {
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndGroup();
+
+    ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
+    ImGui::SetWindowFontScale(1.45f);
+    ImGui::Text("%s", m_settingsTab == SettingsTab::KeyboardControls ? "KEYBOARD CONTROLS" :
+        (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME")));
+    ImGui::SetWindowFontScale(1.0f);
+
+    if (m_settingsTab == SettingsTab::Mouse) {
+        DrawMouseSettingsUI();
+    }
+    else if (m_settingsTab == SettingsTab::KeyboardControls) {
+        DrawKeyboardControlsUI();
+    }
+    else {
+        ImGui::SetCursorPos(ImVec2(120.0f, 180.0f));
+        ImGui::TextDisabled("%s", kUiNoSettingsInTab);
+    }
+
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    ImGui::SetCursorPos(ImVec2(screenWidth - 470.0f, screenHeight - 72.0f));
+    if (ImGui::Button("APPLY", ImVec2(130.0f, 44.0f))) {
+        ApplyEditedSettings();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("CANCEL", ImVec2(130.0f, 44.0f))) {
+        CancelEditedSettings();
+        m_pauseUiState = PauseUiState::PauseMenu;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("BACK", ImVec2(130.0f, 44.0f))) {
+        StepBackPauseUi();
+    }
+}
+
+void GameScene::DrawMouseSettingsUI()
+{
+    ImGui::SetCursorPos(ImVec2(120.0f, 178.0f));
+    ImGui::BeginChild("##MouseSettingsList", ImVec2(640.0f, 380.0f), false);
+
+    int sensitivityX = m_editingSettings.mouseSensitivityXPercent;
+    int sensitivityY = m_editingSettings.mouseSensitivityYPercent;
+
+    ImGui::Text("Camera Sensitivity X");
+    ImGui::PushItemWidth(420.0f);
+    if (ImGui::SliderInt("##CameraSensitivityX", &sensitivityX, 0, 100, "%d%%")) {
+        m_editingSettings.mouseSensitivityXPercent = std::clamp(sensitivityX, 0, 100);
+    }
+    if (ImGui::IsItemActive() || ImGui::IsItemFocused() || ImGui::IsItemHovered()) {
+        m_selectedMouseSensitivityAxis = MouseSensitivityAxis::X;
+    }
+
+    ImGui::Spacing();
+    ImGui::Text("Camera Sensitivity Y");
+    if (ImGui::SliderInt("##CameraSensitivityY", &sensitivityY, 0, 100, "%d%%")) {
+        m_editingSettings.mouseSensitivityYPercent = std::clamp(sensitivityY, 0, 100);
+    }
+    if (ImGui::IsItemActive() || ImGui::IsItemFocused() || ImGui::IsItemHovered()) {
+        m_selectedMouseSensitivityAxis = MouseSensitivityAxis::Y;
+    }
+
+    const int sensitivityStep =
+        (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ? 1 : 0)
+        - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ? 1 : 0);
+    if (sensitivityStep != 0) {
+        int& selectedSensitivity = (m_selectedMouseSensitivityAxis == MouseSensitivityAxis::X)
+            ? m_editingSettings.mouseSensitivityXPercent
+            : m_editingSettings.mouseSensitivityYPercent;
+        selectedSensitivity = std::clamp(selectedSensitivity + sensitivityStep, 0, 100);
+    }
+
+    ImGui::PopItemWidth();
+    ImGui::EndChild();
+
+    ImGui::SetCursorPos(ImVec2(850.0f, 178.0f));
+    ImGui::BeginChild("##MouseSettingsHelp", ImVec2(420.0f, 260.0f), false);
+    ImGui::TextWrapped("%s", kUiMouseSensitivityHelp);
+    ImGui::EndChild();
+}
+
+void GameScene::DrawKeyboardControlsUI()
+{
+    ImGui::SetCursorPos(ImVec2(110.0f, 152.0f));
+    ImGui::BeginChild("##KeyboardBindings", ImVec2(760.0f, 520.0f), false);
+
+    const InputAction actions[] = {
+        InputAction::MoveForward,
+        InputAction::MoveBackward,
+        InputAction::MoveLeft,
+        InputAction::MoveRight,
+        InputAction::Jump,
+        InputAction::Sprint,
+        InputAction::Crouch,
+        InputAction::Climb,
+        InputAction::BuildWall,
+        InputAction::BuildFloor,
+        InputAction::BuildStair,
+        InputAction::Edit,
+        InputAction::ConfirmEdit,
+        InputAction::ResetEdit,
+        InputAction::Destroy,
+        InputAction::UndoBuild,
+        InputAction::Pause,
+    };
+
+    const char* lastCategory = "";
+    for (InputAction action : actions) {
+        const char* category = GameSettings::GetActionCategoryName(action);
+        if (std::string(lastCategory) != category) {
+            ImGui::Spacing();
+            ImGui::SetWindowFontScale(1.35f);
+            ImGui::Text("%s", category);
+            ImGui::SetWindowFontScale(1.0f);
+            lastCategory = category;
+        }
+        DrawKeyboardBindingRow(action);
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("RESET TO DEFAULT", ImVec2(220.0f, 42.0f))) {
+        m_confirmDialog = PauseConfirmDialog::ResetBindings;
+    }
+    ImGui::EndChild();
+
+    ImGui::SetCursorPos(ImVec2(930.0f, 180.0f));
+    ImGui::BeginChild("##KeyboardHelp", ImVec2(420.0f, 300.0f), false);
+    if (m_waitingForInputAction != InputAction::Count) {
+        ImGui::SetWindowFontScale(1.3f);
+        ImGui::Text("%s", kUiWaitingForKeyEllipsis);
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextWrapped("%s", kUiEscCancelsKeyChange);
+    }
+    else {
+        ImGui::TextWrapped("%s", kUiKeyboardHelp);
+    }
+    if (!m_keyConfigMessage.empty()) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", m_keyConfigMessage.c_str());
+    }
+    ImGui::EndChild();
+}
+
+void GameScene::DrawKeyboardBindingRow(InputAction action)
+{
+    const std::size_t index = static_cast<std::size_t>(action);
+    if (index >= m_editingSettings.bindings.size()) {
+        return;
+    }
+
+    ImGui::PushID(static_cast<int>(index));
+    ImGui::Text("%s", GameSettings::GetActionDisplayName(action));
+    ImGui::SameLine(300.0f);
+
+    const char* label = (m_waitingForInputAction == action)
+        ? kUiWaitingForKey
+        : GameSettings::GetBindingDisplayName(m_editingSettings.bindings[index]);
+    if (ImGui::Button(label, ImVec2(210.0f, 36.0f))) {
+        BeginBindingWait(action);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("X", ImVec2(44.0f, 36.0f))) {
+        m_editingSettings.bindings[index] = InputBinding{};
+        m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(action)) + kUiBindingCleared;
+    }
+    ImGui::PopID();
+}
+
+void GameScene::DrawConfirmDialogUI()
+{
+    if (m_confirmDialog == PauseConfirmDialog::None) {
+        return;
+    }
+
+    ImGui::OpenPopup("CONFIRM");
+    if (!ImGui::BeginPopupModal("CONFIRM", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+
+    if (m_confirmDialog == PauseConfirmDialog::Restart) {
+        ImGui::Text("%s", kUiRestartConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+            ResumeGameplay();
+            RestartStage();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ReturnToTitle) {
+        ImGui::Text("%s", kUiReturnToTitleConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+            // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+            SceneManager::RequestSceneChange("TitleScene");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ResetBindings) {
+        ImGui::Text("%s", kUiResetBindingsConfirm);
+        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+            m_editingSettings = GameSettings::CreateDefaultSnapshot();
+            m_keyConfigMessage = kUiBindingsReset;
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+            m_confirmDialog = PauseConfirmDialog::None;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ReplaceBinding) {
+        ImGui::Text("%s", kUiBindingConflictTitle);
+        ImGui::Text(kUiBindingConflictFormat,
+            GameSettings::GetBindingDisplayName(m_pendingBinding),
+            GameSettings::GetActionDisplayName(m_conflictingBindingAction));
+        if (ImGui::Button("REPLACE", ImVec2(120.0f, 38.0f))) {
+            CommitPendingBinding(true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CANCEL", ImVec2(120.0f, 38.0f))) {
+            m_pendingBindingAction = InputAction::Count;
+            m_conflictingBindingAction = InputAction::Count;
+            m_confirmDialog = PauseConfirmDialog::None;
+            m_keyConfigMessage = kUiKeyChangeCanceled;
+        }
+    }
+
+    ImGui::EndPopup();
+}
+
+// -----------------------------
+//  残り時間タイマーUI(画面上部中央、横約50%・縦約13%)を描画する。ゲーム本編の
+//  正式UIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
+// -----------------------------
+// ハートの形(円2つ+下向きの三角)。size はハートの幅。
+static void DrawHudHeart(ImDrawList* drawList, const ImVec2& center, float size, ImU32 color)
+{
+    const float radius = size * 0.28f;
+    drawList->AddCircleFilled(ImVec2(center.x - size * 0.22f, center.y - size * 0.12f), radius, color);
+    drawList->AddCircleFilled(ImVec2(center.x + size * 0.22f, center.y - size * 0.12f), radius, color);
+    drawList->AddTriangleFilled(
+        ImVec2(center.x - size * 0.5f, center.y - size * 0.02f),
+        ImVec2(center.x + size * 0.5f, center.y - size * 0.02f),
+        ImVec2(center.x, center.y + size * 0.45f), color);
+}
+
+// -----------------------------
+//  左上のライフ表示(ハート)。残りは赤、失った分は暗く出す。
+//  死因を表示している間は、いま失ったハートを点滅させて「1つ減った」ことを伝える。
+// -----------------------------
+void GameScene::DrawLifeUI()
+{
+    if (!UsesLives()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const float heartSize = HudPx(30.0f);
+    const float gap = HudPx(8.0f);
+    const float pad = HudPx(8.0f);
+    const float left = vpX + HudPx(kHudMargin);
+    const float top = vpY + HudPx(18.0f);
+    const int total = std::max(m_lifeStock, m_livesRemaining);
+    const float width = total * heartSize + (total - 1) * gap;
+
+    // 3D背景の上でも形が読めるよう、後ろに暗い帯を敷く。
+    drawList->AddRectFilled(ImVec2(left - pad, top - pad), ImVec2(left + width + pad, top + heartSize + pad),
+        IM_COL32(0, 0, 0, 90), HudPx(10.0f));
+
+    const bool blinkLostHeart = m_deathFeedbackEnabled && m_deathMessageRemaining > 0.0f
+        && std::fmod(ImGui::GetTime(), 0.3) < 0.15;
+    for (int i = 0; i < total; ++i) {
+        const ImVec2 center(left + i * (heartSize + gap) + heartSize * 0.5f, top + heartSize * 0.5f);
+        ImU32 color = (i < m_livesRemaining) ? IM_COL32(235, 60, 70, 255) : IM_COL32(70, 70, 80, 200);
+        if (i == m_livesRemaining && blinkLostHeart) {
+            color = IM_COL32(255, 235, 235, 255);
+        }
+        DrawHudHeart(drawList, center, heartSize, color);
+    }
+}
+
+// -----------------------------
+//  やられた時の死因表示(「串刺しになって死んだ」など)。文字だけだと見落とすため、
+//  画面の中央上寄りに赤い帯を敷いて大きく出し、出始めは上から少し落として目を引く。
+// -----------------------------
+void GameScene::DrawDeathMessageUI()
+{
+    if (!m_deathFeedbackEnabled || m_deathMessageRemaining <= 0.0f) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const char* text = GetDeathCauseInfo(m_lastDeathCause).message;
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Large, text);
+    const float shownSeconds = kDeathMessageSeconds - m_deathMessageRemaining;
+    const float fadeIn = std::clamp(shownSeconds / 0.12f, 0.0f, 1.0f);
+    const float fadeOut = std::clamp(m_deathMessageRemaining / 0.5f, 0.0f, 1.0f);
+    const float alpha = std::min(fadeIn, fadeOut);
+
+    const float centerX = vpX + screenWidth * 0.5f;
+    const float centerY = vpY + screenHeight * 0.30f - (1.0f - fadeIn) * HudPx(12.0f);
+    const float padX = HudPx(28.0f);
+    const float padY = HudPx(10.0f);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(centerX - textSize.x * 0.5f - padX, centerY - textSize.y * 0.5f - padY),
+        ImVec2(centerX + textSize.x * 0.5f + padX, centerY + textSize.y * 0.5f + padY),
+        IM_COL32(120, 10, 20, static_cast<int>(170.0f * alpha)), HudPx(8.0f));
+    DrawHudText(drawList, HudFont::Large,
+        ImVec2(centerX - textSize.x * 0.5f, centerY - textSize.y * 0.5f),
+        IM_COL32(255, 255, 255, static_cast<int>(255.0f * alpha)), text, true);
+}
+
+void GameScene::DrawTimerUI()
+{
+    if (!DoesCurrentStageUseTimeLimit()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    constexpr ImGuiWindowFlags kOverlayFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
+
+    ImGui::SetNextWindowPos(
+        ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.13f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::Begin("##StageTimer", nullptr, kOverlayFlags);
+
+    // 文字は拡大せず、そのサイズで焼いたHUDフォントで描く(にじみ防止)。
+    const char* label = "TIME";
+    const ImVec2 labelSize = CalcHudTextSize(HudFont::Small, label);
+
+    char valueText[16]{};
+    std::snprintf(valueText, sizeof(valueText), "%.1f", m_stageTimeRemaining);
+    const ImVec2 valueSize = CalcHudTextSize(HudFont::Large, valueText);
+
+    const float blockWidth = std::max(labelSize.x, valueSize.x);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+
+    // 残り5秒以下は赤みを強くし、一目で残り時間が少ないと分かるようにする。
+    const bool isUrgent = m_stageTimeRemaining <= 5.0f;
+    const ImU32 valueColor = isUrgent ? IM_COL32(255, 90, 90, 255) : IM_COL32(255, 255, 255, 255);
+
+    DrawHudText(drawList, HudFont::Small,
+        ImVec2(origin.x + (blockWidth - labelSize.x) * 0.5f, origin.y),
+        IM_COL32(200, 205, 220, 255), label, true);
+    DrawHudText(drawList, HudFont::Large,
+        ImVec2(origin.x + (blockWidth - valueSize.x) * 0.5f, origin.y + labelSize.y + 2.0f),
+        valueColor, valueText, true);
+
+    ImGui::Dummy(ImVec2(blockWidth, labelSize.y + valueSize.y + 4.0f));
+    ImGui::End();
+}
+
+// -----------------------------
+//  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく正式な
+//  ゲームUIのため、Debug/Releaseの両方で(GAME_ENABLE_GAME_UIが立っていれば)呼び出す。
+//  cursor_01.pngは横に白(左半分)/赤(右半分)を並べたテクスチャで、UVだけを
+//  切り替えて表示する(建築可能=白、不可能=赤)。色の判定は最終的な
+//  IsWallPlacementAllowed()の結果をそのまま使う(Rayが何かに当たっただけでは
+//  白にしない)。
+// -----------------------------
+void GameScene::DrawBuildCursor()
+{
+    if (!m_cursorTextureReady) {
+        return;
+    }
+
+    const bool placeable = IsCurrentCursorPlacementValid();
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+    const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f);
+
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(center.x - kCursorHalfSize, center.y - kCursorHalfSize);
+    const ImVec2 bottomRight(center.x + kCursorHalfSize, center.y + kCursorHalfSize);
+
+    // 左半分(U:0.0-0.5)が建築可能(白)、右半分(U:0.5-1.0)が建築不可(赤)。
+    const ImVec2 uvMin = placeable ? ImVec2(0.0f, 0.0f) : ImVec2(0.5f, 0.0f);
+    const ImVec2 uvMax = placeable ? ImVec2(0.5f, 1.0f) : ImVec2(1.0f, 1.0f);
+
+    ImGui::GetForegroundDrawList()->AddImage(
+        static_cast<ImTextureID>(m_cursorTexture.GetSRV()),
+        topLeft,
+        bottomRight,
+        uvMin,
+        uvMax);
+}
+
+// -----------------------------
+//  カーソルが編集可能なピースを指している間、編集キーの札(キーキャップ+「編集」)を
+//  照準の上に表示する。キーはキー設定の現在の割り当てを出す。
+//  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
+//  対象の探索はTryBeginWallEditと同じFindEditablePieceUnderCursor()を使うため、
+//  この案内が出ている時は必ず編集キーで実際に編集を開始できる。
+// -----------------------------
+void GameScene::DrawEditPrompt()
+{
+    if (m_isWallEditMode) {
+        // 編集中は編集オーバーレイ自体が表示されるため、開始案内は出さない。
+        return;
+    }
+
+    if (!FindEditablePieceUnderCursor()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const HudKeyChip chip{ GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Edit)), kHudTextEdit };
+    const float width = CalcHudKeyChipWidth(chip);
+    // カーソル本体(半径18px)と重ならないよう、照準の上へ表示する。
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(
+        vpX + (screenWidth - width) * 0.5f,
+        vpY + screenHeight * 0.5f - kCursorHalfSize - HudPx(8.0f) - HudPx(kHudChipHeight));
+    DrawHudKeyChip(ImGui::GetForegroundDrawList(), topLeft, chip);
+}
+
+// -----------------------------
+//  カーソルが破壊可能なピースを指している間、破壊キーの札(キーキャップ+「こわす」)を
+//  照準の下に表示する。キーはキー設定の現在の割り当てを出す。
+//  デバッグ表示ではなく正式なゲームUIのため、Debug/Releaseの両方で呼び出す。
+//  対象の探索はTryDestroyPieceUnderCursorと同じFindDestructiblePieceUnderCursor()を
+//  使うため、この案内が出ている時は必ず破壊キーで実際に破壊できる。
+// -----------------------------
+void GameScene::DrawDestroyPrompt()
+{
+    if (m_isWallEditMode) {
+        // 編集中は破壊キーを受け付けないため、案内も出さない。
+        return;
+    }
+
+    if (!FindDestructiblePieceUnderCursor()) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const HudKeyChip chip{
+        GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Destroy)),
+        kHudTextDestroy,
+        IM_COL32(255, 150, 150, 255) };
+    const float width = CalcHudKeyChipWidth(chip);
+    // 編集の札(照準の上)と重ならないよう、照準の下へ表示する。
+    constexpr float kCursorHalfSize = 18.0f;
+    const ImVec2 topLeft(
+        vpX + (screenWidth - width) * 0.5f,
+        vpY + screenHeight * 0.5f + kCursorHalfSize + HudPx(8.0f));
+    DrawHudKeyChip(ImGui::GetForegroundDrawList(), topLeft, chip);
+}
+
+// -----------------------------
+//  画面下中央の操作ガイド。通常/建築中/編集中で「今押すと意味のあるキー」だけを出す。
+//  キー名はキー設定の現在の割り当て(GameSettings)から作るため、キーを変えればガイドも変わる。
+// -----------------------------
+void GameScene::DrawControlGuide(float buildBarLeft)
+{
+    auto& settings = GameSettings::GetInstance();
+    const auto keyOf = [&settings](InputAction action) {
+        return GetHudKeyLabel(settings.GetBinding(action));
+    };
+
+    std::vector<HudKeyChip> chips;
+    if (m_isWallEditMode) {
+        // 編集中: 押したままマスをなぞって選び、離すと確定する(UpdateWallEditSystem)。
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextSelectCells });
+        chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
+    }
+    else if (m_isBuildingMode) {
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextPlace });
+        if (!m_isCreateStageMode) {
+            // 建築中と同じ種類の建築キーをもう一度押すと建築をやめる(UpdateBuildingSystem の toggleBuildPiece)。
+            InputAction pieceAction = InputAction::BuildWall;
+            if (m_buildPieceMode == BuildPieceMode::EditableFloor) {
+                pieceAction = InputAction::BuildFloor;
+            }
+            else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
+                pieceAction = InputAction::BuildStair;
+            }
+            chips.push_back({ keyOf(pieceAction), kHudTextQuit });
+        }
+        chips.push_back({ keyOf(InputAction::UndoBuild), kHudTextUndo });
+    }
+    else {
+        chips.push_back({ keyOf(InputAction::Jump), kHudTextJump });
+        chips.push_back({ keyOf(InputAction::Sprint), kHudTextDash });
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const float rowWidth = CalcHudKeyChipRowWidth(chips);
+    const float margin = HudPx(kHudMargin);
+    float left = vpX + (screenWidth - rowWidth) * 0.5f;
+    // エディタの小さいGameView等で右下の建築バーと重なる時は、バーの左側へ寄せる。
+    left = std::min(left, buildBarLeft - HudPx(16.0f) - rowWidth);
+    left = std::max(left, vpX + margin);
+    const float top = vpY + screenHeight - margin - HudPx(kHudChipHeight);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    float x = left;
+    for (const HudKeyChip& chip : chips) {
+        x += DrawHudKeyChip(drawList, ImVec2(x, top), chip) + HudPx(kHudChipGap);
+    }
+    drawList->PopClipRect();
+}
+
+// -----------------------------
+//  画面右下の建築バー(壁/床/階段)。建築中の種類を青く強調し、まだ1度も置いていない種類は
+//  暗く出す(キーキャップは押せることが分かるよう常に明るく出す)。戻り値はバーの左端X。
+// -----------------------------
+float GameScene::DrawBuildBar()
+{
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    struct BuildSlot
+    {
+        InputAction action;
+        BuildPieceMode mode;
+        const char* name;
+    };
+    // 並びは m_hasPlacedBuildPiece の添字(0=壁/1=床/2=階段)と一致させる。
+    const BuildSlot slots[] = {
+        { InputAction::BuildWall, BuildPieceMode::EditableWall, kHudTextWall },
+        { InputAction::BuildFloor, BuildPieceMode::EditableFloor, kHudTextFloor },
+        { InputAction::BuildStair, BuildPieceMode::PlainStairs, kHudTextStairs },
+    };
+
+    const float slotSize = HudPx(kHudSlotSize);
+    const float slotGap = HudPx(kHudSlotGap);
+    const float margin = HudPx(kHudMargin);
+    const float barWidth = slotSize * 3.0f + slotGap * 2.0f;
+    const float left = std::floor(vpX + screenWidth - margin - barWidth);
+    const float top = std::floor(vpY + screenHeight - margin - slotSize);
+    const float scale = ImGuiSystem::GetHudScale();
+    const float lineThickness = std::max(1.5f, std::round(2.0f * scale));
+
+    auto& settings = GameSettings::GetInstance();
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    for (int i = 0; i < 3; ++i) {
+        const BuildSlot& slot = slots[i];
+        const ImVec2 p0(left + static_cast<float>(i) * (slotSize + slotGap), top);
+        const ImVec2 p1(p0.x + slotSize, p0.y + slotSize);
+        const bool selected = m_isBuildingMode && !m_isWallEditMode && m_buildPieceMode == slot.mode;
+        const bool bright = selected || m_hasPlacedBuildPiece[static_cast<std::size_t>(i)];
+        const ImU32 contentColor = IM_COL32(255, 255, 255, bright ? 255 : 110);
+
+        drawList->AddRectFilled(p0, p1, selected ? IM_COL32(28, 104, 210, 215) : IM_COL32(10, 12, 18, 175), HudPx(8.0f));
+        if (selected) {
+            drawList->AddRect(p0, p1, IM_COL32(150, 205, 255, 255), HudPx(8.0f), 0, HudPx(3.0f));
+        }
+        else {
+            drawList->AddRect(p0, p1, IM_COL32(255, 255, 255, bright ? 90 : 45), HudPx(8.0f), 0, std::max(1.0f, HudPx(1.5f)));
+        }
+
+        // 種類のアイコン(線画)。スロットの上側40%の高さを中心にする。
+        const ImVec2 c(std::floor(p0.x + slotSize * 0.5f), std::floor(p0.y + slotSize * 0.40f));
+        if (slot.mode == BuildPieceMode::EditableWall) {
+            // 壁: 3x3の編集マスを表す格子
+            const float halfW = std::round(11.0f * scale);
+            const float halfH = std::round(13.0f * scale);
+            drawList->AddRect(ImVec2(c.x - halfW, c.y - halfH), ImVec2(c.x + halfW, c.y + halfH), contentColor, 0.0f, 0, lineThickness);
+            for (int k = 1; k <= 2; ++k) {
+                const float gx = std::round(c.x - halfW + 2.0f * halfW * static_cast<float>(k) / 3.0f);
+                const float gy = std::round(c.y - halfH + 2.0f * halfH * static_cast<float>(k) / 3.0f);
+                drawList->AddLine(ImVec2(gx, c.y - halfH), ImVec2(gx, c.y + halfH), contentColor, 1.0f);
+                drawList->AddLine(ImVec2(c.x - halfW, gy), ImVec2(c.x + halfW, gy), contentColor, 1.0f);
+            }
+        }
+        else if (slot.mode == BuildPieceMode::EditableFloor) {
+            // 床: 斜め上から見た板
+            drawList->AddQuad(
+                ImVec2(c.x - 15.0f * scale, c.y + 7.0f * scale), ImVec2(c.x - 6.0f * scale, c.y - 7.0f * scale),
+                ImVec2(c.x + 15.0f * scale, c.y - 7.0f * scale), ImVec2(c.x + 6.0f * scale, c.y + 7.0f * scale),
+                contentColor, lineThickness);
+        }
+        else {
+            // 階段: 3段の段差
+            const ImVec2 points[] = {
+                ImVec2(c.x - 14.0f * scale, c.y + 12.0f * scale), ImVec2(c.x - 14.0f * scale, c.y + 4.0f * scale),
+                ImVec2(c.x - 5.0f * scale, c.y + 4.0f * scale), ImVec2(c.x - 5.0f * scale, c.y - 4.0f * scale),
+                ImVec2(c.x + 4.0f * scale, c.y - 4.0f * scale), ImVec2(c.x + 4.0f * scale, c.y - 12.0f * scale),
+                ImVec2(c.x + 14.0f * scale, c.y - 12.0f * scale), ImVec2(c.x + 14.0f * scale, c.y + 12.0f * scale),
+            };
+            drawList->AddPolyline(points, static_cast<int>(std::size(points)), contentColor, ImDrawFlags_Closed, lineThickness);
+        }
+
+        // 種類名(スロットの下側)
+        const ImVec2 nameSize = CalcHudTextSize(HudFont::Small, slot.name);
+        DrawHudText(drawList, HudFont::Small,
+            ImVec2(p0.x + (slotSize - nameSize.x) * 0.5f, p1.y - HudPx(4.0f) - nameSize.y),
+            contentColor, slot.name, false);
+
+        // キーキャップ(左上の角に重ねる)
+        DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
+            GetHudKeyLabel(settings.GetBinding(slot.action)));
+    }
+    drawList->PopClipRect();
+    return left - HudPx(6.0f);
+}
+
+// -----------------------------
+//  行動誘導ピラー用: 次の目的地(角の中継地点 → 最後はゴール)が画面内に見えている間は
+//  何も描かず、見えていない間だけ画面端にその方向の矢印を出す(常時表示にすると
+//  資料の「配置から行動を想像させる」意図から外れるため最小限にする)。
+//  ビュー空間(アフィン変換のみ)のXY符号を使うため、カメラの背後でも
+//  射影のw反転に振り回されず安定して矢印の向きを求められる。
+// -----------------------------
+void GameScene::DrawGoalArrow() const
+{
+    if (!DoesCurrentStageUseGoal()) {
+        return;
+    }
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugHideGuideArrow) {
+        return;
+    }
+#endif
+
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+    if (vpW <= 1.0f || vpH <= 1.0f) {
+        return;
+    }
+
+    const Vector3 target = GetGuideTargetPosition();
+    // 目的地のすぐそば(足元に見えている)なら矢印は出さない。
+    if (m_playerObject) {
+        Vector3 toTarget = target - m_playerObject->GetTransform().GetPosition();
+        toTarget.y = 0.0f;
+        const float nearDistance = std::max(1.0f, m_buildGridSpacing) * 1.5f;
+        if (toTarget.LengthSquared() <= nearDistance * nearDistance) {
+            return;
+        }
+    }
+    const Vector3 goalTop(target.x, target.y + kStageMarkerHeight * 0.5f, target.z);
+    const Vector3 viewPos = Vector3::Transform(goalTop, view);
+
+    const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+        DirectX::XMVectorSet(goalTop.x, goalTop.y, goalTop.z, 1.0f),
+        0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity());
+    Vector3 screenPos{};
+    DirectX::XMStoreFloat3(&screenPos, projected);
+
+    // 画面内に少しでも映っていれば出さない(端ぎりぎりで目印と矢印が同時に出ないように)。
+    constexpr float kOnScreenMargin = 0.0f;
+    if (viewPos.z > 0.0f
+        && screenPos.x >= kOnScreenMargin && screenPos.x <= vpW - kOnScreenMargin
+        && screenPos.y >= kOnScreenMargin && screenPos.y <= vpH - kOnScreenMargin) {
+        // ゴール目印自体が画面内に見えている。矢印は不要。
+        return;
+    }
+
+    // ビュー空間のXYを、射影行列のスケールとビューポートサイズで画面上の方向へ直す。
+    // (x_px ∝ viewPos.x * P11 * vpW / y_px ∝ -viewPos.y * P22 * vpH。Yは画面が下向きなので反転)
+    // 通常はアスペクトが打ち消し合って viewPos.xy とほぼ同じ向きになるが、
+    // GameViewのパネル比と射影のアスペクトがずれても正しく向くよう明示的に掛ける。
+    //
+    // カメラ背後(viewPos.z < 0)でも左右反転してはいけない。
+    // 反転が要るのは透視除算(w<0で像が原点対称に反転する)を経た射影座標であって、
+    // 除算前のビュー空間座標ではない。ビュー空間では「右後ろにある目的地」は
+    // viewPos.x > 0 のままで、右へ回れば正対する = 矢印も右を指すのが正しい。
+    // 以前はここで反転していたため、目的地が背後にある間だけ矢印が真逆を指していた。
+    float dx = viewPos.x * projection._11 * vpW;
+    float dy = -viewPos.y * projection._22 * vpH;
+    float len = std::sqrt(dx * dx + dy * dy);
+    if (len <= 0.0001f) {
+        dx = 0.0f;
+        dy = -1.0f;
+        len = 1.0f;
+    }
+    dx /= len;
+    dy /= len;
+
+    // 表示中は3秒に1回、「消える→出る」を3回繰り返して点滅させる(目に留まりやすくする)。
+    // 周期の最後の kBlinkCount × kBlinkStepSeconds 秒が点滅区間で、各ステップの前半だけ消す。
+    // 一度隠れてから再び出た時は、出た瞬間から数え直す(出た直後に点滅しないように)。
+    // 「隠れていたか」は、最後に描いてから 0.5 秒以上空いたかで判定する。
+    // (フレーム番号や 0.1 秒で判定すると、FPS が落ちた時やスクリーンショットを撮った
+    //  フレームで「隠れた」と誤判定して周期が毎回リセットされ、点滅しなかった)
+    constexpr double kBlinkPeriodSeconds = 3.0;
+    constexpr int kBlinkCount = 3;
+    constexpr double kBlinkStepSeconds = 0.3;   // 1回の点滅(消える0.15秒 + 出る0.15秒)
+    constexpr double kBlinkOffSeconds = 0.15;
+    constexpr double kHiddenResetSeconds = 0.5;
+    const double now = ImGui::GetTime();
+    if (m_guideArrowLastDrawAt < 0.0 || now - m_guideArrowLastDrawAt > kHiddenResetSeconds) {
+        m_guideArrowShownAt = now;
+    }
+    m_guideArrowLastDrawAt = now;
+    const double phase = std::fmod(now - m_guideArrowShownAt, kBlinkPeriodSeconds);
+    const double blinkStart = kBlinkPeriodSeconds - kBlinkStepSeconds * kBlinkCount;
+    if (phase >= blinkStart && std::fmod(phase - blinkStart, kBlinkStepSeconds) < kBlinkOffSeconds) {
+        return;
+    }
+
+    const ImVec2 center(vpX + vpW * 0.5f, vpY + vpH * 0.5f);
+    constexpr float kEdgeMargin = 76.0f;
+    const float halfW = std::max(1.0f, vpW * 0.5f - kEdgeMargin);
+    const float halfH = std::max(1.0f, vpH * 0.5f - kEdgeMargin);
+    constexpr float kHuge = 1.0e6f;
+    const float scale = std::min(
+        (std::abs(dx) > 0.0001f) ? halfW / std::abs(dx) : kHuge,
+        (std::abs(dy) > 0.0001f) ? halfH / std::abs(dy) : kHuge);
+    const ImVec2 arrowPos(center.x + dx * scale, center.y + dy * scale);
+
+    constexpr float kArrowHalfLen = 27.0f;
+    constexpr float kArrowHalfWide = 17.0f;
+    const ImVec2 tip(arrowPos.x + dx * kArrowHalfLen, arrowPos.y + dy * kArrowHalfLen);
+    const ImVec2 baseCenter(arrowPos.x - dx * kArrowHalfLen, arrowPos.y - dy * kArrowHalfLen);
+    const ImVec2 perp(-dy * kArrowHalfWide, dx * kArrowHalfWide);
+    const ImVec2 baseL(baseCenter.x + perp.x, baseCenter.y + perp.y);
+    const ImVec2 baseR(baseCenter.x - perp.x, baseCenter.y - perp.y);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddTriangleFilled(tip, baseL, baseR, IM_COL32(242, 204, 38, 235));
+    drawList->AddTriangle(tip, baseL, baseR, IM_COL32(40, 30, 0, 200), 2.5f);
+}
+
+#pragma endregion
+#endif
