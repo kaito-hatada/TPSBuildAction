@@ -73,6 +73,17 @@
 - 検証用: 台本の `SET_DIFFICULTY <名前>` / `ASSERT_HINT arrow|guide|text|camera on|off`、遠隔の `GET DIFFICULTY`。`DebugScript.txt` に3モード分＋`EXPECT_FAIL` を追加済み。
 - **未確認**: ステージセレクト画面の表示（日本語が焼けているか）は Claude 側で撮影できないため依頼者の確認待ち。
 
+
+## 0.4 設計勉強資料（pptx）と DEBUG_UI コマンド（9/23。`claude-work` の `0162f25`）
+
+「ゲーム画面1枚 → それを出しているコード」を対応させた**勉強用の pptx 23枚**。構成・撮影リスト・作り直す手順は [docs/設計勉強資料_構成.md](docs/設計勉強資料_構成.md)。
+
+- **資料本体はリポジトリ外**: `...\就職関連フォルダ\就職作品資料\就職作品資料説明_ver2.0関連\TPSBuildAction_設計勉強資料.pptx`（15.6MB。紹介動画と同じ扱い）。
+- 中身は `tools/study_deck.json`、生成は `tools/build_study_deck.ps1`（PowerPoint の COM 自動操作。**日本語を含むので UTF-8 BOM 付き**）。スライドを直す時は JSON を直して作り直す。
+- 章立て: 第1章 全体像 / 第2章 就職作品資料 ver2.4 の4つのピラー × コード（**6枚目に対応表**）/ 第3章 建築の配置判定・当たり判定・カメラ / 第4章 想定質問。
+- **`DEBUG_UI on|off`**（台本コマンド。Debug/Develop 限定）を追加。`DebugUI::SetAllVisible` で登録済みウィンドウと Debug Information をまとめて消す。資料用の画面はこれで撮った（`debug_output/doc_*.png`）。
+- 積み残し: 壁の編集（3x3）のオーバーレイの実機画面は未取得（位置合わせが手間。図で代用）。Title/StageSelect などは GameScene 以外のため遠隔で撮れない。
+
 ## 1. 今回実装した内容（9/20夜〜9/21。すべて `hatada` に取り込み済み・未 push）
 
 すべて**提出用の動画・資料づくり**のための作業。ゲームのロジックには触っていない。
