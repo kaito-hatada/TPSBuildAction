@@ -1,0 +1,425 @@
+﻿{
+  "footer": "TPSBuildAction 設計勉強資料 / 2026-09-23",
+  "slides": [
+    {
+      "chapter": "第0章",
+      "title": "この資料の読み方",
+      "bullets": [
+        "この資料は「ゲーム画面1枚 → それを出しているコード」を1ページで結ぶ。",
+        "",
+        "【ページの見方】",
+        "・左半分 … 実際のゲーム画面（Develop ビルドから自動撮影）",
+        "・右上 … その見た目を作っているファイル名と関数名",
+        "・右中 … 処理の流れ（上から順に実行される）",
+        "・右下 … なぜこうしたか（審査会で聞かれる部分）",
+        "",
+        "【章立て】",
+        "第1章 全体像 ／ 第2章 就職作品資料 ver2.4 の4つのピラー × コード",
+        "第3章 建築の配置判定・当たり判定と移動・カメラ ／ 第4章 想定質問"
+      ],
+      "note": "画面から入ると、どのコードが何のためにあるかを覚えやすい。"
+    },
+    {
+      "chapter": "第1章 全体像",
+      "title": "プロジェクトの地図",
+      "bullets": [
+        "【フォルダの役割】",
+        "・scene/ … 画面ごとの流れ（Title / StageSelect / GameScene …）",
+        "・GameObject/ … ステージに置く物（Player・建築ピース・ステージ物）",
+        "・Component/ … 1つの役割だけを持つ部品（移動・当たり判定・描画・アニメ）",
+        "・system/ … 全体で使う土台（描画・入力・カメラ・音・影・設定）",
+        "",
+        "【持ち方のきまり】",
+        "・Scene が GameObject を作る",
+        "・GameObject は必ず TransformComponent を持つ",
+        "・処理の単位ごとに Component を分ける"
+      ],
+      "code": [
+        "scene/GameScene.cpp        … 本編の入口",
+        "GameObject/Player/PlayerFactory.cpp … Player の組み立て",
+        "Component/Player/PlayerControllerComponent.cpp … 移動",
+        "system/renderer.cpp        … 描画の土台"
+      ],
+      "note": "役割を1つに絞ると、直す場所がファイル名で分かる。"
+    },
+    {
+      "chapter": "第1章 全体像",
+      "title": "ゲーム画面が1枚出るまで",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_02_walk.png",
+      "caption": "この1枚が出るまでに、下の順番で処理が走っている",
+      "code": [
+        "game.cpp:122  GetKeyBuffer()  入力",
+        "SceneManager  → GameScene::OnUpdate()",
+        "SceneBase::DrawGameObjects()",
+        "GameScene::OnDraw() → RenderShadowPass()",
+        "GameScene::DrawGameUI()"
+      ],
+      "flow": [
+        "1. キーとマウスの状態を取る",
+        "2. 今の Scene を1フレーム進める",
+        "3. GameObject → Component の順に更新",
+        "4. 影を1枚作る（全部の物で共用）",
+        "5. 3Dを描く → 最後にUIを重ねる"
+      ],
+      "note": "UIを最後に描くので、3Dの上に必ず文字が乗る。"
+    },
+    {
+      "chapter": "第1章 全体像",
+      "title": "Scene の遷移",
+      "bullets": [
+        "Title  →  Loading  →  StageSelect  →  GameScene  →  StageClear / GameOver",
+        "",
+        "・Scene の切り替えは名前（文字列）で頼む。",
+        "・重い読み込みがあるのは GameScene だけなので、そこだけロード画面を挟む。",
+        "・Title へ戻る時はロード画面を挟まない（読み込みが無く、待たせる意味がない）。"
+      ],
+      "code": [
+        "SceneManager::RequestSceneChange(TitleScene)",
+        "LoadingScene::RequestSceneChangeWithLoading(GameScene)",
+        "StageSelection::SetSelectedStageId(...)  選んだステージを渡す"
+      ],
+      "note": "Scene 同士が直接相手を知らずに済むよう、名前で頼む形にした。"
+    },
+    {
+      "chapter": "第1章 全体像",
+      "title": "GameScene を8ファイルに分けた地図",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_04_preview_ok.png",
+      "caption": "同じ画面でも、部分ごとに担当ファイルが違う",
+      "bullets": [
+        "・ハート／進捗バー／札 → GameSceneDraw.cpp",
+        "・水色のプレビューと配置判定 → GameSceneBuild.cpp",
+        "・歩く・跳ぶ・死ぬ・復活 → GameScenePlay.cpp",
+        "・壁の編集（3x3） → GameSceneEdit.cpp",
+        "・ステージの読み書き → GameSceneStageLayout.cpp",
+        "・自動検証の台本 → GameSceneDebugScript.cpp"
+      ],
+      "note": "8621行の1ファイルを役割で分割。処理は変えていない（純粋な移動）。"
+    },
+    {
+      "chapter": "第2章 4つのピラー",
+      "title": "就職作品資料 ver2.4 との対応表",
+      "bullets": [
+        "資料のページ  →  突き合わせるコード",
+        "",
+        "8P  ①行動誘導：画面構成   →  UpdateStageGuide / DrawGoalArrow",
+        "10P ②段階的理解：画面構成 →  PlayerControllerComponent / Build / Edit",
+        "12P ③視線誘導：画面構成   →  UpdateStageCamCues / TPSCamera",
+        "14P ④即時フィードバック   →  IsWallPlacementAllowed / DrawBuildCursor",
+        "15P ステージ全体像        →  LoadStageLayout / LoadStageObjects",
+        "",
+        "※ 資料は「何を狙ったか」、この資料は「どう実装したか」。"
+      ],
+      "note": "資料の主張が、コードのどの判定に対応するかを言えるようにする。"
+    },
+    {
+      "chapter": "第2章 ①行動誘導",
+      "title": "行動誘導：ステージのデータ",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_03_guide.png",
+      "caption": "中継地点は目に見えないが、矢印と進捗バーの両方がこれを使う",
+      "code": [
+        "TutorialStageLayout.objects.txt",
+        "GUIDE order=1 pos=135,90,1935 radius=135",
+        "GUIDE order=2 pos=2025,90,1935 radius=135",
+        "GUIDE order=3 pos=2025,360,2925 radius=180"
+      ],
+      "flow": [
+        "1. 起動時に objects ファイルを読む",
+        "2. m_stageObjects.guides に順番で入る",
+        "3. 近づいたら通過済みの数を増やす",
+        "4. 次の中継地点が今の目標になる"
+      ],
+      "note": "矢印・進捗バーが同じデータを見るので、指す先と進み具合がズレない。"
+    },
+    {
+      "chapter": "第2章 ①行動誘導",
+      "title": "行動誘導：矢印が出るまで",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_16_mode_beginner.png",
+      "caption": "画面の左端に出ている黄色い三角が行動誘導の矢印",
+      "code": [
+        "GameSceneStageObjects.cpp  UpdateStageGuide()",
+        "GameScenePlay.cpp          GetGuideTargetPosition()",
+        "GameSceneDraw.cpp          DrawGoalArrow()"
+      ],
+      "flow": [
+        "1. 通過済みの中継地点を数える",
+        "2. 次の目標の位置を返す",
+        "3. 画面の内か外かを判定する",
+        "4. 外なら画面の端に三角を出す"
+      ],
+      "note": "指すのは常に1か所だけ。全部指すと逆に迷う。"
+    },
+    {
+      "chapter": "第2章 ②段階的理解",
+      "title": "段階的理解：5つの操作の順番",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_02_walk.png",
+      "caption": "最初の区間では移動しかできない。札も今できる操作だけ出す",
+      "bullets": [
+        "①移動 → ②ジャンプ → ③ダッシュ → ④階段建築 → ⑤壁編集",
+        "",
+        "・新しい操作は1度に1つだけ出す。",
+        "・ステージの形（穴・段差・壁）で「次にやること」を示す。",
+        "・操作の札は画面下に小さく出し、読まなくても進める。"
+      ],
+      "note": "説明文を読ませずに、順番に触らせて覚えてもらうため。"
+    },
+    {
+      "chapter": "第2章 ②段階的理解",
+      "title": "移動・ジャンプ・ダッシュ",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_07_jump.png",
+      "caption": "ジャンプ中。アニメは9つの状態を混ぜて切り替えている",
+      "code": [
+        "Component/Player/PlayerControllerComponent.cpp",
+        "Component/Player/PlayerGroundCollisionComponent.cpp",
+        "Component/Player/PlayerAnimationComponent.cpp",
+        "system/GameSettings.h  InputAction（キー割り当て）"
+      ],
+      "flow": [
+        "1. 入力を InputAction で受ける",
+        "2. カメラの向きに合わせて速度を作る",
+        "3. 当たり判定で押し戻す",
+        "4. 速度と接地からアニメを選ぶ"
+      ],
+      "note": "キーは設定で変えられるので、直接キーコードを見ない。"
+    },
+    {
+      "chapter": "第2章 ②段階的理解",
+      "title": "階段建築と壁の編集",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_06_stairs.png",
+      "caption": "階段のプレビュー。置く前に形と位置が分かる",
+      "code": [
+        "GameSceneBuild.cpp  CreateFloorOrStairsPlacement()",
+        "GameSceneBuild.cpp  TryPlacePreviewWall()",
+        "GameSceneEdit.cpp   ApplySelectedEditPattern()"
+      ],
+      "flow": [
+        "1. カーソルの先のマスを決める",
+        "2. 置けるかを判定する",
+        "3. 置くと BuildingManager が持つ",
+        "4. 編集は3x3のマスを選んで穴を開ける"
+      ],
+      "note": "1グリッド = 1ピース = 3x3の編集マス、という対応を崩さない。"
+    },
+    {
+      "chapter": "第2章 ③視線誘導",
+      "title": "視線誘導：ギミックのフォーカスカメラ",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_19_camcue.png",
+      "caption": "決まった範囲に入ると、次のギミックへカメラが向く",
+      "code": [
+        "TutorialStageLayout.objects.txt の CAMCUE 行",
+        "GameSceneStageObjects.cpp UpdateStageCamCues()",
+        "GameSceneStageObjects.cpp StartStageCamCue()",
+        "system/Camera/TPSCamera.h / CameraFov"
+      ],
+      "flow": [
+        "1. 範囲（trigger）に入ったら始める",
+        "2. 目標の方へ向ける（turn 秒）",
+        "3. そのまま止める（hold 秒）",
+        "4. 元へ戻す（return 秒）＋視野角を寄せる"
+      ],
+      "note": "1回だけ（once）にして、通るたびに見せない。"
+    },
+    {
+      "chapter": "第2章 ③視線誘導",
+      "title": "視線誘導：演出中は操作を止める",
+      "bullets": [
+        "・カメラ演出の間は、プレイヤーの操作を一時的に止めている。",
+        "・止めないと、演出の間に動いてしまい「何を見せられたか」が伝わらない。",
+        "・止めている間も、迫る壁などのギミックは動き続ける（止めると不自然なため）。",
+        "",
+        "・演出を使うかどうかはステージのデータ側（CAMCUE 行）で決める。",
+        "・ゲームモードが中級者までは出す、上級者では出さない。"
+      ],
+      "code": [
+        "m_cameraCueSuppressingInput   操作を止めているか",
+        "GameScenePlay.cpp  UpdateTutorialCameraCue()",
+        "GameSceneStageObjects.cpp UpdateStageCamCues()"
+      ],
+      "note": "見せている時間は短く（1〜2秒）。長いと操作を奪われた感じになる。"
+    },
+    {
+      "chapter": "第2章 ④即時FB",
+      "title": "即時フィードバック：カーソルとプレビュー",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_04_preview_ok.png",
+      "caption": "置ける時。プレビューが出て、画面下に操作の札が出る",
+      "code": [
+        "GameSceneBuild.cpp  IsWallPlacementAllowed()",
+        "GameSceneBuild.cpp  IsCurrentCursorPlacementValid()",
+        "GameSceneDraw.cpp   DrawBuildCursor()  白/赤",
+        "Component/Building/BuildingPieceComponent.cpp"
+      ],
+      "flow": [
+        "1. 毎フレーム、置く候補を作る",
+        "2. その候補が置けるか判定する",
+        "3. 同じ判定でカーソルの色を決める",
+        "4. 同じ判定でプレビューの色を決める"
+      ],
+      "note": "判定を1つにして、見た目と実際の結果が食い違わないようにした。"
+    },
+    {
+      "chapter": "第2章 ④即時FB",
+      "title": "即時フィードバック：押した後の変化",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_05_preview_ng.png",
+      "caption": "置けない向き。プレビューを出さず、カーソルが赤になる",
+      "code": [
+        "GameSceneBuild.cpp  TryPlacePreviewWall()",
+        "GameObject/Building/BuildingManager.cpp",
+        "GameSceneDraw.cpp   DrawBuildBar()  今の種類"
+      ],
+      "flow": [
+        "1. 置けるならピースを作る",
+        "2. 当たり判定にも即反映する",
+        "3. 残り数（0/64）の表示を更新する",
+        "4. 音を鳴らして結果を返す"
+      ],
+      "note": "押す前（色）と押した後（形・数・音）の両方で結果を返す。"
+    },
+    {
+      "chapter": "第2章 まとめ",
+      "title": "ステージ全体像：3つのテキストファイル",
+      "bullets": [
+        "・TutorialStageLayout.txt … 壁・床・階段を1ピースずつ（行末 EDITABLE で編集可）",
+        "・TutorialStageLayout.objects.txt … スタート・ゴール・ギミック・演出・テキスト",
+        "・TutorialStageLayout.hierarchy.txt … ピースのまとまり（エディタで扱う単位）",
+        "",
+        "・ステージを触る時はこの3つだけを直せばよく、コードは触らない。",
+        "・テスト用には固定した写し（tests/ 以下）を読ませる。"
+      ],
+      "code": [
+        "GameSceneStageLayout.cpp  LoadStageLayout()",
+        "GameSceneStageLayout.cpp  CreateStagePiece()",
+        "GameSceneStageObjects.cpp LoadStageObjects()"
+      ],
+      "note": "ステージの調整でコードが壊れないよう、データとコードを分けた。"
+    },
+    {
+      "chapter": "第3章 A 建築",
+      "title": "建築の配置判定 ①：置けるのは1マス以内",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_04_preview_ok.png",
+      "caption": "カーソルの先は1マスで打ち切る。遠くの壁は掴まない",
+      "code": [
+        "GameSceneBuild.cpp TryCreateCursorWallPlacement()",
+        "GameSceneBuild.cpp CalculateCursorAimDirection()",
+        "GameSceneBuild.cpp WorldPositionToGridCoord()"
+      ],
+      "flow": [
+        "1. 画面中央から光線を飛ばす",
+        "2. 1マス（グリッド幅）で打ち切る",
+        "3. 今いるマスの前の辺に合わせる",
+        "4. 横は左右1マスまで（L字に置ける）"
+      ],
+      "note": "遠くに建てられると、今いる場所で何をすべきかが伝わらなくなる。"
+    },
+    {
+      "chapter": "第3章 A 建築",
+      "title": "建築の配置判定 ②：壁越し不可・支えが必要",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_05_preview_ng.png",
+      "caption": "置けない時はプレビューを出さない（迷わせない）",
+      "code": [
+        "GameSceneBuild.cpp IsWallBlockedFromPlayer()",
+        "GameSceneBuild.cpp IsWallPlacementAllowed()",
+        "GameObject/Building/BuildingPlacementResolver.cpp"
+      ],
+      "flow": [
+        "1. 候補の辺との間に壁があるか見る",
+        "2. あるなら今いるマスの前へ戻す",
+        "3. 真下に支えがあるかを見る",
+        "4. 横並び・角だけの支えは認めない"
+      ],
+      "note": "宙に浮いた壁ができると、ステージが意図しない形で壊れる。"
+    },
+    {
+      "chapter": "第3章 C 当たり判定",
+      "title": "当たり判定：カプセルと足場の円",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_20_collision.png",
+      "caption": "黄色いカプセルが体、足元の緑が足場を掴む範囲（デバッグ表示）",
+      "code": [
+        "PlayerGroundCollisionComponent.cpp",
+        "PlayerBuildingCollisionComponent.cpp",
+        "GameSceneDraw.cpp DrawPlayerCollisionGizmos()",
+        "半径18 / 高さ40 / 足場の余裕18"
+      ],
+      "flow": [
+        "1. 進もうとした量を計算する",
+        "2. 壁とカプセルの重なりを解く",
+        "3. 足元の円で床・階段を掴む",
+        "4. 掴めなければ落下に移る"
+      ],
+      "note": "数値はデバッグUIで変えて確かめられるようにしてある。"
+    },
+    {
+      "chapter": "第3章 C 当たり判定",
+      "title": "階段の進入条件と「頭の円」",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_06_stairs.png",
+      "caption": "階段は、踏み面の高さによって通れる・通れないが変わる",
+      "bullets": [
+        "・踏み面が頭より上 … 下をくぐれる",
+        "・踏み面が直近の接地面+30 以下 … 歩いて乗れる",
+        "・その間（体に掛かる高さ） … 進入できない",
+        "",
+        "・床の板に頭をぶつける判定だけは、半径10・足元から55の円を使う。",
+        "・止め方は押し出しではなく、板に入る向きの成分だけ打ち消す。"
+      ],
+      "code": [
+        "PlayerGroundCollisionComponent.cpp",
+        "m_playerStairsStepUpHeight  歩いて乗れる段差の上限"
+      ],
+      "note": "押し出すとキャラとカメラが震えるため、押し出さずに止める。"
+    },
+    {
+      "chapter": "第3章 D カメラ",
+      "title": "カメラ：アームの伸び縮みと向き",
+      "image": "C:/Users/kaito/Desktop/work/HAL/就職関連フォルダ/就職作品/TPSBuildAction_claude/debug_output/doc_03_guide.png",
+      "caption": "キャラの肩越しに見る三人称カメラ",
+      "code": [
+        "system/Camera/TPSCamera.h  SetYaw/SetPitch",
+        "GameScenePlay.cpp UpdateCameraDistanceAndCollision()",
+        "system/Camera/CameraFov.h  視野角（演出で寄せる）"
+      ],
+      "flow": [
+        "1. キャラの肩の高さを目標にする",
+        "2. マウスで yaw と pitch を動かす",
+        "3. 後ろへアームを伸ばす",
+        "4. 壁に当たる分だけ縮める"
+      ],
+      "note": "pitch を上下いっぱいまで許し、真下・真上の建築も狙えるようにした。"
+    },
+    {
+      "chapter": "第4章 想定質問",
+      "title": "聞かれそうな質問と答え（設計編）",
+      "bullets": [
+        "Q. なぜ Scene / GameObject / Component に分けた？",
+        "A. 1つの部品が1つの役割だけを持つので、直す場所が名前で分かるため。",
+        "",
+        "Q. 建築の判定が複雑そうだが、どう整理した？",
+        "A. 置ける条件（1マス以内・壁越し不可・支えが要る）を関数に分け、",
+        "   カーソルの色・プレビュー・実際の配置がすべて同じ判定を通るようにした。",
+        "",
+        "Q. ステージを変える時にコードを触る？",
+        "A. 触らない。3つのテキストファイルだけで形・ギミック・演出を変えられる。",
+        "",
+        "Q. 8000行のファイルがあったと聞いたが？",
+        "A. 役割ごとに8ファイルへ分割済み。処理は変えず、置き場所だけを移した。"
+      ]
+    },
+    {
+      "chapter": "第4章 想定質問",
+      "title": "聞かれそうな質問と答え（作り方・検証編）",
+      "bullets": [
+        "Q. 動作確認はどうやっている？",
+        "A. 1行1コマンドの台本で、キー入力なしにゲームを自動操作し、位置・当たり判定・",
+        "   配置可否を ASSERT で検証している。台本は6本、合計4000行以上。",
+        "",
+        "Q. 検証を速くする工夫は？",
+        "A. ゲームを起動したまま TCP で1行送って1行返す経路を足した。",
+        "   1つ試すのに再起動が要らず、30〜60秒が1〜2秒になった。",
+        "",
+        "Q. 直した時に前の機能が壊れていないと、どう分かる？",
+        "A. 6本の台本を流して全件通ることを毎回確認している。新しい検証には、",
+        "   わざと逆の期待値を入れて失敗することも確かめる。",
+        "",
+        "Q. 一番苦労した所は？",
+        "A. 建築の配置判定。条件が多く、見た目と結果を必ず一致させる必要があった。"
+      ]
+    }
+  ]
+}

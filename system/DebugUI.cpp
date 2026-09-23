@@ -4,6 +4,15 @@
 std::vector<DebugUI::DebugCallback> DebugUI::m_debugFunctions;
 DebugUI::DebugCallbackId DebugUI::m_nextDebugCallbackId = 1;
 bool DebugUI::m_infoWindowVisible = true;
+bool DebugUI::m_allVisible = true;
+
+void DebugUI::SetAllVisible(bool visible) {
+    m_allVisible = visible;
+}
+
+bool DebugUI::IsAllVisible() {
+    return m_allVisible;
+}
 
 void DebugUI::SetInfoWindowVisible(bool visible) {
     m_infoWindowVisible = visible;
@@ -31,6 +40,11 @@ void DebugUI::ClearDebugFunction(){
 }
 
 void DebugUI::Render() {
+    // 資料用のスクリーンショット中は DebugUI を丸ごと出さない(ゲーム画面だけを写す)。
+    if (!m_allVisible) {
+        return;
+    }
+
     // ImGuiのフレーム開始・終了はImGuiSystemが担当する。
 
     // ウィンドウとデバッグ情報の描画(StageEditer 中は抑止 = 自前パネルへ表示)

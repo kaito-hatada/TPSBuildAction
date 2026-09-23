@@ -64,6 +64,7 @@ using namespace GameSceneInternal;
 //    ASSERT_PROGRESS min max              ステージ進捗バーの値(0〜1)が範囲内か検証する
 //    SET_DIFFICULTY Beginner|Intermediate|Expert  ゲームモード(難易度)を変える(保存しない)
 //    ASSERT_HINT arrow|guide|text|camera on|off   そのヒントを出す設定かを検証する
+//    DEBUG_UI on|off                      資料用にDebugUIを丸ごと消す(Debug/Develop限定)
 //    SHADOW 0|1                 シャドウマップの有効/無効を切り替える(保存はしない)
 //    ASSERT_SHADOWED x y z 0|1  指定ワールド座標が影の中かを検証する
 //    ASSERT_PREVIEW type x y z yaw expected  現在の建築プレビュー候補を検証する
@@ -669,6 +670,14 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "ASSERT_RAY_HIT") {
         ExecuteDebugScriptAssertRayHit(stream);
+    }
+    else if (command == "DEBUG_UI") {
+        // DEBUG_UI on|off: 資料用のスクリーンショットのため DebugUI を丸ごと消す。
+        std::string mode;
+        stream >> mode;
+        const bool visible = (mode == "on" || mode == "1");
+        DebugUI::SetAllVisible(visible);
+        m_debugScriptStatus = std::string("DEBUG_UI: ") + (visible ? "on" : "off");
     }
     else if (command == "SET_DIFFICULTY") {
         // SET_DIFFICULTY Beginner|Intermediate|Expert: ゲームモード(難易度)を変える。保存はしない。

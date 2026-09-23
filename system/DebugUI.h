@@ -32,7 +32,15 @@ public:
     // グローバルの浮遊ウィンドウを抑止する。登録済みコールバックの描画には影響しない。
     static void SetInfoWindowVisible(bool visible);
 
+    // DebugUI 全体(登録済みウィンドウと Debug Information)の表示/非表示。
+    // 資料用のスクリーンショットを撮る時に false にして、ゲーム画面だけを写す。
+    // 台本の DEBUG_UI on|off から呼ぶ(Debug/Develop 限定)。
+    static void SetAllVisible(bool visible);
+    static bool IsAllVisible();
+
 private:
+    static bool m_allVisible;
+
     struct DebugCallback {
         DebugCallbackId id = 0;
         std::function<void(void)> function;
