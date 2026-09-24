@@ -47,6 +47,7 @@ private:
 
     int m_clipIndex = 0;
     std::string m_boneName = "mixamorig:RightArm";
+    int m_bodyPartIndex = 1;    // 骨の選択の1段目（部位）。1 = 右腕
     char m_boneFilter[64] = {};
     char m_newClipName[64] = "NewClip";
 

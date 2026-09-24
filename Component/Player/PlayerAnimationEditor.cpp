@@ -43,12 +43,100 @@ std::string ShortBoneName(const std::string& name)
     return name.rfind(prefix, 0) == 0 ? name.substr(prefix.size()) : name;
 }
 
-// よく触る骨のすぐ押せるボタン
-const char* const kQuickBones[] = {
-    "mixamorig:Spine", "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head",
-    "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
-    "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
+// 骨の選び方: まず部位、次にその部位の関節（9/24 依頼者指定「頭/右腕/左腕/右足/左足 → 肩/肘/手首」）
+struct JointEntry
+{
+    const char8_t* label;   // 画面に出す名前
+    const char* bone;       // Mixamo の骨の名前
 };
+
+struct BodyPart
+{
+    const char8_t* label;
+    std::vector<JointEntry> joints;
+};
+
+// 指は「親指1(付け根)〜3(先)」の順
+std::vector<JointEntry> MakeFingerJoints(const char* side)
+{
+    static const std::pair<const char8_t*, const char*> kFingers[] = {
+        { u8"親指", "Thumb" }, { u8"人差し指", "Index" }, { u8"中指", "Middle" }, { u8"薬指", "Ring" }, { u8"小指", "Pinky" },
+    };
+    static const char8_t* const kSegments[] = { u8"付け根", u8"中", u8"先" };
+
+    // 文字列の置き場所（ラベルと骨名はポインタで持つので、プログラム終了まで残す）
+    static std::vector<std::u8string> labels;
+    static std::vector<std::string> bones;
+    labels.reserve(64);
+    bones.reserve(64);
+
+    std::vector<JointEntry> joints;
+    for (const auto& finger : kFingers) {
+        for (int segment = 0; segment < 3; ++segment) {
+            labels.push_back(std::u8string(finger.first) + u8"・" + kSegments[segment]);
+            bones.push_back(std::string("mixamorig:") + side + "Hand" + finger.second + std::to_string(segment + 1));
+            joints.push_back({ labels.back().c_str(), bones.back().c_str() });
+        }
+    }
+    return joints;
+}
+
+const std::vector<BodyPart>& GetBodyParts()
+{
+    static const std::vector<BodyPart> parts = {
+        { u8"頭・胴", {
+            { u8"腰", "mixamorig:Hips" },
+            { u8"背骨(下)", "mixamorig:Spine" },
+            { u8"背骨(中)", "mixamorig:Spine1" },
+            { u8"胸", "mixamorig:Spine2" },
+            { u8"首", "mixamorig:Neck" },
+            { u8"頭", "mixamorig:Head" },
+        } },
+        { u8"右腕", {
+            { u8"肩(鎖骨)", "mixamorig:RightShoulder" },
+            { u8"腕の付け根", "mixamorig:RightArm" },
+            { u8"肘", "mixamorig:RightForeArm" },
+            { u8"手首", "mixamorig:RightHand" },
+        } },
+        { u8"左腕", {
+            { u8"肩(鎖骨)", "mixamorig:LeftShoulder" },
+            { u8"腕の付け根", "mixamorig:LeftArm" },
+            { u8"肘", "mixamorig:LeftForeArm" },
+            { u8"手首", "mixamorig:LeftHand" },
+        } },
+        { u8"右足", {
+            { u8"足の付け根", "mixamorig:RightUpLeg" },
+            { u8"膝", "mixamorig:RightLeg" },
+            { u8"足首", "mixamorig:RightFoot" },
+            { u8"つま先", "mixamorig:RightToeBase" },
+        } },
+        { u8"左足", {
+            { u8"足の付け根", "mixamorig:LeftUpLeg" },
+            { u8"膝", "mixamorig:LeftLeg" },
+            { u8"足首", "mixamorig:LeftFoot" },
+            { u8"つま先", "mixamorig:LeftToeBase" },
+        } },
+        { u8"右手の指", MakeFingerJoints("Right") },
+        { u8"左手の指", MakeFingerJoints("Left") },
+    };
+    return parts;
+}
+
+// 骨の名前から、部位と関節の番号を探す（無ければ false）
+bool FindBodyPartOfBone(const std::string& bone, int& outPart, int& outJoint)
+{
+    const auto& parts = GetBodyParts();
+    for (int p = 0; p < static_cast<int>(parts.size()); ++p) {
+        for (int j = 0; j < static_cast<int>(parts[p].joints.size()); ++j) {
+            if (bone == parts[p].joints[j].bone) {
+                outPart = p;
+                outJoint = j;
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 constexpr CAnimationClip::Channel kRotChannels[3] = {
     CAnimationClip::Channel::RotX, CAnimationClip::Channel::RotY, CAnimationClip::Channel::RotZ,
@@ -336,30 +424,76 @@ void PlayerAnimationEditor::DrawPlaybackSection(CAnimationClip& clip)
 // -----------------------------
 void PlayerAnimationEditor::DrawBoneSection(CAnimationClip& clip)
 {
-    ImGui::Text("Bone: %s", ShortBoneName(m_boneName).c_str());
-    TooltipJa(u8"今キーを打つ骨。下のボタンか一覧から選びます。");
+    const auto& parts = GetBodyParts();
 
-    int column = 0;
-    for (const char* bone : kQuickBones) {
-        if (column % 4 != 0) {
-            ImGui::SameLine();
+    // 今の骨がどの部位・関節か（一覧から表に無い骨を選んだ時は、部位だけ前のまま）
+    int currentPart = std::clamp(m_bodyPartIndex, 0, static_cast<int>(parts.size()) - 1);
+    int currentJoint = -1;
+    {
+        int part = 0;
+        int joint = 0;
+        if (FindBodyPartOfBone(m_boneName, part, joint)) {
+            currentPart = part;
+            currentJoint = joint;
         }
-        const bool selected = (m_boneName == bone);
-        const bool hasKeys = clip.JointHasKeys(clip.FindJoint(bone));
-        std::string label = ShortBoneName(bone) + (hasKeys ? "*" : "");
-        if (selected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.45f, 0.75f, 1.0f));
-        }
-        if (ImGui::SmallButton(label.c_str())) {
-            m_boneName = bone;
-            m_curveEditor->RequestFit();
-        }
-        if (selected) {
-            ImGui::PopStyleColor();
-        }
-        ++column;
     }
-    TooltipJa(u8"よく使う骨。* はキーが入っている骨です。");
+    m_bodyPartIndex = currentPart;
+
+    // その部位のどこかにキーが入っているか（プルダウンの * 表示用）
+    auto partHasKeys = [&](const BodyPart& part) {
+        for (const JointEntry& joint : part.joints) {
+            if (clip.JointHasKeys(clip.FindJoint(joint.bone))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto withMark = [](const char8_t* label, bool hasKeys) {
+        return std::string(U8(label)) + (hasKeys ? " *" : "");
+    };
+
+    // ---- 1段目: 部位 ----
+    const float comboWidth = (ImGui::GetContentRegionAvail().x - 70.0f) * 0.5f;
+    ImGui::SetNextItemWidth(comboWidth);
+    const std::string partPreview = withMark(parts[currentPart].label, partHasKeys(parts[currentPart]));
+    if (ImGui::BeginCombo("##bodypart", partPreview.c_str())) {
+        for (int p = 0; p < static_cast<int>(parts.size()); ++p) {
+            const std::string label = withMark(parts[p].label, partHasKeys(parts[p])) + "##part" + std::to_string(p);
+            if (ImGui::Selectable(label.c_str(), p == currentPart)) {
+                m_bodyPartIndex = p;
+                // 部位を変えたら、その部位の最初の関節を選ぶ
+                m_boneName = parts[p].joints.front().bone;
+                m_curveEditor->RequestFit();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    TooltipJa(u8"動かす部位を選びます。* はキーが入っている部位です。");
+
+    // ---- 2段目: 関節 ----
+    const BodyPart& part = parts[m_bodyPartIndex];
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(comboWidth);
+    const std::string jointPreview = (currentJoint >= 0 && m_bodyPartIndex == currentPart)
+        ? withMark(part.joints[currentJoint].label, clip.JointHasKeys(clip.FindJoint(part.joints[currentJoint].bone)))
+        : ShortBoneName(m_boneName);
+    if (ImGui::BeginCombo("##joint", jointPreview.c_str())) {
+        for (int j = 0; j < static_cast<int>(part.joints.size()); ++j) {
+            const JointEntry& entry = part.joints[j];
+            const std::string label = withMark(entry.label, clip.JointHasKeys(clip.FindJoint(entry.bone))) + "##joint" + std::to_string(j);
+            if (ImGui::Selectable(label.c_str(), m_boneName == entry.bone)) {
+                m_boneName = entry.bone;
+                m_curveEditor->RequestFit();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    TooltipJa(u8"選んだ部位の中で、動かす関節を選びます。* はキーが入っている関節です。");
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Bone");
+    TooltipJa(u8"左: 部位 / 右: 関節。選んだ関節に下の Rot deg でキーを打ちます。");
+    ImGui::TextDisabled("(%s)", ShortBoneName(m_boneName).c_str());
+    TooltipJa(u8"Mixamo の骨の名前（テキストのクリップファイルにはこの名前で保存されます）。");
 
     if (ImGui::TreeNode("All bones")) {
         ImGui::SetNextItemWidth(-1.0f);
