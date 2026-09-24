@@ -262,7 +262,9 @@ public:
     // -----------------------------
     //  自作アニメーションの編集ウィンドウ（Debug/Develop 限定。PlayerAnimationEditor.cpp）。
     // -----------------------------
-    void DrawAnimationEditorWindow();
+    //  inStageEditor: ステージエディタの時に true（窓を最前面に出す）。
+    //  refreshPoseWhileFrozen: ステージエディタの停止中など OnUpdate が止まっている時に true。
+    void DrawAnimationEditorWindow(bool inStageEditor = false, bool refreshPoseWhileFrozen = false);
 
     // 編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
     void OpenAnimationEditor(const std::string& clipName, float time);

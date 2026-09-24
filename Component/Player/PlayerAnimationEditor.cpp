@@ -17,6 +17,7 @@
 #include "system/CAnimationClipIO.h"
 #include "system/CCurveEditor.h"
 #include "system/imgui/imgui.h"
+#include "system/imgui/imgui_internal.h"   // BringWindowToDisplayFront（ステージエディタで最前面に出す）
 
 namespace
 {
@@ -100,7 +101,7 @@ void PlayerAnimationEditor::RequestOpen(const std::string& clipName, float time)
 // -----------------------------
 //  ウィンドウ本体。
 // -----------------------------
-void PlayerAnimationEditor::Draw()
+void PlayerAnimationEditor::Draw(bool keepOnTop)
 {
     // 初めて開いた時は畳んでおく（ほかの Debug ウィンドウの邪魔をしないように）
     ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
@@ -109,7 +110,12 @@ void PlayerAnimationEditor::Draw()
     if (openRequested) {
         ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
     }
-    if (!ImGui::Begin("Animation Editor###PlayerAnimationEditor")) {
+    const bool windowOpen = ImGui::Begin("Animation Editor###PlayerAnimationEditor");
+    if (keepOnTop) {
+        // ステージエディタは画面いっぱいのパネルを毎フレーム描くので、後ろに隠れないよう最前面に出す
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    }
+    if (!windowOpen) {
         ImGui::End();
         // 畳んでいる間はプレビューを止める（通常プレイの重ね再生は邪魔しない）
         if (m_owner.m_overlay.manual) {
@@ -156,6 +162,11 @@ void PlayerAnimationEditor::Draw()
         }
         const int joint = clip.FindJoint(m_boneName);
         const CCurveEditor::Result result = m_curveEditor->Draw(clip, joint, m_time);
+        if (keepOnTop) {
+            if (ImGuiWindow* curveWindow = ImGui::FindWindowByName("Curve Editor")) {
+                ImGui::BringWindowToDisplayFront(curveWindow);
+            }
+        }
         if (result.timeChanged) {
             m_time = result.newTime;
             m_playing = false;

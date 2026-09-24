@@ -24,8 +24,9 @@ public:
     explicit PlayerAnimationEditor(PlayerAnimationComponent& owner);
     ~PlayerAnimationEditor();
 
-    // ウィンドウの Begin / End までこの中で行う
-    void Draw();
+    // ウィンドウの Begin / End までこの中で行う。
+    // keepOnTop: ステージエディタの時に true（画面いっぱいのパネルの後ろに隠れないよう最前面に出す）
+    void Draw(bool keepOnTop = false);
 
     // 次の Draw でウィンドウを開き、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）
     void RequestOpen(const std::string& clipName, float time);

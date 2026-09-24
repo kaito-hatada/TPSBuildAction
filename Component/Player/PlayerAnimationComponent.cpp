@@ -1459,7 +1459,7 @@ PlayerAnimationState PlayerAnimationComponent::SelectWalkStartState() const
 // -----------------------------
 //  自作アニメーションの編集ウィンドウ（中身は PlayerAnimationEditor.cpp）。
 // -----------------------------
-void PlayerAnimationComponent::DrawAnimationEditorWindow()
+void PlayerAnimationComponent::DrawAnimationEditorWindow(bool inStageEditor, bool refreshPoseWhileFrozen)
 {
     if (!m_animationReady) {
         return;
@@ -1467,7 +1467,13 @@ void PlayerAnimationComponent::DrawAnimationEditorWindow()
     if (!m_editor) {
         m_editor = std::make_unique<PlayerAnimationEditor>(*this);
     }
-    m_editor->Draw();
+    m_editor->Draw(inStageEditor);
+
+    // ステージエディタの停止中・一時停止中は OnUpdate が呼ばれないので、
+    // プレビューのポーズが見えるよう、時間を進めずに姿勢だけ計算し直す
+    if (refreshPoseWhileFrozen && m_overlay.manual && m_animationObject && HasClip(m_currentState)) {
+        UpdateAnimationObject(0, 0.0f);
+    }
 }
 #endif
 

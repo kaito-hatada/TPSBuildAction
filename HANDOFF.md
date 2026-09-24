@@ -93,6 +93,7 @@ scene/  TitleScene / LoadingScene / StageSelectScene / GameClearScene / GameOver
   - 差し込み口: `CAnimationMesh::SetLocalPoseModifier`（ボーンのローカル姿勢ができた直後・行列を作る前に呼ばれる）。`CAnimationMesh::Update` と `CAnimationMeshBlender::UpdateBlended` の両方から呼ぶ。
   - **建築できた時に `BuildSwing`（右腕を前へ振る 0.45 秒）を重ねる**（`GameSceneBuild.cpp` の `TryPlacePreviewWall` 成功時）。**今の中身は Claude が作った叩き台**。
   - 編集ウィンドウ「Animation Editor」（Debug/Develop 限定。初回は畳んである）: クリップの作成・保存・読み直し／骨の選択／角度スライダーで自動キー／プレビュー（再生ヘッド）／Play In Game／授業のカーブエディタ（別窓）。
+  - **ステージエディタでも出る**（`GameSceneDraw.cpp` のエディタ描画の最後。画面いっぱいのパネルに隠れないよう `BringWindowToDisplayFront` で最前面）。停止中は Mixamo のアニメがまだ読まれていないのでプレビューが効かない（Play か Pause 中に使う）。
   - 右腕（RightArm）の軸: **X+=前へ振り上げ / Z+=横へ上げ / Y=ひねり**（他の骨は動かして確かめる）。
 - 台本コマンド: `OVERLAY_PLAY <名前>` / `ASSERT_OVERLAY <名前|none>` / `SELFTEST_ANIMCURVE`（授業資料の数値例 0.156・2.5・1.070・1.000 と保存の往復）/ `ANIM_EDITOR_OPEN <名前> <秒>`。遠隔の `GET ANIM` に `overlay= ow= ot= custom=` を追加。
 - **注意: 台本の `WAIT` の単位はミリ秒**（`WAIT 1500` = 1.5秒）。

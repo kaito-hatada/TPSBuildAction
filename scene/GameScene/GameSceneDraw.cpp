@@ -49,6 +49,15 @@ void GameScene::OnDraw(uint64_t deltatime)
             DrawGameUI();
         }
 #endif
+#if GAME_ENABLE_DEBUG_UI
+        // ステージエディタでも自作アニメーションの編集ウィンドウを出す(9/24 依頼者指定)。
+        // HUD に隠れないよう HUD の後に描く。停止中・一時停止中はキャラの更新が止まっているので、
+        // プレビューの姿勢だけ計算し直させる。
+        if (m_playerAnimationComponent) {
+            const bool frozen = !m_editor->IsPlaying() || m_editor->IsEditorFrozenByPause();
+            m_playerAnimationComponent->DrawAnimationEditorWindow(true, frozen);
+        }
+#endif
         return;
     }
 
