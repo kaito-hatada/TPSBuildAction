@@ -10,6 +10,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 #include "Component/Core/Component.h"
 
@@ -97,6 +98,10 @@ struct PlayerAnimationSetupDesc
     bool overrideModelColors = true;
     std::array<float, 3> bodyColor = { 0.72f, 0.73f, 0.76f };
     std::array<float, 3> jointColor = { 0.16f, 0.16f, 0.18f };
+
+    // 別の体型のキャラで作られたAnimationを、モデル自身の骨の長さに合わせる（回転だけ使う）。
+    // false にすると Animation に入っている骨の長さのまま再生する（体型が違うと関節が離れる）。
+    bool retargetClipsToModel = true;
 
     // WalkStart uses the first part of Walk when a dedicated file is not set.
     float walkStartDurationSeconds = 0.20f;
@@ -317,6 +322,9 @@ private:
     // Setup の色でモデルのマテリアル色を上書きする。
     void ApplyModelColorOverride();
 
+    // モデル自身の骨の長さ（ボーンごとの初期位置）を集める。
+    void CollectModelBoneTranslations();
+
     // -----------------------------
     //  初期化後に設定が入った時、Animationリソースを読み直す。
     // -----------------------------
@@ -398,6 +406,9 @@ private:
     bool m_isBlending = false;
     int m_loadedClipCount = 0;
     int m_skinnedVertexCount = 0;
+
+    // モデルのボーン名 → 初期位置。Clip の骨の長さをモデルに合わせる時に使う。
+    std::unordered_map<std::string, std::array<float, 3>> m_modelBoneTranslations;
     bool m_animationReady = false;
     bool m_modelHidden = false;
     bool m_skinShaderReady = false;

@@ -9,8 +9,11 @@
 #include <chrono>
 #include <filesystem>
 #include <future>
+#include <unordered_map>
 #include <utility>
 
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 #include "Component/Player/PlayerControllerComponent.h"
@@ -106,6 +109,118 @@ void RemoveHorizontalRootMotion(aiAnimation* animation)
         for (unsigned int keyIndex = 0; keyIndex < channel->mNumPositionKeys; ++keyIndex) {
             channel->mPositionKeys[keyIndex].mValue.x = basePosition.x;
             channel->mPositionKeys[keyIndex].mValue.z = basePosition.z;
+        }
+    }
+}
+
+// -----------------------------
+//  ノードの初期位置（親からの骨の長さ）を名前ごとに集める。
+//  FBX は Assimp で読むと位置が「名前_$AssimpFbx$_Translation」などの補助ノードに分かれることがあるので、
+//  補助ノードの変換は次の本物のノードへまとめてから位置を取り出す。
+// -----------------------------
+void CollectNodeTranslations(
+    const aiNode* node,
+    const aiMatrix4x4& pendingHelper,
+    std::unordered_map<std::string, std::array<float, 3>>& out)
+{
+    if (!node) {
+        return;
+    }
+
+    const aiMatrix4x4 local = pendingHelper * node->mTransformation;
+    const std::string name = node->mName.C_Str();
+    if (name.find("$AssimpFbx$") != std::string::npos) {
+        for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+            CollectNodeTranslations(node->mChildren[i], local, out);
+        }
+        return;
+    }
+
+    aiVector3D scaling;
+    aiQuaternion rotation;
+    aiVector3D position;
+    local.Decompose(scaling, rotation, position);
+    out[name] = { position.x, position.y, position.z };
+
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        CollectNodeTranslations(node->mChildren[i], aiMatrix4x4(), out);
+    }
+}
+
+// -----------------------------
+//  Clip 側のノードの初期位置を、補助ノードも含めて求める。
+// -----------------------------
+bool FindNodeTranslation(const aiNode* node, const aiMatrix4x4& pendingHelper, const aiString& target, aiVector3D& outPosition)
+{
+    if (!node) {
+        return false;
+    }
+
+    const aiMatrix4x4 local = pendingHelper * node->mTransformation;
+    const bool isHelper = std::string(node->mName.C_Str()).find("$AssimpFbx$") != std::string::npos;
+    if (!isHelper && node->mName == target) {
+        aiVector3D scaling;
+        aiQuaternion rotation;
+        local.Decompose(scaling, rotation, outPosition);
+        return true;
+    }
+
+    const aiMatrix4x4 childPending = isHelper ? local : aiMatrix4x4();
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        if (FindNodeTranslation(node->mChildren[i], childPending, target, outPosition)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// -----------------------------
+//  別の体型のキャラで作られたAnimationを、モデル自身の骨の長さに合わせる。
+//  回転だけAnimationのものを使い、位置はモデルの初期位置に置き換える。
+//  腰(Hips)だけは上下の動きを残すため、骨の長さの比率で縮める。
+// -----------------------------
+void RetargetAnimationToModel(
+    aiAnimation* animation,
+    const aiScene* clipScene,
+    const std::unordered_map<std::string, std::array<float, 3>>& modelTranslations)
+{
+    if (!animation || modelTranslations.empty()) {
+        return;
+    }
+
+    for (unsigned int i = 0; i < animation->mNumChannels; ++i) {
+        aiNodeAnim* channel = animation->mChannels[i];
+        if (!channel || channel->mNumPositionKeys == 0) {
+            continue;
+        }
+
+        const auto it = modelTranslations.find(channel->mNodeName.C_Str());
+        if (it == modelTranslations.end()) {
+            continue;
+        }
+        const aiVector3D modelPosition(it->second[0], it->second[1], it->second[2]);
+
+        const std::string nodeName = channel->mNodeName.C_Str();
+        if (nodeName.find("Hips") != std::string::npos) {
+            aiVector3D clipPosition;
+            if (!clipScene || !FindNodeTranslation(clipScene->mRootNode, aiMatrix4x4(), channel->mNodeName, clipPosition)) {
+                continue;
+            }
+
+            const float clipLength = clipPosition.Length();
+            if (clipLength <= 1.0e-4f) {
+                continue;
+            }
+
+            const float ratio = std::clamp(modelPosition.Length() / clipLength, 0.1f, 10.0f);
+            for (unsigned int keyIndex = 0; keyIndex < channel->mNumPositionKeys; ++keyIndex) {
+                channel->mPositionKeys[keyIndex].mValue *= ratio;
+            }
+            continue;
+        }
+
+        for (unsigned int keyIndex = 0; keyIndex < channel->mNumPositionKeys; ++keyIndex) {
+            channel->mPositionKeys[keyIndex].mValue = modelPosition;
         }
     }
 }
@@ -427,6 +542,7 @@ bool PlayerAnimationComponent::LoadAnimationResources()
     }
 
     ApplyModelColorOverride();
+    CollectModelBoneTranslations();
 
     m_animationObject->SetAnimationMesh(m_animationMesh.get());
     m_animationObject->Init();
@@ -583,6 +699,9 @@ bool PlayerAnimationComponent::ApplyLoadedClip(
     }
 
     clip.animation = clipAnimationData->GetAnimation(clip.name.c_str(), 0);
+    if (m_setup.retargetClipsToModel) {
+        RetargetAnimationToModel(clip.animation, scene, m_modelBoneTranslations);
+    }
     if (state == PlayerAnimationState::WalkStart
         || state == PlayerAnimationState::Walk
         || state == PlayerAnimationState::WalkStop
@@ -767,6 +886,24 @@ bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state
     }
 
     return true;
+}
+
+// -----------------------------
+//  モデル自身の骨の長さ（ボーンごとの初期位置）を集める。
+//  Clip と同じ読み込み設定にして、座標系をそろえる。
+// -----------------------------
+void PlayerAnimationComponent::CollectModelBoneTranslations()
+{
+    m_modelBoneTranslations.clear();
+    if (!m_setup.retargetClipsToModel || !ExistsFile(m_setup.modelFileName)) {
+        return;
+    }
+
+    Assimp::Importer importer;
+    const aiScene* scene = importer.ReadFile(m_setup.modelFileName.c_str(), aiProcess_ConvertToLeftHanded);
+    if (scene && scene->mRootNode) {
+        CollectNodeTranslations(scene->mRootNode, aiMatrix4x4(), m_modelBoneTranslations);
+    }
 }
 
 // -----------------------------
