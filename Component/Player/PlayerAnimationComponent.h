@@ -282,6 +282,9 @@ public:
 
     // 編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
     void OpenAnimationEditor(const std::string& clipName, float time, bool openBodyPartCombo = false);
+
+    // AI 検証用: 編集ウィンドウの取り消し / やり直しを確かめる（台本 SELFTEST_ANIM_UNDO）。失敗した時は理由を返す。
+    std::string RunAnimationEditorUndoSelfTest();
 #endif
 
 #pragma endregion

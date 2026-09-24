@@ -145,6 +145,38 @@ constexpr CAnimationClip::Channel kPosChannels[3] = {
     CAnimationClip::Channel::PosX, CAnimationClip::Channel::PosY, CAnimationClip::Channel::PosZ,
 };
 
+// 2つのクリップの中身（長さなどの設定・骨・全キー）が同じか。取り消しの「変わったか」の判定に使う。
+bool ClipsEqual(const CAnimationClip& a, const CAnimationClip& b)
+{
+    if (a.m_name != b.m_name || a.m_fps != b.m_fps || a.m_duration != b.m_duration || a.m_loop != b.m_loop
+        || a.m_blendMode != b.m_blendMode || a.m_fadeInSeconds != b.m_fadeInSeconds
+        || a.m_fadeOutSeconds != b.m_fadeOutSeconds || a.GetJointCount() != b.GetJointCount()) {
+        return false;
+    }
+    for (int j = 0; j < a.GetJointCount(); ++j) {
+        if (a.GetJointName(j) != b.GetJointName(j)) {
+            return false;
+        }
+        for (int c = 0; c < CAnimationClip::CHANNELCOUNT; ++c) {
+            const auto ch = static_cast<CAnimationClip::Channel>(c);
+            const CAnimationCurve& ca = a.Curve(j, ch);
+            const CAnimationCurve& cb = b.Curve(j, ch);
+            if (ca.GetKeyCount() != cb.GetKeyCount()) {
+                return false;
+            }
+            for (int k = 0; k < ca.GetKeyCount(); ++k) {
+                const CKeyframe& ka = ca.GetKey(k);
+                const CKeyframe& kb = cb.GetKey(k);
+                if (ka.time != kb.time || ka.value != kb.value || ka.inTangent != kb.inTangent
+                    || ka.outTangent != kb.outTangent || ka.interp != kb.interp || ka.tangent != kb.tangent) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 // 指定チャンネルに今の時刻でキーを打つ。新しいキーは滑らかにつながる Hermite + Auto にする
 void SetKeySmooth(CAnimationCurve& curve, float time, float value)
 {
@@ -191,6 +223,56 @@ void PlayerAnimationEditor::RequestOpen(const std::string& clipName, float time,
 //  ウィンドウ本体。
 // -----------------------------
 void PlayerAnimationEditor::Draw(bool keepOnTop)
+{
+    // Ctrl+Z / Ctrl+Y（Ctrl+Shift+Z）: Animation Editor かカーブエディタの窓にフォーカスがある時だけ。
+    // 文字の入力中（クリップ名の欄など）は、文字の取り消しに使うので動かさない。
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        if (s_hasKeyboardFocus && io.KeyCtrl && !io.WantTextInput) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+                if (io.KeyShift) {
+                    Redo();
+                }
+                else {
+                    Undo();
+                }
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) {
+                Redo();
+            }
+        }
+    }
+    m_skipUndoRecordThisFrame = false;
+
+    // このフレームの編集前の状態を控える（操作で中身が変わったら、これを取り消し用に積む）
+    auto& clipList = m_owner.m_customClips;
+    const int clipCountAtStart = static_cast<int>(clipList.size());
+    const int clipIndexAtStart = clipList.empty() ? -1 : std::clamp(m_clipIndex, 0, clipCountAtStart - 1);
+    std::unique_ptr<CAnimationClip> clipBeforeEdit;
+    if (clipIndexAtStart >= 0) {
+        clipBeforeEdit = std::make_unique<CAnimationClip>(*clipList[clipIndexAtStart]);
+    }
+
+    DrawWindows(keepOnTop);
+
+    // このフレームで中身が変わっていたら、変わる前を積む（クリップを切り替えた・作った・読み直したフレームは積まない）
+    if (clipBeforeEdit && !m_skipUndoRecordThisFrame
+        && static_cast<int>(clipList.size()) == clipCountAtStart && m_clipIndex == clipIndexAtStart) {
+        RecordUndoIfChanged(clipIndexAtStart, *clipBeforeEdit);
+    }
+
+    // どちらかの窓にキーボードのフォーカスがあるか（次のフレームの Ctrl+Z / ステージエディタの判定に使う）
+    const ImGuiWindow* navWindow = ImGui::GetCurrentContext()->NavWindow;
+    const ImGuiWindow* navRoot = navWindow ? navWindow->RootWindow : nullptr;
+    s_hasKeyboardFocus = navRoot
+        && (std::string(navRoot->Name) == "Animation Editor###PlayerAnimationEditor"
+            || std::string(navRoot->Name) == "Curve Editor");
+}
+
+// -----------------------------
+//  Animation Editor とカーブエディタの窓を描く。
+// -----------------------------
+void PlayerAnimationEditor::DrawWindows(bool keepOnTop)
 {
     // 初めて開いた時は畳んでおく（ほかの Debug ウィンドウの邪魔をしないように）
     ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
@@ -307,6 +389,7 @@ void PlayerAnimationEditor::DrawClipSection()
             clips.push_back(std::move(clip));
             m_clipIndex = static_cast<int>(clips.size()) - 1;
             m_time = 0.0f;
+            m_skipUndoRecordThisFrame = true;
             m_status = "created " + name + " (not saved yet)";
         }
     }
@@ -323,6 +406,9 @@ void PlayerAnimationEditor::DrawClipSection()
     if (ImGui::Button("Reload")) {
         const std::string keepName = clips.empty() ? std::string() : clips[m_clipIndex]->m_name;
         m_owner.LoadCustomClips();
+        // 読み直すとクリップが作り直されるので、取り消しの履歴も消す
+        ClearUndoHistory();
+        m_skipUndoRecordThisFrame = true;
         m_clipIndex = 0;
         for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
             if (clips[i]->m_name == keepName) {
@@ -332,7 +418,106 @@ void PlayerAnimationEditor::DrawClipSection()
         m_status = "reloaded " + std::to_string(clips.size()) + " clip(s)";
     }
     TooltipJa(u8"保存していない変更を捨てて、ファイルから全部読み直します。");
+
+    // 取り消し / やり直し（Ctrl+Z / Ctrl+Y と同じ）
+    ImGui::BeginDisabled(m_undoStack.empty());
+    if (ImGui::SmallButton("Undo")) {
+        Undo();
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"1つ前の操作を取り消します（Ctrl+Z）。この窓かカーブエディタの窓をクリックしてから押してください。");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_redoStack.empty());
+    if (ImGui::SmallButton("Redo")) {
+        Redo();
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"取り消した操作をやり直します（Ctrl+Y）。");
+    ImGui::SameLine();
+    ImGui::TextDisabled("(%d / %d)", static_cast<int>(m_undoStack.size()), static_cast<int>(m_redoStack.size()));
+    TooltipJa(u8"取り消せる回数 / やり直せる回数。ドラッグは押してから離すまでで1回です。");
     ImGui::Separator();
+}
+
+// -----------------------------
+//  取り消し / やり直し。
+// -----------------------------
+bool PlayerAnimationEditor::Undo()
+{
+    auto& clips = m_owner.m_customClips;
+    while (!m_undoStack.empty()) {
+        UndoEntry entry = std::move(m_undoStack.back());
+        m_undoStack.pop_back();
+        if (entry.clipIndex < 0 || entry.clipIndex >= static_cast<int>(clips.size()) || !entry.clip) {
+            continue;
+        }
+
+        // 今の状態をやり直し用に取っておいてから、戻す
+        m_redoStack.push_back({ entry.clipIndex, std::make_unique<CAnimationClip>(*clips[entry.clipIndex]) });
+        *clips[entry.clipIndex] = *entry.clip;
+        m_clipIndex = entry.clipIndex;
+        m_skipUndoRecordThisFrame = true;
+        m_editGestureOpen = false;
+        m_status = "undo (" + clips[entry.clipIndex]->m_name + ")";
+        return true;
+    }
+    return false;
+}
+
+bool PlayerAnimationEditor::Redo()
+{
+    auto& clips = m_owner.m_customClips;
+    while (!m_redoStack.empty()) {
+        UndoEntry entry = std::move(m_redoStack.back());
+        m_redoStack.pop_back();
+        if (entry.clipIndex < 0 || entry.clipIndex >= static_cast<int>(clips.size()) || !entry.clip) {
+            continue;
+        }
+
+        m_undoStack.push_back({ entry.clipIndex, std::make_unique<CAnimationClip>(*clips[entry.clipIndex]) });
+        *clips[entry.clipIndex] = *entry.clip;
+        m_clipIndex = entry.clipIndex;
+        m_skipUndoRecordThisFrame = true;
+        m_editGestureOpen = false;
+        m_status = "redo (" + clips[entry.clipIndex]->m_name + ")";
+        return true;
+    }
+    return false;
+}
+
+void PlayerAnimationEditor::RecordUndoIfChanged(int clipIndex, const CAnimationClip& before)
+{
+    auto& clips = m_owner.m_customClips;
+    if (clipIndex < 0 || clipIndex >= static_cast<int>(clips.size())) {
+        return;
+    }
+
+    const bool changed = !ClipsEqual(before, *clips[clipIndex]);
+    // マウスを押している間・項目を触っている間は、同じ1回の操作として続ける
+    const bool inputHeld = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsAnyItemActive();
+
+    if (changed && !m_editGestureOpen) {
+        m_undoStack.push_back({ clipIndex, std::make_unique<CAnimationClip>(before) });
+        constexpr size_t kMaxUndo = 200;
+        if (m_undoStack.size() > kMaxUndo) {
+            m_undoStack.erase(m_undoStack.begin());
+        }
+        m_redoStack.clear();   // 新しく編集したら、やり直しの履歴は消える
+    }
+
+    if (changed) {
+        m_editGestureOpen = inputHeld;
+    }
+    else if (!inputHeld) {
+        m_editGestureOpen = false;
+    }
+}
+
+void PlayerAnimationEditor::ClearUndoHistory()
+{
+    m_undoStack.clear();
+    m_redoStack.clear();
+    m_editGestureOpen = false;
 }
 
 // -----------------------------
@@ -636,4 +821,59 @@ bool PlayerAnimationEditor::SaveClip(const CAnimationClip& clip)
     return ok;
 }
 
+#endif
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  AI 検証用: 取り消し / やり直しの仕組みを確かめて、クリップと履歴を元に戻す。
+// -----------------------------
+std::string PlayerAnimationEditor::RunUndoSelfTest()
+{
+    auto& clips = m_owner.m_customClips;
+    if (clips.empty()) {
+        return "no clip";
+    }
+
+    const int index = std::clamp(m_clipIndex, 0, static_cast<int>(clips.size()) - 1);
+    const CAnimationClip original = *clips[index];
+    std::vector<UndoEntry> savedUndo = std::move(m_undoStack);
+    std::vector<UndoEntry> savedRedo = std::move(m_redoStack);
+    ClearUndoHistory();
+
+    std::string failure;
+    {
+        // 1回編集する（エディタの操作と同じく、変わる前を控えてから変える）
+        const CAnimationClip before = *clips[index];
+        const int joint = clips[index]->FindOrAddJoint("mixamorig:Head");
+        clips[index]->Curve(joint, CAnimationClip::Channel::RotY).SetKey(0.1f, 33.0f);
+        RecordUndoIfChanged(index, before);
+        const CAnimationClip edited = *clips[index];
+
+        // 何も変えていないフレームでは履歴が増えない
+        RecordUndoIfChanged(index, *clips[index]);
+
+        if (GetUndoCount() != 1) {
+            failure = "undo count want 1 got " + std::to_string(GetUndoCount());
+        }
+        else if (!Undo() || !ClipsEqual(*clips[index], original)) {
+            failure = "undo did not restore the clip";
+        }
+        else if (GetRedoCount() != 1 || !Redo() || !ClipsEqual(*clips[index], edited)) {
+            failure = "redo did not re-apply the edit";
+        }
+        else if (!Undo() || !ClipsEqual(*clips[index], original)) {
+            failure = "second undo did not restore the clip";
+        }
+        else if (Undo()) {
+            failure = "undo worked with an empty history";
+        }
+    }
+
+    // 元に戻す
+    *clips[index] = original;
+    m_undoStack = std::move(savedUndo);
+    m_redoStack = std::move(savedRedo);
+    m_editGestureOpen = false;
+    return failure;
+}
 #endif

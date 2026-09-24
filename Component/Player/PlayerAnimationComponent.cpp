@@ -1614,3 +1614,16 @@ void PlayerAnimationComponent::OpenAnimationEditor(const std::string& clipName, 
     m_editor->RequestOpen(clipName, time, openBodyPartCombo);
 }
 #endif
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  AI 検証用: 編集ウィンドウの取り消し / やり直しを確かめる（台本 SELFTEST_ANIM_UNDO）。失敗した時は理由を返す。
+// -----------------------------
+std::string PlayerAnimationComponent::RunAnimationEditorUndoSelfTest()
+{
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    return m_editor->RunUndoSelfTest();
+}
+#endif

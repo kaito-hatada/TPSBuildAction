@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "Component/Player/PlayerAnimationEditor.h"   // Animation Editor にフォーカスがある時は Ctrl+Z / Ctrl+Y を譲る
 
 using namespace StageEditorInternal;
 
@@ -290,8 +291,11 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     }
 
     // F4: Undo / Redo(Play 中でも可)
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false)) Redo();
+    // Animation Editor / カーブエディタの窓にフォーカスがある時は、アニメーション側の取り消しに使う(9/25 依頼者指定)。
+    if (!PlayerAnimationEditor::HasKeyboardFocus()) {
+        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) Undo();
+        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false)) Redo();
+    }
 
 }
 

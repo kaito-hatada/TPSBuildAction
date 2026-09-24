@@ -9,6 +9,8 @@ WAIT 300
 # 授業のキーフレーム(エルミート補間・接線・保存形式)の数値確認
 SELFTEST_ANIMCURVE
 EXPECT_FAIL OVERLAY_PLAY NoSuchClip
+# Animation Editor の取り消し / やり直し(Ctrl+Z / Ctrl+Y)。クリップは元に戻る
+SELFTEST_ANIM_UNDO
 
 # 壁はカーソルの所に置く。照準(Ray)はキャラから1マスで打ち切るので、2マス以上先の壁は掴まない
 # (9/16 依頼者指定。以前は最初に当たった壁＝奥の壁にプレビューが出ていた)。

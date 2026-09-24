@@ -659,6 +659,18 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
         m_debugScriptStatus = "ANIM_EDITOR_OPEN: " + clipName;
     }
+    else if (command == "SELFTEST_ANIM_UNDO") {
+        // 自作アニメーションの編集ウィンドウの取り消し / やり直し(Ctrl+Z / Ctrl+Y)を確かめる(クリップは元に戻す)。
+        const std::string failure = m_playerAnimationComponent
+            ? m_playerAnimationComponent->RunAnimationEditorUndoSelfTest() : std::string("no player");
+        if (!failure.empty()) {
+            m_debugScriptStatus = "SELFTEST_ANIM_UNDO: " + failure;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "SELFTEST_ANIM_UNDO: OK";
+        }
+    }
     else if (command == "SELFTEST_ANIMCURVE") {
         // 授業のキーフレーム(CAnimationCurve / CAnimationClip / 保存形式)を数値で確かめる。
         const std::string failure = RunAnimationCurveSelfTest();
