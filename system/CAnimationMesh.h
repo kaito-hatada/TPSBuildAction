@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "transform.h"
 #include "CStaticMesh.h"
@@ -52,4 +53,12 @@ public:
 	size_t GetMaterialCount() const { return m_StaticMeshRenderer.GetMaterialCount(); }
 	Color GetMaterialDiffuse(size_t index) const { return m_StaticMeshRenderer.GetMaterialDiffuse(index); }
 	void SetMaterialDiffuse(size_t index, const Color& diffuse) { m_StaticMeshRenderer.SetMaterialDiffuse(index, diffuse); }
+
+	// Hook to edit the local pose (bone name -> SRTQ) right before bone matrices are built.
+	// Used to layer custom keyframe clips on top of the FBX animation.
+	using LocalPoseModifier = std::function<void(std::unordered_map<std::string, SRTQ>&)>;
+	void SetLocalPoseModifier(LocalPoseModifier modifier) { m_LocalPoseModifier = std::move(modifier); }
+
+protected:
+	LocalPoseModifier m_LocalPoseModifier;
 };

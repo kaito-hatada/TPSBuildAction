@@ -8,6 +8,131 @@
 using namespace GameSceneInternal;
 
 #if GAME_ENABLE_DEBUG_UI
+#include <cmath>
+#include "system/CAnimationClip.h"
+#include "system/CAnimationClipIO.h"
+
+namespace
+{
+// -----------------------------
+//  授業のキーフレームの数値例（カーブエディタ解説の 4.3 / 5.2 / 6.2 章）と、保存・読み込みの往復を確かめる。
+//  失敗した時は理由を、成功した時は空文字を返す。
+// -----------------------------
+std::string RunAnimationCurveSelfTest()
+{
+    auto nearlyEqual = [](float a, float b, float eps) { return std::fabs(a - b) <= eps; };
+    char buffer[128];
+
+    // 4.3: 接線 0 (Flat) のエルミートは、u=0.25 で 0.156（イーズイン）
+    {
+        CAnimationCurve curve;
+        curve.SetKey(0.0f, 0.0f);
+        curve.SetKey(1.0f, 1.0f);
+        for (int k = 0; k < 2; ++k) {
+            curve.GetKey(k).interp = InterpMode::Hermite;
+            curve.GetKey(k).tangent = TangentMode::Flat;
+            curve.RefreshTangents(k);
+        }
+        const float v = curve.Evaluate(0.25f, -1.0f);
+        if (!nearlyEqual(v, 0.15625f, 1.0e-4f)) {
+            std::snprintf(buffer, sizeof(buffer), "flat hermite u=0.25 want 0.156 got %.4f", v);
+            return buffer;
+        }
+    }
+
+    // 5.2: 区間 10 秒・接線 1 なら直線になる（dt を掛け忘れると 1.656 になる）
+    {
+        CAnimationCurve curve;
+        curve.SetKey(0.0f, 0.0f);
+        curve.SetKey(10.0f, 10.0f);
+        for (int k = 0; k < 2; ++k) {
+            CKeyframe& key = curve.GetKey(k);
+            key.interp = InterpMode::Hermite;
+            key.tangent = TangentMode::Free;
+            key.inTangent = 1.0f;
+            key.outTangent = 1.0f;
+        }
+        const float v = curve.Evaluate(2.5f, -1.0f);
+        if (!nearlyEqual(v, 2.5f, 1.0e-3f)) {
+            std::snprintf(buffer, sizeof(buffer), "hermite dt want 2.5 got %.4f", v);
+            return buffer;
+        }
+    }
+
+    // 6.2: Auto は行き過ぎる（1.070）、止めたいキーを Flat にすると 1.0 で止まる
+    {
+        CAnimationCurve curve;
+        curve.SetKey(0.0f, 0.0f);
+        curve.SetKey(1.0f, 1.0f);
+        curve.SetKey(2.0f, 1.0f);
+        for (int k = 0; k < 3; ++k) {
+            curve.GetKey(k).interp = InterpMode::Hermite;
+            curve.GetKey(k).tangent = TangentMode::Auto;
+        }
+        for (int k = 0; k < 3; ++k) {
+            curve.RefreshTangents(k);
+        }
+        const float overshoot = curve.Evaluate(1.25f, -1.0f);
+        if (!nearlyEqual(overshoot, 1.0703f, 2.0e-3f)) {
+            std::snprintf(buffer, sizeof(buffer), "auto overshoot want 1.070 got %.4f", overshoot);
+            return buffer;
+        }
+        curve.GetKey(1).tangent = TangentMode::Flat;
+        curve.GetKey(2).tangent = TangentMode::Flat;
+        for (int k = 0; k < 3; ++k) {
+            curve.RefreshTangents(k);
+        }
+        const float flat = curve.Evaluate(1.25f, -1.0f);
+        if (!nearlyEqual(flat, 1.0f, 1.0e-4f)) {
+            std::snprintf(buffer, sizeof(buffer), "flat stop want 1.000 got %.4f", flat);
+            return buffer;
+        }
+    }
+
+    // 保存 → 読み込みで、同じ時刻の値が変わらないこと（手動の接線 Broken も残ること）
+    {
+        CAnimationClip clip;
+        clip.m_name = "SelfTest";
+        clip.m_duration = 0.6f;
+        clip.m_blendMode = CAnimationClip::BlendMode::Override;
+        const int joint = clip.FindOrAddJoint("mixamorig:RightArm");
+        CAnimationCurve& rotX = clip.Curve(joint, CAnimationClip::Channel::RotX);
+        rotX.SetKey(0.0f, 0.0f);
+        rotX.SetKey(0.3f, -45.0f);
+        rotX.SetKey(0.6f, 10.0f);
+        for (int k = 0; k < rotX.GetKeyCount(); ++k) {
+            rotX.GetKey(k).interp = InterpMode::Hermite;
+        }
+        rotX.GetKey(1).tangent = TangentMode::Broken;
+        rotX.GetKey(1).inTangent = -80.0f;
+        rotX.GetKey(1).outTangent = 30.0f;
+        for (int k = 0; k < rotX.GetKeyCount(); ++k) {
+            rotX.RefreshTangents(k);
+        }
+
+        const std::string fileName = "debug_output/selftest_anim.clip.txt";
+        CAnimationClip loaded;
+        if (!CAnimationClipIO::Save(clip, fileName) || !CAnimationClipIO::Load(fileName, loaded)) {
+            return "clip save/load failed";
+        }
+        const int loadedJoint = loaded.FindJoint("mixamorig:RightArm");
+        if (loaded.m_name != clip.m_name || loaded.m_blendMode != clip.m_blendMode || loadedJoint < 0) {
+            return "clip header mismatch after load";
+        }
+        for (int i = 0; i <= 12; ++i) {
+            const float t = 0.05f * static_cast<float>(i);
+            const float a = clip.EvaluateJoint(t, joint).rot.x;
+            const float b = loaded.EvaluateJoint(t, loadedJoint).rot.x;
+            if (!nearlyEqual(a, b, 1.0e-3f)) {
+                std::snprintf(buffer, sizeof(buffer), "clip round trip t=%.2f want %.3f got %.3f", t, a, b);
+                return buffer;
+            }
+        }
+    }
+
+    return std::string();
+}
+}
 
 // -----------------------------
 //  AIが手動操作なしで建築・編集を検証するためのデバッグスクリプト。
@@ -494,6 +619,53 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
         else {
             m_debugScriptStatus = "ASSERT_LIVES: OK";
+        }
+    }
+    else if (command == "OVERLAY_PLAY") {
+        // 自作アニメーション(キーフレーム)を重ねて再生する。例: OVERLAY_PLAY BuildSwing
+        std::string clipName;
+        stream >> clipName;
+        if (!m_playerAnimationComponent || !m_playerAnimationComponent->PlayOverlayClip(clipName)) {
+            m_debugScriptStatus = "OVERLAY_PLAY: not found " + clipName;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "OVERLAY_PLAY: OK " + clipName;
+        }
+    }
+    else if (command == "ASSERT_OVERLAY") {
+        // 今重ねて再生している自作アニメーションの名前(none=何も再生していない)。
+        std::string expected;
+        stream >> expected;
+        const std::string actual = (m_playerAnimationComponent && m_playerAnimationComponent->IsOverlayPlaying())
+            ? m_playerAnimationComponent->GetOverlayClipName() : std::string("none");
+        if (expected != actual) {
+            m_debugScriptStatus = "ASSERT_OVERLAY: want " + expected + " got " + actual;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_OVERLAY: OK " + actual;
+        }
+    }
+    else if (command == "ANIM_EDITOR_OPEN") {
+        // 自作アニメーションの編集ウィンドウを開く(見た目の確認用)。例: ANIM_EDITOR_OPEN BuildSwing 0.2
+        std::string clipName;
+        float time = 0.0f;
+        stream >> clipName >> time;
+        if (m_playerAnimationComponent) {
+            m_playerAnimationComponent->OpenAnimationEditor(clipName, time);
+        }
+        m_debugScriptStatus = "ANIM_EDITOR_OPEN: " + clipName;
+    }
+    else if (command == "SELFTEST_ANIMCURVE") {
+        // 授業のキーフレーム(CAnimationCurve / CAnimationClip / 保存形式)を数値で確かめる。
+        const std::string failure = RunAnimationCurveSelfTest();
+        if (!failure.empty()) {
+            m_debugScriptStatus = "SELFTEST_ANIMCURVE: " + failure;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "SELFTEST_ANIMCURVE: OK";
         }
     }
     else if (command == "ASSERT_RESPAWN_INVINCIBLE") {

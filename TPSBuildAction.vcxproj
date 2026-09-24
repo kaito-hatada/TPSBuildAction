@@ -213,6 +213,11 @@
     <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h" />
     <ClInclude Include="Component\Debug\TransformDebugControlComponent.h" />
     <ClInclude Include="Component\Player\PlayerAnimationComponent.h" />
+    <ClInclude Include="Component\Player\PlayerAnimationEditor.h" />
+    <ClInclude Include="system\CAnimationClip.h" />
+    <ClInclude Include="system\CAnimationClipIO.h" />
+    <ClInclude Include="system\CAnimationCurve.h" />
+    <ClInclude Include="system\CCurveEditor.h" />
     <ClInclude Include="Component\Player\PlayerBuildingCollisionComponent.h" />
     <ClInclude Include="Component\Player\PlayerControllerComponent.h" />
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h" />
@@ -339,6 +344,11 @@
     <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp" />
     <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp" />
+    <ClCompile Include="Component\Player\PlayerAnimationEditor.cpp" />
+    <ClCompile Include="system\CAnimationClip.cpp" />
+    <ClCompile Include="system\CAnimationClipIO.cpp" />
+    <ClCompile Include="system\CAnimationCurve.cpp" />
+    <ClCompile Include="system\CCurveEditor.cpp" />
     <ClCompile Include="Component\Player\PlayerBuildingCollisionComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp" />

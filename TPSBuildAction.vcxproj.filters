@@ -405,6 +405,21 @@
     <ClInclude Include="Component\Player\PlayerControllerComponent.h">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Player\PlayerAnimationEditor.h">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CAnimationClip.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CAnimationClipIO.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CAnimationCurve.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClInclude Include="system\CCurveEditor.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Player\PlayerAnimationComponent.h">
       <Filter>ソース ファイル\Component\Player</Filter>
     </ClInclude>
@@ -703,6 +718,21 @@
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp">
       <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Player\PlayerAnimationEditor.cpp">
+      <Filter>ソース ファイル\Component\Player</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CAnimationClip.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CAnimationClipIO.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CAnimationCurve.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\CCurveEditor.cpp">
+      <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp">
       <Filter>ソース ファイル\Component\Player</Filter>

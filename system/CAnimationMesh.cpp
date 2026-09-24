@@ -277,6 +277,11 @@ void CAnimationMesh::Update(BoneCombMatrix& bonecombarray, int& CurrentFrame, bo
 		localpose,
 		loop);
 
+	// Let the owner edit the local pose (custom keyframe clips)
+	if (m_LocalPoseModifier) {
+		m_LocalPoseModifier(localpose);
+	}
+
 	// localpose の中身を 1 件ずつ取り出す
 	for (auto& pair : localpose) {
 		// map の「キー（ボーン名）」と「値（SRTQデータ）」を明示的に取り出す

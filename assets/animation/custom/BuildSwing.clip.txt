@@ -1,0 +1,17 @@
+# TPSBuildAction custom animation clip v1
+# 建築した時の腕振り（Mixamo の待機・歩きの上に重ねる）。右腕を前へ素早く振り出して戻す。
+CLIP name=BuildSwing fps=30 duration=0.45 loop=0 blend=Additive fadeIn=0.05 fadeOut=0.15
+KEY bone=mixamorig:RightArm ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotX t=0.12 v=62 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotX t=0.22 v=70 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightArm ch=RotX t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightArm ch=RotZ t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotZ t=0.22 v=12 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightArm ch=RotZ t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightForeArm ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightForeArm ch=RotX t=0.12 v=20 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightForeArm ch=RotX t=0.22 v=8 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightForeArm ch=RotX t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine2 ch=RotY t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:Spine2 ch=RotY t=0.18 v=-10 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine2 ch=RotY t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat

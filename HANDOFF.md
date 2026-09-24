@@ -83,6 +83,20 @@ scene/  TitleScene / LoadingScene / StageSelectScene / GameClearScene / GameOver
   Sandbox/      CarScene / DevelopmentScene（本編に出てこない実験用）
 ```
 
+### ⑦ アニメーション編（9/24）— Y Bot ＋ Mixamo ＋ 自作キーフレームのハイブリッド
+
+- **モデル**: Mixamo の **Y Bot**（`assets/model/player/ybot/YBot.fbx`、27,850頂点）。色は `bodyColor` / `jointColor` で銀灰色に上書き（`ApplyModelColorOverride`）。Meshy はダウンロードが有料だったため不採用。
+- **関節の隙間の修正**: Mixamo のアニメ9本は前のキャラの骨の長さを位置キーに持っていたので、読み込み時に**回転だけ使い、位置はモデル自身の初期位置へ置き換え**（腰だけ比率で縮める）。`RetargetAnimationToModel`。FBX の `$AssimpFbx$` 補助ノードの変換は本物のノードへまとめてから取り出す。
+- **自作キーフレーム**（授業のキーフレームアニメーションを移植）:
+  - `system/CAnimationCurve`（授業のまま）/ `CAnimationClip`（16関節固定 → **ボーン名で持つ**形に作り直し）/ `CAnimationClipIO`（1行1キーのテキスト）/ `CCurveEditor`（授業のまま、関節数のチェックだけ変更）。
+  - クリップは `assets/animation/custom/*.clip.txt`。起動時に全部読む。値は「ずらし量」（回転=度・位置=cm・拡大率）。**Additive**＝今の Mixamo の姿勢に足す／**Override**＝Tポーズ＋ずらし量で置き換え。フェードイン・アウト付き。
+  - 差し込み口: `CAnimationMesh::SetLocalPoseModifier`（ボーンのローカル姿勢ができた直後・行列を作る前に呼ばれる）。`CAnimationMesh::Update` と `CAnimationMeshBlender::UpdateBlended` の両方から呼ぶ。
+  - **建築できた時に `BuildSwing`（右腕を前へ振る 0.45 秒）を重ねる**（`GameSceneBuild.cpp` の `TryPlacePreviewWall` 成功時）。**今の中身は Claude が作った叩き台**。
+  - 編集ウィンドウ「Animation Editor」（Debug/Develop 限定。初回は畳んである）: クリップの作成・保存・読み直し／骨の選択／角度スライダーで自動キー／プレビュー（再生ヘッド）／Play In Game／授業のカーブエディタ（別窓）。
+  - 右腕（RightArm）の軸: **X+=前へ振り上げ / Z+=横へ上げ / Y=ひねり**（他の骨は動かして確かめる）。
+- 台本コマンド: `OVERLAY_PLAY <名前>` / `ASSERT_OVERLAY <名前|none>` / `SELFTEST_ANIMCURVE`（授業資料の数値例 0.156・2.5・1.070・1.000 と保存の往復）/ `ANIM_EDITOR_OPEN <名前> <秒>`。遠隔の `GET ANIM` に `overlay= ow= ot= custom=` を追加。
+- **注意: 台本の `WAIT` の単位はミリ秒**（`WAIT 1500` = 1.5秒）。
+
 ---
 
 ## 2. 現在正常に動作している内容
@@ -123,7 +137,7 @@ scene/  TitleScene / LoadingScene / StageSelectScene / GameClearScene / GameOver
 
 | スクリプト | 結果 |
 |---|---|
-| `DebugScript.txt` | 607/607 |
+| `DebugScript.txt` | 619/619（9/24 アニメーション編の後） |
 | `TutorialScript.txt` | 392/392 |
 | `TutorialPlaythroughScript.txt` | 239/239 |
 | `PrototypeScript.txt` | 30/30 |
@@ -155,6 +169,7 @@ scene/  TitleScene / LoadingScene / StageSelectScene / GameClearScene / GameOver
 
 ## 6. 次に行う作業
 
+0. **アニメーション**: 依頼者が Animation Editor で `BuildSwing` を調整（叩き台）。次の自作クリップ（編集中の手の動き、つなぎ目など）を決める。依頼者の環境で FPS が 55 前後のままなら、Y Bot の関節パーツ（10,514頂点）を Blender で減らして比べる（Claude の環境では Chrome を閉じると 60 FPS を保つ）。
 1. **設計勉強資料のパス更新**（§5-2）。`tools/study_deck.json` のファイル名を `scene/GameScene/...` `scene/StageEditor/...` に直して作り直す。
 2. **`docs/ソースファイル早見表.md` の作成**（未着手）。9/24 のチャットで出した「ファイルごとの役割と注目関数」を、新しいフォルダ構成に合わせて文書化する。
 3. 残っている課題から選んで対応（§5 の 3〜9）。特にポーズ画面の文字のにじみは直し方が分かっている。

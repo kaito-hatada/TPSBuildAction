@@ -82,6 +82,11 @@ void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, int& fr
     std::unordered_map<std::string, SRTQ> blendedlocalpose;
     BlendLocalPose(localposefrom, localposeto, m_blendrate, blendedlocalpose);
 
+    // Let the owner edit the blended local pose (custom keyframe clips)
+    if (m_LocalPoseModifier) {
+        m_LocalPoseModifier(blendedlocalpose);
+    }
+
     // 2)　グローバルポーズを生成する
     for (auto& [bonename, srtq] : blendedlocalpose) {
         // ノード名からボーン辞書を使ってassimpのボーン情報を取得

@@ -563,7 +563,12 @@ bool GameScene::HandleRemoteGet(std::istringstream& args, std::string& reply)
         reply = std::string("OK ") + m_playerAnimationComponent->GetCurrentStateName()
             + " blend=" + FormatFloat(m_playerAnimationComponent->GetBlendRate())
             + " t=" + FormatFloat(m_playerAnimationComponent->GetStateElapsedSeconds())
-            + " ready=" + (m_playerAnimationComponent->IsAnimationReady() ? "1" : "0");
+            + " ready=" + (m_playerAnimationComponent->IsAnimationReady() ? "1" : "0")
+            + " overlay=" + (m_playerAnimationComponent->IsOverlayPlaying()
+                ? m_playerAnimationComponent->GetOverlayClipName() : std::string("none"))
+            + " ow=" + FormatFloat(m_playerAnimationComponent->GetOverlayWeight())
+            + " ot=" + FormatFloat(m_playerAnimationComponent->GetOverlayTime())
+            + " custom=" + std::to_string(m_playerAnimationComponent->GetCustomClipCount());
         return true;
     }
 

@@ -151,6 +151,7 @@ constexpr DeathCauseInfo kDeathCauseInfos[] = {
 static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
 constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
+constexpr const char* kBuildSwingClipName = "BuildSwing"; // 建築した時に重ねる自作アニメーション(assets/animation/custom/BuildSwing.clip.txt)
 constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
 // リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
 constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)

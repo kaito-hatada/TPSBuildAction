@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <future>
 #include <unordered_map>
@@ -16,10 +17,13 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
+#include "Component/Player/PlayerAnimationEditor.h"
 #include "Component/Player/PlayerControllerComponent.h"
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
+#include "system/CAnimationClip.h"
+#include "system/CAnimationClipIO.h"
 #include "system/CAnimationData.h"
 #include "system/CAnimationMeshBlender.h"
 #include "system/CAnimationObject.h"
@@ -121,7 +125,9 @@ void RemoveHorizontalRootMotion(aiAnimation* animation)
 void CollectNodeTranslations(
     const aiNode* node,
     const aiMatrix4x4& pendingHelper,
-    std::unordered_map<std::string, std::array<float, 3>>& out)
+    std::unordered_map<std::string, std::array<float, 3>>& out,
+    std::unordered_map<std::string, std::array<float, 4>>* outRotations = nullptr,
+    std::vector<std::string>* outNames = nullptr)
 {
     if (!node) {
         return;
@@ -131,7 +137,7 @@ void CollectNodeTranslations(
     const std::string name = node->mName.C_Str();
     if (name.find("$AssimpFbx$") != std::string::npos) {
         for (unsigned int i = 0; i < node->mNumChildren; ++i) {
-            CollectNodeTranslations(node->mChildren[i], local, out);
+            CollectNodeTranslations(node->mChildren[i], local, out, outRotations, outNames);
         }
         return;
     }
@@ -141,9 +147,15 @@ void CollectNodeTranslations(
     aiVector3D position;
     local.Decompose(scaling, rotation, position);
     out[name] = { position.x, position.y, position.z };
+    if (outRotations) {
+        (*outRotations)[name] = { rotation.x, rotation.y, rotation.z, rotation.w };
+    }
+    if (outNames) {
+        outNames->push_back(name);
+    }
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i) {
-        CollectNodeTranslations(node->mChildren[i], aiMatrix4x4(), out);
+        CollectNodeTranslations(node->mChildren[i], aiMatrix4x4(), out, outRotations, outNames);
     }
 }
 
@@ -427,6 +439,7 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     m_stateElapsedSeconds += deltaSeconds;
 
     UpdateDeferredClipLoading();
+    UpdateOverlay(deltaSeconds);
 
     ChangeState(ResolveNextState());
 
@@ -474,6 +487,8 @@ void PlayerAnimationComponent::OnShutdown()
     m_animationReady = false;
     m_loadedClipCount = 0;
     m_isBlending = false;
+    m_overlay = OverlayState{};
+    m_customClips.clear();
     m_blendFromAnimation = nullptr;
     ResetDeferredClipLoading();
     m_animationObject.reset();
@@ -543,6 +558,11 @@ bool PlayerAnimationComponent::LoadAnimationResources()
 
     ApplyModelColorOverride();
     CollectModelBoneTranslations();
+    LoadCustomClips();
+
+    // 自作アニメーション（キーフレーム）を Mixamo の姿勢の上に重ねる差し込み口
+    m_animationMesh->SetLocalPoseModifier(
+        [this](std::unordered_map<std::string, SRTQ>& localPose) { ApplyOverlayToPose(localPose); });
 
     m_animationObject->SetAnimationMesh(m_animationMesh.get());
     m_animationObject->Init();
@@ -895,14 +915,186 @@ bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state
 void PlayerAnimationComponent::CollectModelBoneTranslations()
 {
     m_modelBoneTranslations.clear();
-    if (!m_setup.retargetClipsToModel || !ExistsFile(m_setup.modelFileName)) {
+    m_modelBoneRotations.clear();
+    m_modelBoneNames.clear();
+    if (!ExistsFile(m_setup.modelFileName)) {
         return;
     }
 
     Assimp::Importer importer;
     const aiScene* scene = importer.ReadFile(m_setup.modelFileName.c_str(), aiProcess_ConvertToLeftHanded);
     if (scene && scene->mRootNode) {
-        CollectNodeTranslations(scene->mRootNode, aiMatrix4x4(), m_modelBoneTranslations);
+        CollectNodeTranslations(scene->mRootNode, aiMatrix4x4(), m_modelBoneTranslations,
+            &m_modelBoneRotations, &m_modelBoneNames);
+    }
+
+    // エディタの骨の一覧は、スキンに使われる Mixamo の骨だけにする
+    m_modelBoneNames.erase(
+        std::remove_if(m_modelBoneNames.begin(), m_modelBoneNames.end(),
+            [](const std::string& name) { return name.find("mixamorig:") == std::string::npos; }),
+        m_modelBoneNames.end());
+}
+
+// -----------------------------
+//  自作アニメーションのフォルダから *.clip.txt を全部読む。
+// -----------------------------
+void PlayerAnimationComponent::LoadCustomClips()
+{
+    m_customClips.clear();
+    m_overlay = OverlayState{};
+
+    std::error_code error;
+    const std::filesystem::path directory(m_setup.customClipDirectory);
+    if (m_setup.customClipDirectory.empty() || !std::filesystem::is_directory(directory, error)) {
+        return;
+    }
+
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        const std::string fileName = entry.path().filename().string();
+        const std::string suffix = ".clip.txt";
+        if (!entry.is_regular_file() || fileName.size() <= suffix.size()
+            || fileName.compare(fileName.size() - suffix.size(), suffix.size(), suffix) != 0) {
+            continue;
+        }
+
+        auto clip = std::make_unique<CAnimationClip>();
+        if (CAnimationClipIO::Load(entry.path().string(), *clip)) {
+            m_customClips.push_back(std::move(clip));
+        }
+    }
+
+    // 名前順にしておく（エディタの一覧が毎回同じ並びになるように）
+    std::sort(m_customClips.begin(), m_customClips.end(),
+        [](const auto& a, const auto& b) { return a->m_name < b->m_name; });
+}
+
+// -----------------------------
+//  自作アニメーションを重ねて1回再生する。
+// -----------------------------
+bool PlayerAnimationComponent::PlayOverlayClip(const std::string& clipName)
+{
+    for (const auto& clip : m_customClips) {
+        if (clip->m_name != clipName) {
+            continue;
+        }
+
+        // 同じクリップを続けて再生する時は、重みを保ったまま頭から（ガクッと戻らないように）
+        const bool sameClip = (m_overlay.clip == clip.get());
+        m_overlay.clip = clip.get();
+        m_overlay.time = 0.0f;
+        m_overlay.playing = true;
+        m_overlay.fadingOut = false;
+        m_overlay.manual = false;
+        if (!sameClip) {
+            m_overlay.weight = (clip->m_fadeInSeconds > 0.0f) ? 0.0f : 1.0f;
+        }
+        return true;
+    }
+    return false;
+}
+
+void PlayerAnimationComponent::StopOverlayClip()
+{
+    m_overlay = OverlayState{};
+}
+
+std::string PlayerAnimationComponent::GetOverlayClipName() const
+{
+    return m_overlay.clip ? m_overlay.clip->m_name : std::string();
+}
+
+// -----------------------------
+//  重ね再生の時間と重みを進める。
+// -----------------------------
+void PlayerAnimationComponent::UpdateOverlay(float deltaSeconds)
+{
+    if (!m_overlay.clip || m_overlay.manual) {
+        return;
+    }
+
+    const CAnimationClip& clip = *m_overlay.clip;
+    const float duration = std::max(0.01f, clip.m_duration);
+
+    if (m_overlay.playing) {
+        m_overlay.time += deltaSeconds;
+        if (clip.m_loop) {
+            m_overlay.time = std::fmod(m_overlay.time, duration);
+        }
+        else if (m_overlay.time >= duration) {
+            m_overlay.time = duration;
+            m_overlay.playing = false;
+            m_overlay.fadingOut = true;
+        }
+    }
+
+    // 終わりが近づいたらフェードアウトを始める（最後のポーズで止まって見えないように）
+    if (!clip.m_loop && m_overlay.playing && clip.m_fadeOutSeconds > 0.0f
+        && m_overlay.time >= duration - clip.m_fadeOutSeconds) {
+        m_overlay.fadingOut = true;
+    }
+
+    if (m_overlay.fadingOut) {
+        const float step = (clip.m_fadeOutSeconds > 0.0f) ? deltaSeconds / clip.m_fadeOutSeconds : 1.0f;
+        m_overlay.weight = std::max(0.0f, m_overlay.weight - step);
+        if (m_overlay.weight <= 0.0f && !m_overlay.playing) {
+            m_overlay = OverlayState{};
+        }
+    }
+    else {
+        const float step = (clip.m_fadeInSeconds > 0.0f) ? deltaSeconds / clip.m_fadeInSeconds : 1.0f;
+        m_overlay.weight = std::min(1.0f, m_overlay.weight + step);
+    }
+}
+
+// -----------------------------
+//  重ね再生中の自作クリップで、ボーンのローカル姿勢を書き換える。
+//  Additive: 今の姿勢（Mixamo）にずらし量を足す / Override: 初期姿勢＋ずらし量に置き換える。
+//  どちらも最後に重みで元の姿勢と混ぜるので、フェードイン・アウトが滑らかになる。
+// -----------------------------
+void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string, SRTQ>& localPose) const
+{
+    if (!m_overlay.clip || m_overlay.weight <= 0.0f) {
+        return;
+    }
+
+    const CAnimationClip& clip = *m_overlay.clip;
+    const float weight = std::clamp(m_overlay.weight, 0.0f, 1.0f);
+    const bool additive = clip.m_blendMode == CAnimationClip::BlendMode::Additive;
+    constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+
+    for (int joint = 0; joint < clip.GetJointCount(); ++joint) {
+        if (!clip.JointHasKeys(joint)) {
+            continue;
+        }
+
+        const auto it = localPose.find(clip.GetJointName(joint));
+        if (it == localPose.end()) {
+            continue;
+        }
+
+        const SRT offset = clip.EvaluateJoint(m_overlay.time, joint);
+        const Quaternion offsetRotation = Quaternion::CreateFromYawPitchRoll(
+            offset.rot.y * kDegToRad, offset.rot.x * kDegToRad, offset.rot.z * kDegToRad);
+
+        SRTQ& pose = it->second;
+        Quaternion baseRotation = pose.quat;
+        Vector3 targetScale = pose.scale * offset.scale;
+        if (!additive) {
+            // Override: 骨の初期回転（Tポーズ）を基準にする
+            const auto bind = m_modelBoneRotations.find(it->first);
+            if (bind != m_modelBoneRotations.end()) {
+                baseRotation = Quaternion(bind->second[0], bind->second[1], bind->second[2], bind->second[3]);
+            }
+            targetScale = offset.scale;
+        }
+
+        // ずらし回転は骨のローカル軸で先にかける（SimpleMath は a*b = a のあとに b）
+        const Quaternion targetRotation = offsetRotation * baseRotation;
+        const Vector3 targetPosition = pose.pos + offset.pos;
+
+        pose.quat = Quaternion::Slerp(pose.quat, targetRotation, weight);
+        pose.pos = Vector3::Lerp(pose.pos, targetPosition, weight);
+        pose.scale = Vector3::Lerp(pose.scale, targetScale, weight);
     }
 }
 
@@ -1262,3 +1454,32 @@ PlayerAnimationState PlayerAnimationComponent::SelectWalkStartState() const
 
 #pragma endregion
 
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  自作アニメーションの編集ウィンドウ（中身は PlayerAnimationEditor.cpp）。
+// -----------------------------
+void PlayerAnimationComponent::DrawAnimationEditorWindow()
+{
+    if (!m_animationReady) {
+        return;
+    }
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    m_editor->Draw();
+}
+#endif
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
+// -----------------------------
+void PlayerAnimationComponent::OpenAnimationEditor(const std::string& clipName, float time)
+{
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    m_editor->RequestOpen(clipName, time);
+}
+#endif

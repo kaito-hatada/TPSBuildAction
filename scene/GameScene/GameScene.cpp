@@ -122,6 +122,9 @@ void GameScene::OnInit()
             DrawCreateStageDebugWindow();
             DrawWallEditDebugWindow();
             DrawSoundDebugWindow();
+            if (m_playerAnimationComponent) {
+                m_playerAnimationComponent->DrawAnimationEditorWindow();
+            }
             });
     }
 

@@ -12,7 +12,11 @@
 #include <string>
 #include <unordered_map>
 
+#include <vector>
+
 #include "Component/Core/Component.h"
+#include "system/BuildConfig.h"
+#include "system/transform.h"
 
 #pragma endregion
 
@@ -26,6 +30,8 @@ class CAnimationMeshBlender;
 class CAnimationObject;
 class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
+class CAnimationClip;
+class PlayerAnimationEditor;
 struct aiAnimation;
 
 #pragma endregion
@@ -79,6 +85,9 @@ struct PlayerAnimationSetupDesc
     std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
+
+    // 自作アニメーション（キーフレーム）の置き場所。*.clip.txt を起動時に全部読む。
+    std::string customClipDirectory = "assets/animation/custom/";
 
     // 既存Animation処理はフレーム番号で進めるため、秒からフレームへ変換する基準値。
     float animationFrameRate = 30.0f;
@@ -236,6 +245,29 @@ public:
     // キャラ本体の影を落とす。
     bool CastsShadow() const override { return true; }
 
+    // -----------------------------
+    //  自作アニメーション（キーフレーム）を Mixamo の動きの上に重ねて1回再生する。
+    //  clipName は *.clip.txt の CLIP name。見つからなければ false。
+    // -----------------------------
+    bool PlayOverlayClip(const std::string& clipName);
+    void StopOverlayClip();
+    // 再生を始めた直後はフェードインで重みが 0 なので、再生中フラグも見る
+    bool IsOverlayPlaying() const { return m_overlay.clip != nullptr && (m_overlay.playing || m_overlay.weight > 0.0f); }
+    std::string GetOverlayClipName() const;
+    float GetOverlayWeight() const { return m_overlay.weight; }
+    float GetOverlayTime() const { return m_overlay.time; }
+    int GetCustomClipCount() const { return static_cast<int>(m_customClips.size()); }
+
+#if GAME_ENABLE_DEBUG_UI
+    // -----------------------------
+    //  自作アニメーションの編集ウィンドウ（Debug/Develop 限定。PlayerAnimationEditor.cpp）。
+    // -----------------------------
+    void DrawAnimationEditorWindow();
+
+    // 編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
+    void OpenAnimationEditor(const std::string& clipName, float time);
+#endif
+
 #pragma endregion
 
 protected:
@@ -324,6 +356,15 @@ private:
 
     // モデル自身の骨の長さ（ボーンごとの初期位置）を集める。
     void CollectModelBoneTranslations();
+
+    // 自作アニメーションのフォルダから *.clip.txt を全部読む。
+    void LoadCustomClips();
+
+    // 重ね再生の時間と重みを進める。
+    void UpdateOverlay(float deltaSeconds);
+
+    // 重ね再生中の自作クリップで、ボーンのローカル姿勢を書き換える（CAnimationMesh から呼ばれる）。
+    void ApplyOverlayToPose(std::unordered_map<std::string, SRTQ>& localPose) const;
 
     // -----------------------------
     //  初期化後に設定が入った時、Animationリソースを読み直す。
@@ -415,6 +456,32 @@ private:
     bool m_deferredClipLoadingComplete = true;
     PlayerAnimationState m_deferredClipLoadState = PlayerAnimationState::Count;
     std::size_t m_nextDeferredClipLoadIndex = 0;
+
+    // モデルのボーン名 → 初期回転(x,y,z,w)。Override の自作クリップの基準に使う。
+    std::unordered_map<std::string, std::array<float, 4>> m_modelBoneRotations;
+
+    // モデルのボーン名（親→子の順）。エディタの骨の一覧に使う。
+    std::vector<std::string> m_modelBoneNames;
+
+    // 自作アニメーション（キーフレーム）。Mixamo の動きの上に重ねて再生する。
+    std::vector<std::unique_ptr<CAnimationClip>> m_customClips;
+
+    struct OverlayState
+    {
+        CAnimationClip* clip = nullptr;
+        float time = 0.0f;       // 秒
+        float weight = 0.0f;     // 0=効かない / 1=全部効く
+        bool playing = false;    // true の間だけ時間が進む
+        bool fadingOut = false;
+        bool manual = false;     // エディタのプレビュー中（時間と重みをエディタが決める）
+    };
+    OverlayState m_overlay;
+
+#if GAME_ENABLE_DEBUG_UI
+    std::unique_ptr<PlayerAnimationEditor> m_editor;
+#endif
+
+    friend class PlayerAnimationEditor;
 
 #pragma endregion
 };

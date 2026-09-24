@@ -1170,6 +1170,11 @@ bool GameScene::TryPlacePreviewWall()
 
     RefreshWallPreview();
     SoundManager::PlaySE(SeId::Build);
+
+    // 建築した時の腕振り（自作のキーフレームアニメーションを Mixamo の動きに重ねる）
+    if (m_playerAnimationComponent) {
+        m_playerAnimationComponent->PlayOverlayClip(kBuildSwingClipName);
+    }
     return true;
 }
 
