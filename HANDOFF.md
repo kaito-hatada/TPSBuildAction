@@ -95,6 +95,11 @@ scene/  TitleScene / LoadingScene / StageSelectScene / GameClearScene / GameOver
   - 編集ウィンドウ「Animation Editor」（Debug/Develop 限定。初回は畳んである）: クリップの作成・保存・読み直し／骨の選択／角度スライダーで自動キー／プレビュー（再生ヘッド）／Play In Game／授業のカーブエディタ（別窓）。
   - **ステージエディタでも出る**（`GameSceneDraw.cpp` のエディタ描画の最後。画面いっぱいのパネルに隠れないよう `BringWindowToDisplayFront` で最前面）。停止中は Mixamo のアニメがまだ読まれていないのでプレビューが効かない（Play か Pause 中に使う）。
   - 右腕（RightArm）の軸: **X+=前へ振り上げ / Z+=横へ上げ / Y=ひねり**（他の骨は動かして確かめる）。
+- **ジャンプ（9/24、参考は Fortnite の動画 15.6〜16.7秒）**:
+  - 物理: 最高点 90（1マス）のまま滞空を約1.1秒に。**踏み切り 327・重力 595**（コードの既定値。依頼者の `GameSceneDebugSettings.txt` の `PlayerJumpPower` / `PlayerGravity` も同じ値にする必要がある）。
+  - 見た目（`keyframeJump`）: 空中は Mixamo のジャンプを使わず、**待機の上半身＋`JumpAir.clip.txt`（足の曲げ伸ばし）**。`JumpAir` の時刻は秒ではなく**空中の進み具合**（0=踏み切り / 0.5=頂点 / 1=着地の直前）で、上昇中は上向きの速さ、下降中は踏み切った高さへの着地までの残り時間から決める（`UpdateAirLayer`）。着地の瞬間に `JumpLand.clip.txt`（軽い沈み）を1回重ねる。
+  - 足の軸: 足の付け根（UpLeg）X+ = 太ももを前へ / 膝（Leg）X- = 曲げる。
+  - 遠隔の `GET ANIM` に `air=`（進み具合）`aw=`（効き具合）。
 - 台本コマンド: `OVERLAY_PLAY <名前>` / `ASSERT_OVERLAY <名前|none>` / `SELFTEST_ANIMCURVE`（授業資料の数値例 0.156・2.5・1.070・1.000 と保存の往復）/ `ANIM_EDITOR_OPEN <名前> <秒>`。遠隔の `GET ANIM` に `overlay= ow= ot= custom=` を追加。
 - **注意: 台本の `WAIT` の単位はミリ秒**（`WAIT 1500` = 1.5秒）。
 

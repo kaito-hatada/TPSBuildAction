@@ -123,6 +123,8 @@ public:
     // -----------------------------
     bool IsGrounded() const { return m_isGrounded; }
     float GetGravity() const { return m_gravity; }
+    // 今の上下の速さ(上向きが +)。ジャンプのアニメーションで、上昇中か下降中かを見るのに使う。
+    float GetVerticalVelocity() const { return m_verticalVelocity; }
     float GetFootOffset() const { return m_footOffset; }
 
 #pragma endregion

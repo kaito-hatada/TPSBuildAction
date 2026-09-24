@@ -1,0 +1,37 @@
+# TPSBuildAction custom animation clip v1
+# ジャンプの空中の足の曲げ伸ばし（参考: Fortnite の動画 15.6〜16.7秒）。待機の上半身の上に重ねる。
+# 時刻は秒ではなく「空中の進み具合」: 0=踏み切り(足は伸びたまま) / 0.5=頂点(いちばん曲げる) / 1=着地の直前(伸びきる)
+# 右足が先に・深く曲がり、下降では左足から伸びる（動画と同じ左右差）。膝は X がマイナスで曲がる。
+CLIP name=JumpAir fps=30 duration=1 loop=0 blend=Additive fadeIn=0.05 fadeOut=0.1
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.12 v=20 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightLeg ch=RotX t=0.12 v=-30 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.12 v=5 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.12 v=-10 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.3 v=45 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightLeg ch=RotX t=0.3 v=-80 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.3 v=25 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.3 v=-60 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.5 v=55 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=0.5 v=-105 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.5 v=40 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.5 v=-95 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.68 v=40 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightLeg ch=RotX t=0.68 v=-80 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.68 v=20 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.68 v=-45 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.85 v=15 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightLeg ch=RotX t=0.85 v=-30 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.85 v=5 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.85 v=-10 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.95 v=3 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightLeg ch=RotX t=0.95 v=-5 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.95 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.95 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightUpLeg ch=RotX t=1 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=1 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=1 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=1 v=0 in=0 out=0 interp=Hermite tangent=Flat

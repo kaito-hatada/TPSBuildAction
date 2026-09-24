@@ -44,7 +44,7 @@ struct PlayerCreateDesc
     // PlayerControllerComponentへ渡す操作設定。
     float moveSpeed = 180.0f;
     float dashSpeedMultiplier = 1.8f;
-    float jumpVelocity = 420.0f;
+    float jumpVelocity = 327.0f;   // 最高点 90・滞空約1.1秒(重力 595 と組み)
     std::string controlCameraName = "TPSCamera";
 
     // Playerが乗る地面。nullptrなら地面判定Componentは追加しない。
@@ -54,7 +54,7 @@ struct PlayerCreateDesc
     float footOffset = 0.0f;
 
     // Playerへ毎秒加える下向き速度。地面判定Componentがある時だけ使う。
-    float gravity = 980.0f;
+    float gravity = 595.0f;
 
     // Animation素材導入後にすぐ確認できるよう、PlayerFactoryからAnimationComponentへ渡す。
     PlayerAnimationSetupDesc animationSetup;

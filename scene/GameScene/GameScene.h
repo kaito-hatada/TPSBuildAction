@@ -1026,8 +1026,10 @@ private:
     static constexpr float kCameraLateralOffsetRatio = 0.157f;
     float m_playerMoveSpeed = 180.0f;
     float m_playerSprintSpeed = 324.0f;
-    float m_playerJumpPower = 420.0f;
-    float m_playerGravity = 980.0f;
+    // ジャンプ: 最高点 90(=1マス) のまま、滞空時間を参考動画(Fortnite)と同じ約1.1秒にする(9/24 依頼者指定)。
+    //  最高点 = v^2 / 2g = 327^2 / 1190 ≒ 90、滞空時間 = 2v / g = 654 / 595 ≒ 1.10 秒。
+    float m_playerJumpPower = 327.0f;
+    float m_playerGravity = 595.0f;
     // Camera(移動入力)方向との角度差がこの値(度)以下の間はPlayerの向きを維持する。
     float m_playerYawFollowDeadzoneDegrees = 45.0f;
     // 遊びを超えた時に目標方向へ近づく回転速度(度/秒)。

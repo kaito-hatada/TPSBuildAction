@@ -201,7 +201,7 @@ private:
     float m_dashSpeedMultiplier = 1.8f;
 
     // ジャンプ開始時に地面判定Componentへ渡す上方向速度。
-    float m_jumpVelocity = 420.0f;
+    float m_jumpVelocity = 327.0f;
 
     // DebugFreeCamera操作と干渉しないよう、このCameraがActiveの時だけPlayer入力を受ける。
     std::string m_controlCameraName = "TPSCamera";

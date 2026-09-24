@@ -1,0 +1,18 @@
+# TPSBuildAction custom animation clip v1
+# 着地した瞬間に1回だけ重ねる、軽い沈み込み（参考動画のように、ほんの少しだけ）。
+CLIP name=JumpLand fps=30 duration=0.28 loop=0 blend=Additive fadeIn=0.02 fadeOut=0.12
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Hips ch=PosY t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.07 v=15 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=0.07 v=-28 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.07 v=15 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.07 v=-28 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Hips ch=PosY t=0.07 v=-2.5 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightUpLeg ch=RotX t=0.28 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightLeg ch=RotX t=0.28 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftUpLeg ch=RotX t=0.28 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftLeg ch=RotX t=0.28 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Hips ch=PosY t=0.28 v=0 in=0 out=0 interp=Hermite tangent=Flat

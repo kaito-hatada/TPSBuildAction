@@ -441,7 +441,23 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     UpdateDeferredClipLoading();
     UpdateOverlay(deltaSeconds);
 
+    const PlayerAnimationState previousState = m_currentState;
     ChangeState(ResolveNextState());
+
+    if (m_setup.keyframeJump && previousState != m_currentState) {
+        if (m_currentState == PlayerAnimationState::Jump) {
+            // 踏み切った高さを覚えておく（同じ高さへ着地する前提で、着地までの残り時間を見積もる）
+            if (GameObject* owner = GetGameObject()) {
+                m_airLayer.takeoffY = owner->GetTransform().GetPosition().y;
+            }
+            m_airLayer.phase = 0.0f;
+        }
+        else if (previousState == PlayerAnimationState::Jump) {
+            // 着地した瞬間に軽く沈む（参考動画のように、ほんの少しだけ）
+            PlayOverlayClip(m_setup.jumpLandClipName);
+        }
+    }
+    UpdateAirLayer(deltaSeconds);
 
     if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
         return;
@@ -660,10 +676,11 @@ void PlayerAnimationComponent::BuildClipSettings()
         nullptr
     };
 
+    // keyframeJump の時は、空中の土台に待機のクリップを使う（足の曲げ伸ばしは JumpAir を重ねる）
     m_clips[ToClipIndex(PlayerAnimationState::Jump)] = {
         "Jump",
-        m_setup.jumpAnimationFileName,
-        false,
+        m_setup.keyframeJump ? m_setup.idleAnimationFileName : m_setup.jumpAnimationFileName,
+        m_setup.keyframeJump,
         1.0f,
         m_setup.jumpFallbackDurationSeconds,
         0.0f,
@@ -868,6 +885,10 @@ void PlayerAnimationComponent::UpdateDeferredClipLoading()
             ++m_loadedClipCount;
             loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::DashFin;
         }
+        if (loadedState == PlayerAnimationState::Idle && ShareJumpFromIdleClip()) {
+            ++m_loadedClipCount;
+            loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::Jump;
+        }
         if (loadedState == PlayerAnimationState::Walk && ShareWalkStartFromWalkClip()) {
             ++m_loadedClipCount;
             loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::WalkStart;
@@ -901,6 +922,12 @@ bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state
     }
 
     if (state == PlayerAnimationState::DashFin
+        && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Idle)].fileName) {
+        return false;
+    }
+
+    // keyframeJump の Jump は待機のクリップを共有する（同じファイルをもう一度読まない）
+    if (state == PlayerAnimationState::Jump
         && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Idle)].fileName) {
         return false;
     }
@@ -942,6 +969,7 @@ void PlayerAnimationComponent::LoadCustomClips()
 {
     m_customClips.clear();
     m_overlay = OverlayState{};
+    m_airLayer.clip = nullptr;   // 読み直すと古いクリップは消えるので、次の更新で探し直す
 
     std::error_code error;
     const std::filesystem::path directory(m_setup.customClipDirectory);
@@ -1053,12 +1081,28 @@ void PlayerAnimationComponent::UpdateOverlay(float deltaSeconds)
 // -----------------------------
 void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string, SRTQ>& localPose) const
 {
-    if (!m_overlay.clip || m_overlay.weight <= 0.0f) {
-        return;
+    // 1) ジャンプの空中の姿勢（空中の状態で進む）
+    if (m_airLayer.clip && m_airLayer.weight > 0.0f) {
+        ApplyClipLayer(localPose, *m_airLayer.clip,
+            m_airLayer.phase * m_airLayer.clip->m_duration, m_airLayer.weight);
     }
 
-    const CAnimationClip& clip = *m_overlay.clip;
-    const float weight = std::clamp(m_overlay.weight, 0.0f, 1.0f);
+    // 2) 1回だけ重ねる動き（建築の腕振り・着地の沈み込み・エディタのプレビュー）
+    if (m_overlay.clip && m_overlay.weight > 0.0f) {
+        ApplyClipLayer(localPose, *m_overlay.clip, m_overlay.time, m_overlay.weight);
+    }
+}
+
+// -----------------------------
+//  自作クリップ1本を、指定の時刻・効き具合でローカル姿勢に重ねる。
+// -----------------------------
+void PlayerAnimationComponent::ApplyClipLayer(std::unordered_map<std::string, SRTQ>& localPose,
+    const CAnimationClip& clip, float time, float layerWeight) const
+{
+    const float weight = std::clamp(layerWeight, 0.0f, 1.0f);
+    if (weight <= 0.0f) {
+        return;
+    }
     const bool additive = clip.m_blendMode == CAnimationClip::BlendMode::Additive;
     constexpr float kDegToRad = 3.14159265358979f / 180.0f;
 
@@ -1072,7 +1116,7 @@ void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string
             continue;
         }
 
-        const SRT offset = clip.EvaluateJoint(m_overlay.time, joint);
+        const SRT offset = clip.EvaluateJoint(time, joint);
         const Quaternion offsetRotation = Quaternion::CreateFromYawPitchRoll(
             offset.rot.y * kDegToRad, offset.rot.x * kDegToRad, offset.rot.z * kDegToRad);
 
@@ -1096,6 +1140,87 @@ void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string
         pose.pos = Vector3::Lerp(pose.pos, targetPosition, weight);
         pose.scale = Vector3::Lerp(pose.scale, targetScale, weight);
     }
+}
+
+// -----------------------------
+//  名前で自作クリップを探す（無ければ nullptr）。
+// -----------------------------
+CAnimationClip* PlayerAnimationComponent::FindCustomClip(const std::string& clipName) const
+{
+    for (const auto& clip : m_customClips) {
+        if (clip->m_name == clipName) {
+            return clip.get();
+        }
+    }
+    return nullptr;
+}
+
+// -----------------------------
+//  ジャンプの空中の姿勢（JumpAir）の進み具合と効き具合を、空中の状態から決める。
+//  進み具合: 0=踏み切り(足は伸びたまま) → 0.5=頂点(いちばん曲げる) → 1=着地の直前(伸びきる)
+//   上昇中: 上向きの速さが踏み切りの速さからどれだけ落ちたか。
+//   下降中: 踏み切った高さへ着地するまでの残り時間（頂点から落ち始めた時を 0.5 とする）。
+//           踏み切った高さより下まで落ちた時（段差から落ちた時など）は、いつ着地してもいいように伸ばす。
+// -----------------------------
+void PlayerAnimationComponent::UpdateAirLayer(float deltaSeconds)
+{
+    m_airLayer.clip = m_setup.keyframeJump ? FindCustomClip(m_setup.jumpAirClipName) : nullptr;
+
+    const bool inJump = m_setup.keyframeJump && m_currentState == PlayerAnimationState::Jump;
+    const float fadeSeconds = inJump ? m_setup.jumpAirFadeInSeconds : m_setup.jumpAirFadeOutSeconds;
+    const float step = (fadeSeconds > 0.0f) ? deltaSeconds / fadeSeconds : 1.0f;
+    m_airLayer.weight = std::clamp(m_airLayer.weight + (inJump ? step : -step), 0.0f, 1.0f);
+
+    if (!inJump || !m_groundCollisionComponent || !m_controllerComponent) {
+        return;
+    }
+
+    const float jumpVelocity = m_controllerComponent->GetJumpVelocity();
+    const float gravity = m_groundCollisionComponent->GetGravity();
+    const float verticalVelocity = m_groundCollisionComponent->GetVerticalVelocity();
+    if (jumpVelocity <= 1.0f || gravity <= 1.0f) {
+        m_airLayer.phase = 0.5f;
+        return;
+    }
+
+    float phase = 0.5f;
+    if (verticalVelocity > 0.0f) {
+        phase = 0.5f * (1.0f - std::clamp(verticalVelocity / jumpVelocity, 0.0f, 1.0f));
+    }
+    else {
+        const GameObject* owner = GetGameObject();
+        const float height = owner ? owner->GetTransform().GetPosition().y - m_airLayer.takeoffY : 0.0f;
+        if (height <= 0.0f) {
+            phase = 1.0f;
+        }
+        else {
+            const float downSpeed = -verticalVelocity;
+            // height = downSpeed * t + gravity * t^2 / 2 を t について解く
+            const float timeToLand = (-downSpeed + std::sqrt(downSpeed * downSpeed + 2.0f * gravity * height)) / gravity;
+            const float fallTimeFromApex = jumpVelocity / gravity;
+            phase = 1.0f - 0.5f * std::clamp(timeToLand / fallTimeFromApex, 0.0f, 1.0f);
+        }
+    }
+
+    // 下降中に上昇側へ戻らないよう、進み具合は前へだけ進める（頂点付近の細かい揺れを消す）
+    m_airLayer.phase = std::max(m_airLayer.phase, std::clamp(phase, 0.0f, 1.0f));
+}
+
+// -----------------------------
+//  ジャンプ（keyframeJump）で、待機のクリップを空中の土台として共有する。
+// -----------------------------
+bool PlayerAnimationComponent::ShareJumpFromIdleClip()
+{
+    AnimationClip& idleClip = m_clips[ToClipIndex(PlayerAnimationState::Idle)];
+    AnimationClip& jumpClip = m_clips[ToClipIndex(PlayerAnimationState::Jump)];
+    if (!m_setup.keyframeJump || jumpClip.animation || !idleClip.animation
+        || jumpClip.fileName != idleClip.fileName) {
+        return false;
+    }
+
+    jumpClip.animation = idleClip.animation;
+    jumpClip.durationSeconds = CalculateDurationSeconds(jumpClip.animation, jumpClip.fallbackDurationSeconds);
+    return true;
 }
 
 // -----------------------------
@@ -1385,7 +1510,7 @@ bool PlayerAnimationComponent::CanEnterStateBeforeClipReady(PlayerAnimationState
 
 float PlayerAnimationComponent::GetAnimationStartFrame(PlayerAnimationState state) const
 {
-    if (state == PlayerAnimationState::Jump) {
+    if (state == PlayerAnimationState::Jump && !m_setup.keyframeJump) {
         return std::max(0.0f, m_setup.jumpStartFrame);
     }
 

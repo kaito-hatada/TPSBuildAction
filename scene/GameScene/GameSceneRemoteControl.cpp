@@ -568,7 +568,9 @@ bool GameScene::HandleRemoteGet(std::istringstream& args, std::string& reply)
                 ? m_playerAnimationComponent->GetOverlayClipName() : std::string("none"))
             + " ow=" + FormatFloat(m_playerAnimationComponent->GetOverlayWeight())
             + " ot=" + FormatFloat(m_playerAnimationComponent->GetOverlayTime())
-            + " custom=" + std::to_string(m_playerAnimationComponent->GetCustomClipCount());
+            + " custom=" + std::to_string(m_playerAnimationComponent->GetCustomClipCount())
+            + " air=" + FormatFloat(m_playerAnimationComponent->GetAirPhase())
+            + " aw=" + FormatFloat(m_playerAnimationComponent->GetAirWeight());
         return true;
     }
 

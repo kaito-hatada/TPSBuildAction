@@ -130,6 +130,16 @@ struct PlayerAnimationSetupDesc
 
     // 着地直後に即Locomotionへ戻りすぎないための最小滞在時間。
     float jumpReturnDelaySeconds = 0.12f;
+
+    // true: Mixamo のジャンプの代わりに「待機の上半身 ＋ 自作キーフレーム」で空中の姿勢を作る（9/24 依頼者指定）。
+    //  JumpAir: 空中の足の曲げ伸ばし。時間ではなく空中の状態(0=踏み切り / 0.5=頂点 / 1=着地の直前)で進める。
+    //  JumpLand: 着地した瞬間に1回だけ重ねる軽い沈み込み。
+    bool keyframeJump = true;
+    std::string jumpAirClipName = "JumpAir";
+    std::string jumpLandClipName = "JumpLand";
+    // 空中の姿勢を効かせ始める / やめる時の速さ（秒）。
+    float jumpAirFadeInSeconds = 0.05f;
+    float jumpAirFadeOutSeconds = 0.10f;
 };
 
 #pragma endregion
@@ -258,6 +268,10 @@ public:
     float GetOverlayTime() const { return m_overlay.time; }
     int GetCustomClipCount() const { return static_cast<int>(m_customClips.size()); }
 
+    // ジャンプの空中の姿勢（0=踏み切り / 0.5=頂点 / 1=着地の直前）と効き具合。遠隔検証(GET ANIM)で使う。
+    float GetAirPhase() const { return m_airLayer.phase; }
+    float GetAirWeight() const { return m_airLayer.weight; }
+
 #if GAME_ENABLE_DEBUG_UI
     // -----------------------------
     //  自作アニメーションの編集ウィンドウ（Debug/Develop 限定。PlayerAnimationEditor.cpp）。
@@ -367,6 +381,19 @@ private:
 
     // 重ね再生中の自作クリップで、ボーンのローカル姿勢を書き換える（CAnimationMesh から呼ばれる）。
     void ApplyOverlayToPose(std::unordered_map<std::string, SRTQ>& localPose) const;
+
+    // 自作クリップ1本を、指定の時刻・効き具合でローカル姿勢に重ねる。
+    void ApplyClipLayer(std::unordered_map<std::string, SRTQ>& localPose,
+        const CAnimationClip& clip, float time, float weight) const;
+
+    // 名前で自作クリップを探す（無ければ nullptr）。
+    CAnimationClip* FindCustomClip(const std::string& clipName) const;
+
+    // ジャンプの空中の姿勢（JumpAir）の進み具合と効き具合を、空中の状態から決める。
+    void UpdateAirLayer(float deltaSeconds);
+
+    // ジャンプ（keyframeJump）で、待機のクリップを空中の土台として共有する。
+    bool ShareJumpFromIdleClip();
 
     // -----------------------------
     //  初期化後に設定が入った時、Animationリソースを読み直す。
@@ -478,6 +505,16 @@ private:
         bool manual = false;     // エディタのプレビュー中（時間と重みをエディタが決める）
     };
     OverlayState m_overlay;
+
+    // ジャンプの空中の姿勢（JumpAir）。時刻は時間ではなく空中の状態で決める。
+    struct AirLayerState
+    {
+        CAnimationClip* clip = nullptr;
+        float phase = 0.0f;      // 0=踏み切り / 0.5=頂点 / 1=着地の直前
+        float weight = 0.0f;
+        float takeoffY = 0.0f;   // 踏み切った高さ（同じ高さへ着地する前提で、着地までの残り時間を見積もる）
+    };
+    AirLayerState m_airLayer;
 
 #if GAME_ENABLE_DEBUG_UI
     std::unique_ptr<PlayerAnimationEditor> m_editor;
