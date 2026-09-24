@@ -603,5 +603,5 @@ EXPECT_FAIL ASSERT_HINT arrow on
 SET_DIFFICULTY Beginner
 ASSERT_HINT arrow on
 
-# ゴール到達(この直後にStageClearSceneへ自動遷移する)
+# ゴール到達(この直後にGameClearSceneへ自動遷移する)
 TELEPORT 585 0 1035

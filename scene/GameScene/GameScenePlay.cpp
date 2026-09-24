@@ -3,7 +3,7 @@
 //  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
 // -----------------------------
 
-#include "scene/GameSceneInternal.h"
+#include "scene/GameScene/GameSceneInternal.h"
 
 using namespace GameSceneInternal;
 
@@ -537,11 +537,11 @@ void GameScene::EnterGameState(GameState newState)
     }
     else if (newState == GameState::Clear && !m_gameClearSceneRequested) {
         // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
-        // タイマーが実際に減っていた秒数)をStageClearSceneへ引き継いでから遷移する。
+        // タイマーが実際に減っていた秒数)をGameClearSceneへ引き継いでから遷移する。
         m_gameClearSceneRequested = true;
-        StageClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
+        GameClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
         // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
-        SceneManager::RequestSceneChange("StageClearScene");
+        SceneManager::RequestSceneChange("GameClearScene");
     }
 }
 

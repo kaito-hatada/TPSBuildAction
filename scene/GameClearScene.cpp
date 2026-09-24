@@ -3,7 +3,7 @@
 // -----------------------------
 #pragma region インクルード
 
-#include "scene/StageClearScene.h"
+#include "scene/GameClearScene.h"
 
 #include <cstdio>
 
@@ -11,7 +11,7 @@
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
 #include "system/ImGuiSystem.h"
-#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneManager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 
@@ -39,7 +39,7 @@ const char* const kHeadline = "StageClear\xEF\xBC\x81\xEF\xBC\x81";  // StageCle
 // -----------------------------
 #pragma region static関数
 
-void StageClearScene::SetClearTimeSeconds(float clearTimeSeconds)
+void GameClearScene::SetClearTimeSeconds(float clearTimeSeconds)
 {
     s_clearTimeSeconds = clearTimeSeconds;
 }
@@ -51,7 +51,7 @@ void StageClearScene::SetClearTimeSeconds(float clearTimeSeconds)
 // -----------------------------
 #pragma region オーバーライド
 
-void StageClearScene::OnInit()
+void GameClearScene::OnInit()
 {
     m_selectedIndex = 0;
 
@@ -68,13 +68,13 @@ void StageClearScene::OnInit()
     SoundManager::PlaySE(SeId::UiSelect);
 }
 
-void StageClearScene::OnUpdate(uint64_t deltatime)
+void GameClearScene::OnUpdate(uint64_t deltatime)
 {
     (void)deltatime;
     UpdateMenuInput();
 }
 
-void StageClearScene::OnDraw(uint64_t deltatime)
+void GameClearScene::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
 
@@ -89,7 +89,7 @@ void StageClearScene::OnDraw(uint64_t deltatime)
     DrawKeyHints();
 }
 
-void StageClearScene::OnDispose()
+void GameClearScene::OnDispose()
 {
 }
 
@@ -100,7 +100,7 @@ void StageClearScene::OnDispose()
 // -----------------------------
 #pragma region 内部処理
 
-void StageClearScene::UpdateMenuInput()
+void GameClearScene::UpdateMenuInput()
 {
     auto& input = CDirectInput::GetInstance();
 
@@ -134,7 +134,7 @@ void StageClearScene::UpdateMenuInput()
     }
 }
 
-void StageClearScene::DrawBackground() const
+void GameClearScene::DrawBackground() const
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -153,7 +153,7 @@ void StageClearScene::DrawBackground() const
         IM_COL32(16, 22, 18, 255));
 }
 
-void StageClearScene::DrawClearText(float centerX, float centerY) const
+void GameClearScene::DrawClearText(float centerX, float centerY) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
@@ -169,7 +169,7 @@ void StageClearScene::DrawClearText(float centerX, float centerY) const
     // 受け取ったまま保持しておく)。
 }
 
-void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
+void GameClearScene::DrawMenu(float centerX, float menuCenterY) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
@@ -206,7 +206,7 @@ void StageClearScene::DrawMenu(float centerX, float menuCenterY) const
     }
 }
 
-void StageClearScene::DrawKeyHints() const
+void GameClearScene::DrawKeyHints() const
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());

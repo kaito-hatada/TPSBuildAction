@@ -974,7 +974,7 @@ private:
     // 0秒到達によるGameOverScene遷移(SceneManager::RequestSceneChange)を
     // 1回だけ発行するための印(多重遷移禁止)。
     bool m_gameOverSceneRequested = false;
-    // Goal到達によるStageClearScene遷移を1回だけ発行するための印(多重遷移禁止)。
+    // Goal到達によるGameClearScene遷移を1回だけ発行するための印(多重遷移禁止)。
     bool m_gameClearSceneRequested = false;
     PauseUiState m_pauseUiState = PauseUiState::Gameplay;
     SettingsTab m_settingsTab = SettingsTab::Mouse;

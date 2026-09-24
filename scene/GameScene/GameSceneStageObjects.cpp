@@ -28,7 +28,7 @@
 #include "system/Camera/CameraFov.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/GameSettings.h"
-#include "scene/StageEditorController.h"
+#include "scene/StageEditor/StageEditorController.h"
 
 #if GAME_ENABLE_IMGUI
 #include "system/ImGuiSystem.h"

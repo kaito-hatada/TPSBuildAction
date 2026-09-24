@@ -3,17 +3,17 @@
 #include <array>
 #include <cstdint>
 #include <string>
-#include "../system/commontypes.h"
-#include "../system/Scene/SceneClassFactory.h"
-#include "../system/Scene/SceneBase.h"
-#include "../system/C3DShape.h"
-#include "../system/Camera.h"
-#include "../system/CStaticMesh.h"
-#include "../system/CStaticMeshRenderer.h"
-#include "../system/BuildConfig.h"
+#include "system/commontypes.h"
+#include "system/Scene/SceneClassFactory.h"
+#include "system/Scene/SceneBase.h"
+#include "system/C3DShape.h"
+#include "system/Camera.h"
+#include "system/CStaticMesh.h"
+#include "system/CStaticMeshRenderer.h"
+#include "system/BuildConfig.h"
 
 #if GAME_ENABLE_DEBUG_UI
-#include "../system/DebugUI.h"
+#include "system/DebugUI.h"
 #include <vector>
 #endif
 

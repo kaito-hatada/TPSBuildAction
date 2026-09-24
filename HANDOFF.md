@@ -1,6 +1,6 @@
 ﻿# HANDOFF
 
-更新日: 2026-09-23（遠隔検証サーバ①・ファイル分け②まで）
+更新日: 2026-09-24（scene フォルダ整理と StageEditor 分割まで）
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
 - 参考: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md)（§13 調整箇所、§16 実装で決まったこと）/ [docs/チュートリアルステージ_配置図.html](docs/チュートリアルステージ_配置図.html) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）
@@ -83,6 +83,20 @@
 - 章立て: 第1章 全体像 / 第2章 就職作品資料 ver2.4 の4つのピラー × コード（**6枚目に対応表**）/ 第3章 建築の配置判定・当たり判定・カメラ / 第4章 想定質問。
 - **`DEBUG_UI on|off`**（台本コマンド。Debug/Develop 限定）を追加。`DebugUI::SetAllVisible` で登録済みウィンドウと Debug Information をまとめて消す。資料用の画面はこれで撮った（`debug_output/doc_*.png`）。
 - 積み残し: 壁の編集（3x3）のオーバーレイの実機画面は未取得（位置合わせが手間。図で代用）。Title/StageSelect などは GameScene 以外のため遠隔で撮れない。
+
+
+## 0.5 scene フォルダの整理と StageEditor の分割（9/24）
+
+依頼: ①`scenemanager`→`SceneManager` ②`StageClearScene`→`GameClearScene` ③`StageEditerScene`→`StageEditorScene` ④`StageEditorController` の分割 ⑤`scene/` のフォルダ分け。
+詳細は [docs/StageEditor_ファイル分け.md](docs/StageEditor_ファイル分け.md)。
+
+- **`scene/` の構成**: 遷移する Scene（Title / Loading / StageSelect / GameClear / GameOver）は**直下**、分割したものは `scene/GameScene/` `scene/StageEditor/`、本編に出ない実験用は `scene/Sandbox/`。**VS のフィルタもフォルダと同じ形**にした。
+- **`StageEditorController.cpp` 6898行 → 7ファイル**（Controller 703 / Placement 1270 / Gizmo 851 / Apply 1004 / Panels 1645 / Script 1304 / 既存 Objects 1713）。共通の定数・補助関数は **`scene/StageEditor/StageEditorInternal.h`** へ集約し、各ファイルは `using namespace StageEditorInternal;` で読む。
+  - 承認は「6ファイル案」だったが、配置系が 2100行になるため**ギズモ操作・ピックを別ファイル**にした（最大 1713行に収まる）。
+- **Scene 名の文字列＝クラス名**（`REGISTER_CLASS`）なので、改名で `RequestSceneChange("StageClearScene")` も `"GameClearScene"` へ変わっている。
+- `scene/Sandbox/` は元が `#include "../system/..."` だったため、**`#include "system/..."` に統一**した（タブ区切りの `#include	"../..."` も含めて修正）。
+- 確認: Debug / Develop / Release ビルド成功、回帰テスト6本、**分割前後の非空行を突き合わせて中身が落ちていないことを確認**（差分は `namespace` の行と `inline` を付けた8行だけ）。
+- **依頼者側の作業**: Visual Studio でソリューションを開き直すこと（フォルダとフィルタが変わっているため）。
 
 ## 1. 今回実装した内容（9/20夜〜9/21。すべて `hatada` に取り込み済み・未 push）
 

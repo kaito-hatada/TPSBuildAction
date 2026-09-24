@@ -42,14 +42,14 @@
 #include "system/CameraManager.h"
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
-#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneManager.h"
 #include "system/ShadowMap.h"
 #include "system/SkyRenderer.h"
 #include "system/Sound/SoundManager.h"
 #include "system/utility.h"
 #include "scene/LoadingScene.h"
-#include "scene/StageClearScene.h"
-#include "scene/StageEditorController.h"
+#include "scene/GameClearScene.h"
+#include "scene/StageEditor/StageEditorController.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
 #include "system/DebugFreeCamera.h"

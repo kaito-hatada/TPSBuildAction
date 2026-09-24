@@ -4,7 +4,7 @@
 //  他の部分は GameScene*.cpp に分けてある(分け方は docs/GameScene_ファイル分け.md)。
 // -----------------------------
 
-#include "scene/GameSceneInternal.h"
+#include "scene/GameScene/GameSceneInternal.h"
 
 using namespace GameSceneInternal;
 

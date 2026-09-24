@@ -14,7 +14,7 @@
 #endif
 
 #include    "system/CDirectInput.h"
-#include	"system/Scene/scenemanager.h"
+#include	"system/Scene/SceneManager.h"
 #include	"system/CameraManager.h"
 #include	"system/Sound/SoundManager.h"
 #include	"scene/LoadingScene.h"

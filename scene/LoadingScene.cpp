@@ -10,7 +10,7 @@
 #include <cstdio>
 
 #include "Application.h"
-#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneManager.h"
 #include "system/imgui/imgui.h"
 
 #pragma endregion

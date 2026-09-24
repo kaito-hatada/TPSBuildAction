@@ -4,7 +4,7 @@
 //  移動ハンドル / GameView(Pause 中)のテキストギズモ / Apply / スクリプト。
 //  仕様: docs/チュートリアルステージ_実装仕様書.md §5
 // -----------------------------
-#include "scene/StageEditorController.h"
+#include "scene/StageEditor/StageEditorController.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -17,7 +17,7 @@
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Core/GameObject.h"
-#include "scene/GameScene.h"
+#include "scene/GameScene/GameScene.h"
 #include "system/C3DShape.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/imgui/imgui.h"

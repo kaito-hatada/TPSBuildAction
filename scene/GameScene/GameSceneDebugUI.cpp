@@ -3,7 +3,7 @@
 //  GameScene の一部。分け方は docs/GameScene_ファイル分け.md を参照。
 // -----------------------------
 
-#include "scene/GameSceneInternal.h"
+#include "scene/GameScene/GameSceneInternal.h"
 
 using namespace GameSceneInternal;
 

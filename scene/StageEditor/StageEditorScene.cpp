@@ -1,4 +1,4 @@
-#include "scene/StageEditerScene.h"
+#include "scene/StageEditor/StageEditorScene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +48,7 @@ bool IsAutoPlayEnabledByEnvironment()
 }
 }
 
-void StageEditerScene::OnInit()
+void StageEditorScene::OnInit()
 {
     m_stages[0] = StageEntry{ "Tutorial", StageId::Tutorial, "Goal and time-limit stage." };
     m_stages[1] = StageEntry{ "FreeBuild", StageId::FreeBuild, "Build/Edit check stage without goal timer." };
@@ -61,7 +61,7 @@ void StageEditerScene::OnInit()
     m_pendingAutoPlayForDebug = IsAutoPlayEnabledByEnvironment();
 }
 
-void StageEditerScene::OnUpdate(uint64_t deltatime)
+void StageEditorScene::OnUpdate(uint64_t deltatime)
 {
     (void)deltatime;
     if (m_pendingAutoPlayForDebug) {
@@ -70,7 +70,7 @@ void StageEditerScene::OnUpdate(uint64_t deltatime)
     }
 }
 
-void StageEditerScene::OnDraw(uint64_t deltatime)
+void StageEditorScene::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
 
@@ -90,13 +90,13 @@ void StageEditerScene::OnDraw(uint64_t deltatime)
     DrawConsoleWindow();
 }
 
-void StageEditerScene::OnDispose()
+void StageEditorScene::OnDispose()
 {
     m_sceneViewTarget = PreviewTarget{};
     m_gameSceneTarget = PreviewTarget{};
 }
 
-void StageEditerScene::DrawTopToolbarWindow()
+void StageEditorScene::DrawTopToolbarWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     constexpr float toolbarHeight = 58.0f;
@@ -166,7 +166,7 @@ void StageEditerScene::DrawTopToolbarWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawSceneSelectWindow()
+void StageEditorScene::DrawSceneSelectWindow()
 {
     ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(330.0f, 170.0f), ImGuiCond_FirstUseEver);
@@ -205,7 +205,7 @@ void StageEditerScene::DrawSceneSelectWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawSceneViewWindow()
+void StageEditorScene::DrawSceneViewWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -253,7 +253,7 @@ void StageEditerScene::DrawSceneViewWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawGameSceneWindow()
+void StageEditorScene::DrawGameSceneWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -292,7 +292,7 @@ void StageEditerScene::DrawGameSceneWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawHierarchyWindow()
+void StageEditorScene::DrawHierarchyWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -317,7 +317,7 @@ void StageEditerScene::DrawHierarchyWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawInspectorWindow()
+void StageEditorScene::DrawInspectorWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -341,7 +341,7 @@ void StageEditerScene::DrawInspectorWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawObjectPaletteWindow()
+void StageEditorScene::DrawObjectPaletteWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -363,7 +363,7 @@ void StageEditerScene::DrawObjectPaletteWindow()
     ImGui::End();
 }
 
-void StageEditerScene::DrawConsoleWindow()
+void StageEditorScene::DrawConsoleWindow()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
@@ -384,7 +384,7 @@ void StageEditerScene::DrawConsoleWindow()
     ImGui::End();
 }
 
-void StageEditerScene::StartRuntimePlay()
+void StageEditorScene::StartRuntimePlay()
 {
     StageSelection::SetSelectedStageId(GetSelectedStage().stageId);
     if (!PrepareRuntimeLayoutCopy()) {
@@ -396,7 +396,7 @@ void StageEditerScene::StartRuntimePlay()
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
 }
 
-bool StageEditerScene::PrepareRuntimeLayoutCopy()
+bool StageEditorScene::PrepareRuntimeLayoutCopy()
 {
     namespace fs = std::filesystem;
 
@@ -426,7 +426,7 @@ bool StageEditerScene::PrepareRuntimeLayoutCopy()
     return true;
 }
 
-void StageEditerScene::AddConsoleLine(const std::string& line)
+void StageEditorScene::AddConsoleLine(const std::string& line)
 {
     if (m_consoleLineCount < static_cast<int>(m_consoleLines.size())) {
         m_consoleLines[static_cast<std::size_t>(m_consoleLineCount++)] = line;
@@ -439,17 +439,17 @@ void StageEditerScene::AddConsoleLine(const std::string& line)
     m_consoleLines.back() = line;
 }
 
-const StageEditerScene::StageEntry& StageEditerScene::GetSelectedStage() const
+const StageEditorScene::StageEntry& StageEditorScene::GetSelectedStage() const
 {
     return m_stages[static_cast<std::size_t>(std::clamp(m_selectedStageIndex, 0, kStageCount - 1))];
 }
 
-void StageEditerScene::InvalidatePreviewLayout()
+void StageEditorScene::InvalidatePreviewLayout()
 {
     m_previewLayoutDirty = true;
 }
 
-void StageEditerScene::LoadPreviewLayoutIfNeeded()
+void StageEditorScene::LoadPreviewLayoutIfNeeded()
 {
     if (!m_previewLayoutDirty) {
         return;
@@ -479,7 +479,7 @@ void StageEditerScene::LoadPreviewLayoutIfNeeded()
     m_previewLayoutDirty = false;
 }
 
-bool StageEditerScene::EnsurePreviewTarget(PreviewTarget& target, int width, int height)
+bool StageEditorScene::EnsurePreviewTarget(PreviewTarget& target, int width, int height)
 {
     width = std::max(64, width);
     height = std::max(64, height);
@@ -552,7 +552,7 @@ bool StageEditerScene::EnsurePreviewTarget(PreviewTarget& target, int width, int
     return true;
 }
 
-void StageEditerScene::RenderPreviewTarget(PreviewTarget& target, bool sceneView, int width, int height)
+void StageEditorScene::RenderPreviewTarget(PreviewTarget& target, bool sceneView, int width, int height)
 {
     if (!EnsurePreviewTarget(target, width, height)) {
         return;
@@ -607,7 +607,7 @@ void StageEditerScene::RenderPreviewTarget(PreviewTarget& target, bool sceneView
     }
 }
 
-void StageEditerScene::DrawPreviewGeometry(bool sceneView, float aspectRatio)
+void StageEditorScene::DrawPreviewGeometry(bool sceneView, float aspectRatio)
 {
     Vector3 minPosition(0.0f, 0.0f, 0.0f);
     Vector3 maxPosition(900.0f, 180.0f, 1100.0f);
@@ -677,7 +677,7 @@ void StageEditerScene::DrawPreviewGeometry(bool sceneView, float aspectRatio)
 
 }
 
-void StageEditerScene::DrawViewportTexture(
+void StageEditorScene::DrawViewportTexture(
     PreviewTarget& target,
     bool sceneView,
     const char* emptyMessage,
@@ -707,7 +707,7 @@ void StageEditerScene::DrawViewportTexture(
     }
 }
 
-void StageEditerScene::DrawPreviewGrid(float span, float step)
+void StageEditorScene::DrawPreviewGrid(float span, float step)
 {
     const float halfSpan = std::max(300.0f, span * 0.6f);
     const int lineCount = static_cast<int>(std::ceil(halfSpan / step));

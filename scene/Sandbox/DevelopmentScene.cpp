@@ -26,11 +26,11 @@
 #include "system/MeshManager.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
-#include "../system/DebugFreeCamera.h"
+#include "system/DebugFreeCamera.h"
 #endif
 
 #if GAME_ENABLE_DEBUG_UI
-#include "../system/DebugUI.h"
+#include "system/DebugUI.h"
 #endif
 
 #pragma endregion

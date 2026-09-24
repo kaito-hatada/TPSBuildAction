@@ -9,7 +9,7 @@
 #include "GameScene.h"
 
 // GameScene が持つ unique_ptr の破棄に完全な型が要るため、Release でも読み込む。
-#include "scene/StageEditorController.h"
+#include "scene/StageEditor/StageEditorController.h"
 
 #if GAME_ENABLE_DEBUG_TOOLS
 

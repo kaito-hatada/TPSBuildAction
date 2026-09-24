@@ -8,7 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
-#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneManager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 

@@ -10,7 +10,7 @@
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
 #include "system/ImGuiSystem.h"
-#include "system/Scene/scenemanager.h"
+#include "system/Scene/SceneManager.h"
 #include "system/Sound/SoundManager.h"
 #include "system/imgui/imgui.h"
 

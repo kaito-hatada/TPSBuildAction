@@ -5,34 +5,34 @@
 #include	<cstdint>
 #include	<fstream>
 #include	"CarScene.h"
-#include	"../system/CShader.h"
-#include	"../system/MeshManager.h"
-#include	"../system/CStaticMesh.h"
-#include	"../system/CStaticMeshRenderer.h"
-#include	"../system/renderer.h"
-#include	"../system/meshmanager.h"
-#include	"../system/CameraManager.h"
-#include	"../system/CDirectInput.h"
+#include	"system/CShader.h"
+#include	"system/MeshManager.h"
+#include	"system/CStaticMesh.h"
+#include	"system/CStaticMeshRenderer.h"
+#include	"system/renderer.h"
+#include	"system/meshmanager.h"
+#include	"system/CameraManager.h"
+#include	"system/CDirectInput.h"
 #include	<filesystem>
 #include	<string_view>
-#include	"../system/collision.h"
+#include	"system/collision.h"
 #include	<algorithm>
 #include    <cmath>
 
-#include "../system/BuildConfig.h"
+#include "system/BuildConfig.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
-#include "../system/DebugFreeCamera.h"
+#include "system/DebugFreeCamera.h"
 #endif
 
 // ImGui本体用。Releaseでも使う
 #if GAME_ENABLE_IMGUI
-#include "../system/imgui/imgui.h"
+#include "system/imgui/imgui.h"
 #endif
 
 // DebugUI用。Releaseでは使わない
 #if GAME_ENABLE_DEBUG_UI
-#include "../system/DebugUI.h"
+#include "system/DebugUI.h"
 #endif
 
 namespace {

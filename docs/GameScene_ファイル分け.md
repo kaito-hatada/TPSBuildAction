@@ -112,3 +112,19 @@ GameScene  Build    Play   Edit  Layout Script  Draw  DebugUI …
 - 新規ファイルは **UTF-8 BOM 付き**で作り、先頭に「何のファイルか」の日本語コメントとこの文書へのリンクを書く。
 - ファイルをまたいで関数を動かす時は、**`#if` の範囲をまたがない**こと。またぐ場合は移動先でも同じ `#if` で囲む。
 - 分けた後も、定数を足すなら `GameSceneInternal.h`。特定のファイルでしか使わないものは、そのファイルの中の無名 namespace に置いてよい。
+
+---
+
+## 8. 追記（2026-09-24）: フォルダ整理でパスが変わった
+
+`scene/` を整理したため、この文書に出てくるファイルは **`scene/GameScene/` の下**へ移動している。
+
+```
+scene/GameScene/GameScene.cpp        （旧 scene/GameScene.cpp）
+scene/GameScene/GameSceneInternal.h  （旧 scene/GameSceneInternal.h）
+…以下 GameScene*.cpp はすべて同じフォルダ
+```
+
+- 同じフォルダの中なので、`GameScene*.cpp` から `GameScene.h` を読むのは **`#include "GameScene.h"` のまま**。
+- フォルダの外から読む時だけ `#include "scene/GameScene/GameScene.h"` と書く。
+- 詳しい構成は [StageEditor_ファイル分け.md](StageEditor_ファイル分け.md) を参照。

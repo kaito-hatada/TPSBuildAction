@@ -21,11 +21,11 @@
 //  (GameOverSceneと違い、選択肢を持つためTitleSceneのメニューと同じ
 //  カーソル選択パターンを使う)。
 // -----------------------------
-class StageClearScene final : public SceneBase
+class GameClearScene final : public SceneBase
 {
 public:
-    StageClearScene() = default;
-    ~StageClearScene() override = default;
+    GameClearScene() = default;
+    ~GameClearScene() override = default;
 
     // -----------------------------
     //  GameScene側でGoal到達時に計測したクリアタイム(秒)を、Scene遷移をまたいで
@@ -91,4 +91,4 @@ private:
 #pragma endregion
 };
 
-REGISTER_CLASS(StageClearScene)
+REGISTER_CLASS(GameClearScene)

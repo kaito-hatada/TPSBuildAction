@@ -12,11 +12,11 @@
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 
-class StageEditerScene final : public SceneBase
+class StageEditorScene final : public SceneBase
 {
 public:
-    StageEditerScene() = default;
-    ~StageEditerScene() override = default;
+    StageEditorScene() = default;
+    ~StageEditorScene() override = default;
 
 protected:
     void OnInit() override;
@@ -93,4 +93,4 @@ private:
     PreviewTarget m_gameSceneTarget;
 };
 
-REGISTER_CLASS(StageEditerScene)
+REGISTER_CLASS(StageEditorScene)
