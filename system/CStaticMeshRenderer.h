@@ -13,5 +13,8 @@ class CStaticMeshRenderer : public CMeshRenderer
 
 public:	
 	void Init(CStaticMesh& mesh);
+	size_t GetMaterialCount() const { return m_Materiales.size(); }
+	Color GetMaterialDiffuse(size_t index) const { return index < m_Materiales.size() ? m_Materiales[index]->GetMaterial().Diffuse : Color(1, 1, 1, 1); }
+	void SetMaterialDiffuse(size_t index, const Color& diffuse) { if (index < m_Materiales.size()) { m_Materiales[index]->SetDiffuse(diffuse); } }
 	void Draw();
 };

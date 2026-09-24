@@ -66,8 +66,8 @@ struct PlayerAnimationSetupDesc
     bool enabled = true;
 
     // スキニング表示に使うPlayerモデル。未配置なら静的表示のまま動く。
-    std::string modelFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
-    std::string textureDirectory = "assets/model/player/animation/mixamo/";
+    std::string modelFileName = "assets/model/player/ybot/YBot.fbx";
+    std::string textureDirectory = "assets/model/player/ybot/";
 
     // Mixamoなどから取得したAnimation FBXの配置予定。
     std::string idleAnimationFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
@@ -91,6 +91,12 @@ struct PlayerAnimationSetupDesc
 
     // Mixamo FBXを直接Animated Meshとして使う時の大きさ補正。
     float modelScaleMultiplier = 0.01f;
+
+    // モデルの色を上書きする（Y Bot の青緑を UE のマネキン風の銀灰色にする）。
+    // 明るいマテリアルを体、暗いマテリアルを関節として塗り分ける。
+    bool overrideModelColors = true;
+    std::array<float, 3> bodyColor = { 0.72f, 0.73f, 0.76f };
+    std::array<float, 3> jointColor = { 0.16f, 0.16f, 0.18f };
 
     // WalkStart uses the first part of Walk when a dedicated file is not set.
     float walkStartDurationSeconds = 0.20f;
@@ -307,6 +313,9 @@ private:
     //  モデルにSkinning用のWeightが入っているか確認する。
     // -----------------------------
     bool ValidateSkinWeights();
+
+    // Setup の色でモデルのマテリアル色を上書きする。
+    void ApplyModelColorOverride();
 
     // -----------------------------
     //  初期化後に設定が入った時、Animationリソースを読み直す。

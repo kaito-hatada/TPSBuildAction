@@ -47,4 +47,9 @@ public:
 
 	// •`‰æ
 	void Draw();
+
+	// Material colors of the loaded model (for recoloring).
+	size_t GetMaterialCount() const { return m_StaticMeshRenderer.GetMaterialCount(); }
+	Color GetMaterialDiffuse(size_t index) const { return m_StaticMeshRenderer.GetMaterialDiffuse(index); }
+	void SetMaterialDiffuse(size_t index, const Color& diffuse) { m_StaticMeshRenderer.SetMaterialDiffuse(index, diffuse); }
 };

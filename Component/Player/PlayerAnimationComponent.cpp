@@ -426,6 +426,8 @@ bool PlayerAnimationComponent::LoadAnimationResources()
         return false;
     }
 
+    ApplyModelColorOverride();
+
     m_animationObject->SetAnimationMesh(m_animationMesh.get());
     m_animationObject->Init();
 
@@ -765,6 +767,40 @@ bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state
     }
 
     return true;
+}
+
+// -----------------------------
+//  Setup の色でモデルのマテリアル色を上書きする。
+// -----------------------------
+void PlayerAnimationComponent::ApplyModelColorOverride()
+{
+    if (!m_setup.overrideModelColors || !m_animationMesh) {
+        return;
+    }
+
+    const size_t count = m_animationMesh->GetMaterialCount();
+    if (count == 0) {
+        return;
+    }
+
+    // 元の色の明るさで体/関節を分ける。いちばん暗いマテリアルを関節、それ以外を体にする。
+    auto luminance = [](const Color& c) { return 0.299f * c.x + 0.587f * c.y + 0.114f * c.z; };
+    size_t darkest = 0;
+    for (size_t i = 1; i < count; ++i) {
+        if (luminance(m_animationMesh->GetMaterialDiffuse(i)) < luminance(m_animationMesh->GetMaterialDiffuse(darkest))) {
+            darkest = i;
+        }
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        const auto& rgb = (count > 1 && i == darkest) ? m_setup.jointColor : m_setup.bodyColor;
+        const float alpha = m_animationMesh->GetMaterialDiffuse(i).w;
+        m_animationMesh->SetMaterialDiffuse(i, Color(
+            std::clamp(rgb[0], 0.0f, 1.0f),
+            std::clamp(rgb[1], 0.0f, 1.0f),
+            std::clamp(rgb[2], 0.0f, 1.0f),
+            alpha));
+    }
 }
 
 // -----------------------------

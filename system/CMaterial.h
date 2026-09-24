@@ -109,6 +109,14 @@ public:
 		devcontext->PSSetConstantBuffers(3, 1, m_pConstantBufferMaterial.GetAddressOf());
 	}
 
+	const MATERIAL& GetMaterial() const { return m_Material; }
+
+	// Change only the diffuse color after Create (used to recolor a loaded model).
+	void SetDiffuse(const Color& diffuse) {
+		m_Material.Diffuse = diffuse;
+		Update();
+	}
+
 	void SetMaterial(const MATERIAL& mtrl) {
 		ConstantBufferMaterial		cb{};
 
