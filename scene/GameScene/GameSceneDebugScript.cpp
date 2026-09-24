@@ -648,12 +648,14 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
     }
     else if (command == "ANIM_EDITOR_OPEN") {
-        // 自作アニメーションの編集ウィンドウを開く(見た目の確認用)。例: ANIM_EDITOR_OPEN BuildSwing 0.2
+        // 自作アニメーションの編集ウィンドウを開く(見た目の確認用)。例: ANIM_EDITOR_OPEN BuildSwing 0.2 [partcombo]
+        // partcombo を付けると、部位のプルダウンも開いた状態にする(一覧が窓の後ろに隠れないかの確認)。
         std::string clipName;
         float time = 0.0f;
-        stream >> clipName >> time;
+        std::string option;
+        stream >> clipName >> time >> option;
         if (m_playerAnimationComponent) {
-            m_playerAnimationComponent->OpenAnimationEditor(clipName, time);
+            m_playerAnimationComponent->OpenAnimationEditor(clipName, time, option == "partcombo");
         }
         m_debugScriptStatus = "ANIM_EDITOR_OPEN: " + clipName;
     }

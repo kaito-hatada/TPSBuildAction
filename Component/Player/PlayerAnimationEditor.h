@@ -29,7 +29,8 @@ public:
     void Draw(bool keepOnTop = false);
 
     // 次の Draw でウィンドウを開き、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）
-    void RequestOpen(const std::string& clipName, float time);
+    //  openBodyPartCombo: 部位のプルダウンも開いた状態にする（一覧が隠れないかの確認用）
+    void RequestOpen(const std::string& clipName, float time, bool openBodyPartCombo = false);
 
 private:
     void DrawClipSection();
@@ -56,6 +57,7 @@ private:
     float m_time = 0.0f;        // 再生ヘッド（秒）
     bool m_showCurveEditor = true;
     bool m_openRequested = false;
+    int m_openBodyPartComboDelayFrames = 0;   // 0 より大きい間は数えて、0 になった時に部位のプルダウンを開く（AI 検証用）
     std::string m_status;
 };
 

@@ -171,8 +171,9 @@ PlayerAnimationEditor::PlayerAnimationEditor(PlayerAnimationComponent& owner)
 
 PlayerAnimationEditor::~PlayerAnimationEditor() = default;
 
-void PlayerAnimationEditor::RequestOpen(const std::string& clipName, float time)
+void PlayerAnimationEditor::RequestOpen(const std::string& clipName, float time, bool openBodyPartCombo)
 {
+    m_openBodyPartComboDelayFrames = openBodyPartCombo ? 10 : 0;
     const auto& clips = m_owner.m_customClips;
     for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
         if (clips[i]->m_name == clipName) {
@@ -199,8 +200,11 @@ void PlayerAnimationEditor::Draw(bool keepOnTop)
         ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
     }
     const bool windowOpen = ImGui::Begin("Animation Editor###PlayerAnimationEditor");
-    if (keepOnTop) {
-        // ステージエディタは画面いっぱいのパネルを毎フレーム描くので、後ろに隠れないよう最前面に出す
+    // ステージエディタは画面いっぱいのパネルを毎フレーム描くので、後ろに隠れないよう最前面に出す。
+    // ただしプルダウン(▽)の一覧などが開いている間は出さない（一覧が窓の後ろに隠れて選べなくなるため）。
+    const bool bringToFront = keepOnTop
+        && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    if (bringToFront) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     }
     if (!windowOpen) {
@@ -250,7 +254,7 @@ void PlayerAnimationEditor::Draw(bool keepOnTop)
         }
         const int joint = clip.FindJoint(m_boneName);
         const CCurveEditor::Result result = m_curveEditor->Draw(clip, joint, m_time);
-        if (keepOnTop) {
+        if (bringToFront && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
             if (ImGuiWindow* curveWindow = ImGui::FindWindowByName("Curve Editor")) {
                 ImGui::BringWindowToDisplayFront(curveWindow);
             }
@@ -456,6 +460,11 @@ void PlayerAnimationEditor::DrawBoneSection(CAnimationClip& clip)
     const float comboWidth = (ImGui::GetContentRegionAvail().x - 70.0f) * 0.5f;
     ImGui::SetNextItemWidth(comboWidth);
     const std::string partPreview = withMark(parts[currentPart].label, partHasKeys(parts[currentPart]));
+    if (m_openBodyPartComboDelayFrames > 0 && --m_openBodyPartComboDelayFrames == 0) {
+        // AI 検証用: 部位のプルダウンを開いた状態にする（BeginCombo と同じ ID の作り方）。
+        // 窓を開いた直後はカーブエディタの窓が現れてフォーカスを取り、一覧が閉じてしまうので数フレーム待つ。
+        ImGui::OpenPopupEx(ImHashStr("##ComboPopup", 0, ImGui::GetID("##bodypart")));
+    }
     if (ImGui::BeginCombo("##bodypart", partPreview.c_str())) {
         for (int p = 0; p < static_cast<int>(parts.size()); ++p) {
             const std::string label = withMark(parts[p].label, partHasKeys(parts[p])) + "##part" + std::to_string(p);

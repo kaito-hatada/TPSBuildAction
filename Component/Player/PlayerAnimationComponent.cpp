@@ -1481,11 +1481,11 @@ void PlayerAnimationComponent::DrawAnimationEditorWindow(bool inStageEditor, boo
 // -----------------------------
 //  編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
 // -----------------------------
-void PlayerAnimationComponent::OpenAnimationEditor(const std::string& clipName, float time)
+void PlayerAnimationComponent::OpenAnimationEditor(const std::string& clipName, float time, bool openBodyPartCombo)
 {
     if (!m_editor) {
         m_editor = std::make_unique<PlayerAnimationEditor>(*this);
     }
-    m_editor->RequestOpen(clipName, time);
+    m_editor->RequestOpen(clipName, time, openBodyPartCombo);
 }
 #endif

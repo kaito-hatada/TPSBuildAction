@@ -267,7 +267,7 @@ public:
     void DrawAnimationEditorWindow(bool inStageEditor = false, bool refreshPoseWhileFrozen = false);
 
     // 編集ウィンドウを開いて、クリップと再生ヘッドを選ぶ（AI 検証の台本 ANIM_EDITOR_OPEN 用）。
-    void OpenAnimationEditor(const std::string& clipName, float time);
+    void OpenAnimationEditor(const std::string& clipName, float time, bool openBodyPartCombo = false);
 #endif
 
 #pragma endregion
