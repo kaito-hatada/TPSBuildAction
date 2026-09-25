@@ -541,6 +541,15 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     UpdateDeferredClipLoading();
     UpdateOverlay(deltaSeconds);
 
+    // 足が地面から離れて下へ動き続けている時間を数える（足場から落ちたかの判定）
+    if (m_groundCollisionComponent && !m_groundCollisionComponent->IsGrounded()
+        && m_groundCollisionComponent->GetVerticalVelocity() < 0.0f) {
+        m_ungroundedFallSeconds += deltaSeconds;
+    }
+    else {
+        m_ungroundedFallSeconds = 0.0f;
+    }
+
     const PlayerAnimationState previousState = m_currentState;
     ChangeState(ResolveNextState());
 
@@ -550,7 +559,9 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
             if (GameObject* owner = GetGameObject()) {
                 m_airLayer.takeoffY = owner->GetTransform().GetPosition().y;
             }
-            m_airLayer.phase = 0.0f;
+            // 踏み切っていない（足場から落ちた）時は、最初から落ちている姿勢にする
+            m_airLayer.fromLedge = !m_controllerComponent || !m_controllerComponent->IsJumpRequested();
+            m_airLayer.phase = m_airLayer.fromLedge ? std::clamp(m_setup.ledgeFallAirPhase, 0.0f, 1.0f) : 0.0f;
         }
         else if (previousState == PlayerAnimationState::Jump) {
             // 着地した瞬間に軽く沈む（参考動画のように、ほんの少しだけ）
@@ -1386,6 +1397,11 @@ void PlayerAnimationComponent::UpdateAirLayer(float deltaSeconds)
         return;
     }
 
+    // 足場から落ちた時は着地の高さが分からないので、落ちている姿勢のまま（着地で JumpLand を重ねる）
+    if (m_airLayer.fromLedge) {
+        return;
+    }
+
     const float jumpVelocity = m_controllerComponent->GetJumpVelocity();
     const float gravity = m_groundCollisionComponent->GetGravity();
     const float verticalVelocity = m_groundCollisionComponent->GetVerticalVelocity();
@@ -1558,6 +1574,11 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
     }
 
     if (m_controllerComponent->IsJumpRequested()) {
+        return PlayerAnimationState::Jump;
+    }
+
+    // ジャンプせずに足場から落ちた時も空中の姿勢へ
+    if (m_setup.keyframeJump && m_ungroundedFallSeconds >= m_setup.ledgeFallDelaySeconds) {
         return PlayerAnimationState::Jump;
     }
 

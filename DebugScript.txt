@@ -649,5 +649,15 @@ WAIT 1200
 ASSERT_ANIM_STATE Idle
 ASSERT_OVERLAY none
 
+# ジャンプせずに足場から落ちた時も空中の姿勢になる(歩きのまま落ちて空中を歩いて見えないように)
+WALK 0 1 1.5 0
+WAIT 300
+TELEPORT 225 300 225
+WAIT 300
+ASSERT_ANIM_STATE Jump
+EXPECT_FAIL ASSERT_ANIM_STATE Walk
+WAIT 1800
+ASSERT_ANIM_STATE Idle
+
 # ゴール到達(この直後にGameClearSceneへ自動遷移する)
 TELEPORT 585 0 1035

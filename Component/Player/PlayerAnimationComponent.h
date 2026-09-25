@@ -152,6 +152,12 @@ struct PlayerAnimationSetupDesc
     // 空中の姿勢を効かせ始める / やめる時の速さ（秒）。
     float jumpAirFadeInSeconds = 0.05f;
     float jumpAirFadeOutSeconds = 0.10f;
+
+    // ジャンプせずに足場から落ちた時も空中の姿勢にする（歩きのまま落ちて空中を歩いて見えないように）。
+    //  この秒数より長く足が地面から離れて下へ動いている時だけ（階段を下りる時の一瞬の浮きでは切り替えない）。
+    float ledgeFallDelaySeconds = 0.10f;
+    //  落ちている間の空中の姿勢（JumpAir の進み具合。0.5=頂点でいちばん膝を曲げる / 1=伸びきる）。
+    float ledgeFallAirPhase = 0.65f;
 };
 
 #pragma endregion
@@ -555,8 +561,12 @@ private:
         float phase = 0.0f;      // 0=踏み切り / 0.5=頂点 / 1=着地の直前
         float weight = 0.0f;
         float takeoffY = 0.0f;   // 踏み切った高さ（同じ高さへ着地する前提で、着地までの残り時間を見積もる）
+        bool fromLedge = false;  // ジャンプせずに足場から落ちた（着地の高さが分からないので姿勢を固定する）
     };
     AirLayerState m_airLayer;
+
+    // 足が地面から離れて下へ動き続けている秒数（足場から落ちたかの判定用）。
+    float m_ungroundedFallSeconds = 0.0f;
 
 #if GAME_ENABLE_DEBUG_UI
     std::unique_ptr<PlayerAnimationEditor> m_editor;
