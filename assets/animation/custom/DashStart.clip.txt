@@ -1,0 +1,9 @@
+# TPSBuildAction custom animation clip v1
+# ダッシュの始まりに1回だけ重ねる。前傾を一瞬強めて加速を見せる（しゃがまない。参考動画 19.2〜19.4秒）。RotX がマイナスで前に倒れる。
+CLIP name=DashStart fps=30 duration=0.38 loop=0 blend=Additive fadeIn=0.02 fadeOut=0.08
+KEY bone=mixamorig:Spine ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine ch=RotX t=0.12 v=-4 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine ch=RotX t=0.38 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0.12 v=-4 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0.38 v=0 in=0 out=0 interp=Hermite tangent=Flat

@@ -1,0 +1,9 @@
+# TPSBuildAction custom animation clip v1
+# ダッシュの終わりに1回だけ重ねる。上体が起きて少しだけ後ろへ戻り、落ち着く（止まらずに歩きへ。参考動画 26.95〜27.1秒）。
+CLIP name=DashStop fps=30 duration=0.30 loop=0 blend=Additive fadeIn=0.02 fadeOut=0.08
+KEY bone=mixamorig:Spine ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine ch=RotX t=0.10 v=3 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine ch=RotX t=0.30 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0.10 v=3 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:Spine1 ch=RotX t=0.30 v=0 in=0 out=0 interp=Hermite tangent=Flat

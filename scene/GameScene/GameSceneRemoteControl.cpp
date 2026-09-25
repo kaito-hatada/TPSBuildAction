@@ -224,7 +224,7 @@ RemoteControlServer::Result GameScene::HandleRemoteCommand(const std::string& li
             std::filesystem::create_directories(kRemoteLogDirectory, ec);
             std::ofstream file(kRemoteAnimLogPath, std::ios::trunc);
             if (file) {
-                file << "time,state,blend,elapsed,x,y,z\n";
+                file << "time,state,blend,elapsed,x,y,z,legmatch,overlay,ow\n";
             }
         }
         reply = enable ? std::string("OK ") + kRemoteAnimLogPath : std::string("OK");
@@ -617,7 +617,11 @@ void GameScene::UpdateRemoteAnimationLog()
         << FormatFloat(m_playerAnimationComponent->GetBlendRate()) << ','
         << FormatFloat(m_playerAnimationComponent->GetStateElapsedSeconds()) << ','
         << FormatFloat(position.x) << ',' << FormatFloat(position.y) << ','
-        << FormatFloat(position.z) << '\n';
+        << FormatFloat(position.z) << ','
+        << FormatFloat(m_playerAnimationComponent->GetLegBlendMatch()) << ','
+        << (m_playerAnimationComponent->IsOverlayPlaying()
+            ? m_playerAnimationComponent->GetOverlayClipName() : std::string("none")) << ','
+        << FormatFloat(m_playerAnimationComponent->GetOverlayWeight()) << '\n';
 }
 
 #endif // GAME_ENABLE_DEBUG_TOOLS

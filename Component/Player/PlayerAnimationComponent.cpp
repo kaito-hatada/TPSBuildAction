@@ -117,6 +117,86 @@ void RemoveHorizontalRootMotion(aiAnimation* animation)
     }
 }
 
+bool IsWalkLoopState(PlayerAnimationState state)
+{
+    return state == PlayerAnimationState::WalkStart || state == PlayerAnimationState::Walk;
+}
+
+bool IsDashLoopState(PlayerAnimationState state)
+{
+    return state == PlayerAnimationState::DashStart || state == PlayerAnimationState::Dash;
+}
+
+// -----------------------------
+//  名前に part を含む回転のチャンネルを探す（補助ノードに分かれていても、キーの一番多いものを使う）。
+// -----------------------------
+const aiNodeAnim* FindRotationChannel(const aiAnimation* animation, const char* part)
+{
+    const aiNodeAnim* best = nullptr;
+    for (unsigned int i = 0; animation && i < animation->mNumChannels; ++i) {
+        const aiNodeAnim* channel = animation->mChannels[i];
+        if (!channel || channel->mNumRotationKeys <= 1
+            || std::string(channel->mNodeName.C_Str()).find(part) == std::string::npos) {
+            continue;
+        }
+        if (!best || channel->mNumRotationKeys > best->mNumRotationKeys) {
+            best = channel;
+        }
+    }
+    return best;
+}
+
+// 1周を 0〜1 とした位置の回転（再生と同じく、フレーム＝キーの番号）。
+aiQuaternion SampleRotationAtPhase(const aiNodeAnim* channel, float phase)
+{
+    const unsigned int keyCount = channel->mNumRotationKeys;
+    const float wrapped = phase - std::floor(phase);
+    const unsigned int index = std::min(keyCount - 1, static_cast<unsigned int>(wrapped * keyCount));
+    return channel->mRotationKeys[index].mValue;
+}
+
+// -----------------------------
+//  from の位置 p と to の位置 p+offset で太ももの回転が一番似る offset(0〜1) を探す。
+//  歩きとダッシュで「1周の始まりがどちらの足か」が違っても、足の運びを揃えて切り替えるため。
+// -----------------------------
+bool FindLegPhaseOffset(const aiAnimation* from, const aiAnimation* to, float& outOffset)
+{
+    const char* const kLegs[] = { "LeftUpLeg", "RightUpLeg" };
+    const aiNodeAnim* fromLegs[2] = {};
+    const aiNodeAnim* toLegs[2] = {};
+    for (int leg = 0; leg < 2; ++leg) {
+        fromLegs[leg] = FindRotationChannel(from, kLegs[leg]);
+        toLegs[leg] = FindRotationChannel(to, kLegs[leg]);
+        if (!fromLegs[leg] || !toLegs[leg]) {
+            return false;
+        }
+    }
+
+    constexpr int kSamples = 32;
+    constexpr int kOffsets = 64;
+    float bestScore = -1.0f;
+    int bestOffset = 0;
+    for (int offset = 0; offset < kOffsets; ++offset) {
+        float score = 0.0f;
+        for (int sample = 0; sample < kSamples; ++sample) {
+            const float phase = static_cast<float>(sample) / kSamples;
+            for (int leg = 0; leg < 2; ++leg) {
+                const aiQuaternion a = SampleRotationAtPhase(fromLegs[leg], phase);
+                const aiQuaternion b = SampleRotationAtPhase(toLegs[leg],
+                    phase + static_cast<float>(offset) / kOffsets);
+                score += std::abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
+            }
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestOffset = offset;
+        }
+    }
+
+    outOffset = static_cast<float>(bestOffset) / kOffsets;
+    return true;
+}
+
 // -----------------------------
 //  ノードの初期位置（親からの骨の長さ）を名前ごとに集める。
 //  FBX は Assimp で読むと位置が「名前_$AssimpFbx$_Translation」などの補助ノードに分かれることがあるので、
@@ -367,15 +447,35 @@ void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
     m_animationObject->Init();
     m_animationObject->ResetFrame(GetAnimationStartFrame(nextState));
 
+    // 歩き⇔ダッシュは足の運びを揃えて始める（揃えないと混ぜている間に足が交差して見える）
+    if (m_setup.syncLocomotionPhase && previousClip
+        && ((IsWalkLoopState(previousState) && IsDashLoopState(nextState))
+            || (IsDashLoopState(previousState) && IsWalkLoopState(nextState)))) {
+        const float syncedFrame = CalculatePhaseSyncedStartFrame(*previousClip, previousFrame, nextClip);
+        if (syncedFrame >= 0.0f) {
+            m_animationObject->ResetFrame(syncedFrame);
+        }
+    }
+
     m_animationMesh->SetCurentAnimation(nextAnimation);
 
-    if (previousAnimation && m_setup.transitionBlendSeconds > 0.0f) {
+    // ダッシュの始まり / 終わりは、参考動画に合わせて切り替えの時間を変える
+    float blendSeconds = m_setup.transitionBlendSeconds;
+    if (IsDashLoopState(nextState) && !IsDashLoopState(previousState)) {
+        blendSeconds = m_setup.dashStartBlendSeconds;
+    }
+    else if (IsDashLoopState(previousState) && !IsDashLoopState(nextState)) {
+        blendSeconds = m_setup.dashStopBlendSeconds;
+    }
+
+    if (previousAnimation && blendSeconds > 0.0f) {
         m_blendFromAnimation = previousAnimation;
         m_blendFromFrame = previousFrame;
         m_blendFromPlaybackSpeed = previousClip ? previousClip->playbackSpeed : 1.0f;
         m_blendFromLoop = previousClip ? previousClip->loop : true;
+        m_blendFromState = previousState;
         m_blendElapsedSeconds = 0.0f;
-        m_blendDurationSeconds = m_setup.transitionBlendSeconds;
+        m_blendDurationSeconds = blendSeconds;
         m_isBlending = true;
     }
 }
@@ -456,6 +556,9 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
             // 着地した瞬間に軽く沈む（参考動画のように、ほんの少しだけ）
             PlayOverlayClip(m_setup.jumpLandClipName);
         }
+    }
+    if (previousState != m_currentState) {
+        PlayDashTransitionOverlay(previousState);
     }
     UpdateAirLayer(deltaSeconds);
 
@@ -643,10 +746,11 @@ void PlayerAnimationComponent::BuildClipSettings()
         nullptr
     };
 
+    // Dash と同じファイルを途中から始めることがあるので、ループ扱いにする（最後のフレームで止まらないように）
     m_clips[ToClipIndex(PlayerAnimationState::DashStart)] = {
         "DashStart",
         m_setup.dashStartAnimationFileName,
-        false,
+        m_setup.dashStartAnimationFileName == m_setup.dashAnimationFileName,
         1.0f,
         m_setup.dashStartDurationSeconds,
         0.0f,
@@ -813,6 +917,104 @@ bool PlayerAnimationComponent::ShareDashFinFromIdleClip()
     return true;
 }
 
+float PlayerAnimationComponent::GetLegBlendMatch() const
+{
+    if (!m_isBlending || !m_blendFromAnimation || !m_animationObject || !HasClip(m_currentState)) {
+        return -1.0f;
+    }
+
+    const aiAnimation* toAnimation = m_clips[ToClipIndex(m_currentState)].animation;
+    const float toFrame = m_animationObject->GetCurrentFrame();
+    float total = 0.0f;
+    for (const char* leg : { "LeftUpLeg", "RightUpLeg" }) {
+        const aiNodeAnim* fromChannel = FindRotationChannel(m_blendFromAnimation, leg);
+        const aiNodeAnim* toChannel = FindRotationChannel(toAnimation, leg);
+        if (!fromChannel || !toChannel) {
+            return -1.0f;
+        }
+        // 再生と同じく、フレーム＝キーの番号として1周で折り返す
+        const aiQuaternion a = SampleRotationAtPhase(fromChannel,
+            std::max(0.0f, m_blendFromFrame) / static_cast<float>(fromChannel->mNumRotationKeys));
+        const aiQuaternion b = SampleRotationAtPhase(toChannel,
+            std::max(0.0f, toFrame) / static_cast<float>(toChannel->mNumRotationKeys));
+        total += std::abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
+    }
+    return total * 0.5f;
+}
+
+bool PlayerAnimationComponent::ShareDashStartFromDashClip()
+{
+    AnimationClip& dashClip = m_clips[ToClipIndex(PlayerAnimationState::Dash)];
+    AnimationClip& dashStartClip = m_clips[ToClipIndex(PlayerAnimationState::DashStart)];
+
+    if (dashStartClip.animation || !dashClip.animation) {
+        return false;
+    }
+
+    if (dashStartClip.fileName != dashClip.fileName) {
+        return false;
+    }
+
+    dashStartClip.animation = dashClip.animation;
+    dashStartClip.durationSeconds = CalculateDurationSeconds(
+        dashStartClip.animation,
+        dashStartClip.fallbackDurationSeconds);
+    if (dashStartClip.maxDurationSeconds > 0.0f) {
+        dashStartClip.durationSeconds = std::min(
+            dashStartClip.durationSeconds,
+            dashStartClip.maxDurationSeconds);
+    }
+
+    return true;
+}
+
+// -----------------------------
+//  歩き⇔ダッシュの切り替えで、次のクリップを始めるフレームを決める（揃えられない時は -1）。
+//  前のクリップの「1周のどこか」に、2本の足の運びのずれを足して、次のクリップの同じ所から始める。
+// -----------------------------
+float PlayerAnimationComponent::CalculatePhaseSyncedStartFrame(const AnimationClip& previousClip,
+    float previousFrame, const AnimationClip& nextClip) const
+{
+    const aiNodeAnim* previousLeg = FindRotationChannel(previousClip.animation, "LeftUpLeg");
+    const aiNodeAnim* nextLeg = FindRotationChannel(nextClip.animation, "LeftUpLeg");
+    float offset = 0.0f;
+    if (!previousLeg || !nextLeg
+        || !FindLegPhaseOffset(previousClip.animation, nextClip.animation, offset)) {
+        return -1.0f;
+    }
+
+    const float previousPhase = std::max(0.0f, previousFrame) / static_cast<float>(previousLeg->mNumRotationKeys);
+    float nextPhase = previousPhase + offset;
+    nextPhase -= std::floor(nextPhase);
+    return nextPhase * static_cast<float>(nextLeg->mNumRotationKeys);
+}
+
+// -----------------------------
+//  ダッシュの始まり / 終わりに、自作クリップを1回だけ重ねる。
+//  始まり: 前傾を一瞬強める（加速） / 終わり: 上体が起きて落ち着く。
+//  建築の腕振り・着地・エディタのプレビューなど、ほかの重ね再生中は邪魔しない。
+// -----------------------------
+void PlayerAnimationComponent::PlayDashTransitionOverlay(PlayerAnimationState previousState)
+{
+    const bool startedDash = IsDashLoopState(m_currentState) && !IsDashLoopState(previousState);
+    const bool stoppedDash = IsDashLoopState(previousState) && !IsDashLoopState(m_currentState)
+        && m_currentState != PlayerAnimationState::Jump
+        && m_currentState != PlayerAnimationState::Climb;
+    if (!startedDash && !stoppedDash) {
+        return;
+    }
+
+    if (m_overlay.clip) {
+        const std::string& playing = m_overlay.clip->m_name;
+        if (m_overlay.manual
+            || (playing != m_setup.dashStartClipName && playing != m_setup.dashStopClipName)) {
+            return;
+        }
+    }
+
+    PlayOverlayClip(startedDash ? m_setup.dashStartClipName : m_setup.dashStopClipName);
+}
+
 void PlayerAnimationComponent::ResetDeferredClipLoading()
 {
     if (m_deferredClipLoadFuture.valid()) {
@@ -893,6 +1095,10 @@ void PlayerAnimationComponent::UpdateDeferredClipLoading()
             ++m_loadedClipCount;
             loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::WalkStart;
         }
+        if (loadedState == PlayerAnimationState::Dash && ShareDashStartFromDashClip()) {
+            ++m_loadedClipCount;
+            loadedCurrentState = loadedCurrentState || m_currentState == PlayerAnimationState::DashStart;
+        }
 
         if (loadedCurrentState && m_animationMesh && HasClip(m_currentState)) {
             m_animationMesh->SetCurentAnimation(m_clips[ToClipIndex(m_currentState)].animation);
@@ -923,6 +1129,11 @@ bool PlayerAnimationComponent::ShouldLoadClipDeferred(PlayerAnimationState state
 
     if (state == PlayerAnimationState::DashFin
         && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Idle)].fileName) {
+        return false;
+    }
+
+    if (state == PlayerAnimationState::DashStart
+        && clip.fileName == m_clips[ToClipIndex(PlayerAnimationState::Dash)].fileName) {
         return false;
     }
 
@@ -1358,7 +1569,8 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
                 : PlayerAnimationState::DashStart;
         }
         if (locomotionState == PlayerAnimationState::Walk) {
-            return SelectWalkStartState();
+            // ダッシュからは歩き始めを挟まず、足の運びを揃えてそのまま歩きへ
+            return PlayerAnimationState::Walk;
         }
         return SelectDashFinState();
     }
@@ -1556,6 +1768,13 @@ void PlayerAnimationComponent::UpdateAnimationObject(uint64_t deltatime, float d
         m_animationMesh->SetFromAnimation(m_blendFromAnimation, m_blendFromLoop, m_blendFromPlaybackSpeed);
         m_animationMesh->SetToAnimation(currentClip.animation, currentClip.loop, currentClip.playbackSpeed);
         m_animationMesh->SetBlendrate(blendRate);
+        if ((IsWalkLoopState(m_blendFromState) && IsDashLoopState(m_currentState))
+            || (IsDashLoopState(m_blendFromState) && IsWalkLoopState(m_currentState))) {
+            const float legMatch = GetLegBlendMatch();
+            if (legMatch >= 0.0f) {
+                m_minWalkDashLegMatch = std::min(m_minWalkDashLegMatch, legMatch);
+            }
+        }
         m_animationObject->BlendUpdate(currentFrameStep, m_blendFromFrame, m_animationObject->GetCurrentFrame());
 
         m_blendFromFrame += deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, m_blendFromPlaybackSpeed);

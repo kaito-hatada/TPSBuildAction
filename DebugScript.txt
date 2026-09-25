@@ -617,5 +617,37 @@ ASSERT_OVERLAY BuildSwing
 WAIT 1500
 ASSERT_OVERLAY none
 
+# ===== ダッシュの始まり / 終わり(9/25 B案) =====
+# 始まり: しゃがまずに前傾を一瞬強める(DashStart を重ねる)。終わり: 止まらずに歩きへ戻り、上体が起きて落ち着く(DashStop を重ねる)。
+# 歩き⇔ダッシュは足の運び(どちらの足が前か)を揃えて切り替える。
+TELEPORT 225 0 225
+CAMERA_YAW 0
+WAIT 300
+ANIM_PHASE_SYNC 1
+WALK 0 1 0.8 0
+WAIT 600
+WALK 0 1 1.5 1
+WAIT 100
+ASSERT_OVERLAY DashStart
+WAIT 600
+ASSERT_ANIM_STATE Dash
+WALK 0 1 1.0 0
+WAIT 100
+# ダッシュからは歩き始め(WalkStart)を挟まずに歩きへ
+ASSERT_ANIM_STATE Walk
+EXPECT_FAIL ASSERT_ANIM_STATE WalkStart
+ASSERT_OVERLAY DashStop
+ASSERT_LEG_MATCH_MIN 0.85
+# 歩きとダッシュは足の振りの大きさが違うので、完全には一致しない(逆の期待値)
+EXPECT_FAIL ASSERT_LEG_MATCH_MIN 0.99
+WAIT 600
+# ダッシュのまま止まった時は、短く DashFin を挟んで待機へ
+WALK 0 1 0.6 1
+WAIT 400
+ASSERT_ANIM_STATE Dash
+WAIT 1200
+ASSERT_ANIM_STATE Idle
+ASSERT_OVERLAY none
+
 # ゴール到達(この直後にGameClearSceneへ自動遷移する)
 TELEPORT 585 0 1035

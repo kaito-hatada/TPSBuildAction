@@ -647,6 +647,47 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_debugScriptStatus = "ASSERT_OVERLAY: OK " + actual;
         }
     }
+    else if (command == "ANIM_PHASE_SYNC") {
+        // 歩き⇔ダッシュで足の運びを揃えるか(1/0)。揃えない時と比べる検証用。記録の最小値も消す。
+        int enabled = 1;
+        stream >> enabled;
+        if (m_playerAnimationComponent) {
+            m_playerAnimationComponent->SetLocomotionPhaseSync(enabled != 0);
+            m_playerAnimationComponent->ResetMinWalkDashLegMatch();
+        }
+        m_debugScriptStatus = std::string("ANIM_PHASE_SYNC: ") + (enabled != 0 ? "on" : "off");
+    }
+    else if (command == "ASSERT_LEG_MATCH_MIN") {
+        // 歩き⇔ダッシュを混ぜている間の太ももの向きの近さの最小値が、指定以上か(1=同じ)。
+        // 一度も混ぜていない時(記録なし)は失敗にする。
+        float expected = 0.0f;
+        stream >> expected;
+        const float actual = m_playerAnimationComponent
+            ? m_playerAnimationComponent->GetMinWalkDashLegMatch() : 2.0f;
+        char buffer[96] = {};
+        std::snprintf(buffer, sizeof(buffer), "min=%.3f want>=%.3f", actual, expected);
+        if (actual > 1.5f || actual < expected) {
+            m_debugScriptStatus = std::string("ASSERT_LEG_MATCH_MIN: ") + (actual > 1.5f ? "no blend " : "") + buffer;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = std::string("ASSERT_LEG_MATCH_MIN: OK ") + buffer;
+        }
+    }
+    else if (command == "ASSERT_ANIM_STATE") {
+        // 今のアニメーションの状態名(Idle / Walk / DashStart / Dash / DashFin など)。
+        std::string expected;
+        stream >> expected;
+        const std::string actual = m_playerAnimationComponent
+            ? m_playerAnimationComponent->GetCurrentStateName() : std::string("none");
+        if (expected != actual) {
+            m_debugScriptStatus = "ASSERT_ANIM_STATE: want " + expected + " got " + actual;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_ANIM_STATE: OK " + actual;
+        }
+    }
     else if (command == "ANIM_EDITOR_OPEN") {
         // 自作アニメーションの編集ウィンドウを開く(見た目の確認用)。例: ANIM_EDITOR_OPEN BuildSwing 0.2 [partcombo]
         // partcombo を付けると、部位のプルダウンも開いた状態にする(一覧が窓の後ろに隠れないかの確認)。

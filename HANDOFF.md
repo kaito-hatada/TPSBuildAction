@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**（相対パスや `cd` の失敗で依頼者のフォルダで動かした事故あり。PowerShell は `Set-Location -LiteralPath` ＋ `Join-Path` を使い、`.ps1` に日本語のパスを書かない）。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` を写す（コミットしない）。**写したら `PlayerJumpPower 327` / `PlayerGravity 595` になっているか確認**（依頼者がまだ変えていなければ写しだけ直す）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。
-- **現在: `hatada` = `48ae076`、`claude-work` はその先に「Animation Editor の Ctrl+Z / Ctrl+Y」1件（未取り込み）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` = `199211b`（Ctrl+Z / Ctrl+Y まで取り込み済み）、`claude-work` はその先に「ダッシュの始まり / 終わり（B案）」1件（未取り込み）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`（依頼者が Save）、`assets/texture/Title_BG.png.png`、テストが作った `DebugBootScene.txt` / `DebugStage.txt`（依頼者に削除をお願い済み。環境変数ゲートがあるので無害）。
 
 ---
@@ -37,16 +37,27 @@
 - クリップの作成・保存・読み直し / 骨の選択は**「部位 → 関節」の2段のプルダウン**（頭・胴 / 右腕 / 左腕 / 右足 / 左足 / 右手の指 / 左手の指）/ Rot deg で自動キー / プレビュー（再生ヘッド）/ Play In Game / 授業のカーブエディタ（別窓）。
 - **値を変えた瞬間に遊んでいるゲームに反映**（Save はファイルに残すため）。Save 先は実行フォルダの `assets/animation/custom/`。
 - **ステージエディタでも出る**（`GameSceneDraw.cpp` のエディタ描画の最後で描く。`BringWindowToDisplayFront` で最前面。**プルダウンなどのポップアップが開いている間は最前面にしない**＝一覧が隠れて選べなかった不具合の修正）。停止中はアニメ未読み込みでプレビューが効かない（Play か Pause 中に使う）。
-- **Ctrl+Z / Ctrl+Y（9/25、未取り込み）**: Animation Editor かカーブエディタの窓にフォーカスがある時だけ。毎フレーム編集前のクリップを控え、中身が変わったら変わる前を積む（ドラッグは押して離すまでで1回、最大200回）。窓にも Undo / Redo ボタン。**その間はステージエディタの Ctrl+Z / Ctrl+Y を動かさない**（`PlayerAnimationEditor::HasKeyboardFocus()` を `StageEditorApply.cpp` で見る）。文字入力中は動かさない。Reload で履歴は消える。
+- **Ctrl+Z / Ctrl+Y（9/25）**: Animation Editor かカーブエディタの窓にフォーカスがある時だけ。毎フレーム編集前のクリップを控え、中身が変わったら変わる前を積む（ドラッグは押して離すまでで1回、最大200回）。窓にも Undo / Redo ボタン。**その間はステージエディタの Ctrl+Z / Ctrl+Y を動かさない**（`PlayerAnimationEditor::HasKeyboardFocus()` を `StageEditorApply.cpp` で見る）。文字入力中は動かさない。Reload で履歴は消える。
 
 ### ④ ジャンプ（参考: 依頼者提供の Fortnite 動画 `C:\Users\kaito\Downloads\歩くアニメーション.mp4` の 15.6〜16.7秒）
 - 物理: 最高点 90（1マス）のまま滞空を約1.1秒に。**踏み切り 327・重力 595**（コードの既定値。依頼者の `GameSceneDebugSettings.txt` にも同じ2行が必要＝依頼済み）。
 - 見た目（Setup `keyframeJump`）: 空中は Mixamo のジャンプを使わず**待機の上半身＋`JumpAir.clip.txt`**。`JumpAir` の時刻は秒ではなく**空中の進み具合**（0=踏み切り / 0.5=頂点 / 1=着地の直前）で、上昇中は上向きの速さ、下降中は踏み切った高さへの着地までの残り時間から決める（`UpdateAirLayer`）。着地の瞬間に `JumpLand.clip.txt`（軽い沈み）を1回重ねる。
 - **骨の軸（確定）**: 右腕 RightArm X+=前へ振り上げ / Z+=横へ上げ。足の付け根 UpLeg **X-=太ももを前へ**、膝 Leg **X+=曲げる**。膝を曲げると脚が内側へ寄って交差するので UpLeg の Z で外へ開く（右 -・左 +。頂点で ±25）。**向きは横からではなく後ろ・前から（お尻や膝の関節パーツの位置で）判断する**（横から取り違えて膝が逆に曲がった）。
 
+### ⑤ ダッシュの始まり / 終わり（9/25 B案、未取り込み。参考: `C:\Users\kaito\Downloads\0秒から10秒までジャンプ、10秒以降がダッシュ.mp4` の 19〜27秒）
+- 動画の分析: 始まりは**しゃがまずに**約0.2秒で前傾＋腕の大振りへ。終わりは**止まらずに歩きへ**、約0.15秒で上体が起きる（動画の「背中へ手を伸ばす」はピッケルの出し入れなので入れない＝B案）。
+- **DashStart は Mixamo の `Anim_DashStart.fbx` をやめ、Dash の最初を使う**（あのクリップはしゃがみ込むスタートダッシュだった）。Setup `dashStartAnimationFileName`（`ShareDashStartFromDashClip`。途中から始めるので DashStart はループ扱い）。
+- 始まりに `DashStart.clip.txt`（背骨を一瞬前へ -4°×2）、終わり（歩き・DashFin へ）に `DashStop.clip.txt`（一瞬後ろへ +3°×2）を重ねる（`PlayDashTransitionOverlay`。建築の腕振りなどほかの重ね再生中は邪魔しない）。**背骨 Spine/Spine1 は X-=前へ倒す**（太もも X-=前 と並べて確認済み）。
+- 切り替えの時間: 歩き→ダッシュ `dashStartBlendSeconds` 0.20 / ダッシュ→それ以外 `dashStopBlendSeconds` 0.18（ほかは従来の 0.14）。
+- **歩き⇔ダッシュは足の運びを揃えて始める**（`syncLocomotionPhase`・`CalculatePhaseSyncedStartFrame`）。2本のクリップの太もも(UpLeg)の回転が一番似る位相のずれを探し、前のクリップの1周の位置に足して次のクリップを始める。DashStart → 歩き は WalkStart を挟まず Walk へ。
+  - 効果（遠隔で10回ずつ切り替え）: 混ぜている間の太ももの近さの最小値 **揃える 0.87〜0.89 / 揃えない 0.73**（揃えないと約90°食い違う瞬間がある）。1=同じ。歩きとダッシュは振りの大きさが違うので 1 にはならない。
+- 移動中はキャラがカメラの向きを向くので、**走っている姿を横から撮れない**（前傾の向きは止まった状態の横撮りで確認）。
+
 ### 台本コマンド・遠隔コマンド（追加分）
 - `OVERLAY_PLAY <名前>` / `ASSERT_OVERLAY <名前|none>` / `SELFTEST_ANIMCURVE`（授業資料の数値例と保存の往復）/ `SELFTEST_ANIM_UNDO`（取り消しの自己テスト）/ `ANIM_EDITOR_OPEN <名前> <秒> [partcombo]`。
-- 遠隔 `GET ANIM` に `overlay= ow= ot= custom= air= aw=`。
+- `ASSERT_ANIM_STATE <状態名>` / `ANIM_PHASE_SYNC 1|0`（足の運びを揃えるか。記録も消す）/ `ASSERT_LEG_MATCH_MIN <値>`（歩き⇔ダッシュを混ぜている間の太ももの近さの最小値）。
+- 遠隔 `GET ANIM` に `overlay= ow= ot= custom= air= aw=`。`LOG ANIM` の列に `legmatch,overlay,ow` を追加。
+- 遠隔で歩き⇔ダッシュを試す時は `KEYDOWN W` → `KEYDOWN Shift` / `KEYUP Shift`。**`tools/tps.ps1 -StopGame` は依頼者のゲームも閉じる**ので使わず、パスが `TPSBuildAction_claude` の exe だけ止める。
 - **台本の `WAIT` はミリ秒**。遠隔の `SHOT SEQ` は1枚ごとに時間がかかるので、時間の計測には使わない（`GET POS` / `GET ANIM` の `t=` を使う）。
 
 ---
@@ -66,7 +77,8 @@
 |---|---|
 | `system/CAnimationCurve.*` / `CCurveEditor.*` / `CAnimationClip.*` / `CAnimationClipIO.*` | **新規**。授業のキーフレームの移植と保存形式 |
 | `system/CAnimationMesh.{h,cpp}` / `CAnimationMeshBlender.cpp` / `CMaterial.h` / `CStaticMeshRenderer.h` | 姿勢の差し込み口・マテリアル色の変更（**CP932。バイト単位で ASCII だけ追記**） |
-| `Component/Player/PlayerAnimationComponent.{h,cpp}` | Y Bot・リターゲット・色・自作クリップの重ね再生・空中の層・ジャンプ |
+| `Component/Player/PlayerAnimationComponent.{h,cpp}` | Y Bot・リターゲット・色・自作クリップの重ね再生・空中の層・ジャンプ・ダッシュの始まり/終わりと足の運びの同期 |
+| `assets/animation/custom/{DashStart,DashStop}.clip.txt` | **新規**。ダッシュの始まり / 終わりに重ねる前傾 |
 | `Component/Player/PlayerAnimationEditor.{h,cpp}` | **新規**。Animation Editor（部位→関節・Undo/Redo） |
 | `Component/Player/PlayerGroundCollisionComponent.h` / `PlayerControllerComponent.h` / `GameObject/Player/PlayerFactory.h` / `scene/GameScene/GameScene.h` | 上下の速さの取得、ジャンプの既定値 327 / 595 |
 | `scene/GameScene/GameSceneBuild.cpp` / `GameSceneDraw.cpp` / `GameScene.cpp` / `GameSceneDebugScript.cpp` / `GameSceneRemoteControl.cpp` / `GameSceneInternal.h` | 腕振りの再生・エディタの描画・台本/遠隔コマンド |
@@ -78,8 +90,8 @@
 
 ## 4. 実施済みのビルド・テスト・検証
 
-- **Debug / Develop / Release x64 ビルド成功**（最終 9/25、Ctrl+Z 追加後）。Release の exe にエディタの文字列が入らないことを確認済み。
-- **回帰テスト6本（Develop）全件通過**（最終 9/25）: DebugScript 621/621・TutorialScript 392/392・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581。
+- **Debug / Develop / Release x64 ビルド成功**（最終 9/25、ダッシュ B案の後）。Release の exe にエディタの文字列が入らないことを確認済み。
+- **回帰テスト6本（Develop）全件通過**（最終 9/25）: DebugScript 653/653（ダッシュの確認を追加）・TutorialScript 392/392・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581。
   - FPS の ASSERT（`ASSERT_GAME_FPS 45` / `ASSERT_MIN_FPS 40`）は**マシンの負荷で時々落ちる**（Chrome の 3D 画面・依頼者のプレイ中など）。流し直すか、変更前の exe でも落ちるかで切り分ける。
   - `DebugStage.txt` に FreeBuild が残っていると DebugScript が `ASSERT_LIVES` で落ちる（遠隔で `-Stage FreeBuild` 起動した後は消す）。
 - 見た目は遠隔サーバの撮影で確認: Y Bot の関節、腕振り（歩き＋重ね）、ジャンプ（横・後ろ）、Animation Editor（通常・ステージエディタ・プルダウンの一覧）。
@@ -90,8 +102,8 @@
 
 ## 5. 未解決の問題
 
-1. **Ctrl+Z / Ctrl+Y の取り込みと依頼者の実機確認が未**（`claude-work` の最新コミット）。
-2. 依頼者の `GameSceneDebugSettings.txt` の `PlayerJumpPower 327` / `PlayerGravity 595` への書き換えが済んだか未確認。
+1. **ダッシュ B案の取り込みと依頼者の実機確認が未**（`claude-work` の最新コミット）。Ctrl+Z / Ctrl+Y の実機確認も未。
+2. 依頼者の `GameSceneDebugSettings.txt` はまだ `PlayerJumpPower 420` / `PlayerGravity 980`（9/25 夕方時点。327 / 595 への書き換えが未）。
 3. ジャンプ・膝の開き・腕振りの見た目は依頼者が Animation Editor で調整中。**直した値は依頼者のフォルダの `*.clip.txt`（未コミット）にある**ので、Claude が同じファイルを直す時は先に依頼者の版を読む。
 4. 依頼者の環境で Develop が 55 FPS 前後になることがある（Claude の環境ではモデルとの関係は見つからず）。
 5. `JumpAir` は Play / Play In Game では実際のジャンプと同じ見え方にならない（時刻＝空中の進み具合のため）。確かめるにはゲームでジャンプする。
@@ -102,8 +114,8 @@
 
 ## 6. 次に行う作業
 
-1. Ctrl+Z / Ctrl+Y を依頼者のフォルダへ取り込み（確認してから）→ 実機確認（Animation Editor で値を変えて Ctrl+Z / Ctrl+Y、ステージエディタで Animation Editor 以外をクリックした時はステージの取り消しが効くこと）。
-2. アニメーションの続き: 依頼者の希望を聞いて次の自作クリップ（編集中の手の動き・建築モードに入る構え・ダッシュ開始など）。新しいクリップを場面で再生するには、コードに `PlayOverlayClip("<名前>")` を1行足す。
+1. ダッシュ B案を依頼者のフォルダへ取り込み（確認してから）→ 実機確認（W で歩き → Shift を押す / 離す / 走ったまま W を離す。前傾の強さは DashStart.clip.txt / DashStop.clip.txt を Animation Editor で調整）。Ctrl+Z / Ctrl+Y の実機確認（Animation Editor で値を変えて Ctrl+Z / Ctrl+Y、ステージエディタで Animation Editor 以外をクリックした時はステージの取り消しが効くこと）。
+2. アニメーションの続き: 依頼者の希望を聞いて次の自作クリップ（編集中の手の動き・建築モードに入る構えなど）。新しいクリップを場面で再生するには、コードに `PlayOverlayClip("<名前>")` を1行足す。
 3. 依頼者の調整後のジャンプ・腕振りの確認。滞空・高さの変更を求められたら、ステージ（1マスに乗れる前提）への影響を先に説明する。
 4. 以前からの課題（§5-7）から選んで対応。未 push の扱いを決める。
 5. 第1回審査会（10/10）に向けた資料・動画の仕上げ。

@@ -81,7 +81,8 @@ struct PlayerAnimationSetupDesc
     std::string walkStartAnimationFileName;
     std::string walkAnimationFileName = "assets/model/player/animation/mixamo/Anim_Walk.fbx";
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
-    std::string dashStartAnimationFileName = "assets/model/player/animation/mixamo/Anim_DashStart.fbx";
+    // DashStart は Dash の最初の部分を使う（Mixamo の Anim_DashStart はしゃがみ込むスタートダッシュで、参考動画と違うため。9/25 B案）。
+    std::string dashStartAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
@@ -98,6 +99,17 @@ struct PlayerAnimationSetupDesc
     // Short playback windows for Dash start and finish.
     float dashStartDurationSeconds = 0.22f;
     float dashFinDurationSeconds = 0.16f;
+
+    // 歩き⇔ダッシュの切り替えにかける時間（秒）。参考動画: 始まりは約0.2秒で前傾と腕振りへ、終わりは約0.15秒で上体が起きる。
+    float dashStartBlendSeconds = 0.20f;
+    float dashStopBlendSeconds = 0.18f;
+
+    // ダッシュの始まり / 終わりに1回だけ重ねる自作クリップ（前傾を一瞬強める / 上体が起きて落ち着く）。
+    std::string dashStartClipName = "DashStart";
+    std::string dashStopClipName = "DashStop";
+
+    // 歩き⇔ダッシュの切り替えで、足の運び（どちらの足が前か）を揃えて始める。
+    bool syncLocomotionPhase = true;
 
     // Mixamo FBXを直接Animated Meshとして使う時の大きさ補正。
     float modelScaleMultiplier = 0.01f;
@@ -247,6 +259,20 @@ public:
     }
 
     // -----------------------------
+    //  切り替えで混ぜている2本のクリップの、太ももの向きの近さ(1=同じ / 下がるほど足が食い違う)。
+    //  混ぜていない時は -1。遠隔検証(LOG ANIM)と台本(ASSERT_LEG_MATCH_MIN)で使う。
+    // -----------------------------
+    float GetLegBlendMatch() const;
+
+    // 歩き⇔ダッシュで足の運びを揃えるか（比較の検証用に切り替えられる）。
+    void SetLocomotionPhaseSync(bool enabled) { m_setup.syncLocomotionPhase = enabled; }
+    bool IsLocomotionPhaseSync() const { return m_setup.syncLocomotionPhase; }
+
+    // 歩き⇔ダッシュを混ぜている間の GetLegBlendMatch の最小値（記録が無い時は 2）と、その記録の消去。
+    float GetMinWalkDashLegMatch() const { return m_minWalkDashLegMatch; }
+    void ResetMinWalkDashLegMatch() { m_minWalkDashLegMatch = 2.0f; }
+
+    // -----------------------------
     //  モデルの描画だけを止める(アニメーションの更新は続ける)。リスポーン直後の点滅用。
     // -----------------------------
     void SetModelHidden(bool hidden) { m_modelHidden = hidden; }
@@ -356,6 +382,15 @@ private:
     bool ShareWalkStartFromWalkClip();
 
     bool ShareDashFinFromIdleClip();
+
+    bool ShareDashStartFromDashClip();
+
+    // 歩き⇔ダッシュの切り替えで、次のクリップを始めるフレーム（足の運びを前のクリップに揃える）。
+    float CalculatePhaseSyncedStartFrame(const AnimationClip& previousClip, float previousFrame,
+        const AnimationClip& nextClip) const;
+
+    // ダッシュの始まり / 終わりに合わせて自作クリップを重ねる。
+    void PlayDashTransitionOverlay(PlayerAnimationState previousState);
 
     void ResetDeferredClipLoading();
 
@@ -476,6 +511,10 @@ private:
     float m_blendElapsedSeconds = 0.0f;
     float m_blendDurationSeconds = 0.0f;
     bool m_blendFromLoop = true;
+    PlayerAnimationState m_blendFromState = PlayerAnimationState::Idle;
+
+    // 歩き⇔ダッシュを混ぜている間の、太ももの向きの近さの最小値（検証用。記録が無い時は 2）。
+    float m_minWalkDashLegMatch = 2.0f;
     bool m_isBlending = false;
     int m_loadedClipCount = 0;
     int m_skinnedVertexCount = 0;
