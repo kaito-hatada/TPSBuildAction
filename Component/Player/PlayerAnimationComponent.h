@@ -175,7 +175,8 @@ struct PlayerAnimationSetupDesc
     //  この秒数より長く足が地面から離れて下へ動いている時だけ（階段を下りる時の一瞬の浮きでは切り替えない）。
     float ledgeFallDelaySeconds = 0.10f;
     //  落ちている間の空中の姿勢（JumpAir の進み具合。0.5=頂点でいちばん膝を曲げる / 1=伸びきる）。
-    float ledgeFallAirPhase = 0.65f;
+    //  9/26 依頼者指定: 段から落ちる時は脚をまっすぐ寄りに（0.65 → 0.9）。ジャンプの形は変えない。
+    float ledgeFallAirPhase = 0.9f;
 };
 
 #pragma endregion
