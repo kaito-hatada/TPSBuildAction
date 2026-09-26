@@ -983,6 +983,17 @@ void PlayerAnimationComponent::UpdateStrafeTwist(float deltaSeconds)
     constexpr float kPi = 3.14159265358979f;
     constexpr float kDegToRad = kPi / 180.0f;
 
+    // 足の運びの位置（1周＝左右1歩ずつ）。一歩ごとの肩の揺れを足に合わせるため
+    m_strafeDeltaSeconds = std::max(0.0f, deltaSeconds);
+    if (m_animationObject && HasClip(m_currentState)) {
+        const aiNodeAnim* leg = FindRotationChannel(m_clips[ToClipIndex(m_currentState)].animation, "LeftUpLeg");
+        if (leg) {
+            const float phase = std::max(0.0f, m_animationObject->GetCurrentFrame())
+                / static_cast<float>(leg->mNumRotationKeys);
+            m_strafeStepPhase = phase - std::floor(phase);
+        }
+    }
+
     if (m_strafeYawOverride) {
         m_strafeYaw = m_strafeYawOverrideDegrees * kDegToRad;
         return;
@@ -1004,31 +1015,70 @@ void PlayerAnimationComponent::UpdateStrafeTwist(float deltaSeconds)
 }
 
 // -----------------------------
-//  腰から下を m_strafeYaw だけ縦の軸まわりにひねり、背骨の3本で上半身を正面へ戻す。
-//  脚は進む向きへ歩き、胸と頭はカメラの正面を向いたままになる（参考動画の横歩き）。
+//  腰から下を m_strafeYaw だけ縦の軸まわりにひねり、背骨の3本で上半身をほぼ正面へ戻す。
+//  横歩きの上半身（参考動画 4.8〜5.5秒）: 胸は進む向きへ少し回り、進む向きへ傾き、一歩ごとに肩が揺れる。
+//  腕は前後に大きく振らず、肘を曲げて体の前に構える（StrafeUpper.clip.txt）。
 // -----------------------------
 void PlayerAnimationComponent::ApplyStrafeTwist(std::unordered_map<std::string, SRTQ>& localPose) const
 {
+    static const char* const kArmBones[] = {
+        "mixamorig:LeftArm", "mixamorig:RightArm", "mixamorig:LeftForeArm", "mixamorig:RightForeArm" };
+
     if (std::abs(m_strafeYaw) < 0.0005f) {
+        m_strafeArmAverage.clear();
         return;
     }
 
-    const auto twist = [&localPose](const char* boneName, float yaw) {
+    constexpr float kPi = 3.14159265358979f;
+    constexpr float kDegToRad = kPi / 180.0f;
+    const float limit = std::max(1.0f, std::clamp(m_setup.strafeHipYawMaxDegrees, 0.0f, 90.0f)) * kDegToRad;
+    // 横歩きの効き具合（0=前後へ歩く / 1=真横）と、右へ(+1)か左へ(-1)か
+    const float amount = std::clamp(std::abs(m_strafeYaw) / limit, 0.0f, 1.0f);
+    const float side = (m_strafeYaw >= 0.0f) ? 1.0f : -1.0f;
+
+    const auto rotate = [&localPose](const char* boneName, float yaw, float roll) {
         const auto it = localPose.find(boneName);
         if (it == localPose.end()) {
             return;
         }
-        // ずらし回転は骨のローカル軸で先にかける（ApplyClipLayer と同じ順番）
-        const Quaternion offset = Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, 0.0f);
+        // ずらし回転は骨のローカル軸で先にかける（ApplyClipLayer と同じ順番）。roll + で右へ傾く
+        const Quaternion offset = Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, roll);
         it->second.quat = offset * it->second.quat;
     };
 
+    // 進む向きへの傾き＋一歩ごとの肩の揺れ（1周で左右2歩なので 2 回揺れる）
+    const float sway = std::sin(m_strafeStepPhase * 4.0f * kPi);
+    const float roll = amount * (side * m_setup.strafeLeanDegrees + sway * m_setup.strafeSwayDegrees) * kDegToRad;
+
     const float counter = -m_strafeYaw * std::clamp(m_setup.strafeTorsoCounterRatio, 0.0f, 1.0f) / 3.0f;
     // 腰の骨の Y が縦（Z で回すと体が寝る）。+ で右を向く（モデルの正面は -Z・右は -X）
-    twist("mixamorig:Hips", m_strafeYaw);
-    twist("mixamorig:Spine", counter);
-    twist("mixamorig:Spine1", counter);
-    twist("mixamorig:Spine2", counter);
+    rotate("mixamorig:Hips", m_strafeYaw, 0.0f);
+    rotate("mixamorig:Spine", counter, roll / 3.0f);
+    rotate("mixamorig:Spine1", counter, roll / 3.0f);
+    rotate("mixamorig:Spine2", counter, roll / 3.0f);
+
+    // 腕の前後の振りを抑える: 振りをならした平均の姿勢へ寄せる
+    const float damping = std::clamp(m_setup.strafeArmSwingDamping, 0.0f, 1.0f) * amount;
+    const float follow = 1.0f - std::exp(-6.0f * m_strafeDeltaSeconds);
+    for (const char* bone : kArmBones) {
+        const auto it = localPose.find(bone);
+        if (it == localPose.end()) {
+            continue;
+        }
+        auto average = m_strafeArmAverage.find(bone);
+        if (average == m_strafeArmAverage.end()) {
+            average = m_strafeArmAverage.emplace(bone, it->second.quat).first;
+        }
+        else {
+            average->second = Quaternion::Slerp(average->second, it->second.quat, follow);
+        }
+        it->second.quat = Quaternion::Slerp(it->second.quat, average->second, damping);
+    }
+
+    // 腕を体の前に構える
+    if (const CAnimationClip* upper = FindCustomClip(m_setup.strafeUpperClipName)) {
+        ApplyClipLayer(localPose, *upper, 0.0f, amount);
+    }
 }
 
 float PlayerAnimationComponent::GetLegBlendMatch() const

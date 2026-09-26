@@ -1,0 +1,12 @@
+# TPSBuildAction custom animation clip v1
+# 横歩きの間だけ重ねる腕の構え（肘を曲げて手を胸の前に。参考動画 4.8〜5.5秒）。時刻0の値だけを使う（効き具合は横歩きの度合い）。
+# 軸: 肩 Arm の RotX+ で前へ振る / 肘 ForeArm の RotX+ で前へ曲げる。
+CLIP name=StrafeUpper fps=30 duration=1 loop=0 blend=Additive fadeIn=0.02 fadeOut=0.1
+KEY bone=mixamorig:RightArm ch=RotX t=0 v=20 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightArm ch=RotX t=1 v=20 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftArm ch=RotX t=0 v=20 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftArm ch=RotX t=1 v=20 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightForeArm ch=RotX t=0 v=70 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightForeArm ch=RotX t=1 v=70 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftForeArm ch=RotX t=0 v=70 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftForeArm ch=RotX t=1 v=70 in=0 out=0 interp=Hermite tangent=Flat

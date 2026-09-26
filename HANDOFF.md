@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**（相対パスや `cd` の失敗で依頼者のフォルダで動かした事故あり。PowerShell は `Set-Location -LiteralPath` ＋ `Join-Path` を使い、`.ps1` に日本語のパスを書かない）。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` を写す（コミットしない）。**写したら `PlayerJumpPower 327` / `PlayerGravity 595` になっているか確認**（依頼者がまだ変えていなければ写しだけ直す）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。
-- **現在: `hatada` = `877f359`（足場から落ちた時の修正まで取り込み済み・実機確認 OK）、`claude-work` はその先に「横・後ろの歩き／迫る壁のカメラ／ポーズ画面の文字」1件（未取り込み）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` = `b0093ec`（横・後ろの歩き／迫る壁のカメラ／ポーズ画面の文字まで取り込み済み）、`claude-work` はその先に「横歩きの上半身」1件（未取り込み）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`（依頼者が Save）、`assets/texture/Title_BG.png.png`、テストが作った `DebugBootScene.txt` / `DebugStage.txt`（依頼者に削除をお願い済み。環境変数ゲートがあるので無害）。
 
 ---
@@ -58,19 +58,21 @@
 - 修正: 足が地面から離れて下へ動いている時間が `ledgeFallDelaySeconds` 0.10 秒を超えたら Jump へ（階段を下りる時の一瞬の浮きでは切り替えない）。この時は着地の高さが分からないので `JumpAir` の進み具合を `ledgeFallAirPhase` 0.65（膝を曲げた落ちる姿勢）で固定し、着地で `JumpLand` を重ねる（`m_airLayer.fromLedge`）。
 - 確認: 歩きながら空中へ移す → 0.09 秒で Jump、着地で Walk。階段を歩き・ダッシュで下りても Jump にならない。
 
-### ⑦ 横・後ろへ動く時のアニメーション（9/26、未取り込み。参考: `C:\Users\kaito\Downloads\MicrosoftTeams-video.mp4`）
-- 動画の分析: 横へ動く時は**上半身は正面（カメラの向き）のまま、腰から下を進む向きへひねって**脚を運ぶ（5.0〜6.9秒など）。
+### ⑦ 横・後ろへ動く時のアニメーション（9/26。参考: `C:\Users\kaito\Downloads\MicrosoftTeams-video.mp4`）
+- 動画の分析: 横へ動く時は**上半身はほぼ正面（カメラの向き）のまま、腰から下を進む向きへひねって**脚を運ぶ（5.0〜6.9秒など）。
 - 後ろ: 素材にあって使っていなかった Mixamo の `Anim_WalkBack.fbx` を新しい状態 **`WalkBack`** にした（`walkBackAngleDegrees` 112.5° より後ろへ動く時。ダッシュ中は足をダッシュの倍率だけ速く運ぶ）。後ろ歩きの出入りは歩き始め・止まる時のクリップを挟まない。
 - 左右・斜め: 歩き・ダッシュ・後ろ歩きのクリップに、**腰(Hips)を縦の軸でひねり、背骨3本(Spine/Spine1/Spine2)で上半身を正面へ戻す**層を重ねる（`UpdateStrafeTwist` / `ApplyStrafeTwist`。`strafeHipYawMaxDegrees` 70 / `strafeTorsoCounterRatio` 0.9 / `strafeTwistResponse` 12）。真横は +70°(右)/-70°(左)、斜め前は ±45°、斜め後ろは後ろ歩きを ±45°。横へ大きくひねっている時は止まる時のクリップ（前へ歩く形）を挟まない。
 - 動く向きは `PlayerControllerComponent::GetLocalMoveAngle()`（カメラの正面から見た角度。0=前 / +90°=右）。
 - **腰の骨の軸（確定）**: Hips は Y が縦（Z で回すと体が寝る）。+ で右を向く（モデルの正面は -Z・右は -X）。`ANIM_STRAFE_FORCE <度>` で止まったまま確かめられる。
 - 歩き・ダッシュ・後ろ歩きの間の切り替えも足の運びを揃える（⑤の仕組みを後ろ歩きまで広げた）。
+- **横歩きの上半身（9/26 依頼者指定・未取り込み。動画 4.8〜5.5秒）**: 胸は進む向きへ少し回る（`strafeTorsoCounterRatio` 0.9 → **0.6**＝真横で約28°）/ 進む向きへ傾く（`strafeLeanDegrees` 7）/ 一歩ごとに肩が左右に揺れる（`strafeSwayDegrees` 4。足の運びの位置から）/ 腕の前後の振りを抑える（`strafeArmSwingDamping` 0.9。振りをならした平均の姿勢へ寄せる）/ 肘を曲げて体の前に構える `StrafeUpper.clip.txt`（Additive。横歩きの度合いで効かせる。Animation Editor で調整できる）。すべて横歩きの度合い（腰のひねり÷上限）に比例。
+  - **腕の骨の軸（確定）**: 肩 Arm の RotX+ で前へ振る / 肘 ForeArm の RotX+ で前へ曲げる（RotY はねじり、RotZ は横）。背骨の roll + で右へ傾く。
 
-### ⑧ 迫る壁の板にカメラが入り込む（9/26、未取り込み）
+### ⑧ 迫る壁の板にカメラが入り込む（9/26）
 - 原因: カメラの遮蔽掃査（`UpdateCameraDistanceAndCollision`）が建築ピースしか見ておらず、迫る壁（ステージのギミック）を素通りして板の裏へ回り込んでいた（画面全体が板で埋まる）。
 - 修正: `GameScene::FindNearestCrusherHitDistance`（左右2枚の板を半径ぶん膨らませた箱と線分の交差）を掃査に加えた。確認: CR_B のそばで板の方へ向く → アームの長さ 118 → 27.5（板の手前）。
 
-### ⑨ ポーズ画面の文字のにじみ（9/26、未取り込み）
+### ⑨ ポーズ画面の文字のにじみ（9/26）
 - 原因: 「PAUSE」と設定画面の見出し（タブ名・分類名・キー入力待ち）を `SetWindowFontScale` で**小さい文字の画像を引き伸ばして**描いていた。
 - 修正: クリア画面と同じく、その大きさで焼いた HUD フォントで描く（PAUSE=Large、見出し・分類・入力待ち=Body）。HUD フォントは太字で、表示倍率で大きさが変わる。
 - 遠隔コマンドはポーズ中も進むようにした（`KEY ESC` で開閉して撮影できる）。台本 `OPEN_SETTINGS KEYBOARD|MOUSE|AUDIO|GAME`。
@@ -126,7 +128,7 @@
 
 ## 5. 未解決の問題
 
-1. **横・後ろの歩き／迫る壁のカメラ／ポーズ画面の文字は取り込みと実機確認が未**（`claude-work` の最新コミット）。横歩きの見た目（ひねりの角度・足の滑り）は依頼者の好みで調整する。Ctrl+Z / Ctrl+Y の実機確認も未。
+1. **横歩きの上半身は取り込みと実機確認が未**（`claude-work` の最新コミット）。横・後ろの歩き／迫る壁のカメラ／ポーズ画面の文字も実機確認が未。横歩きの見た目（ひねり・傾き・腕の構え）は依頼者の好みで調整する。Ctrl+Z / Ctrl+Y の実機確認も未。
 2. 依頼者の `GameSceneDebugSettings.txt` はまだ `PlayerJumpPower 420` / `PlayerGravity 980`（9/25 夕方時点。327 / 595 への書き換えが未）。
 3. ジャンプ・膝の開き・腕振りの見た目は依頼者が Animation Editor で調整中。**直した値は依頼者のフォルダの `*.clip.txt`（未コミット）にある**ので、Claude が同じファイルを直す時は先に依頼者の版を読む。
 4. 依頼者の環境で Develop が 55 FPS 前後になることがある（Claude の環境ではモデルとの関係は見つからず）。
@@ -138,7 +140,7 @@
 
 ## 6. 次に行う作業
 
-1. 横・後ろの歩き／迫る壁のカメラ／ポーズ画面を取り込み（確認してから）→ 実機確認（A / D / S / 斜めで歩く・走る、迫る壁のそばで板の方を向く、Esc のポーズと設定画面の文字）。Ctrl+Z / Ctrl+Y の実機確認（Animation Editor で値を変えて Ctrl+Z / Ctrl+Y、ステージエディタで Animation Editor 以外をクリックした時はステージの取り消しが効くこと）。
+1. 横歩きの上半身を取り込み（確認してから）→ 実機確認（A / D / S / 斜めで歩く・走る、迫る壁のそばで板の方を向く、Esc のポーズと設定画面の文字）。Ctrl+Z / Ctrl+Y の実機確認（Animation Editor で値を変えて Ctrl+Z / Ctrl+Y、ステージエディタで Animation Editor 以外をクリックした時はステージの取り消しが効くこと）。
 2. アニメーションの続き: 依頼者の希望を聞いて次の自作クリップ（編集中の手の動き・建築モードに入る構えなど）。新しいクリップを場面で再生するには、コードに `PlayOverlayClip("<名前>")` を1行足す。
 3. 依頼者の調整後のジャンプ・腕振りの確認。滞空・高さの変更を求められたら、ステージ（1マスに乗れる前提）への影響を先に説明する。
 4. 以前からの課題（§5-7）から選んで対応。未 push の扱いを決める。

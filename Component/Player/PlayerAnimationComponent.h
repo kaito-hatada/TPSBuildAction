@@ -89,14 +89,21 @@ struct PlayerAnimationSetupDesc
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
     std::string walkBackAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkBack.fbx";
 
-    // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身は正面（カメラの向き）のまま。
+    // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身はほぼ正面（カメラの向き）のまま。
     //  この角度（度）より後ろへ動く時は後ろ歩きのクリップ（WalkBack）。
     float walkBackAngleDegrees = 112.5f;
     //  横・斜めへ動く時は、腰から下を進む向きへひねり、上半身をその分だけ正面へ戻す。
     //  ひねる角度の上限（度）/ 上半身を戻す割合 / ひねりが追いつく速さ（大きいほど速い）。
     float strafeHipYawMaxDegrees = 70.0f;
-    float strafeTorsoCounterRatio = 0.9f;
+    float strafeTorsoCounterRatio = 0.6f;
     float strafeTwistResponse = 12.0f;
+    //  横歩きの上半身（9/26 依頼者指定。参考動画 4.8〜5.5秒）:
+    //   進む向きへ体を傾ける角度（度）/ 一歩ごとに肩を左右に揺らす角度（度）/ 腕の前後の振りを抑える割合（0〜1）。
+    float strafeLeanDegrees = 7.0f;
+    float strafeSwayDegrees = 4.0f;
+    float strafeArmSwingDamping = 0.9f;
+    //   腕を肘を曲げて体の前に構える自作クリップ（Additive。横歩きの間だけ効かせる。Animation Editor で調整できる）。
+    std::string strafeUpperClipName = "StrafeUpper";
 
     // 自作アニメーション（キーフレーム）の置き場所。*.clip.txt を起動時に全部読む。
     std::string customClipDirectory = "assets/animation/custom/";
@@ -596,6 +603,10 @@ private:
 
     // 横・斜めへ動く時に腰から下をひねっている角度（ラジアン。+ で右へ）。
     float m_strafeYaw = 0.0f;
+    // 横歩きの足の運びの位置（0〜1。一歩ごとの肩の揺れに使う）と、腕の振りを抑えるための平均の姿勢。
+    float m_strafeStepPhase = 0.0f;
+    float m_strafeDeltaSeconds = 0.0f;
+    mutable std::unordered_map<std::string, Quaternion> m_strafeArmAverage;
     bool m_strafeYawOverride = false;
     float m_strafeYawOverrideDegrees = 0.0f;
 
