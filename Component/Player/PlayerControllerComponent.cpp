@@ -188,6 +188,13 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
         return;
     }
 
+    // 動く向きをカメラの正面から見た角度にしておく（横・後ろのアニメーション用）
+    {
+        const Vector3 flatForward = CalculateCameraFlatForward();
+        const Vector3 flatRight(flatForward.z, 0.0f, -flatForward.x);
+        m_localMoveAngle = std::atan2(moveDirection.Dot(flatRight), moveDirection.Dot(flatForward));
+    }
+
     auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
     m_isDashing = settings.IsActionPressed(InputAction::Sprint);

@@ -557,6 +557,9 @@ private:
     void ResetStageObjectState();
     void UpdateCrushers(float deltaSeconds);
     void ResolvePlayerVsCrushers();
+    // カメラの遮蔽掃査: 半径 radius の球を origin から direction へ動かした時に、迫る壁の板へ最初に当たる距離。
+    bool FindNearestCrusherHitDistance(const Vector3& origin, const Vector3& direction, float maxDistance,
+        float radius, float& outDistance) const;
     void UpdateSpikeFields();
     void UpdateStageGuide();
 

@@ -518,6 +518,74 @@ void GameScene::UpdateCrushers(float deltaSeconds)
 }
 
 // -----------------------------
+//  カメラの遮蔽掃査に、迫る壁の板(左右2枚)を加える。建築ピースと同じく、板に当たる手前でカメラを止める。
+//  板を半径ぶん膨らませた箱と線分の交差で求める(角だけ少し早めに当たるが、カメラを板へ入れない側なので問題ない)。
+// -----------------------------
+bool GameScene::FindNearestCrusherHitDistance(const Vector3& origin, const Vector3& direction, float maxDistance,
+    float radius, float& outDistance) const
+{
+    if (!m_stageObjectsActive || m_crusherRuntime.empty()) {
+        return false;
+    }
+
+    bool hit = false;
+    float best = maxDistance;
+    const auto testBox = [&](const Vector3& lo, const Vector3& hi) {
+        float tMin = 0.0f;
+        float tMax = best;
+        const float o[3] = { origin.x, origin.y, origin.z };
+        const float d[3] = { direction.x, direction.y, direction.z };
+        const float bl[3] = { lo.x, lo.y, lo.z };
+        const float bh[3] = { hi.x, hi.y, hi.z };
+        for (int axis = 0; axis < 3; ++axis) {
+            if (std::abs(d[axis]) < 1e-6f) {
+                if (o[axis] < bl[axis] || o[axis] > bh[axis]) {
+                    return;   // この軸で箱の外を平行に通る
+                }
+                continue;
+            }
+            float t0 = (bl[axis] - o[axis]) / d[axis];
+            float t1 = (bh[axis] - o[axis]) / d[axis];
+            if (t0 > t1) {
+                std::swap(t0, t1);
+            }
+            tMin = std::max(tMin, t0);
+            tMax = std::min(tMax, t1);
+            if (tMin > tMax) {
+                return;
+            }
+        }
+        best = tMin;
+        hit = true;
+    };
+
+    for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
+        const CrusherDef& d = m_stageObjects.crushers[i];
+        const CrusherFrame f = FrameOf(d);
+        const float t = std::max(1.0f, d.thickness);
+        float faceA = 0.0f;
+        float faceB = 0.0f;
+        GetCrusherFaces(i, faceA, faceB);
+        const float latMin = f.lat - f.halfLen - radius;
+        const float latMax = f.lat + f.halfLen + radius;
+        const float yMin = f.y0 - radius;
+        const float yMax = f.y1 + radius;
+        const auto slab = [&](float a0, float a1) {
+            const Vector3 lo = MakePoint(f.axisX, a0 - radius, yMin, latMin);
+            const Vector3 hi = MakePoint(f.axisX, a1 + radius, yMax, latMax);
+            testBox(lo, hi);
+        };
+        slab(faceA - t, faceA);
+        slab(faceB, faceB + t);
+    }
+
+    if (hit) {
+        outDistance = best;
+    }
+    return hit;
+}
+
+// -----------------------------
 //  体(円柱)と板の当たり。動く板に押された時は一緒に押し出し、左右の面の間隔が
 //  体の直径より狭くなったら押しつぶされてやられる(直前の復活地点へ)。
 //  ※ CLAUDE.md の「押し出しは採用しない」は床の板と頭の当たりの話。動く物は押し出す。

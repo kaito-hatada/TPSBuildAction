@@ -41,13 +41,14 @@
 namespace
 {
 constexpr const char* kSkinShaderName = "PlayerSkinShader";
-constexpr std::array<PlayerAnimationState, 8> kDeferredClipLoadOrder = {
+constexpr std::array<PlayerAnimationState, 9> kDeferredClipLoadOrder = {
     PlayerAnimationState::Idle,
     PlayerAnimationState::Walk,
     PlayerAnimationState::WalkStart,
     PlayerAnimationState::WalkStop,
     PlayerAnimationState::DashStart,
     PlayerAnimationState::Dash,
+    PlayerAnimationState::WalkBack,
     PlayerAnimationState::Jump,
     PlayerAnimationState::Climb,
 };
@@ -125,6 +126,36 @@ bool IsWalkLoopState(PlayerAnimationState state)
 bool IsDashLoopState(PlayerAnimationState state)
 {
     return state == PlayerAnimationState::DashStart || state == PlayerAnimationState::Dash;
+}
+
+// 歩き / ダッシュ / 後ろ歩きのどの「足を運び続けるクリップ」か（0=どれでもない）。
+int LocomotionLoopFamily(PlayerAnimationState state)
+{
+    if (IsWalkLoopState(state)) {
+        return 1;
+    }
+    if (IsDashLoopState(state)) {
+        return 2;
+    }
+    return state == PlayerAnimationState::WalkBack ? 3 : 0;
+}
+
+// 腰のひねりをかける状態（足を運んでいる間だけ）。
+bool UsesStrafeTwist(PlayerAnimationState state)
+{
+    return LocomotionLoopFamily(state) != 0;
+}
+
+float WrapRadians(float angle)
+{
+    constexpr float kPi = 3.14159265358979f;
+    while (angle > kPi) {
+        angle -= 2.0f * kPi;
+    }
+    while (angle < -kPi) {
+        angle += 2.0f * kPi;
+    }
+    return angle;
 }
 
 // -----------------------------
@@ -344,6 +375,8 @@ const char* PlayerAnimationStateToString(PlayerAnimationState state)
         return "Jump";
     case PlayerAnimationState::Climb:
         return "Climb";
+    case PlayerAnimationState::WalkBack:
+        return "WalkBack";
     default:
         return "Unknown";
     }
@@ -447,10 +480,10 @@ void PlayerAnimationComponent::ChangeState(PlayerAnimationState nextState)
     m_animationObject->Init();
     m_animationObject->ResetFrame(GetAnimationStartFrame(nextState));
 
-    // 歩き⇔ダッシュは足の運びを揃えて始める（揃えないと混ぜている間に足が交差して見える）
+    // 歩き・ダッシュ・後ろ歩きの間は足の運びを揃えて始める（揃えないと混ぜている間に足が交差して見える）
     if (m_setup.syncLocomotionPhase && previousClip
-        && ((IsWalkLoopState(previousState) && IsDashLoopState(nextState))
-            || (IsDashLoopState(previousState) && IsWalkLoopState(nextState)))) {
+        && LocomotionLoopFamily(previousState) != 0 && LocomotionLoopFamily(nextState) != 0
+        && LocomotionLoopFamily(previousState) != LocomotionLoopFamily(nextState)) {
         const float syncedFrame = CalculatePhaseSyncedStartFrame(*previousClip, previousFrame, nextClip);
         if (syncedFrame >= 0.0f) {
             m_animationObject->ResetFrame(syncedFrame);
@@ -571,6 +604,7 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     if (previousState != m_currentState) {
         PlayDashTransitionOverlay(previousState);
     }
+    UpdateStrafeTwist(deltaSeconds);
     UpdateAirLayer(deltaSeconds);
 
     if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
@@ -813,6 +847,17 @@ void PlayerAnimationComponent::BuildClipSettings()
         0.0f,
         nullptr
     };
+
+    m_clips[ToClipIndex(PlayerAnimationState::WalkBack)] = {
+        "WalkBack",
+        m_setup.walkBackAnimationFileName,
+        true,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        nullptr
+    };
 }
 
 bool PlayerAnimationComponent::LoadClip(PlayerAnimationState state)
@@ -859,7 +904,8 @@ bool PlayerAnimationComponent::ApplyLoadedClip(
         || state == PlayerAnimationState::WalkStop
         || state == PlayerAnimationState::DashStart
         || state == PlayerAnimationState::Dash
-        || state == PlayerAnimationState::DashFin) {
+        || state == PlayerAnimationState::DashFin
+        || state == PlayerAnimationState::WalkBack) {
         RemoveHorizontalRootMotion(clip.animation);
     }
 
@@ -926,6 +972,63 @@ bool PlayerAnimationComponent::ShareDashFinFromIdleClip()
     }
 
     return true;
+}
+
+// -----------------------------
+//  横・斜めへ動く時の腰のひねりを、動く向きへ追いつかせる。
+//  前寄り: 動く向きそのもの / 後ろ歩き: 真後ろからのずれ。どちらも上限で止める。足を運んでいない時は 0 へ戻す。
+// -----------------------------
+void PlayerAnimationComponent::UpdateStrafeTwist(float deltaSeconds)
+{
+    constexpr float kPi = 3.14159265358979f;
+    constexpr float kDegToRad = kPi / 180.0f;
+
+    if (m_strafeYawOverride) {
+        m_strafeYaw = m_strafeYawOverrideDegrees * kDegToRad;
+        return;
+    }
+
+    float target = 0.0f;
+    if (m_controllerComponent && m_controllerComponent->IsMoving() && UsesStrafeTwist(m_currentState)) {
+        float angle = m_controllerComponent->GetLocalMoveAngle();
+        if (m_currentState == PlayerAnimationState::WalkBack) {
+            angle = WrapRadians(angle - kPi);
+        }
+        const float limit = std::clamp(m_setup.strafeHipYawMaxDegrees, 0.0f, 90.0f) * kDegToRad;
+        target = std::clamp(angle, -limit, limit);
+    }
+
+    const float response = std::max(0.0f, m_setup.strafeTwistResponse);
+    const float rate = 1.0f - std::exp(-response * std::max(0.0f, deltaSeconds));
+    m_strafeYaw += (target - m_strafeYaw) * rate;
+}
+
+// -----------------------------
+//  腰から下を m_strafeYaw だけ縦の軸まわりにひねり、背骨の3本で上半身を正面へ戻す。
+//  脚は進む向きへ歩き、胸と頭はカメラの正面を向いたままになる（参考動画の横歩き）。
+// -----------------------------
+void PlayerAnimationComponent::ApplyStrafeTwist(std::unordered_map<std::string, SRTQ>& localPose) const
+{
+    if (std::abs(m_strafeYaw) < 0.0005f) {
+        return;
+    }
+
+    const auto twist = [&localPose](const char* boneName, float yaw) {
+        const auto it = localPose.find(boneName);
+        if (it == localPose.end()) {
+            return;
+        }
+        // ずらし回転は骨のローカル軸で先にかける（ApplyClipLayer と同じ順番）
+        const Quaternion offset = Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, 0.0f);
+        it->second.quat = offset * it->second.quat;
+    };
+
+    const float counter = -m_strafeYaw * std::clamp(m_setup.strafeTorsoCounterRatio, 0.0f, 1.0f) / 3.0f;
+    // 腰の骨の Y が縦（Z で回すと体が寝る）。+ で右を向く（モデルの正面は -Z・右は -X）
+    twist("mixamorig:Hips", m_strafeYaw);
+    twist("mixamorig:Spine", counter);
+    twist("mixamorig:Spine1", counter);
+    twist("mixamorig:Spine2", counter);
 }
 
 float PlayerAnimationComponent::GetLegBlendMatch() const
@@ -1303,6 +1406,9 @@ void PlayerAnimationComponent::UpdateOverlay(float deltaSeconds)
 // -----------------------------
 void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string, SRTQ>& localPose) const
 {
+    // 0) 横・斜めへ動く時の腰のひねり（自作クリップはこの上に重ねる）
+    ApplyStrafeTwist(localPose);
+
     // 1) ジャンプの空中の姿勢（空中の状態で進む）
     if (m_airLayer.clip && m_airLayer.weight > 0.0f) {
         ApplyClipLayer(localPose, *m_airLayer.clip,
@@ -1582,6 +1688,17 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
         return PlayerAnimationState::Jump;
     }
 
+    // 後ろへ動く間は後ろ歩き。後ろ歩きをやめた時は、歩き始め・止まる時のクリップを挟まずに切り替える
+    {
+        const PlayerAnimationState locomotionState = ResolveLocomotionState();
+        if (locomotionState == PlayerAnimationState::WalkBack) {
+            return PlayerAnimationState::WalkBack;
+        }
+        if (m_currentState == PlayerAnimationState::WalkBack) {
+            return locomotionState == PlayerAnimationState::Dash ? SelectDashStartState() : locomotionState;
+        }
+    }
+
     if (m_currentState == PlayerAnimationState::DashStart) {
         const PlayerAnimationState locomotionState = ResolveLocomotionState();
         if (locomotionState == PlayerAnimationState::Dash) {
@@ -1653,7 +1770,9 @@ PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
     }
 
     if (locomotionState == PlayerAnimationState::Idle) {
-        if (m_currentState == PlayerAnimationState::Walk) {
+        // 止まる時のクリップは前へ歩いている形なので、横へ大きくひねっている時は挟まない
+        constexpr float kWalkStopMaxTwistRadians = 25.0f * 3.14159265358979f / 180.0f;
+        if (m_currentState == PlayerAnimationState::Walk && std::abs(m_strafeYaw) <= kWalkStopMaxTwistRadians) {
             return HasClip(PlayerAnimationState::WalkStop)
                 ? PlayerAnimationState::WalkStop
                 : PlayerAnimationState::Idle;
@@ -1670,6 +1789,13 @@ PlayerAnimationState PlayerAnimationComponent::ResolveLocomotionState() const
 {
     if (!m_controllerComponent || !m_controllerComponent->IsMoving()) {
         return PlayerAnimationState::Idle;
+    }
+
+    // 後ろ寄りへ動く時は後ろ歩き（ダッシュ中も。速さは CalculateFrameStep で合わせる）
+    constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+    if (HasClip(PlayerAnimationState::WalkBack)
+        && std::abs(m_controllerComponent->GetLocalMoveAngle()) > m_setup.walkBackAngleDegrees * kDegToRad) {
+        return PlayerAnimationState::WalkBack;
     }
 
     return m_controllerComponent->IsDashing()
@@ -1768,7 +1894,13 @@ float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
 {
     const float deltaSeconds = CalculateDeltaSeconds(deltatime);
     const AnimationClip& clip = m_clips[ToClipIndex(m_currentState)];
-    return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, clip.playbackSpeed);
+    float speed = clip.playbackSpeed;
+    // 後ろ歩きのままダッシュした時は、動く速さに合わせて足も速く運ぶ
+    if (m_currentState == PlayerAnimationState::WalkBack && m_controllerComponent
+        && m_controllerComponent->IsDashing()) {
+        speed *= std::max(1.0f, m_controllerComponent->GetDashSpeedMultiplier());
+    }
+    return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, speed);
 }
 
 float PlayerAnimationComponent::CalculateDeltaSeconds(uint64_t deltatime) const

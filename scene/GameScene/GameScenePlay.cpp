@@ -108,9 +108,16 @@ void GameScene::UpdateCameraDistanceAndCollision()
     float hitDistance = segmentLength;
     // [一時診断] 掃査の内訳を毎フレーム記録する(原因確定後に撤去)。
     BuildingManager::CameraProbeDebugInfo probeDebug;
-    const bool hit = m_buildingManager.FindNearestPieceHitDistance(
+    bool hit = m_buildingManager.FindNearestPieceHitDistance(
         pivot, direction, segmentLength, hitDistance,
         kCameraProbeRadius, /*forCamera=*/true, &probeDebug);
+    // 迫る壁の板もカメラを通さない(板の裏へ回り込んで画面が板で埋まらないように)
+    float crusherHitDistance = segmentLength;
+    if (FindNearestCrusherHitDistance(pivot, direction, segmentLength, kCameraProbeRadius, crusherHitDistance)
+        && (!hit || crusherHitDistance < hitDistance)) {
+        hit = true;
+        hitDistance = crusherHitDistance;
+    }
     if (hit) {
         clearFraction = std::clamp((hitDistance - kCollisionMargin) / segmentLength, 0.0f, 1.0f);
     }

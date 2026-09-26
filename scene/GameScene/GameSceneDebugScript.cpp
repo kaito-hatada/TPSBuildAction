@@ -674,6 +674,48 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_debugScriptStatus = std::string("ASSERT_LEG_MATCH_MIN: OK ") + buffer;
         }
     }
+    else if (command == "OPEN_SETTINGS") {
+        // ポーズ画面の設定を開く(見た目の検証用)。例: OPEN_SETTINGS KEYBOARD / MOUSE / AUDIO / GAME
+        std::string tab;
+        stream >> tab;
+        OpenPauseMenu();
+        OpenSettings();
+        if (tab == "KEYBOARD") {
+            m_settingsTab = SettingsTab::KeyboardControls;
+        }
+        else if (tab == "AUDIO") {
+            m_settingsTab = SettingsTab::Audio;
+        }
+        else if (tab == "GAME") {
+            m_settingsTab = SettingsTab::Game;
+        }
+        m_debugScriptStatus = "OPEN_SETTINGS: " + tab;
+    }
+    else if (command == "ANIM_STRAFE_FORCE") {
+        // 腰のひねりを指定の角度(度)に固定する。off で解除。止まったまま向きを確かめる検証用。
+        std::string value;
+        stream >> value;
+        if (m_playerAnimationComponent) {
+            const bool off = (value == "off" || value.empty());
+            m_playerAnimationComponent->SetStrafeYawOverride(!off, off ? 0.0f : static_cast<float>(std::atof(value.c_str())));        }
+        m_debugScriptStatus = "ANIM_STRAFE_FORCE: " + value;
+    }
+    else if (command == "ASSERT_STRAFE_YAW") {
+        // 横・斜めへ動く時の腰のひねり(度。+ で右へ)が min〜max の中か。
+        float minDegrees = 0.0f;
+        float maxDegrees = 0.0f;
+        stream >> minDegrees >> maxDegrees;
+        const float actual = m_playerAnimationComponent ? m_playerAnimationComponent->GetStrafeYawDegrees() : 0.0f;
+        char buffer[96] = {};
+        std::snprintf(buffer, sizeof(buffer), "%.1f want %.1f..%.1f", actual, minDegrees, maxDegrees);
+        if (actual < minDegrees || actual > maxDegrees) {
+            m_debugScriptStatus = std::string("ASSERT_STRAFE_YAW: ") + buffer;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = std::string("ASSERT_STRAFE_YAW: OK ") + buffer;
+        }
+    }
     else if (command == "ASSERT_ANIM_STATE") {
         // 今のアニメーションの状態名(Idle / Walk / DashStart / Dash / DashFin など)。
         std::string expected;

@@ -52,6 +52,7 @@ enum class PlayerAnimationState
     DashFin,
     Jump,
     Climb,
+    WalkBack,
     Count,
 };
 
@@ -86,6 +87,16 @@ struct PlayerAnimationSetupDesc
     std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
+    std::string walkBackAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkBack.fbx";
+
+    // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身は正面（カメラの向き）のまま。
+    //  この角度（度）より後ろへ動く時は後ろ歩きのクリップ（WalkBack）。
+    float walkBackAngleDegrees = 112.5f;
+    //  横・斜めへ動く時は、腰から下を進む向きへひねり、上半身をその分だけ正面へ戻す。
+    //  ひねる角度の上限（度）/ 上半身を戻す割合 / ひねりが追いつく速さ（大きいほど速い）。
+    float strafeHipYawMaxDegrees = 70.0f;
+    float strafeTorsoCounterRatio = 0.9f;
+    float strafeTwistResponse = 12.0f;
 
     // 自作アニメーション（キーフレーム）の置き場所。*.clip.txt を起動時に全部読む。
     std::string customClipDirectory = "assets/animation/custom/";
@@ -276,6 +287,15 @@ public:
 
     // 歩き⇔ダッシュを混ぜている間の GetLegBlendMatch の最小値（記録が無い時は 2）と、その記録の消去。
     float GetMinWalkDashLegMatch() const { return m_minWalkDashLegMatch; }
+
+    // 横・斜めへ動く時に腰から下をひねっている角度（度。+ で右へ）。遠隔検証(GET ANIM)と台本で使う。
+    float GetStrafeYawDegrees() const { return m_strafeYaw * 57.2957795f; }
+    // 検証用: 腰のひねりを指定の角度（度）に固定する / 解除する（止まったまま向きを確かめるため）。
+    void SetStrafeYawOverride(bool enabled, float degrees)
+    {
+        m_strafeYawOverride = enabled;
+        m_strafeYawOverrideDegrees = degrees;
+    }
     void ResetMinWalkDashLegMatch() { m_minWalkDashLegMatch = 2.0f; }
 
     // -----------------------------
@@ -397,6 +417,12 @@ private:
 
     // ダッシュの始まり / 終わりに合わせて自作クリップを重ねる。
     void PlayDashTransitionOverlay(PlayerAnimationState previousState);
+
+    // 横・斜めへ動く時の腰のひねりを、動く向きへ追いつかせる。
+    void UpdateStrafeTwist(float deltaSeconds);
+
+    // 腰から下を m_strafeYaw だけひねり、上半身を正面へ戻す（CAnimationMesh から呼ばれる）。
+    void ApplyStrafeTwist(std::unordered_map<std::string, SRTQ>& localPose) const;
 
     void ResetDeferredClipLoading();
 
@@ -567,6 +593,11 @@ private:
 
     // 足が地面から離れて下へ動き続けている秒数（足場から落ちたかの判定用）。
     float m_ungroundedFallSeconds = 0.0f;
+
+    // 横・斜めへ動く時に腰から下をひねっている角度（ラジアン。+ で右へ）。
+    float m_strafeYaw = 0.0f;
+    bool m_strafeYawOverride = false;
+    float m_strafeYawOverrideDegrees = 0.0f;
 
 #if GAME_ENABLE_DEBUG_UI
     std::unique_ptr<PlayerAnimationEditor> m_editor;

@@ -972,6 +972,12 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
     if (m_pauseUiState != PauseUiState::Gameplay) {
         UpdateCursorCaptureState();
+#if GAME_ENABLE_DEBUG_UI
+        // ポーズ画面の検証(撮影・Esc で閉じる)ができるよう、遠隔コマンドはポーズ中も進める。
+        if (!m_isStageEditorEditor) {
+            UpdateRemoteCommands(deltatime);
+        }
+#endif
         return;
     }
 

@@ -591,9 +591,10 @@ void GameScene::DrawPauseAndSettingsUI()
 void GameScene::DrawPauseMenuUI()
 {
     ImGui::SetCursorPos(ImVec2(96.0f, 92.0f));
-    ImGui::SetWindowFontScale(2.2f);
+    // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Large));
     ImGui::Text("PAUSE");
-    ImGui::SetWindowFontScale(1.0f);
+    ImGui::PopFont();
 
     ImGui::SetCursorPos(ImVec2(96.0f, 170.0f));
     ImGui::BeginGroup();
@@ -656,10 +657,10 @@ void GameScene::DrawSettingsUI()
     ImGui::EndGroup();
 
     ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
-    ImGui::SetWindowFontScale(1.45f);
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::Text("%s", m_settingsTab == SettingsTab::KeyboardControls ? "KEYBOARD CONTROLS" :
         (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME")));
-    ImGui::SetWindowFontScale(1.0f);
+    ImGui::PopFont();
 
     if (m_settingsTab == SettingsTab::Mouse) {
         DrawMouseSettingsUI();
@@ -812,9 +813,9 @@ void GameScene::DrawKeyboardControlsUI()
         const char* category = GameSettings::GetActionCategoryName(action);
         if (std::string(lastCategory) != category) {
             ImGui::Spacing();
-            ImGui::SetWindowFontScale(1.35f);
+            ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
             ImGui::Text("%s", category);
-            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PopFont();
             lastCategory = category;
         }
         DrawKeyboardBindingRow(action);
@@ -829,9 +830,9 @@ void GameScene::DrawKeyboardControlsUI()
     ImGui::SetCursorPos(ImVec2(930.0f, 180.0f));
     ImGui::BeginChild("##KeyboardHelp", ImVec2(420.0f, 300.0f), false);
     if (m_waitingForInputAction != InputAction::Count) {
-        ImGui::SetWindowFontScale(1.3f);
+        ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
         ImGui::Text("%s", kUiWaitingForKeyEllipsis);
-        ImGui::SetWindowFontScale(1.0f);
+        ImGui::PopFont();
         ImGui::TextWrapped("%s", kUiEscCancelsKeyChange);
     }
     else {
