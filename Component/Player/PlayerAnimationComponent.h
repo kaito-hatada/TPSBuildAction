@@ -98,10 +98,10 @@ struct PlayerAnimationSetupDesc
     float strafeTorsoCounterRatio = 0.6f;
     float strafeTwistResponse = 12.0f;
     //  横歩きの上半身（9/26 依頼者指定。参考動画 4.8〜5.5秒）:
-    //   進む向きへ体を傾ける角度（度）/ 一歩ごとに肩を左右に揺らす角度（度）/ 腕の前後の振りを抑える割合（0〜1）。
+    //   進む向きへ体を傾ける角度（度）/ 一歩ごとに肩を左右に揺らす角度（度）/ 腕の前後の振りを抑える割合（0〜1。0＝前後に歩く時と同じに振る。9/26 依頼者指定で 0）。
     float strafeLeanDegrees = 7.0f;
     float strafeSwayDegrees = 4.0f;
-    float strafeArmSwingDamping = 0.9f;
+    float strafeArmSwingDamping = 0.0f;
     //   腕を肘を曲げて体の前に構える自作クリップ（Additive。横歩きの間だけ効かせる。Animation Editor で調整できる）。
     std::string strafeUpperClipName = "StrafeUpper";
 
