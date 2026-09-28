@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**（相対パスや `cd` の失敗で依頼者のフォルダで動かした事故あり。PowerShell は `Set-Location -LiteralPath` ＋ `Join-Path` を使い、`.ps1` に日本語のパスを書かない）。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` を写す（コミットしない）。**写したら `PlayerJumpPower 327` / `PlayerGravity 595` になっているか確認**（依頼者がまだ変えていなければ写しだけ直す）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。
-- **現在: `hatada` = `3fb1d3a`（Animation Editor の腰・コマの操作まで取り込み済み）、`claude-work` はその先に「JumpAir の中間のコマの補間」1件（未取り込み。依頼者の未コミットの JumpAir を置き換えるので、取り込みの前に依頼者のファイルが 9/28 12:13 から変わっていないか確かめる）**。依頼者は 9/28 から `JumpAir.clip.txt` を自分で調整中（未コミット。**Claude は上書きしない**）。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` = `ece2272`（JumpAir の補間まで取り込み済み）、`claude-work` はその先に「Animation Editor の ← / → のコマ送り」1件（未取り込み）**。依頼者は 9/28 から `JumpAir.clip.txt` を自分で調整中（未コミット。**Claude は上書きしない**）。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`（依頼者が Save）、`assets/texture/Title_BG.png.png`、テストが作った `DebugBootScene.txt` / `DebugStage.txt`（依頼者に削除をお願い済み。環境変数ゲートがあるので無害）。
 
 ---
@@ -44,9 +44,10 @@
   - Delete Frame（今のコマ）/ Delete Frames (keep checked)（チェックを外したコマを一括で消す）。消した間は残ったキーから自動でなめらかにつながる（接線は自動で付け直し）。
   - **変更は必ず確認ダイアログ**（変更前のコマ → 変更後のコマ・書くキー数・上書きされるキー数・骨の一覧 / 消すコマと残るコマ）。取り消し(Ctrl+Z)で戻せる（フレーム単位の差分の仕組みにそのまま乗る）。
   - keys: の列は窓の幅で折り返し、**今いるコマはオレンジ**。
+  - **← / → で前 / 次のキーのあるコマへ送る（9/28 依頼者指定・未取り込み）**。窓（かカーブエディタ）にフォーカスがある時だけ・押しっぱなしで続けて送る・端では止まる（`StepToKeyFrame`）。矢印を使うため Animation Editor の窓は `ImGuiWindowFlags_NoNavInputs`（ImGui のキーボードで項目を選ぶ操作を切る）。
   - 「→」は既定のフォントに字が無く ? になるので、画面の文字では "->" を使う。
 - **B案（Claude が補間する）**: 依頼者が決めたコマを Save → Claude が `JumpAir.clip.txt` を読み、参考動画のコマ（`歩くアニメーション.mp4` の踏み切り 15.65 秒 + 進み具合 × 1.05 秒）と見比べて間のキーを足す。依頼者の調整中のファイルなので、足す前に依頼者の版を読み、書き換えてよいか確認する。
-  - **9/28 実施（未取り込み）**: 依頼者の 0.00 / 0.25 / 0.50 / 0.80 / 1.00（12:13 保存）に 0.12 / 0.38 / 0.65 / 0.90 / 0.95 を足した（144キー）。値は今の自動補間の曲線の値。着地の前（0.90 / 0.95）だけ脚（太もも・膝・足首）を 0.80→1.00 の 40% / **25%** の所に置いて早めに伸ばす（10% だと 0.95 がまっすぐすぎると依頼者指摘）。値が変わらないチャンネル・前後どちらかにキーが無い時刻には足さない。スクリプトは scratchpad の `interp_jumpair.ps1`（**PowerShell 5.1 は BOM 無しの日本語コメントで行が壊れる**ので BOM 付きで保存）。
+  - **9/28 実施**: 依頼者の 0.00 / 0.25 / 0.50 / 0.80 / 1.00（12:13 保存）に 0.12 / 0.38 / 0.65 / 0.90 / 0.95 を足した（144キー）。値は今の自動補間の曲線の値。着地の前（0.90 / 0.95）だけ脚（太もも・膝・足首）を 0.80→1.00 の 40% / **25%** の所に置いて早めに伸ばす（10% だと 0.95 がまっすぐすぎると依頼者指摘）。値が変わらないチャンネル・前後どちらかにキーが無い時刻には足さない。スクリプトは scratchpad の `interp_jumpair.ps1`（**PowerShell 5.1 は BOM 無しの日本語コメントで行が壊れる**ので BOM 付きで保存）。
   - **キーが1個の区間の先は最後の値のまま保たれる**（空中の層が着地で 0.1 秒かけて消える時に一気に戻る）。依頼者の意図と違ったので、補間の前に **腰 X の 0.25 に 0**（踏み切りの時だけ前のめり）と、**1.00 にキーが無く 0 以外で終わる 11 チャンネル（足首・肘の Z・肩・膝のひねり）の 1.00 に 0** を足した。首（0.00 だけ 6.5）は依頼が無いので触っていない。
 
 ### ④ ジャンプ（参考: 依頼者提供の Fortnite 動画 `C:\Users\kaito\Downloads\歩くアニメーション.mp4` の 15.6〜16.7秒）
@@ -135,7 +136,7 @@
 
 - **Debug / Develop / Release x64 ビルド成功**（最終 9/28、Animation Editor の腰・コマの操作の後）。Release の exe にエディタの文字列が入らないことを確認済み。
 - **回帰テスト6本（Develop）全件通過**（最終 9/28）: DebugScript 684/684（コマの操作と腰の自己テストを追加）・TutorialScript 401/401（迫る壁のカメラを追加）・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581。
-  - FPS の ASSERT（`ASSERT_GAME_FPS 45` / `ASSERT_MIN_FPS 40`）は**マシンの負荷で時々落ちる**（9/28 は EditorScript が変更前の exe でも FPS 30 で落ちた）（Chrome の 3D 画面・依頼者のプレイ中など）。流し直すか、変更前の exe でも落ちるかで切り分ける。
+  - FPS の ASSERT（`ASSERT_GAME_FPS 45` / `ASSERT_MIN_FPS 40`）は**マシンの負荷で時々落ちる**（9/28 は EditorScript が変更前の exe でも FPS 30 で落ちた。**依頼者のフォルダのゲームが起動中だと GPU を分け合って FPS 30〜40 になる**。DebugScript 620 行の ASSERT_OVERLAY も全体実行の時だけ落ちることがあり、単独では通る）（Chrome の 3D 画面・依頼者のプレイ中など）。流し直すか、変更前の exe でも落ちるかで切り分ける。
   - `DebugStage.txt` に FreeBuild が残っていると DebugScript が `ASSERT_LIVES` で落ちる（遠隔で `-Stage FreeBuild` 起動した後は消す）。
 - 見た目は遠隔サーバの撮影で確認: Y Bot の関節、腕振り（歩き＋重ね）、ジャンプ（横・後ろ）、Animation Editor（通常・ステージエディタ・プルダウンの一覧）。
 - **Ctrl+Z / Ctrl+Y のキー操作そのものは自動では確かめられない**（自走起動では ImGui にキーを送れない）。仕組みは `SELFTEST_ANIM_UNDO` で確認済み。

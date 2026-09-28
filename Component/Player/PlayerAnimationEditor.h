@@ -76,6 +76,9 @@ private:
     void DrawPlaybackSection(CAnimationClip& clip);
     void DrawFrameSection(CAnimationClip& clip);
 
+    // ← / → のコマ送り: 前(-1) / 次(+1) のキーのあるコマへ移る（端では止まる）。移ったら true。
+    bool StepToKeyFrame(const CAnimationClip& clip, int direction);
+
     // 今の再生ヘッドの時刻（近くにキーのあるコマがあれば、そのコマの時刻に合わせる）
     float SnapToKeyTime(const CAnimationClip& clip, float time) const;
     // 確認ダイアログに出す説明を作る
@@ -151,6 +154,7 @@ private:
     std::string m_pendingSummary;
     bool m_openFrameConfirm = false;
     char m_frameShortcut = 0;           // Ctrl+C / X / V を押したフレーム（'C' / 'X' / 'V'）
+    int m_frameStep = 0;                // ← / → を押したフレーム（-1 / +1）
     std::vector<float> m_bulkDropTimes; // 一括で消す時に「残す」のチェックを外したコマ
     std::string m_debugFrameAction;     // AI 検証用（DebugRequestFrameAction）
     float m_debugFrameTime = 0.0f;

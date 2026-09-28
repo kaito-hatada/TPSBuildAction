@@ -255,6 +255,16 @@ void PlayerAnimationEditor::Draw(bool keepOnTop)
                 m_frameShortcut = 'V';
             }
         }
+        // ← / →: 前 / 次のキーのあるコマへ（押しっぱなしで続けて送る。DrawPlaybackSection で処理する。9/28 依頼者指定）
+        m_frameStep = 0;
+        if (s_hasKeyboardFocus && !io.KeyCtrl && !io.WantTextInput && !ImGui::IsAnyItemActive()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) {
+                m_frameStep = -1;
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) {
+                m_frameStep = 1;
+            }
+        }
     }
     m_skipUndoRecordThisFrame = false;
 
@@ -295,7 +305,8 @@ void PlayerAnimationEditor::DrawWindows(bool keepOnTop)
     if (openRequested) {
         ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
     }
-    const bool windowOpen = ImGui::Begin("Animation Editor###PlayerAnimationEditor");
+    // ← / → はコマ送りに使うので、この窓では ImGui のキーボード操作（矢印で項目を選ぶ）を切る
+    const bool windowOpen = ImGui::Begin("Animation Editor###PlayerAnimationEditor", nullptr, ImGuiWindowFlags_NoNavInputs);
     // ステージエディタは画面いっぱいのパネルを毎フレーム描くので、後ろに隠れないよう最前面に出す。
     // ただしプルダウン(▽)の一覧などが開いている間は出さない（一覧が窓の後ろに隠れて選べなくなるため）。
     const bool bringToFront = keepOnTop
@@ -633,7 +644,13 @@ void PlayerAnimationEditor::DrawPlaybackSection(CAnimationClip& clip)
                 ImGui::PopStyleColor();
             }
         }
-        TooltipJa(u8"キーのある時刻。押すとその時刻へ移動します。オレンジが今いるコマです。");
+        TooltipJa(u8"キーのある時刻。押すとその時刻へ移動します。オレンジが今いるコマです。← / → キーで前 / 次のコマへ送れます（この窓かカーブエディタの窓をクリックしてから）。");
+
+        // ← / → のコマ送り
+        if (m_frameStep != 0) {
+            StepToKeyFrame(clip, m_frameStep);
+            m_frameStep = 0;
+        }
     }
     ImGui::Separator();
 }
@@ -664,6 +681,37 @@ std::string JoinFrameTimes(const std::vector<float>& times)
     }
     return text.empty() ? std::string(U8(u8"(なし)")) : text;
 }
+}
+
+// -----------------------------
+//  ← / → のコマ送り: 前 / 次のキーのあるコマへ移る（端では止まる）。移ったら true。
+// -----------------------------
+bool PlayerAnimationEditor::StepToKeyFrame(const CAnimationClip& clip, int direction)
+{
+    std::vector<float> keyTimes;
+    clip.CollectKeyTimes(keyTimes);
+    const float eps = FrameEpsilon(clip);
+    if (direction > 0) {
+        for (const float keyTime : keyTimes) {
+            if (keyTime > m_time + eps) {
+                m_time = keyTime;
+                m_playing = false;
+                m_preview = true;
+                return true;
+            }
+        }
+    }
+    else if (direction < 0) {
+        for (auto it = keyTimes.rbegin(); it != keyTimes.rend(); ++it) {
+            if (*it < m_time - eps) {
+                m_time = *it;
+                m_playing = false;
+                m_preview = true;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 float PlayerAnimationEditor::SnapToKeyTime(const CAnimationClip& clip, float time) const
@@ -871,6 +919,11 @@ void PlayerAnimationEditor::DrawFrameSection(CAnimationClip& clip)
         else if (m_debugFrameAction == "cancel") debugCancel = true;
         else if (m_debugFrameAction == "undo") Undo();
         else if (m_debugFrameAction == "bulk") debugOpenBulk = true;
+        // ← / → と同じコマ送り（時刻は今の再生ヘッドのまま使う）
+        else if (m_debugFrameAction == "next" || m_debugFrameAction == "prev") {
+            m_time = m_debugFrameTime;
+            StepToKeyFrame(clip, m_debugFrameAction == "next" ? 1 : -1);
+        }
         m_debugFrameAction.clear();
     }
 
@@ -1374,6 +1427,30 @@ std::string PlayerAnimationEditor::RunFrameOpsSelfTest()
         if (failure.empty() && std::abs(leg.w) < 0.9999f) {
             failure = "waist moved the leg";
         }
+    }
+
+    // ← / → のコマ送り: 前 / 次のキーのあるコマへ。端では止まる
+    if (failure.empty()) {
+        const float savedTime = m_time;
+        std::vector<float> keyTimes;
+        clip.CollectKeyTimes(keyTimes);
+        m_time = keyTimes.front();
+        if (!StepToKeyFrame(clip, 1) || std::abs(m_time - keyTimes[1]) > 0.001f) {
+            failure = "step next did not move to the 2nd key";
+        }
+        else if (!StepToKeyFrame(clip, -1) || std::abs(m_time - keyTimes.front()) > 0.001f) {
+            failure = "step prev did not move back to the 1st key";
+        }
+        else if (StepToKeyFrame(clip, -1)) {
+            failure = "step prev moved past the 1st key";
+        }
+        else {
+            m_time = keyTimes.back();
+            if (StepToKeyFrame(clip, 1)) {
+                failure = "step next moved past the last key";
+            }
+        }
+        m_time = savedTime;
     }
 
     m_frameClipboard = savedBoard;
