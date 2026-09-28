@@ -320,6 +320,9 @@ public:
     //  clipName は *.clip.txt の CLIP name。見つからなければ false。
     // -----------------------------
     bool PlayOverlayClip(const std::string& clipName);
+
+    // 自作クリップの「腰」（上半身の前後の傾き）。実際の骨ではなく、角度を背骨3本(Spine/Spine1/Spine2)へ等分して足す。
+    static constexpr const char* kWaistJointName = "Waist";
     void StopOverlayClip();
     // 再生を始めた直後はフェードインで重みが 0 なので、再生中フラグも見る
     bool IsOverlayPlaying() const { return m_overlay.clip != nullptr && (m_overlay.playing || m_overlay.weight > 0.0f); }
@@ -345,6 +348,13 @@ public:
 
     // AI 検証用: 編集ウィンドウの取り消し / やり直しを確かめる（台本 SELFTEST_ANIM_UNDO）。失敗した時は理由を返す。
     std::string RunAnimationEditorUndoSelfTest();
+
+    // AI 検証用: コマのコピー / 切り取り / 貼り付け / 削除と「腰」を確かめる（台本 SELFTEST_ANIM_FRAMEOPS）。
+    std::string RunAnimationEditorFrameOpsSelfTest();
+
+    // AI 検証用: 編集ウィンドウのコマの操作(copy / cut / paste / delete)を頼む・骨を選ぶ（台本 ANIM_EDITOR_FRAMEOP / ANIM_EDITOR_BONE）。
+    void RequestAnimationEditorFrameAction(const std::string& action, float time);
+    void SelectAnimationEditorBone(const std::string& boneName);
 #endif
 
 #pragma endregion

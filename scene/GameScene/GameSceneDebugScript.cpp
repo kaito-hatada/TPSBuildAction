@@ -754,6 +754,33 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_debugScriptStatus = "SELFTEST_ANIM_UNDO: OK";
         }
     }
+    else if (command == "ANIM_EDITOR_FRAMEOP" || command == "ANIM_EDITOR_BONE") {
+        // Animation Editor の見た目の検証用。ANIM_EDITOR_FRAMEOP copy|cut|paste|delete <秒> / ANIM_EDITOR_BONE <骨の名前>
+        std::string arg;
+        float time = 0.0f;
+        stream >> arg >> time;
+        if (m_playerAnimationComponent) {
+            if (command == "ANIM_EDITOR_BONE") {
+                m_playerAnimationComponent->SelectAnimationEditorBone(arg);
+            }
+            else {
+                m_playerAnimationComponent->RequestAnimationEditorFrameAction(arg, time);
+            }
+        }
+        m_debugScriptStatus = command + ": " + arg;
+    }
+    else if (command == "SELFTEST_ANIM_FRAMEOPS") {
+        // Animation Editor のコマのコピー / 切り取り / 貼り付け / 削除と「腰」(背骨3本へ等分)を確かめる(使い捨てのクリップで)。
+        const std::string failure = m_playerAnimationComponent
+            ? m_playerAnimationComponent->RunAnimationEditorFrameOpsSelfTest() : std::string("no player");
+        if (!failure.empty()) {
+            m_debugScriptStatus = "SELFTEST_ANIM_FRAMEOPS: " + failure;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "SELFTEST_ANIM_FRAMEOPS: OK";
+        }
+    }
     else if (command == "SELFTEST_ANIMCURVE") {
         // 授業のキーフレーム(CAnimationCurve / CAnimationClip / 保存形式)を数値で確かめる。
         const std::string failure = RunAnimationCurveSelfTest();

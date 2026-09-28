@@ -278,7 +278,8 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
     if (m_selected && sceneViewHovered) {
         const bool del = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
         const bool dup = ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false);
-        const bool cpy = ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false);
+        // Animation Editor の窓にフォーカスがある時の Ctrl+C / Ctrl+V は、アニメーションのコマのコピー / 貼り付けに使う(9/28)
+        const bool cpy = ctrl && !PlayerAnimationEditor::HasKeyboardFocus() && ImGui::IsKeyPressed(ImGuiKey_C, false);
         if (del || dup) {
             if (GuardEditDuringPlay()) { if (del) DeleteSelected(); else DuplicateSelected(); }
         }
@@ -286,7 +287,7 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
             CopySelected();   // コピーは非破壊なので Play 中でも可
         }
     }
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && sceneViewHovered) {
+    if (ctrl && !PlayerAnimationEditor::HasKeyboardFocus() && ImGui::IsKeyPressed(ImGuiKey_V, false) && sceneViewHovered) {
         if (GuardEditDuringPlay()) PasteClipboard();
     }
 

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <unordered_map>
 #include <vector>
 
 #include "Component/Player/PlayerAnimationComponent.h"
@@ -85,7 +86,9 @@ const std::vector<BodyPart>& GetBodyParts()
 {
     static const std::vector<BodyPart> parts = {
         { u8"頭・胴", {
-            { u8"腰", "mixamorig:Hips" },
+            // 腰: 上半身の前後の傾き（背骨3本へ等分。9/28 依頼者指定）。腰の根元(Hips)は脚ごと全身が傾く
+            { u8"腰", PlayerAnimationComponent::kWaistJointName },
+            { u8"腰の根元(全身ごと)", "mixamorig:Hips" },
             { u8"背骨(下)", "mixamorig:Spine" },
             { u8"背骨(中)", "mixamorig:Spine1" },
             { u8"胸", "mixamorig:Spine2" },
@@ -226,6 +229,7 @@ void PlayerAnimationEditor::Draw(bool keepOnTop)
 {
     // Ctrl+Z / Ctrl+Y（Ctrl+Shift+Z）: Animation Editor かカーブエディタの窓にフォーカスがある時だけ。
     // 文字の入力中（クリップ名の欄など）は、文字の取り消しに使うので動かさない。
+    m_frameShortcut = 0;
     {
         const ImGuiIO& io = ImGui::GetIO();
         if (s_hasKeyboardFocus && io.KeyCtrl && !io.WantTextInput) {
@@ -239,6 +243,16 @@ void PlayerAnimationEditor::Draw(bool keepOnTop)
             }
             else if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) {
                 Redo();
+            }
+            // Ctrl+C / Ctrl+X / Ctrl+V: 今のコマのコピー / 切り取り / 貼り付け（DrawFrameSection で処理する）
+            else if (ImGui::IsKeyPressed(ImGuiKey_C, false)) {
+                m_frameShortcut = 'C';
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_X, false)) {
+                m_frameShortcut = 'X';
+            }
+            else if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+                m_frameShortcut = 'V';
             }
         }
     }
@@ -313,6 +327,7 @@ void PlayerAnimationEditor::DrawWindows(bool keepOnTop)
     CAnimationClip& clip = *clips[m_clipIndex];
 
     DrawPlaybackSection(clip);
+    DrawFrameSection(clip);
     DrawBoneSection(clip);
     DrawKeySection(clip);
 
@@ -593,17 +608,419 @@ void PlayerAnimationEditor::DrawPlaybackSection(CAnimationClip& clip)
     clip.CollectKeyTimes(keyTimes);
     if (!keyTimes.empty()) {
         ImGui::TextDisabled("keys:");
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        const float frameEps = 0.5f / std::max(1.0f, clip.m_fps);
         for (size_t i = 0; i < keyTimes.size(); ++i) {
-            ImGui::SameLine();
             char label[32];
             std::snprintf(label, sizeof(label), "%.2f##kt%zu", keyTimes[i], i);
+            // 窓の幅に収まらない時は次の行へ（キーが多いと 0.90 以降が隠れていたため）
+            const float buttonWidth = ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f;
+            if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + buttonWidth <= rightEdge) {
+                ImGui::SameLine();
+            }
+            // 今いるコマは色を変える（編集しているコマを取り違えないように）
+            const bool current = std::abs(keyTimes[i] - m_time) <= frameEps;
+            if (current) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.15f, 1.0f));
+            }
             if (ImGui::SmallButton(label)) {
                 m_time = keyTimes[i];
                 m_playing = false;
                 m_preview = true;
             }
+            if (current) {
+                ImGui::PopStyleColor();
+            }
         }
-        TooltipJa(u8"キーのある時刻。押すとその時刻へ移動します。");
+        TooltipJa(u8"キーのある時刻。押すとその時刻へ移動します。オレンジが今いるコマです。");
+    }
+    ImGui::Separator();
+}
+
+// -----------------------------
+//  コマ（ある時刻の、全部の骨のキー）の操作。
+// -----------------------------
+namespace
+{
+// 同じコマとみなす時刻の幅（半フレーム）
+float FrameEpsilon(const CAnimationClip& clip)
+{
+    return 0.5f / std::max(1.0f, clip.m_fps);
+}
+
+std::string FormatFrameTime(float time)
+{
+    char text[16];
+    std::snprintf(text, sizeof(text), "%.2f", time);
+    return text;
+}
+
+std::string JoinFrameTimes(const std::vector<float>& times)
+{
+    std::string text;
+    for (size_t i = 0; i < times.size(); ++i) {
+        text += (i == 0 ? "" : " / ") + FormatFrameTime(times[i]);
+    }
+    return text.empty() ? std::string(U8(u8"(なし)")) : text;
+}
+}
+
+float PlayerAnimationEditor::SnapToKeyTime(const CAnimationClip& clip, float time) const
+{
+    std::vector<float> keyTimes;
+    clip.CollectKeyTimes(keyTimes);
+    const float eps = FrameEpsilon(clip);
+    for (const float keyTime : keyTimes) {
+        if (std::abs(keyTime - time) <= eps) {
+            return keyTime;
+        }
+    }
+    return time;
+}
+
+bool PlayerAnimationEditor::CopyFrame(const CAnimationClip& clip, float time, bool cut)
+{
+    const float eps = FrameEpsilon(clip);
+    FrameClipboard board;
+    board.cut = cut;
+    board.clipName = clip.m_name;
+    board.time = time;
+    for (int joint = 0; joint < clip.GetJointCount(); ++joint) {
+        for (int c = 0; c < CAnimationClip::CHANNELCOUNT; ++c) {
+            const CAnimationCurve& curve = clip.Curve(joint, static_cast<CAnimationClip::Channel>(c));
+            const int index = curve.FindKeyIndexAt(time, eps);
+            if (index < 0) {
+                continue;
+            }
+            const CKeyframe& key = curve.GetKey(index);
+            board.keys.push_back({ clip.GetJointName(joint), c, key.value,
+                static_cast<int>(key.interp), static_cast<int>(key.tangent), key.inTangent, key.outTangent });
+        }
+    }
+    if (board.keys.empty()) {
+        m_status = FormatFrameTime(time) + U8(u8" のコマにキーがありません（キーのある時刻を keys: から選んでください）");
+        return false;
+    }
+    board.valid = true;
+    m_frameClipboard = std::move(board);
+    m_status = std::string(cut ? "cut" : "copy") + " frame " + FormatFrameTime(time)
+        + " (" + std::to_string(m_frameClipboard.keys.size()) + " keys)";
+    return true;
+}
+
+int PlayerAnimationEditor::PasteFrame(CAnimationClip& clip, float targetTime)
+{
+    if (!m_frameClipboard.valid) {
+        return 0;
+    }
+    const float eps = FrameEpsilon(clip);
+    // 切り取りは同じクリップの中での「移動」。元のコマのキーを先に消す
+    const bool move = m_frameClipboard.cut && m_frameClipboard.clipName == clip.m_name;
+    if (move && std::abs(targetTime - m_frameClipboard.time) <= eps) {
+        return 0;
+    }
+    if (move) {
+        for (const FrameKey& entry : m_frameClipboard.keys) {
+            const int joint = clip.FindJoint(entry.bone);
+            if (joint < 0) {
+                continue;
+            }
+            CAnimationCurve& curve = clip.Curve(joint, static_cast<CAnimationClip::Channel>(entry.channel));
+            const int index = curve.FindKeyIndexAt(m_frameClipboard.time, eps);
+            if (index >= 0) {
+                curve.RemoveKey(index);
+            }
+        }
+    }
+
+    int written = 0;
+    for (const FrameKey& entry : m_frameClipboard.keys) {
+        const int joint = clip.FindOrAddJoint(entry.bone);
+        CAnimationCurve& curve = clip.Curve(joint, static_cast<CAnimationClip::Channel>(entry.channel));
+        const int index = curve.SetKey(targetTime, entry.value, eps);
+        CKeyframe& key = curve.GetKey(index);
+        key.interp = static_cast<InterpMode>(entry.interp);
+        key.tangent = static_cast<TangentMode>(entry.tangent);
+        key.inTangent = entry.inTangent;
+        key.outTangent = entry.outTangent;
+        for (int k = index - 1; k <= index + 1; ++k) {
+            if (k >= 0 && k < curve.GetKeyCount()) {
+                curve.RefreshTangents(k);
+            }
+        }
+        ++written;
+    }
+
+    // 移動したら、控えは「移動先のコマのコピー」になる（続けて貼っても元のコマは消えない）
+    if (move) {
+        m_frameClipboard.cut = false;
+        m_frameClipboard.time = targetTime;
+    }
+    return written;
+}
+
+int PlayerAnimationEditor::DeleteFrames(CAnimationClip& clip, const std::vector<float>& times)
+{
+    const float eps = FrameEpsilon(clip);
+    int removed = 0;
+    for (const float time : times) {
+        for (int joint = 0; joint < clip.GetJointCount(); ++joint) {
+            for (int c = 0; c < CAnimationClip::CHANNELCOUNT; ++c) {
+                if (clip.Curve(joint, static_cast<CAnimationClip::Channel>(c)).FindKeyIndexAt(time, eps) >= 0) {
+                    ++removed;
+                }
+            }
+            // 消した後は前後のキーの接線が自動で付け直される（間は滑らかにつながる）
+            clip.RemoveKeysAt(time, joint, eps);
+        }
+    }
+    return removed;
+}
+
+std::string PlayerAnimationEditor::DescribePaste(const CAnimationClip& clip, float targetTime) const
+{
+    const float eps = FrameEpsilon(clip);
+    const bool move = m_frameClipboard.cut && m_frameClipboard.clipName == clip.m_name;
+    int overwritten = 0;
+    std::vector<std::string> bones;
+    for (const FrameKey& entry : m_frameClipboard.keys) {
+        const int joint = clip.FindJoint(entry.bone);
+        if (joint >= 0 && clip.Curve(joint, static_cast<CAnimationClip::Channel>(entry.channel)).FindKeyIndexAt(targetTime, eps) >= 0) {
+            ++overwritten;
+        }
+        const std::string name = ShortBoneName(entry.bone);
+        if (std::find(bones.begin(), bones.end(), name) == bones.end()) {
+            bones.push_back(name);
+        }
+    }
+
+    std::string text;
+    // 「→」は既定のフォントに字が無い（? になる）ので "->" にする
+    text += move ? U8(u8"【移動（切り取り -> 貼り付け）】\n") : U8(u8"【貼り付け（コピー -> 貼り付け）】\n");
+    text += U8(u8"変更前: ") + FormatFrameTime(m_frameClipboard.time) + U8(u8" のコマ");
+    if (m_frameClipboard.clipName != clip.m_name) {
+        text += U8(u8"（クリップ ") + m_frameClipboard.clipName + U8(u8"）");
+    }
+    text += U8(u8"\n変更後: ") + FormatFrameTime(targetTime) + U8(u8" のコマ（クリップ ") + clip.m_name + U8(u8"）\n\n");
+    text += U8(u8"書くキー: ") + std::to_string(m_frameClipboard.keys.size()) + U8(u8" 個（骨 ")
+        + std::to_string(bones.size()) + U8(u8" 本）\n");
+    text += U8(u8"上書きされるキー: ") + std::to_string(overwritten) + U8(u8" 個（")
+        + FormatFrameTime(targetTime) + U8(u8" にすでにあるキー）\n");
+    if (move) {
+        text += FormatFrameTime(m_frameClipboard.time) + U8(u8" のコマのキーは消えます。\n");
+    }
+    text += U8(u8"骨: ");
+    for (size_t i = 0; i < bones.size(); ++i) {
+        text += (i == 0 ? "" : ", ") + bones[i];
+        if (i % 6 == 5 && i + 1 < bones.size()) {
+            text += "\n     ";
+        }
+    }
+    text += U8(u8"\n\nCtrl+Z で元に戻せます。");
+    return text;
+}
+
+std::string PlayerAnimationEditor::DescribeDelete(const CAnimationClip& clip, const std::vector<float>& times) const
+{
+    const float eps = FrameEpsilon(clip);
+    int keyCount = 0;
+    for (const float time : times) {
+        for (int joint = 0; joint < clip.GetJointCount(); ++joint) {
+            for (int c = 0; c < CAnimationClip::CHANNELCOUNT; ++c) {
+                if (clip.Curve(joint, static_cast<CAnimationClip::Channel>(c)).FindKeyIndexAt(time, eps) >= 0) {
+                    ++keyCount;
+                }
+            }
+        }
+    }
+    std::vector<float> allTimes;
+    clip.CollectKeyTimes(allTimes);
+    std::vector<float> keepTimes;
+    for (const float time : allTimes) {
+        const bool dropped = std::any_of(times.begin(), times.end(),
+            [&](float t) { return std::abs(t - time) <= eps; });
+        if (!dropped) {
+            keepTimes.push_back(time);
+        }
+    }
+
+    std::string text = U8(u8"【コマを消す】\n");
+    text += U8(u8"消すコマ: ") + JoinFrameTimes(times) + U8(u8"（キー ") + std::to_string(keyCount) + U8(u8" 個）\n");
+    text += U8(u8"残るコマ: ") + JoinFrameTimes(keepTimes) + "\n\n";
+    text += U8(u8"消したコマの間は、残ったコマから自動でなめらかにつながります。\nCtrl+Z で元に戻せます。");
+    return text;
+}
+
+void PlayerAnimationEditor::DrawFrameSection(CAnimationClip& clip)
+{
+    // AI 検証用: 台本から頼まれた操作を、ボタン / Ctrl+C・X・V と同じ経路で行う
+    bool debugDelete = false;
+    bool debugOk = false;
+    bool debugCancel = false;
+    bool debugOpenBulk = false;
+    if (!m_debugFrameAction.empty()) {
+        m_time = std::clamp(m_debugFrameTime, 0.0f, clip.m_duration);
+        m_playing = false;
+        m_preview = true;
+        if (m_debugFrameAction == "copy") m_frameShortcut = 'C';
+        else if (m_debugFrameAction == "cut") m_frameShortcut = 'X';
+        else if (m_debugFrameAction == "paste") m_frameShortcut = 'V';
+        else if (m_debugFrameAction == "delete") debugDelete = true;
+        else if (m_debugFrameAction == "ok") debugOk = true;
+        else if (m_debugFrameAction == "cancel") debugCancel = true;
+        else if (m_debugFrameAction == "undo") Undo();
+        else if (m_debugFrameAction == "bulk") debugOpenBulk = true;
+        m_debugFrameAction.clear();
+    }
+
+    const float frameTime = SnapToKeyTime(clip, m_time);
+    std::vector<float> keyTimes;
+    clip.CollectKeyTimes(keyTimes);
+    const float eps = FrameEpsilon(clip);
+    const bool onKeyFrame = std::any_of(keyTimes.begin(), keyTimes.end(),
+        [&](float t) { return std::abs(t - frameTime) <= eps; });
+
+    const auto requestPaste = [&]() {
+        if (!m_frameClipboard.valid) {
+            m_status = U8(u8"先にコピー（Copy）か切り取り（Cut）をしてください");
+            return;
+        }
+        if (m_frameClipboard.cut && m_frameClipboard.clipName == clip.m_name
+            && std::abs(frameTime - m_frameClipboard.time) <= eps) {
+            m_status = U8(u8"移動先が移動元と同じコマです。再生ヘッドを移動先のコマへ動かしてください");
+            return;
+        }
+        m_pendingFrameAction = FrameAction::Paste;
+        m_pendingTargetTime = frameTime;
+        m_pendingSummary = DescribePaste(clip, frameTime);
+        m_openFrameConfirm = true;
+    };
+
+    ImGui::Text("Frame %s", onKeyFrame ? FormatFrameTime(frameTime).c_str() : "(no key)");
+    TooltipJa(u8"今の再生ヘッドのコマ。keys: のボタンか再生ヘッドで選びます。コマ＝その時刻の全部の骨のキー。");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!onKeyFrame);
+    if (ImGui::SmallButton("Copy") || (onKeyFrame && m_frameShortcut == 'C')) {
+        CopyFrame(clip, frameTime, false);
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"今のコマ（全部の骨のキー）を控えます（Ctrl+C）。別のコマへ移動して Paste で写せます。");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!onKeyFrame);
+    if (ImGui::SmallButton("Cut") || (onKeyFrame && m_frameShortcut == 'X')) {
+        CopyFrame(clip, frameTime, true);
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"今のコマを「移動用」に控えます（Ctrl+X）。Paste した時に元のコマのキーが消えます（同じクリップの中だけ）。");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_frameClipboard.valid);
+    if (ImGui::SmallButton("Paste") || m_frameShortcut == 'V') {
+        requestPaste();
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"控えたコマを、今の再生ヘッドのコマへ書きます（Ctrl+V）。先に確認のダイアログが出ます。");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!onKeyFrame);
+    if (ImGui::SmallButton("Delete Frame") || (onKeyFrame && debugDelete)) {
+        m_pendingFrameAction = FrameAction::Delete;
+        m_pendingDeleteTimes = { frameTime };
+        m_pendingSummary = DescribeDelete(clip, m_pendingDeleteTimes);
+        m_openFrameConfirm = true;
+    }
+    ImGui::EndDisabled();
+    TooltipJa(u8"今のコマ（全部の骨のキー）を消します。前後のコマの間は自動でつながります。先に確認のダイアログが出ます。");
+
+    if (m_frameClipboard.valid) {
+        ImGui::TextDisabled("clipboard: %s %s (%d keys%s)", m_frameClipboard.cut ? "cut" : "copy",
+            FormatFrameTime(m_frameClipboard.time).c_str(), static_cast<int>(m_frameClipboard.keys.size()),
+            m_frameClipboard.clipName == clip.m_name ? "" : (", " + m_frameClipboard.clipName).c_str());
+        TooltipJa(u8"控えているコマ。");
+    }
+
+    // チェックしたコマだけ残して、ほかのコマをまとめて消す（間は自動補間）
+    if (debugOpenBulk) {
+        ImGui::SetNextItemOpen(true);
+    }
+    if (ImGui::TreeNode("Delete Frames (keep checked)")) {
+        // もう無いコマの印は外す
+        m_bulkDropTimes.erase(std::remove_if(m_bulkDropTimes.begin(), m_bulkDropTimes.end(),
+            [&](float t) { return std::none_of(keyTimes.begin(), keyTimes.end(),
+                [&](float k) { return std::abs(k - t) <= eps; }); }), m_bulkDropTimes.end());
+
+        if (ImGui::SmallButton("Keep all")) {
+            m_bulkDropTimes.clear();
+        }
+        TooltipJa(u8"全部のコマに「残す」のチェックを入れます。");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Uncheck all")) {
+            m_bulkDropTimes = keyTimes;
+        }
+        TooltipJa(u8"全部のチェックを外します（残したいコマだけチェックし直す時に）。");
+
+        for (size_t i = 0; i < keyTimes.size(); ++i) {
+            const auto dropIt = std::find_if(m_bulkDropTimes.begin(), m_bulkDropTimes.end(),
+                [&](float t) { return std::abs(t - keyTimes[i]) <= eps; });
+            bool keep = (dropIt == m_bulkDropTimes.end());
+            if (i % 6 != 0) {
+                ImGui::SameLine();
+            }
+            const std::string label = FormatFrameTime(keyTimes[i]) + "##keep" + std::to_string(i);
+            if (ImGui::Checkbox(label.c_str(), &keep)) {
+                if (keep) {
+                    m_bulkDropTimes.erase(dropIt);
+                }
+                else {
+                    m_bulkDropTimes.push_back(keyTimes[i]);
+                }
+            }
+        }
+        TooltipJa(u8"チェックあり＝残すコマ / チェックなし＝消すコマ。");
+
+        ImGui::BeginDisabled(m_bulkDropTimes.empty());
+        if (ImGui::Button("Delete unchecked frames")) {
+            std::vector<float> drop = m_bulkDropTimes;
+            std::sort(drop.begin(), drop.end());
+            m_pendingFrameAction = FrameAction::Delete;
+            m_pendingDeleteTimes = drop;
+            m_pendingSummary = DescribeDelete(clip, drop);
+            m_openFrameConfirm = true;
+        }
+        ImGui::EndDisabled();
+        TooltipJa(u8"チェックを外したコマをまとめて消します。残ったコマの間は自動でなめらかにつながります。先に確認のダイアログが出ます。");
+        ImGui::TreePop();
+    }
+
+    // 確認ダイアログ（変更前・変更後のコマを見せてから実行する）
+    if (m_openFrameConfirm) {
+        ImGui::OpenPopup("Confirm##frameops");
+        m_openFrameConfirm = false;
+    }
+    if (ImGui::BeginPopupModal("Confirm##frameops", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(m_pendingSummary.c_str());
+        ImGui::Separator();
+        if (ImGui::Button("OK", ImVec2(120.0f, 0.0f)) || debugOk) {
+            if (m_pendingFrameAction == FrameAction::Paste) {
+                const std::string from = FormatFrameTime(m_frameClipboard.time);
+                const int written = PasteFrame(clip, m_pendingTargetTime);
+                m_status = "paste " + from + " -> " + FormatFrameTime(m_pendingTargetTime)
+                    + " (" + std::to_string(written) + " keys)";
+            }
+            else if (m_pendingFrameAction == FrameAction::Delete) {
+                const int removed = DeleteFrames(clip, m_pendingDeleteTimes);
+                m_status = "deleted frame(s) " + JoinFrameTimes(m_pendingDeleteTimes)
+                    + " (" + std::to_string(removed) + " keys)";
+                m_bulkDropTimes.clear();
+            }
+            m_pendingFrameAction = FrameAction::None;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) || debugCancel) {
+            m_pendingFrameAction = FrameAction::None;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
     ImGui::Separator();
 }
@@ -729,7 +1146,12 @@ void PlayerAnimationEditor::DrawKeySection(CAnimationClip& clip)
             SetKeySmooth(clip.Curve(joint, kRotChannels[i]), m_time, std::clamp(rot[i], -180.0f, 180.0f));
         }
     }
-    TooltipJa(u8"骨の回転のずらし量（度）。X=前後に振る / Y=ひねる / Z=左右に振る（骨ごとに向きが違うので、動かして確かめてください）。動かすと今の時刻に自動でキーが入ります。");
+    if (m_boneName == PlayerAnimationComponent::kWaistJointName) {
+        TooltipJa(u8"腰（上半身の傾き・度）。X マイナス=前のめり / プラス=後ろへ反る。Y=上半身をひねる / Z=左右に傾ける。背骨3本へ等分してかかるので脚は動きません。動かすと今の時刻に自動でキーが入ります。");
+    }
+    else {
+        TooltipJa(u8"骨の回転のずらし量（度）。X=前後に振る / Y=ひねる / Z=左右に振る（骨ごとに向きが違うので、動かして確かめてください）。動かすと今の時刻に自動でキーが入ります。");
+    }
 
     if (ImGui::TreeNode("Position / Scale")) {
         float pos[3] = { current.pos.x, current.pos.y, current.pos.z };
@@ -874,6 +1296,88 @@ std::string PlayerAnimationEditor::RunUndoSelfTest()
     m_undoStack = std::move(savedUndo);
     m_redoStack = std::move(savedRedo);
     m_editGestureOpen = false;
+    return failure;
+}
+
+// -----------------------------
+//  AI 検証用: コマのコピー / 切り取り / 貼り付け / 削除と「腰」を、使い捨てのクリップで確かめる。
+// -----------------------------
+std::string PlayerAnimationEditor::RunFrameOpsSelfTest()
+{
+    using Ch = CAnimationClip::Channel;
+    const FrameClipboard savedBoard = m_frameClipboard;
+    const std::string savedStatus = m_status;
+
+    CAnimationClip clip;
+    clip.m_name = "FrameOpsSelfTest";
+    clip.m_duration = 1.0f;
+    const int right = clip.FindOrAddJoint("mixamorig:RightLeg");
+    const int left = clip.FindOrAddJoint("mixamorig:LeftLeg");
+    const int waist = clip.FindOrAddJoint(PlayerAnimationComponent::kWaistJointName);
+    clip.Curve(right, Ch::RotX).SetKey(0.0f, 10.0f);
+    clip.Curve(right, Ch::RotX).SetKey(0.12f, 30.0f);
+    clip.Curve(right, Ch::RotX).SetKey(0.5f, 90.0f);
+    clip.Curve(left, Ch::RotX).SetKey(0.12f, 20.0f);
+    clip.Curve(waist, Ch::RotX).SetKey(0.12f, -15.0f);
+
+    const auto valueAt = [&](int joint, float time) {
+        const CAnimationCurve& curve = clip.Curve(joint, Ch::RotX);
+        const int index = curve.FindKeyIndexAt(time, 0.01f);
+        return index >= 0 ? curve.GetKey(index).value : -9999.0f;
+    };
+
+    std::string failure;
+    // コピー → 貼り付け: 0.12 のコマ(3キー)を 0.00 へ。元は残る
+    if (!CopyFrame(clip, 0.12f, false) || m_frameClipboard.keys.size() != 3) {
+        failure = "copy 0.12 want 3 keys";
+    }
+    else if (PasteFrame(clip, 0.0f) != 3 || valueAt(right, 0.0f) != 30.0f || valueAt(left, 0.0f) != 20.0f
+        || valueAt(waist, 0.0f) != -15.0f || valueAt(right, 0.12f) != 30.0f) {
+        failure = "paste 0.12 -> 0.00 wrong values";
+    }
+    // 切り取り → 貼り付け: 0.50 のコマを 0.30 へ移動。元は消える
+    else if (!CopyFrame(clip, 0.5f, true) || PasteFrame(clip, 0.3f) != 1
+        || valueAt(right, 0.3f) != 90.0f || valueAt(right, 0.5f) != -9999.0f) {
+        failure = "cut 0.50 -> 0.30 did not move the key";
+    }
+    // 移動のあとは控えが「移動先のコピー」になり、もう一度貼っても 0.30 は消えない
+    else if (m_frameClipboard.cut || PasteFrame(clip, 0.8f) != 1 || valueAt(right, 0.3f) != 90.0f) {
+        failure = "clipboard after move should be a copy";
+    }
+    // コマを消す: 0.12 のコマ(3キー)。間は 0.00(30) と 0.30(90) から補間される
+    else if (DeleteFrames(clip, { 0.12f }) != 3 || valueAt(right, 0.12f) != -9999.0f) {
+        failure = "delete frame 0.12 want 3 keys";
+    }
+    else {
+        const float mid = clip.EvaluateJoint(0.15f, right).rot.x;
+        if (!(mid > 30.0f && mid < 90.0f)) {
+            failure = "interpolation after delete out of range: " + std::to_string(mid);
+        }
+    }
+
+    // 腰: 背骨3本へ等分して回る（-15 度なら 1本あたり 5 度）。脚(UpLeg)は動かない
+    if (failure.empty()) {
+        std::unordered_map<std::string, SRTQ> pose;
+        for (const char* bone : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2", "mixamorig:RightUpLeg" }) {
+            pose[bone] = SRTQ();
+        }
+        m_owner.ApplyClipLayer(pose, clip, 0.0f, 1.0f);
+        for (const char* bone : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }) {
+            const Quaternion& q = pose[bone].quat;
+            const float angle = 2.0f * std::acos(std::clamp(std::abs(q.w), 0.0f, 1.0f)) * 57.2957795f;
+            if (std::abs(angle - 5.0f) > 0.2f) {
+                failure = std::string("waist share on ") + bone + " want 5 deg got " + std::to_string(angle);
+                break;
+            }
+        }
+        const Quaternion& leg = pose["mixamorig:RightUpLeg"].quat;
+        if (failure.empty() && std::abs(leg.w) < 0.9999f) {
+            failure = "waist moved the leg";
+        }
+    }
+
+    m_frameClipboard = savedBoard;
+    m_status = savedStatus;
     return failure;
 }
 #endif

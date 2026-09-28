@@ -1489,6 +1489,21 @@ void PlayerAnimationComponent::ApplyClipLayer(std::unordered_map<std::string, SR
             continue;
         }
 
+        // 「腰」(Waist): 実際の骨ではなく、上半身の傾き。角度を背骨3本へ等分して足す（脚は動かさない）。
+        //  X マイナスで前のめり / プラスで後ろへ反る（9/28 依頼者指定）。重ね方の設定に関わらず今の姿勢に足す。
+        if (clip.GetJointName(joint) == kWaistJointName) {
+            const SRT waist = clip.EvaluateJoint(time, joint);
+            const Quaternion share = Quaternion::CreateFromYawPitchRoll(
+                waist.rot.y * kDegToRad / 3.0f, waist.rot.x * kDegToRad / 3.0f, waist.rot.z * kDegToRad / 3.0f);
+            for (const char* spine : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }) {
+                const auto spineIt = localPose.find(spine);
+                if (spineIt != localPose.end()) {
+                    spineIt->second.quat = Quaternion::Slerp(spineIt->second.quat, share * spineIt->second.quat, weight);
+                }
+            }
+            continue;
+        }
+
         const auto it = localPose.find(clip.GetJointName(joint));
         if (it == localPose.end()) {
             continue;
@@ -2047,5 +2062,29 @@ std::string PlayerAnimationComponent::RunAnimationEditorUndoSelfTest()
         m_editor = std::make_unique<PlayerAnimationEditor>(*this);
     }
     return m_editor->RunUndoSelfTest();
+}
+
+std::string PlayerAnimationComponent::RunAnimationEditorFrameOpsSelfTest()
+{
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    return m_editor->RunFrameOpsSelfTest();
+}
+
+void PlayerAnimationComponent::RequestAnimationEditorFrameAction(const std::string& action, float time)
+{
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    m_editor->DebugRequestFrameAction(action, time);
+}
+
+void PlayerAnimationComponent::SelectAnimationEditorBone(const std::string& boneName)
+{
+    if (!m_editor) {
+        m_editor = std::make_unique<PlayerAnimationEditor>(*this);
+    }
+    m_editor->DebugSelectBone(boneName);
 }
 #endif

@@ -46,10 +46,41 @@ public:
     // AI 検証用: 取り消し / やり直しの仕組みを、選んでいるクリップで確かめて元に戻す。失敗した時は理由を返す。
     std::string RunUndoSelfTest();
 
+    // -----------------------------
+    //  コマ（ある時刻の、全部の骨のキー）の操作（9/28 依頼者指定）。
+    //  コピー / 切り取り → 貼り付けで別のコマへ写す・移す。コマを消す・チェックしたコマだけ残して消す。
+    //  画面からは確認ダイアログを通してから行う。中身の変更は取り消し(Ctrl+Z)で戻せる。
+    // -----------------------------
+    // 指定時刻のキーを控える（cut=true なら貼り付けた時に元のコマのキーを消す）。キーが無ければ false。
+    bool CopyFrame(const CAnimationClip& clip, float time, bool cut);
+    // 控えたキーを targetTime に書く。書いたキーの数を返す。
+    int PasteFrame(CAnimationClip& clip, float targetTime);
+    // 指定した時刻のコマ（全部の骨のキー）を消す。消したキーの数を返す。
+    int DeleteFrames(CAnimationClip& clip, const std::vector<float>& times);
+
+    // AI 検証用: コマの操作と「腰」を、選んでいるクリップの写しで確かめる。失敗した時は理由を返す。
+    std::string RunFrameOpsSelfTest();
+
+    // AI 検証用: 次の Draw で、ボタンを押したのと同じコマの操作をする（copy / cut / paste / delete は確認ダイアログを出すところまで・ok / cancel でダイアログのボタン・undo で取り消し）
+    void DebugRequestFrameAction(const std::string& action, float time)
+    {
+        m_debugFrameAction = action;
+        m_debugFrameTime = time;
+    }
+    // AI 検証用: 編集する骨を選ぶ（例: Waist / mixamorig:RightLeg）
+    void DebugSelectBone(const std::string& boneName) { m_boneName = boneName; }
+
 private:
     void DrawWindows(bool keepOnTop);
     void DrawClipSection();
     void DrawPlaybackSection(CAnimationClip& clip);
+    void DrawFrameSection(CAnimationClip& clip);
+
+    // 今の再生ヘッドの時刻（近くにキーのあるコマがあれば、そのコマの時刻に合わせる）
+    float SnapToKeyTime(const CAnimationClip& clip, float time) const;
+    // 確認ダイアログに出す説明を作る
+    std::string DescribePaste(const CAnimationClip& clip, float targetTime) const;
+    std::string DescribeDelete(const CAnimationClip& clip, const std::vector<float>& times) const;
     void DrawBoneSection(CAnimationClip& clip);
     void DrawKeySection(CAnimationClip& clip);
 
@@ -90,6 +121,39 @@ private:
     std::vector<UndoEntry> m_redoStack;
     bool m_editGestureOpen = false;   // ドラッグなどの1回の操作の途中
     bool m_skipUndoRecordThisFrame = false;   // 取り消し・やり直し・クリップの作成/読み直しをしたフレーム
+
+    // コマの控え（コピー / 切り取り）
+    struct FrameKey
+    {
+        std::string bone;
+        int channel = 0;
+        float value = 0.0f;
+        int interp = 0;     // InterpMode
+        int tangent = 0;    // TangentMode
+        float inTangent = 0.0f;
+        float outTangent = 0.0f;
+    };
+    struct FrameClipboard
+    {
+        bool valid = false;
+        bool cut = false;
+        std::string clipName;
+        float time = 0.0f;
+        std::vector<FrameKey> keys;
+    };
+    FrameClipboard m_frameClipboard;
+
+    // 確認ダイアログを待っている操作
+    enum class FrameAction { None, Paste, Delete };
+    FrameAction m_pendingFrameAction = FrameAction::None;
+    float m_pendingTargetTime = 0.0f;
+    std::vector<float> m_pendingDeleteTimes;
+    std::string m_pendingSummary;
+    bool m_openFrameConfirm = false;
+    char m_frameShortcut = 0;           // Ctrl+C / X / V を押したフレーム（'C' / 'X' / 'V'）
+    std::vector<float> m_bulkDropTimes; // 一括で消す時に「残す」のチェックを外したコマ
+    std::string m_debugFrameAction;     // AI 検証用（DebugRequestFrameAction）
+    float m_debugFrameTime = 0.0f;
 
     static inline bool s_hasKeyboardFocus = false;
 };
