@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**（相対パスや `cd` の失敗で依頼者のフォルダで動かした事故あり。PowerShell は `Set-Location -LiteralPath` ＋ `Join-Path` を使い、`.ps1` に日本語のパスを書かない）。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから `GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt` を写す（コミットしない）。**写したら `PlayerJumpPower 327` / `PlayerGravity 595` になっているか確認**（依頼者がまだ変えていなければ写しだけ直す）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。
-- **現在: `hatada` = `850afba`（ジャンプの作り直しまで取り込み済み。依頼者の編集版 JumpAir は scratchpad に控えてから消した）、`claude-work` はその先に「Animation Editor の腰・コマの操作」1件（未取り込み）**。依頼者は 9/28 から `JumpAir.clip.txt` を自分で調整中（未コミット。**Claude は上書きしない**）。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` = `3fb1d3a`（Animation Editor の腰・コマの操作まで取り込み済み）、`claude-work` はその先に「JumpAir の中間のコマの補間」1件（未取り込み。依頼者の未コミットの JumpAir を置き換えるので、取り込みの前に依頼者のファイルが 9/28 12:13 から変わっていないか確かめる）**。依頼者は 9/28 から `JumpAir.clip.txt` を自分で調整中（未コミット。**Claude は上書きしない**）。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`（依頼者が Save）、`assets/texture/Title_BG.png.png`、テストが作った `DebugBootScene.txt` / `DebugStage.txt`（依頼者に削除をお願い済み。環境変数ゲートがあるので無害）。
 
 ---
@@ -46,6 +46,8 @@
   - keys: の列は窓の幅で折り返し、**今いるコマはオレンジ**。
   - 「→」は既定のフォントに字が無く ? になるので、画面の文字では "->" を使う。
 - **B案（Claude が補間する）**: 依頼者が決めたコマを Save → Claude が `JumpAir.clip.txt` を読み、参考動画のコマ（`歩くアニメーション.mp4` の踏み切り 15.65 秒 + 進み具合 × 1.05 秒）と見比べて間のキーを足す。依頼者の調整中のファイルなので、足す前に依頼者の版を読み、書き換えてよいか確認する。
+  - **9/28 実施（未取り込み）**: 依頼者の 0.00 / 0.25 / 0.50 / 0.80 / 1.00（12:13 保存）に 0.12 / 0.38 / 0.65 / 0.90 / 0.95 を足した（97キー）。値は今の自動補間の曲線の値。着地の前（0.90 / 0.95）だけ脚（太もも・膝・足首）を 0.80→1.00 の 40% / 10% の所に置いて早めに伸ばす。値が変わらないチャンネル・前後どちらかにキーが無い時刻には足さない。スクリプトは scratchpad の `interp_jumpair.ps1`（**PowerShell 5.1 は BOM 無しの日本語コメントで行が壊れる**ので BOM 付きで保存）。
+  - 1.00 にキーが無いチャンネル（足首・肘の Z・肩など）と、0.00 にしかキーが無い「腰 -20.5」「首」は、その値のまま着地まで保たれる（依頼者に説明済み・判断待ち）。
 
 ### ④ ジャンプ（参考: 依頼者提供の Fortnite 動画 `C:\Users\kaito\Downloads\歩くアニメーション.mp4` の 15.6〜16.7秒）
 - 物理: 最高点 90（1マス）のまま滞空を約1.1秒に。**踏み切り 327・重力 595**（コードの既定値。依頼者の `GameSceneDebugSettings.txt` にも同じ2行が必要＝依頼済み）。
