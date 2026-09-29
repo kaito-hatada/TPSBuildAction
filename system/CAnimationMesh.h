@@ -46,6 +46,19 @@ public:
 
 	bool CalculateSkinnedBounds(Vector3& outMin, Vector3& outMax) const;
 
+	// Model-space matrix of a bone (bone space -> model space) after the last Update.
+	// Returns false if the bone does not exist. Used to attach props to hands.
+	bool GetBoneModelMatrix(const std::string& boneName, Matrix4x4& outMatrix) const
+	{
+		const auto it = m_BoneDictionary.find(boneName);
+		if (it == m_BoneDictionary.end()) {
+			return false;
+		}
+		// Matrix = Offset * Global  ->  Global = Offset^-1 * Matrix
+		outMatrix = it->second.OffsetMatrix.Invert() * it->second.Matrix;
+		return true;
+	}
+
 	// •`‰æ
 	void Draw();
 

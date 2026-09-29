@@ -22,6 +22,7 @@
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
+#include "system/C3DShape.h"
 #include "system/CAnimationClip.h"
 #include "system/CAnimationClipIO.h"
 #include "system/CAnimationData.h"
@@ -606,6 +607,7 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
     }
     UpdateStrafeTwist(deltaSeconds);
     UpdateAirLayer(deltaSeconds);
+    UpdateBuildLayer(deltaSeconds);
 
     if (!m_animationReady || !m_animationObject || !HasClip(m_currentState)) {
         return;
@@ -641,6 +643,9 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
         * owner->GetTransform().GetWorldMatrix();
     Renderer::SetWorldMatrix(&worldMatrix);
     m_animationObject->Draw();
+
+    // 建築モードの持ち物（設計図・鉛筆）を手に描く
+    DrawBuildProps(worldMatrix);
 }
 
 // -----------------------------
@@ -653,6 +658,8 @@ void PlayerAnimationComponent::OnShutdown()
     m_isBlending = false;
     m_overlay = OverlayState{};
     m_customClips.clear();
+    m_idleKeyRotations.clear();
+    m_propBox.reset();
     m_blendFromAnimation = nullptr;
     ResetDeferredClipLoading();
     m_animationObject.reset();
@@ -1465,7 +1472,19 @@ void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string
             m_airLayer.phase * m_airLayer.clip->m_duration, m_airLayer.weight);
     }
 
-    // 2) 1回だけ重ねる動き（建築の腕振り・着地の沈み込み・エディタのプレビュー）
+    // 2) 建築・編集の構え（Hold: 腕は待機の1コマ目を土台にするので、走っても構えを崩さない）
+    if (m_buildLayer.buildWeight > 0.0f) {
+        if (const CAnimationClip* stance = FindCustomClip(m_setup.buildStanceClipName)) {
+            ApplyClipLayer(localPose, *stance, 0.0f, m_buildLayer.buildWeight);
+        }
+    }
+    if (m_buildLayer.editWeight > 0.0f) {
+        if (const CAnimationClip* stance = FindCustomClip(m_setup.editStanceClipName)) {
+            ApplyClipLayer(localPose, *stance, 0.0f, m_buildLayer.editWeight);
+        }
+    }
+
+    // 3) 1回だけ重ねる動き（建築の持ち替え・置く・編集の突き・着地の沈み込み・エディタのプレビュー）
     if (m_overlay.clip && m_overlay.weight > 0.0f) {
         ApplyClipLayer(localPose, *m_overlay.clip, m_overlay.time, m_overlay.weight);
     }
@@ -1481,8 +1500,13 @@ void PlayerAnimationComponent::ApplyClipLayer(std::unordered_map<std::string, SR
     if (weight <= 0.0f) {
         return;
     }
-    const bool additive = clip.m_blendMode == CAnimationClip::BlendMode::Additive;
+    const bool hold = clip.m_blendMode == CAnimationClip::BlendMode::Hold;
     constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+    // Hold: 腕（肩・腕・手・指）だけ待機の1コマ目を土台にする。胴体などは Additive（走る時の前傾は残す）
+    const auto isArmChain = [](const std::string& name) {
+        return name.find("Shoulder") != std::string::npos || name.find("Arm") != std::string::npos
+            || name.find("Hand") != std::string::npos;
+    };
 
     for (int joint = 0; joint < clip.GetJointCount(); ++joint) {
         if (!clip.JointHasKeys(joint)) {
@@ -1516,7 +1540,14 @@ void PlayerAnimationComponent::ApplyClipLayer(std::unordered_map<std::string, SR
         SRTQ& pose = it->second;
         Quaternion baseRotation = pose.quat;
         Vector3 targetScale = pose.scale * offset.scale;
-        if (!additive) {
+        const bool holdJoint = hold && isArmChain(it->first);
+        const bool additive = clip.m_blendMode == CAnimationClip::BlendMode::Additive || (hold && !holdJoint);
+        if (holdJoint) {
+            if (const Quaternion* idle = FindIdleKeyRotation(it->first)) {
+                baseRotation = *idle;
+            }
+        }
+        else if (!additive) {
             // Override: 骨の初期回転（Tポーズ）を基準にする
             const auto bind = m_modelBoneRotations.find(it->first);
             if (bind != m_modelBoneRotations.end()) {
@@ -1602,6 +1633,171 @@ void PlayerAnimationComponent::UpdateAirLayer(float deltaSeconds)
 
     // 下降中に上昇側へ戻らないよう、進み具合は前へだけ進める（頂点付近の細かい揺れを消す）
     m_airLayer.phase = std::max(m_airLayer.phase, std::clamp(phase, 0.0f, 1.0f));
+}
+
+// -----------------------------
+//  待機(Idle)の1コマ目の骨の回転。Hold のクリップの腕の土台（pose_ybot.py のずらし量の基準と同じ）。
+// -----------------------------
+const Quaternion* PlayerAnimationComponent::FindIdleKeyRotation(const std::string& boneName) const
+{
+    if (m_idleKeyRotations.empty()) {
+        const aiAnimation* idle = m_clips[ToClipIndex(PlayerAnimationState::Idle)].animation;
+        if (!idle) {
+            return nullptr;
+        }
+        for (unsigned int c = 0; c < idle->mNumChannels; ++c) {
+            const aiNodeAnim* channel = idle->mChannels[c];
+            if (!channel || channel->mNumRotationKeys == 0) {
+                continue;
+            }
+            const aiQuaternion& q = channel->mRotationKeys[0].mValue;
+            m_idleKeyRotations[channel->mNodeName.C_Str()] = Quaternion(q.x, q.y, q.z, q.w);
+        }
+    }
+    const auto it = m_idleKeyRotations.find(boneName);
+    return (it != m_idleKeyRotations.end()) ? &it->second : nullptr;
+}
+
+// -----------------------------
+//  建築・編集の構えを決める（GameScene が毎フレーム呼ぶ）。
+// -----------------------------
+void PlayerAnimationComponent::SetBuildPose(PlayerBuildPose pose)
+{
+    if (pose == m_buildLayer.pose) {
+        return;
+    }
+    const PlayerBuildPose previous = m_buildLayer.pose;
+    m_buildLayer.pose = pose;
+    // 建築モードに入った瞬間: 設計図を右の顔の横へ掲げてから構える（持ち物をしまっている間は出さない）
+    if (previous == PlayerBuildPose::None && pose != PlayerBuildPose::None && !m_buildLayer.suppressed) {
+        PlayOverlayClip(m_setup.buildEquipClipName);
+    }
+    // 建築モードをやめた: 持ち替えの途中なら止める（構えは UpdateBuildLayer でフェードアウト）
+    if (pose == PlayerBuildPose::None && m_overlay.clip
+        && m_overlay.clip->m_blendMode == CAnimationClip::BlendMode::Hold) {
+        m_overlay.fadingOut = true;
+        m_overlay.playing = false;
+    }
+}
+
+// -----------------------------
+//  構えの重みを進める。ダッシュ中・よじ登り中は持ち物をしまい、やめたら設計図が低い所から戻る。
+// -----------------------------
+void PlayerAnimationComponent::UpdateBuildLayer(float deltaSeconds)
+{
+    const bool suppressed = m_currentState == PlayerAnimationState::DashStart
+        || m_currentState == PlayerAnimationState::Dash
+        || m_currentState == PlayerAnimationState::Climb;
+    if (m_buildLayer.suppressed && !suppressed && m_buildLayer.pose != PlayerBuildPose::None) {
+        PlayOverlayClip(m_setup.buildReturnClipName);
+    }
+    m_buildLayer.suppressed = suppressed;
+
+    const bool holding = m_buildLayer.pose != PlayerBuildPose::None && !suppressed;
+    const bool editing = m_buildLayer.pose == PlayerBuildPose::Edit && !suppressed;
+    const auto step = [deltaSeconds](float& weight, bool on, const CAnimationClip* clip) {
+        const float seconds = clip ? (on ? clip->m_fadeInSeconds : clip->m_fadeOutSeconds) : 0.1f;
+        const float delta = (seconds > 0.0f) ? deltaSeconds / seconds : 1.0f;
+        weight = std::clamp(weight + (on ? delta : -delta), 0.0f, 1.0f);
+    };
+    const CAnimationClip* buildStance = FindCustomClip(m_setup.buildStanceClipName);
+    const CAnimationClip* editStance = FindCustomClip(m_setup.editStanceClipName);
+    // ダッシュ・よじ登りに入った時は、持ち物が消えるのに合わせてすぐ腕を戻す
+    if (suppressed) {
+        m_buildLayer.buildWeight = std::max(0.0f, m_buildLayer.buildWeight - deltaSeconds / 0.08f);
+        m_buildLayer.editWeight = std::max(0.0f, m_buildLayer.editWeight - deltaSeconds / 0.08f);
+        return;
+    }
+    step(m_buildLayer.buildWeight, holding && buildStance != nullptr, buildStance);
+    step(m_buildLayer.editWeight, editing && editStance != nullptr, editStance);
+}
+
+// -----------------------------
+//  設計図（左手）と鉛筆（右手）を手の骨に合わせて描く。
+//  手の枠: x = 小指の付け根 → 人差し指の付け根 / y = 指の向き / z = 手のひらの法線（build_poses.py の PROPS と同じ）。
+// -----------------------------
+void PlayerAnimationComponent::DrawBuildProps(const Matrix4x4& worldMatrix)
+{
+    if (!m_setup.drawBuildProps || !AreBuildPropsVisible() || !m_animationMesh) {
+        return;
+    }
+    if (!m_propBox) {
+        m_propBox = std::make_unique<Box>(1.0f, 1.0f, 1.0f);
+    }
+
+    struct HandFrame
+    {
+        Vector3 origin;
+        Vector3 knuckle;
+        Vector3 finger;
+        Vector3 palm;
+        float cm = 0.0f;
+    };
+    const auto makeFrame = [this, &worldMatrix](const char* side, HandFrame& out) {
+        const std::string prefix = std::string("mixamorig:") + side + "Hand";
+        Matrix4x4 hand, index, pinky, middle;
+        if (!m_animationMesh->GetBoneModelMatrix(prefix, hand)
+            || !m_animationMesh->GetBoneModelMatrix(prefix + "Index1", index)
+            || !m_animationMesh->GetBoneModelMatrix(prefix + "Pinky1", pinky)
+            || !m_animationMesh->GetBoneModelMatrix(prefix + "Middle1", middle)) {
+            return false;
+        }
+        const Vector3 h = Vector3::Transform(hand.Translation(), worldMatrix);
+        const Vector3 i = Vector3::Transform(index.Translation(), worldMatrix);
+        const Vector3 p = Vector3::Transform(pinky.Translation(), worldMatrix);
+        const Vector3 m = Vector3::Transform(middle.Translation(), worldMatrix);
+        Vector3 finger = m - h;
+        const float length = finger.Length();
+        if (length < 1e-5f) {
+            return false;
+        }
+        finger /= length;
+        Vector3 knuckle = i - p;
+        knuckle -= finger * knuckle.Dot(finger);
+        if (knuckle.LengthSquared() < 1e-10f) {
+            return false;
+        }
+        knuckle.Normalize();
+        out.origin = h;
+        out.finger = finger;
+        out.knuckle = knuckle;
+        out.palm = finger.Cross(knuckle);
+        out.palm.Normalize();
+        // Y Bot の手首 → 中指の付け根は 10.16cm（Blender で計測）。これで 1cm の長さを決める
+        out.cm = length / 10.16f;
+        return true;
+    };
+    // 手の枠の中の箱（中心 offset・大きさ size は cm。x/y/z = knuckle/finger/palm）
+    const auto drawBox = [this](const HandFrame& f, const Vector3& offset, const Vector3& size, const Color& color) {
+        const Vector3 center = f.origin + f.knuckle * (offset.x * f.cm) + f.finger * (offset.y * f.cm) + f.palm * (offset.z * f.cm);
+        const Matrix4x4 rotation(
+            f.knuckle.x, f.knuckle.y, f.knuckle.z, 0.0f,
+            f.finger.x, f.finger.y, f.finger.z, 0.0f,
+            f.palm.x, f.palm.y, f.palm.z, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f);
+        m_propBox->SetSize(std::max(0.01f, size.x * f.cm), std::max(0.01f, size.y * f.cm), std::max(0.01f, size.z * f.cm));
+        m_propBox->Draw(rotation * Matrix4x4::CreateTranslation(center), color);
+    };
+
+    // 設計図: 左手のひらに載せる。青い板に白い線（図面）を描く
+    HandFrame left;
+    if (makeFrame("Left", left)) {
+        const Vector3 board(-21.0f, 6.0f, 1.5f);
+        drawBox(left, board, Vector3(36.0f, 26.0f, 0.6f), Color(0.16f, 0.42f, 0.92f, 1.0f));
+        const Color line(0.85f, 0.93f, 1.0f, 1.0f);
+        drawBox(left, board, Vector3(33.0f, 0.5f, 0.8f), line);                                    // 横の線（中央）
+        drawBox(left, board + Vector3(0.0f, 6.5f, 0.0f), Vector3(33.0f, 0.5f, 0.8f), line);
+        drawBox(left, board + Vector3(0.0f, -6.5f, 0.0f), Vector3(33.0f, 0.5f, 0.8f), line);
+        drawBox(left, board + Vector3(-8.5f, 0.0f, 0.0f), Vector3(0.5f, 23.0f, 0.8f), line);       // 縦の線
+        drawBox(left, board + Vector3(8.5f, 0.0f, 0.0f), Vector3(0.5f, 23.0f, 0.8f), line);
+    }
+    // 鉛筆: 右の握りこぶしを縦に貫く（先は人差し指の側）
+    HandFrame right;
+    if (makeFrame("Right", right)) {
+        drawBox(right, Vector3(4.0f, 6.0f, 0.0f), Vector3(16.0f, 1.3f, 1.3f), Color(1.0f, 0.82f, 0.1f, 1.0f));
+        drawBox(right, Vector3(12.8f, 6.0f, 0.0f), Vector3(1.6f, 0.8f, 0.8f), Color(0.25f, 0.2f, 0.15f, 1.0f));   // 芯
+        drawBox(right, Vector3(-4.6f, 6.0f, 0.0f), Vector3(1.4f, 1.45f, 1.45f), Color(0.95f, 0.45f, 0.55f, 1.0f)); // 消しゴム
+    }
 }
 
 // -----------------------------

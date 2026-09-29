@@ -1,9 +1,9 @@
 # HANDOFF
 
-更新日: 2026-09-29
+更新日: 2026-09-30
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
-- 参考資料: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）/ [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md) / **[docs/Fortnite_プレイヤー視点分析書.md](docs/Fortnite_プレイヤー視点分析書.md)（建築・編集のアニメ・演出・カメラを Fortnite に寄せる時に読む。動画1の分析。9/30）**
+- 参考資料: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）/ [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md) / **[docs/Fortnite_プレイヤー視点分析書.md](docs/Fortnite_プレイヤー視点分析書.md)（建築・編集のアニメ・演出・カメラを Fortnite に寄せる時に読む。動画1・動画2 の分析。9/30）**
 
 ## 作業フォルダ（最重要。詳細は `CLAUDE.md` §4.0）
 
@@ -15,13 +15,28 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可。ビルドの前にゲームを閉じてもらう）→ push も確認してから。
-- **現在: `hatada` = `origin/hatada`（9/29 に push 済み。ステージ外の制御 `b4bb3df` まで）。この HANDOFF / CLAUDE.md の更新だけ `claude-work` にある（依頼者の確認後に取り込む）**。
+- **現在: 9/30 の建築・編集のアニメ（§1）まで `hatada` に取り込み済み（依頼者の指示で取り込みまで実施。push はまだ・実機確認待ち）**。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認し、元の版を scratchpad に控える。
 
 ---
 
-## 1. 今回実装した内容（9/29 ステージ外の制御）
+## 1. 今回実装した内容（9/30 建築・編集のアニメ）
+
+依頼者の実機確認はまだ。参考: [docs/Fortnite_プレイヤー視点分析書.md](docs/Fortnite_プレイヤー視点分析書.md) §12.4（動画1＝プレイヤー視点 / 動画2＝ドローン 0.5倍速。動画2 の秒 → 動画1 の秒の対応表あり）。
+
+- **建築モード中は左手に設計図・右手に鉛筆を持って構える**（`BuildStance`）。編集中は設計図を少し下げる（`EditStance`）。
+  - 新しい重ね方 **`blend=Hold`**（`CAnimationClip::BlendMode::Hold`）: 腕（肩・腕・手・指）は**待機(Idle)の1コマ目＋ずらし量で置き換え**、胴体などは Additive。歩いても構えが崩れない（Fortnite も走る時は構えたまま）。
+  - ダッシュ中・よじ登り中は持ち物を消して素手（Mixamo のまま）。やめると `BuildReturn`（設計図が低い所から戻る）。
+  - 状態は GameScene が毎フレーム `PlayerAnimationComponent::SetBuildPose(None/Build/Edit)` で渡す（`GameScene::OnUpdate` の最後）。
+- 1回だけ重ねる動き: **`BuildEquip`**（建築モードに入った瞬間。設計図を右の顔の横へ縦に掲げてから構える 0.45秒）/ **`BuildPlace`**（置いた時。鉛筆の右手を前へ 0.4秒）/ **`BuildPlaceUp`**（足元より 0.8マス以上高い所に置いた時。右手を上へ）/ **`EditTap`**（編集で新しいマスを選ぶたび・リセットした時 0.28秒）。以前の `BuildSwing` はクリップとして残しているが、置いた時には使わない。
+- **持ち物の見た目**: `PlayerAnimationComponent::DrawBuildProps`（青い設計図の板＋白い線、黄色い鉛筆）。手の骨の位置は `CAnimationMesh::GetBoneModelMatrix`（新規。CP932 のファイルなのでバイト単位で追記）。手首→中指の付け根＝10.16cm を基準に大きさを決める。
+- **クリップの作り方（新しい道具）**: `tools/anim_retarget/pose_ybot.py` ＋ 姿勢の定義 `build_poses.py`。上腕・前腕・手の**向き（体から見た方向）**と指の曲げで Y Bot に姿勢を付け、ゲームの値に直してクリップを書く。`render` で前・横・後ろ・ゲームのカメラから描き、参考動画と並べて直す。
+  - `blender -b --python tools/anim_retarget/pose_ybot.py -- tools/anim_retarget/build_poses.py assets/animation/custom` でクリップ7本を書き直す（**Animation Editor で手直ししたら上書きされるので注意**）。
+  - 姿勢だけ描く: `... -- build_poses.py <出力> render stance,edit_tap`
+- 検証用の台本コマンド `YAW_FOLLOW_DEADZONE <度>`（180 でカメラを回してもキャラが向きを変えない＝横・前から撮れる）。
+
+## 1-1. 前回（9/29 ステージ外の制御）
 
 依頼者の実機確認 OK。push 済み。
 
@@ -66,13 +81,28 @@
 ## 2. 現在正常に動作している内容
 
 - 本編の通しプレイ（新チュートリアル）: 移動（前後左右・斜め・ダッシュ）・ジャンプ・落下・建築・編集・ギミック・ゴール・死亡と復活。
-- Y Bot のアニメ: 待機・歩き・後ろ歩き・横歩き・ダッシュ（始まり/終わり）・ジャンプ（UE 版）・着地（UE 版）・落下・よじ登り・建築の腕振り（`BuildSwing`）。
+- Y Bot のアニメ: 待機・歩き・後ろ歩き・横歩き・ダッシュ（始まり/終わり）・ジャンプ（UE 版）・着地（UE 版）・落下・よじ登り・建築の構え/持ち替え/置く・編集の構え/突き（9/30）。
 - Animation Editor（通常プレイ・ステージエディタ）: 部位→関節の選択・腰・コマの操作・← / → のコマ送り・Undo/Redo・カーブエディタ・保存。
 - ポーズ画面・設定画面、迫る壁の近くのカメラ、遠隔検証サーバ、ステージエディタ。
 
 ---
 
-## 3. 主な変更ファイル（9/29 ステージ外の制御）
+## 3. 主な変更ファイル
+
+**9/30 建築・編集のアニメ**
+
+| ファイル | 内容 |
+|---|---|
+| `assets/animation/custom/BuildStance` / `EditStance` / `BuildEquip` / `BuildReturn` / `BuildPlace` / `BuildPlaceUp` / `EditTap` `.clip.txt`（新規） | 構え・1回の動き（`build_poses.py` から生成） |
+| `tools/anim_retarget/pose_ybot.py` / `build_poses.py`（新規） | 姿勢の向き → Y Bot → クリップ。確認用の描画付き |
+| `Component/Player/PlayerAnimationComponent.*` | 構えの層・`Hold` の重ね方・持ち物の描画・`SetBuildPose` |
+| `system/CAnimationClip.h` / `CAnimationClipIO.cpp` / `PlayerAnimationEditor.cpp` | `blend=Hold` |
+| `system/CAnimationMesh.h`（CP932） | `GetBoneModelMatrix` |
+| `scene/GameScene/GameScene.cpp` / `GameSceneBuild.cpp` / `GameSceneEdit.cpp` / `GameSceneInternal.h` / `GameSceneDebugScript.cpp` | 構えの状態・置く/突くの再生・`YAW_FOLLOW_DEADZONE` |
+| `DebugScript.txt` | 置いた時は `BuildPlace`・建築モードに入った時は `BuildEquip` の確認 |
+| `docs/Fortnite_プレイヤー視点分析書.md` / `docs/images/fortnite/` | 動画1・動画2 の分析 |
+
+**9/29 ステージ外の制御**
 
 | ファイル | 内容 |
 |---|---|
@@ -85,13 +115,14 @@
 | `system/ImGuiSystem.cpp` | 後から頼んだ漢字が出ない不具合 |
 | `TutorialScript.txt` | B-1 ステージの範囲のテスト（逆の期待値の確認込み） |
 
-前回（ジャンプ）の C++ の変更は無し。建築の腕振りの再生は `scene/GameScene/GameSceneBuild.cpp`（`PlayOverlayClip(kBuildSwingClipName)`）、新しいクリップを場面で再生するには `PlayOverlayClip("<名前>")` を1行足す。
+新しいクリップを場面で再生するには `PlayOverlayClip("<名前>")` を1行足す（置いた時は `GameSceneBuild.cpp` の `TryPlacePreviewWall` の最後）。
 
 ---
 
 ## 4. 実施済みのビルド・テスト・検証
 
-- ビルド: 9/29 Debug / Develop / Release x64 成功（警告なし）。
+- ビルド: 9/30 Debug / Develop / Release x64 成功（警告なし）。
+- 建築・編集のアニメ（9/30）: Blender で Y Bot の姿勢を前・横・後ろ・ゲームのカメラから描き、動画1（t=132.7 後ろ）・動画2（262 正面・309 横）と並べて直した。ゲームで FreeBuild を横・前・後ろから撮影: 構え（止まる・歩く）・持ち替え・置く・頭上に置く・ダッシュ中は素手→戻る・編集の構え・突き。
 - **回帰テスト6本（Develop・9/29 ステージ外の制御の後・全件通過）**: DebugScript 684/684・TutorialScript 401/401（B-1 追加後 427/427）・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581（82 PASS）。
   - **依頼者のゲームが起動中だと FPS の ASSERT が落ちる**（TutorialScript `ASSERT_GAME_FPS 45`・EditorScript `ASSERT_MIN_FPS 40`・DebugScript 344 行の迫る壁の1コマの歩幅）。変更前のクリップでも同じく落ちることを 9/29 に確認済み。閉じていれば全件通る。
 - ステージ外の制御（依頼者の今の `TutorialStageLayout` の写しで遠隔確認）: 範囲 430 マス。壁の上に置いた床から外へ歩く → x=9 で止まる・斜めは外周に沿って滑る。赤い格子・警告文（漢字も表示）を撮影。範囲外の床は赤プレビューで置けず警告文が出る。ステージは高い壁で囲まれているので、外へ出られたのは「建築で壁より上に登った時」だけ（通路の中の壁の近くでは境界は出ない）。
@@ -101,7 +132,7 @@
 - 遠隔: `tools/tps.ps1 -Start` は**パイプ付き・同じ PowerShell の Start-Job だと終わらない**。bash から `(powershell ... -Start > /dev/null 2>&1 &)` で起動し、`PING` が通るまで待つ。`-ExecutionPolicy Bypass` を付ける。
 - **`tools/tps.ps1 -StopGame` は依頼者のゲームも閉じる**ので使わない。パスが `TPSBuildAction_claude` の exe だけ止める。
 - **本物のジャンプは `KEY SPACE` / `KEYDOWN SPACE`**（台本の `JUMP` は状態が Jump にならず空中の姿勢が出ない）。撮影は `SHOT SEQ <間隔> <枚数>`。
-- 止まった状態で `FACE_YAW 1` + `CAMERA_YAW 0` = 横、`FACE_YAW 0` + `CAMERA_YAW 0` = 後ろ。
+- 止まった状態で `FACE_YAW 1` + `CAMERA_YAW 0` = 横、`FACE_YAW 0` + `CAMERA_YAW 0` = 後ろ。**キャラはカメラの向きへ振り向くので、横・前から撮る時は先に `YAW_FOLLOW_DEADZONE 180`** を送り `FACE_YAW 0` のまま `CAMERA_YAW 270`（右横）/`180`（前）。FreeBuild の地面は中心 1035 付近（2000 だと落ちる）。
 - 骨の向きの確認は試験用のクリップ（`Zz*.clip.txt`）を作って `OVERLAY_PLAY` で撮り、終わったら消す（残すとテストに混ざる）。
 - 動画は ffmpeg（`CLAUDE.md` §4.1）。`drawtext` は fontconfig が無く使えない。出力は `%02d` の連番名にする。
 
@@ -119,28 +150,11 @@
 
 ## 6. 次に行う作業
 
-### 6-1. アニメーション: 「建築を持った時」と「編集の時」（依頼者が Fortnite で動画を撮ってくる）
-UE に同等のアニメが無いので、動画から要所の姿勢を読んで作る。**今のゲームには建築の瞬間の腕振り（`BuildSwing`）しかなく、建築モードの構え・編集中の手の動きは無い**。
-
-**依頼者に撮ってきてほしい部分**（各2〜3回。角度は後ろ・左斜め・右斜め。リプレイ機能が使えるなら横・前から 0.25 倍速も）:
-
-| # | 場面 | 見たい所 |
-|---|---|---|
-| A1 | 武器/ツルハシ → 建築モードに切り替える瞬間 | 構えに入るまでの腕・手の動き（何秒で構えるか） |
-| A2 | 建築モードで止まっている | 構えの姿勢（右手・左手の位置、肘の曲げ、上体の傾き）。数秒 |
-| A3 | 建築モードのまま歩く・ダッシュ | 構えを保つか、腕を振るか |
-| A4 | 壁・床・階段を1枚ずつ置く | 置く瞬間の腕振り（今の `BuildSwing` と比べる） |
-| A5 | 連続で置く（壁を横に何枚も・階段を連続） | 腕振りが重なる時の見え方 |
-| A6 | 建築モードで視点を上下に大きく動かす | 構えた腕や上体が視点に合わせて動くか |
-| E1 | 建築物を見て編集に入る瞬間 | 手を出すまでの動き |
-| E2 | 編集中にマスを選ぶ（1マスずつ・なぞって複数） | 手・指の動き、腕が視点に追従するか |
-| E3 | 編集の確定・取り消し・リセット | 確定の瞬間の手の動き |
-| E4 | 編集を出る → 武器/建築に戻る瞬間 | 構えの戻し方 |
-
-- 撮影できたら、まず ffmpeg でコンタクトシートを作って分析 → **今のゲームを同じ角度で撮って並べて違いを洗い出す**（手順は `CLAUDE.md` §4.1）→ 方針を依頼者と決める → キーを打つ。
-- キーを打つ時は §1 の「骨の軸とゲームの値」を必ず使う（腕の X は横へ開く）。肘の曲げが 90° を越える時は曲げの軸だけに値を入れる。可能なら Blender で Y Bot に姿勢を付けて値を出す（`retarget.py` の Y Bot 側の計算を流用できる）。
-- 実装場所の見当: 構えは「建築モード中ずっと効く層」が要る（`ApplyOverlayToPose` の空中の層 `m_airLayer` と同じ作り方）。編集中の手の動きは `PlayOverlayClip` で1回ずつ重ねる。
-- **依頼者は `BuildSwing.clip.txt` を調整中（未コミット）**。触る前に扱いを確認する。
+### 6-1. 建築・編集のアニメ（9/30 実装）の実機確認と調整
+- 依頼者の実機確認で直したい所を聞く（構えの高さ・設計図の角度・動きの速さ・持ち物の大きさ）。直す時は `tools/anim_retarget/build_poses.py` の値を変えて `pose_ybot.py` で書き出す（Animation Editor で手直しした時は、その版を正とする）。
+- 分析書 §8 の残りの候補: 見上げ・見下ろしで背骨を反らす層（§3.6）、置いた後の組み上がりの演出（§4.2）、編集の確定・リセット後の組み上がり、オレンジの光（§4.3）。
+- ツルハシは今のゲームに無い（武器も無い）ので、ツルハシの持ち替え（`BuildEquip` の逆）は作っていない。
+- **依頼者は `BuildSwing.clip.txt` を調整中（未コミット）**。今は置いた時に使っていない（`BuildPlace` に変更）。残すか消すかは依頼者に確認。
 
 ### 6-2. その他
 1. 以前からの課題（§5-4）から選んで対応。

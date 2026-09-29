@@ -152,7 +152,10 @@ constexpr DeathCauseInfo kDeathCauseInfos[] = {
 static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
 constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
-constexpr const char* kBuildSwingClipName = "BuildSwing"; // 建築した時に重ねる自作アニメーション(assets/animation/custom/BuildSwing.clip.txt)
+// 建築・編集の時に重ねる自作アニメーション(assets/animation/custom/*.clip.txt。tools/anim_retarget/build_poses.py で作成)
+constexpr const char* kBuildPlaceClipName = "BuildPlace";     // 置いた時（正面・足元）
+constexpr const char* kBuildPlaceUpClipName = "BuildPlaceUp"; // 置いた時（頭より上）
+constexpr const char* kEditTapClipName = "EditTap";           // 編集でマスを選んだ時・リセットした時
 constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
 // ステージの範囲(見えない壁・範囲外の建築)の警告。
 constexpr float kStageWarningSeconds = 1.6f;       // 警告文の表示時間(ぶつかり続けている間は出し続ける)

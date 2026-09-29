@@ -108,7 +108,8 @@ bool Save(const CAnimationClip& clip, const std::string& fileName)
         << " fps=" << clip.m_fps
         << " duration=" << clip.m_duration
         << " loop=" << (clip.m_loop ? 1 : 0)
-        << " blend=" << (clip.m_blendMode == CAnimationClip::BlendMode::Override ? "Override" : "Additive")
+        << " blend=" << (clip.m_blendMode == CAnimationClip::BlendMode::Override ? "Override"
+                         : clip.m_blendMode == CAnimationClip::BlendMode::Hold ? "Hold" : "Additive")
         << " fadeIn=" << clip.m_fadeInSeconds
         << " fadeOut=" << clip.m_fadeOutSeconds
         << '\n';
@@ -161,8 +162,9 @@ bool Load(const std::string& fileName, CAnimationClip& outClip)
             clip.m_fps = std::clamp(ToFloat(kv, "fps", clip.m_fps), 1.0f, 240.0f);
             clip.m_duration = std::clamp(ToFloat(kv, "duration", clip.m_duration), 0.01f, 60.0f);
             clip.m_loop = ToFloat(kv, "loop", 0.0f) != 0.0f;
-            clip.m_blendMode = ToString(kv, "blend", "Additive") == "Override"
-                ? CAnimationClip::BlendMode::Override
+            const std::string blend = ToString(kv, "blend", "Additive");
+            clip.m_blendMode = (blend == "Override") ? CAnimationClip::BlendMode::Override
+                : (blend == "Hold") ? CAnimationClip::BlendMode::Hold
                 : CAnimationClip::BlendMode::Additive;
             clip.m_fadeInSeconds = std::clamp(ToFloat(kv, "fadeIn", clip.m_fadeInSeconds), 0.0f, 5.0f);
             clip.m_fadeOutSeconds = std::clamp(ToFloat(kv, "fadeOut", clip.m_fadeOutSeconds), 0.0f, 5.0f);

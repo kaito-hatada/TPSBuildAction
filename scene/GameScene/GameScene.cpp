@@ -1044,6 +1044,21 @@ void GameScene::OnUpdate(uint64_t deltatime)
         UpdateRemoteCommands(deltatime);
     }
 #endif
+
+    // 建築モード・編集中はキャラに設計図と鉛筆を持たせて構えさせる（参考: Fortnite）。
+    //  キャラのアニメーションはこの後の GameObject の更新で進むので、同じフレームで反映される。
+    if (m_playerAnimationComponent) {
+        PlayerBuildPose pose = PlayerBuildPose::None;
+        if (m_gameState == GameState::Playing && !m_isDying) {
+            if (m_isWallEditMode) {
+                pose = PlayerBuildPose::Edit;
+            }
+            else if (m_isBuildingMode) {
+                pose = PlayerBuildPose::Build;
+            }
+        }
+        m_playerAnimationComponent->SetBuildPose(pose);
+    }
 }
 
 // -----------------------------

@@ -30,8 +30,8 @@ CAMERA_SNAP
 ASSERT_PREVIEW Wall 90 0 89 0 1
 PLACE
 ASSERT_PIECE_EXISTS Wall 90 0 89
-# 壁を置いた時に、自作の腕振り(BuildSwing。授業のキーフレーム)を Mixamo の動きに重ねて再生する
-ASSERT_OVERLAY BuildSwing
+# 壁を置いた時に、鉛筆の右手を置いた所へ突き出す動き(BuildPlace。9/30 Fortnite に合わせて BuildSwing から変更)を重ねる
+ASSERT_OVERLAY BuildPlace
 EXPECT_FAIL ASSERT_OVERLAY none
 # 1マス以内の壁を狙った時だけ、その壁の位置(埋まっているので置けない)
 ASSERT_PREVIEW Wall 90 0 89 0 0
@@ -618,6 +618,17 @@ OVERLAY_PLAY BuildSwing
 ASSERT_OVERLAY BuildSwing
 WAIT 1500
 ASSERT_OVERLAY none
+
+# 建築モードに入った瞬間は、設計図を掲げてから構える動き(BuildEquip。9/30 Fortnite に合わせて追加)を重ねる
+SET_BUILD_MODE Off
+WAIT 300
+SET_BUILD_MODE EditableWall
+WAIT 50
+ASSERT_OVERLAY BuildEquip
+EXPECT_FAIL ASSERT_OVERLAY none
+WAIT 1000
+ASSERT_OVERLAY none
+SET_BUILD_MODE Off
 
 # ===== ダッシュの始まり / 終わり(9/25 B案) =====
 # 始まり: しゃがまずに前傾を一瞬強める(DashStart を重ねる)。終わり: 止まらずに歩きへ戻り、上体が起きて落ち着く(DashStop を重ねる)。

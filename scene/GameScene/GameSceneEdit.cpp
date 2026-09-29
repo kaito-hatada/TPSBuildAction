@@ -201,6 +201,10 @@ void GameScene::SelectCurrentEditCell()
 
     m_hoveredEditCell = cellIndex;
     if (cellIndex >= 0 && cellIndex < static_cast<int>(m_selectedEditCells.size())) {
+        // 新しく選んだマスごとに、鉛筆で突く動きを重ねる（参考: Fortnite）
+        if (!m_selectedEditCells[cellIndex] && m_playerAnimationComponent) {
+            m_playerAnimationComponent->PlayOverlayClip(kEditTapClipName);
+        }
         m_selectedEditCells[cellIndex] = true;
     }
 }
@@ -464,6 +468,9 @@ bool GameScene::ResetCurrentEditTarget()
         m_editTargetWallComponent = nullptr;
     }
     SoundManager::PlaySE(SeId::Edit);
+    if (m_playerAnimationComponent) {
+        m_playerAnimationComponent->PlayOverlayClip(kEditTapClipName);
+    }
     return true;
 }
 

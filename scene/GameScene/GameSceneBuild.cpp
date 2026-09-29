@@ -1187,9 +1187,13 @@ bool GameScene::TryPlacePreviewWall()
     RefreshWallPreview();
     SoundManager::PlaySE(SeId::Build);
 
-    // 建築した時の腕振り（自作のキーフレームアニメーションを Mixamo の動きに重ねる）
-    if (m_playerAnimationComponent) {
-        m_playerAnimationComponent->PlayOverlayClip(kBuildSwingClipName);
+    // 置いた時の手の動き（参考: Fortnite。鉛筆の右手を置いた所へ突き出す）。
+    //  頭より上（1段上の床・壁）に置いた時は右手を上へ突き上げる。
+    if (m_playerAnimationComponent && m_playerObject) {
+        const float gridSize = std::max(1.0f, m_buildGridSpacing);
+        const float heightAboveFeet = wallComponent->GetPlacement().position.y - m_playerObject->GetTransform().GetPosition().y;
+        m_playerAnimationComponent->PlayOverlayClip(
+            (heightAboveFeet > gridSize * 0.8f) ? kBuildPlaceUpClipName : kBuildPlaceClipName);
     }
     return true;
 }

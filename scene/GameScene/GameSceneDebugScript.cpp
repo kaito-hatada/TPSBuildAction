@@ -501,8 +501,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_tpsCameraTargetHeight = std::max(0.0f, value);
         }
     }
-    else if (command == "FOOT_SUPPORT_MARGIN" || command == "STAIRS_STEP_UP_HEIGHT") {
+    else if (command == "FOOT_SUPPORT_MARGIN" || command == "STAIRS_STEP_UP_HEIGHT" || command == "YAW_FOLLOW_DEADZONE") {
         // 自走検証用: Inspectorで調整できる判定値を実行中だけ上書きする(設定ファイルへは保存しない)。
+        //  YAW_FOLLOW_DEADZONE 180: カメラを回してもキャラが向きを変えない(横・前から撮る時に使う)。
         float value = 0.0f;
         if (!(stream >> value)) {
             m_debugScriptStatus = command + ": bad args";
@@ -511,6 +512,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         else {
             if (command == "FOOT_SUPPORT_MARGIN") {
                 m_playerFootSupportMargin = value;
+            }
+            else if (command == "YAW_FOLLOW_DEADZONE") {
+                m_playerYawFollowDeadzoneDegrees = std::clamp(value, 0.0f, 180.0f);
             }
             else {
                 m_playerStairsStepUpHeight = value;

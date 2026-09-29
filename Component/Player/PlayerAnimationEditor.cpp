@@ -566,6 +566,9 @@ void PlayerAnimationEditor::DrawPlaybackSection(CAnimationClip& clip)
     ImGui::SameLine();
     ImGui::RadioButton("Override", &blend, 1);
     TooltipJa(u8"キーを打った骨だけ、Tポーズ＋角度で置き換えます。Mixamo の動きを無視してポーズを決めたい時に使います。");
+    ImGui::SameLine();
+    ImGui::RadioButton("Hold", &blend, 2);
+    TooltipJa(u8"腕（肩・腕・手・指）は待機の1コマ目＋角度で置き換え、ほかの骨は Additive。歩いても走っても腕の構えを崩しません（建築の構えなど）。");
     clip.m_blendMode = static_cast<CAnimationClip::BlendMode>(blend);
 
     ImGui::SetNextItemWidth(90.0f);

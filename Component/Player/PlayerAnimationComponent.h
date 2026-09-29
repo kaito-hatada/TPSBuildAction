@@ -32,9 +32,18 @@ class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
 class CAnimationClip;
 class PlayerAnimationEditor;
+class Box;
 struct aiAnimation;
 
 #pragma endregion
+
+// 建築・編集の構え（GameScene が毎フレーム決める）。
+enum class PlayerBuildPose : uint8_t
+{
+    None,   // 何も持たない
+    Build,  // 建築モード（設計図と鉛筆で構える）
+    Edit,   // 編集中（設計図を少し下げる）
+};
 
 // -----------------------------
 //  Playerのアニメーション状態をまとめる。
@@ -170,6 +179,16 @@ struct PlayerAnimationSetupDesc
     // 空中の姿勢を効かせ始める / やめる時の速さ（秒）。
     float jumpAirFadeInSeconds = 0.05f;
     float jumpAirFadeOutSeconds = 0.10f;
+
+    // 建築・編集の構え（9/30。参考: docs/Fortnite_プレイヤー視点分析書.md §12.4）。
+    //  建築モードの間は左手に設計図・右手に鉛筆を持って構える（Hold: 走っても腕の構えを崩さない）。
+    //  ダッシュ中・よじ登り中は持ち物をしまい、終わると設計図が腰の低い所から戻る。
+    std::string buildStanceClipName = "BuildStance";
+    std::string editStanceClipName = "EditStance";
+    std::string buildEquipClipName = "BuildEquip";     // 建築モードに入った瞬間（設計図を掲げてから構える）
+    std::string buildReturnClipName = "BuildReturn";   // ダッシュ等をやめて構えに戻る時
+    // 持ち物（設計図・鉛筆）を手に描く。大きさ・置き方は tools/anim_retarget/build_poses.py の PROPS と同じ。
+    bool drawBuildProps = true;
 
     // ジャンプせずに足場から落ちた時も空中の姿勢にする（歩きのまま落ちて空中を歩いて見えないように）。
     //  この秒数より長く足が地面から離れて下へ動いている時だけ（階段を下りる時の一瞬の浮きでは切り替えない）。
@@ -331,6 +350,14 @@ public:
     float GetOverlayTime() const { return m_overlay.time; }
     int GetCustomClipCount() const { return static_cast<int>(m_customClips.size()); }
 
+    // 建築・編集の構え。建築モードに入った瞬間は持ち替えの動き（BuildEquip）を1回重ねる。
+    void SetBuildPose(PlayerBuildPose pose);
+    PlayerBuildPose GetBuildPose() const { return m_buildLayer.pose; }
+    float GetBuildStanceWeight() const { return m_buildLayer.buildWeight; }
+    float GetEditStanceWeight() const { return m_buildLayer.editWeight; }
+    // 持ち物（設計図・鉛筆）を描いているか（ダッシュ中・よじ登り中はしまう）
+    bool AreBuildPropsVisible() const { return m_buildLayer.pose != PlayerBuildPose::None && !m_buildLayer.suppressed; }
+
     // ジャンプの空中の姿勢（0=踏み切り / 0.5=頂点 / 1=着地の直前）と効き具合。遠隔検証(GET ANIM)で使う。
     float GetAirPhase() const { return m_airLayer.phase; }
     float GetAirWeight() const { return m_airLayer.weight; }
@@ -480,6 +507,13 @@ private:
     // ジャンプの空中の姿勢（JumpAir）の進み具合と効き具合を、空中の状態から決める。
     void UpdateAirLayer(float deltaSeconds);
 
+    // 建築・編集の構えの重みを進める（ダッシュ中はしまい、やめたら戻す）。
+    void UpdateBuildLayer(float deltaSeconds);
+    // 待機の1コマ目の骨の回転（無ければ nullptr）。
+    const Quaternion* FindIdleKeyRotation(const std::string& boneName) const;
+    // 設計図・鉛筆を手に描く（OnDraw でモデルの後に）。
+    void DrawBuildProps(const Matrix4x4& worldMatrix);
+
     // ジャンプ（keyframeJump）で、待機のクリップを空中の土台として共有する。
     bool ShareJumpFromIdleClip();
 
@@ -608,6 +642,20 @@ private:
         bool fromLedge = false;  // ジャンプせずに足場から落ちた（着地の高さが分からないので姿勢を固定する）
     };
     AirLayerState m_airLayer;
+
+    // 建築・編集の構え（BuildStance / EditStance を効かせる重み）
+    struct BuildLayerState
+    {
+        PlayerBuildPose pose = PlayerBuildPose::None;
+        float buildWeight = 0.0f;
+        float editWeight = 0.0f;
+        bool suppressed = false;   // ダッシュ中・よじ登り中（持ち物をしまう）
+    };
+    BuildLayerState m_buildLayer;
+    std::unique_ptr<Box> m_propBox;
+
+    // 待機(Idle)の1コマ目の骨の回転。Hold のクリップの腕の土台にする（初めて使う時に作る）。
+    mutable std::unordered_map<std::string, Quaternion> m_idleKeyRotations;
 
     // 足が地面から離れて下へ動き続けている秒数（足場から落ちたかの判定用）。
     float m_ungroundedFallSeconds = 0.0f;

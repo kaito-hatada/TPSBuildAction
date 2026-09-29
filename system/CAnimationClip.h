@@ -35,6 +35,8 @@ public:
     {
         Additive = 0,   // 今の姿勢にずらし量を足す（歩きながら腕だけ振る、など）
         Override,       // 初期姿勢(Tポーズ)＋ずらし量で置き換える（キーを打った骨だけ）
+        Hold,           // 腕（肩・腕・手・指）は待機の1コマ目＋ずらし量で置き換え、ほかの骨は Additive
+                        // （建築の構え: 歩いても走っても腕の構えを崩さない）
     };
 
     static constexpr int CHANNELCOUNT = static_cast<int>(Channel::Count);    // 9
