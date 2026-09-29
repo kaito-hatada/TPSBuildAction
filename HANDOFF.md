@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。取り込みは依頼者のゲームが起動中でも可（ソースだけ。ビルドの前にゲームを閉じてもらう）。
-- **現在: `hatada` は ← / → のコマ送り（`5f31ae4`）まで取り込み済み。この HANDOFF の更新は `claude-work` にある（依頼者の確認後に取り込む）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` は JumpAir の左右分け（`75b42f2`）まで取り込み済み。UE から写したジャンプ（9/29）は `claude-work` にある（依頼者の確認後に取り込む。依頼者のフォルダの `JumpAir.clip.txt` は調整中の未コミットの変更があるので、取り込む前にどうするか確認する）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、書き換えてよいか確認し、元の版を scratchpad に控える。
 
@@ -30,8 +30,11 @@
 - **横・後ろ**: 後ろは Mixamo の `Anim_WalkBack.fbx`（状態 `WalkBack`）。左右・斜めは腰から下を進む向きへひねり（最大70°）、上半身は6割戻す（胸は真横で約28°回る）。進む向きへ傾く・一歩ごとに肩が揺れる。腕は前後の歩きと同じ（`StrafeUpper.clip.txt` は全部 0 の置き場）。
 - **迫る壁の板にカメラが入り込む**: カメラの遮蔽掃査に板を追加（`GameScene::FindNearestCrusherHitDistance`）。
 - **ポーズ画面の文字のにじみ**: 見出しを引き伸ばしではなく HUD フォントで描く。遠隔コマンドはポーズ中も進む。
-- **ジャンプ（`JumpAir` / `JumpLand`）**: 参考動画（`C:\Users\kaito\Downloads\歩くアニメーション.mp4` 踏み切り 15.65 秒・着地 16.70 秒）で作り直し、依頼者が 0.00/0.25/0.50/0.80/1.00 を調整、Claude が 0.12/0.38/0.65/0.90/0.95 を補間。腰は踏み切りの時だけ前のめり（0.25 で 0）、足首・肘などは 1.00 で 0 に戻す。
-  - `JumpAir` の時刻は秒ではなく**空中の進み具合**（0=踏み切り / 0.5=頂点 / 1=着地の直前）。参考動画の対応: 15.65 秒 + 進み具合 × 1.05 秒。
+- **ジャンプ（`JumpAir` / `JumpLand`）: 9/29 に UE5 テンプレートのアニメから写して作り直した**（手で角度を読む方式は左足が後ろへ曲がる・プルプルするので廃止）。
+  - `JumpAir` = UE の `MM_Jump`（28コマ）を 3コマおき 10キー。`JumpLand` = `MM_Land` の 1〜19コマ（0.6秒）を 2コマおき。着地は膝を曲げたまま → 沈み込み → 立つ、でつながる。腰を下げる `Hips PosY`（足が床の高さのまま）入り。
+  - 元の FBX: `C:\Users\kaito\Downloads\UE_Jump.FBX` / `UE_Fall_Loop.FBX`（未使用）/ `UE_Land.FBX`（Quinn・30fps）。
+  - `JumpAir` の時刻は秒ではなく**空中の進み具合**（0=踏み切り / 0.5=頂点 / 1=着地の直前）。
+  - UE のアニメのデータを全コマそのまま持ち込むのは避ける（Epic のコンテンツは UE 専用の条件のものがある）。要所のキーだけにしている。
   - **キーが1個しかない区間の先は最後の値のまま保たれる**（着地で空中の層が 0.1 秒で消える時に一気に戻る）。
 - **Animation Editor（Debug/Develop 限定）**:
   - 「頭・胴 → **腰**」＝ `Waist`（実際の骨ではなく、角度を背骨3本へ等分。X マイナスで前のめり / プラスで反る。脚は動かない）。旧「腰」(Hips) は「腰の根元(全身ごと)」。
@@ -42,9 +45,19 @@
 ### 骨の軸（確定。クリップを作る時に使う）
 - 背骨 Spine/Spine1/Spine2・腰 Waist: X- = 前へ倒す。roll(Z)+ = 右へ傾く。
 - 腰の根元 Hips: Y が縦。+ で右を向く（Z で回すと体が寝る）。
-- 腕 Arm: X+ = 前へ振る。Z は右 + / 左 - で横へ上げる。肘 ForeArm: X+ = 前へ曲げる（Y はねじり）。
-- 太もも UpLeg: X- = 前へ。Y を右 + / 左 - で外へねじると、膝を曲げても脚が交差しない（Z で開くとがに股）。膝 Leg: X+ = 曲げる（すねが後ろへ）。
+- 腕 Arm（待機の姿勢で 9/29 に計測・ゲームで撮影して確認）: **X+ = 主に横へ開く**（少し前）、**Z+（右腕）= 後ろへ**。以前の「X+ = 前へ振る / Z = 横へ上げる」は誤り。
+- 太もも UpLeg: X- = 前へ。Y を右 + / 左 - で外へねじる。Z+（右）= 内へ寄る・左は Z+ で外へ（がに股）。膝 Leg: X+ = 曲げる（すねが後ろへ）。
 - 向きは横からではなく後ろ・前から判断する（取り違えやすい）。
+- **ゲームの値と回転の関係**: ずらし回転は `CreateFromYawPitchRoll(Y, X, Z)` を骨のローカルで先に掛ける。FBX（右手系）の骨ローカルの回転を ZXY のオイラーに分けた (x, y, z) に対し、**ゲームの値 = (-x, -y, +z)**（Assimp の ConvertToLeftHanded で Z が反転するため）。Blender の骨の軸は FBX の骨の軸と同じ（読み込みの初期設定）。
+- **X が ±90° を越えると Y・Z が暴れる**（ZXY の真ん中の軸）。膝のように大きく曲げる骨は X だけにする。手で打つ時も、膝で Y・Z を大きく入れると補間でねじれる（プルプルの原因）。
+
+### UE（や他の FBX）から写す手順（`tools/anim_retarget/`）
+1. 依頼者が UE でアニメーションを右クリック → エクスポート → FBX（Export Preview Mesh オン）。
+2. `blender -b --python tools/anim_retarget/retarget.py -- <FBX> <出力フォルダ> <タグ> 1-<最後のコマ>:1 [render]`
+   → `offsets_<タグ>.csv`（骨ごとのゲームの値。待機 `Anim_Idle` の1コマ目からのずらし量＋足を床に保つ `Hips.PosY`）。`render` で Y Bot の姿勢を後ろ・横から描く（UE と並べて確かめる）。
+   - 骨の対応: 胴体（pelvis/spine_02/03/05/neck_01/head）は「休みの姿勢からワールドで回った量」、手足は「骨の向き＋蝶番の軸」で合わせる。膝の軸は UE は一番曲げたコマの calf のローカル軸、Y Bot は Leg の -X。
+3. `tools/anim_retarget/rampcut.sh`（途中までで切り、最後を 0 へ寄せる）→ `csv2clip.sh <csv> <clip> <名前> <コマの間隔> <最後のコマ> <秒>`。
+4. ゲームを起動し直して `OVERLAY_PLAY` と本物の動きで撮る。
 
 ---
 
