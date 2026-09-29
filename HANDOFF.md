@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可。ビルドの前にゲームを閉じてもらう）→ push も確認してから。
-- **現在: `hatada` = `origin/hatada`（9/29 に push 済み。UE から写したジャンプまで）。`claude-work` に「ステージ外の制御」（§1）と HANDOFF の更新がある（依頼者の実機確認・取り込みの確認待ち）**。
+- **現在: `hatada` = `origin/hatada`（9/29 に push 済み。ステージ外の制御 `b4bb3df` まで）。この HANDOFF / CLAUDE.md の更新だけ `claude-work` にある（依頼者の確認後に取り込む）**。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認し、元の版を scratchpad に控える。
 
@@ -23,7 +23,7 @@
 
 ## 1. 今回実装した内容（9/29 ステージ外の制御）
 
-依頼者の実機確認はまだ（見た目・SE・文言は依頼者の好みで調整する前提）。
+依頼者の実機確認 OK。push 済み。
 
 - **ステージの範囲 = ステージの床・階段のマス + とげ床（SPIKES）の範囲**（`StageBounds`。`GameScene::RebuildStageBoundsIfNeeded` がピースの数・位置が変わった時だけ作り直す。エディタでステージを直しても追従）。壁は外周の線の上に立つので範囲に含めない。高さは見ない。
   - 使うのは **objects を使うステージ（新チュートリアル）のプレイ中だけ**。ステージ作成モード・Prototype・FreeBuild では何もしない。
@@ -109,7 +109,7 @@
 
 ## 5. 未解決の問題
 
-0. **ステージ外の制御は依頼者の実機確認待ち**。調整候補: 警告文の文言・位置（画面の上から 20%）、赤い格子の色・濃さ・出ている時間（`StageBoundaryRenderComponent.cpp` の先頭の定数）、SE の音（仮）、外周の手前で止める距離（半径×0.5）。範囲を手で足したい場所が出たら objects に `PLAYAREA` のような行を足す案がある（未実装）。
+0. ステージ外の制御（実機確認 OK）を後で調整するなら: 警告文の文言・位置（画面の上から 20%）、赤い格子の色・濃さ・出ている時間（`StageBoundaryRenderComponent.cpp` の先頭の定数）、SE の音（仮）、外周の手前で止める距離（半径×0.5）。範囲を手で足したい場所が出たら objects に `PLAYAREA` のような行を足す案がある（未実装）。
 1. 依頼者の `GameSceneDebugSettings.txt` は `PlayerJumpPower 420` / `PlayerGravity 980`（滞空約0.86秒）。コードの既定値 327 / 595（約1.1秒）に合わせるかは依頼者の判断（今のジャンプはこの滞空で OK をもらっている）。
 2. `JumpAir` は Animation Editor の Play ではゲームと同じ見え方にならない（時刻＝空中の進み具合のため）。確かめるにはゲームでジャンプする。
 3. 依頼者の環境で Develop が 55 FPS 前後になることがある。
