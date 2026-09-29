@@ -11,6 +11,7 @@
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Core/GameObject.h"
+#include "GameObject/Stage/StageBounds.h"
 
 #pragma endregion
 
@@ -114,6 +115,42 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
             resolved = true;
         }
         // 戻り先も板の中(頭上に床を建てられた等)の時は、閉じ込めないようそのまま通す。
+    }
+
+    // ステージの範囲の外へは出さない(見えない壁)。範囲の中から外へ出る動きだけを止める。
+    // 頭の判定と同じく押し出さずに「外へ向かう成分だけ打ち消す」ので、キャラとカメラが震えない
+    // (斜めなら外周に沿って滑る)。範囲の外にいる時(TELEPORT 等)は閉じ込めないよう何もしない。
+    m_blockedByStageBounds = false;
+    // 体が半分はみ出さないよう、外周の少し手前(体の半径の半分)で止める。
+    // 外周の近くから始まった時(復活地点が端等)は閉じ込めないよう、中心だけで判定する。
+    const auto insideWithMargin = [this](float x, float z, float margin) {
+        return m_stageBounds->ContainsPoint(x, z)
+            && m_stageBounds->ContainsPoint(x - margin, z) && m_stageBounds->ContainsPoint(x + margin, z)
+            && m_stageBounds->ContainsPoint(x, z - margin) && m_stageBounds->ContainsPoint(x, z + margin);
+    };
+    if (m_stageBounds && !m_stageBounds->IsEmpty() && m_hasPreviousPosition
+        && m_stageBounds->ContainsPoint(m_previousPosition.x, m_previousPosition.z)) {
+        const float margin = insideWithMargin(m_previousPosition.x, m_previousPosition.z, m_playerRadius * 0.5f)
+            ? m_playerRadius * 0.5f : 0.0f;
+        // 1フレームで大きく動いた時は歩いた動きではない(復活・TELEPORT)ので止めない。
+        constexpr float kWarpDistance = 150.0f;
+        const float moveX = position.x - m_previousPosition.x;
+        const float moveZ = position.z - m_previousPosition.z;
+        if (!insideWithMargin(position.x, position.z, margin)
+            && moveX * moveX + moveZ * moveZ <= kWarpDistance * kWarpDistance) {
+            if (insideWithMargin(position.x, m_previousPosition.z, margin)) {
+                position.z = m_previousPosition.z;   // X方向の成分は残す
+            }
+            else if (insideWithMargin(m_previousPosition.x, position.z, margin)) {
+                position.x = m_previousPosition.x;   // Z方向の成分は残す
+            }
+            else {
+                position.x = m_previousPosition.x;   // どちらも外へ向かう = その場で止まる
+                position.z = m_previousPosition.z;
+            }
+            resolved = true;
+            m_blockedByStageBounds = true;
+        }
     }
 
     if (resolved) {

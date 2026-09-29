@@ -15,13 +15,27 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可。ビルドの前にゲームを閉じてもらう）→ push も確認してから。
-- **現在: `hatada` = `origin/hatada`（9/29 に push 済み。UE から写したジャンプまで）。この HANDOFF の更新だけ `claude-work` にある（依頼者の確認後に取り込む）**。
+- **現在: `hatada` = `origin/hatada`（9/29 に push 済み。UE から写したジャンプまで）。`claude-work` に「ステージ外の制御」（§1）と HANDOFF の更新がある（依頼者の実機確認・取り込みの確認待ち）**。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認し、元の版を scratchpad に控える。
 
 ---
 
-## 1. 今回実装した内容（9/29 ジャンプの作り直し）
+## 1. 今回実装した内容（9/29 ステージ外の制御）
+
+依頼者の実機確認はまだ（見た目・SE・文言は依頼者の好みで調整する前提）。
+
+- **ステージの範囲 = ステージの床・階段のマス + とげ床（SPIKES）の範囲**（`StageBounds`。`GameScene::RebuildStageBoundsIfNeeded` がピースの数・位置が変わった時だけ作り直す。エディタでステージを直しても追従）。壁は外周の線の上に立つので範囲に含めない。高さは見ない。
+  - 使うのは **objects を使うステージ（新チュートリアル）のプレイ中だけ**。ステージ作成モード・Prototype・FreeBuild では何もしない。
+  - 注意: 台本の `PLACE_GRID` はステージのピース扱いなので、範囲の外に置くと範囲が広がる。
+- **キャラは範囲の外へ出られない（見えない壁）**: `PlayerBuildingCollisionComponent` の最後で、範囲の中→外へ出る動きの「外へ向かう成分だけ」打ち消す（押し出さないのでカメラが震えない。斜めは外周に沿って滑る）。外周の手前 半径×0.5 で止める。外周の近くから始まった時は中心だけで判定（閉じ込めない）。1フレームに 150 以上動いた時（復活・TELEPORT）は止めない。
+- ぶつかった時: 近くの外周に**赤い格子の板**（`StageBoundaryRenderComponent`。ぶつかった後 1.2 秒で消える・外周から外へ 22 ずらして描く）＋画面上部に**警告文「これより先はステージの外です」**＋ SE `StageBoundary`（押し付けている間は1秒おき）。
+- **範囲の外には建築できない**: `GetStagePlacementBlock`（旧 `IsPlacementBlockedByStageObjects` の中身。理由を返す）。床・階段はマスが全部範囲内、壁は線の両側どちらかが範囲内なら可。赤いプレビューの所へ置こうとすると **SE `BuildDenied`（ブブッ）**、理由が範囲外なら「ステージの外には建築できません」、建築禁止エリアなら「ここは建築禁止エリアです」。迫る壁・重なり等の他の理由は SE だけ。
+- SE は ffmpeg で作った仮の音（`assets/sound/se/se_build_denied.wav` / `se_stage_boundary.wav`）。
+- ついでに直した既存の不具合: HUD フォントの焼き直しで日本語の字の一覧を空にしていなかったため、**後から `RequestHudGlyphs` で頼んだ漢字が Small/Body/Large で「?」になっていた**（`system/ImGuiSystem.cpp`）。
+- 検証用の台本コマンド `ASSERT_STAGE_BOUNDS <x> <z> <0|1>`（範囲のマス数・有効かも返す）。
+
+## 1-2. 前回（9/29 ジャンプの作り直し）
 
 依頼者の実機確認 OK（「完璧」）。push 済み。
 
@@ -58,24 +72,30 @@
 
 ---
 
-## 3. 主な変更ファイル（9/29）
+## 3. 主な変更ファイル（9/29 ステージ外の制御）
 
 | ファイル | 内容 |
 |---|---|
-| `assets/animation/custom/JumpAir.clip.txt` / `JumpLand.clip.txt` | UE から写したジャンプ・着地 |
-| `tools/anim_retarget/retarget.py` / `csv2clip.sh` / `rampcut.sh` | FBX → Y Bot → クリップの道具 |
-| `HANDOFF.md` | 骨の軸の訂正・写す手順 |
+| `GameObject/Stage/StageBounds.{h,cpp}`（新規） | 範囲のマスの集まり・点/矩形の判定・近くの外周の辺 |
+| `Component/Renderer/StageBoundaryRenderComponent.{h,cpp}`（新規） | ぶつかった時の赤い格子の板 |
+| `Component/Player/PlayerBuildingCollisionComponent.*` | 見えない壁（外へ向かう成分を打ち消す） |
+| `scene/GameScene/GameSceneStageObjects.cpp` | 範囲の作り直し・`GetStagePlacementBlock`・`ASSERT_STAGE_BOUNDS` |
+| `GameScenePlay.cpp` / `GameSceneBuild.cpp` / `GameSceneDraw.cpp` / `GameScene.cpp` / `GameScene.h` / `GameSceneInternal.h` | 警告文・SE・組み込み |
+| `system/Sound/SoundTypes.h` / `SoundManager.cpp` / `assets/sound/se/*.wav` | SE 2種 |
+| `system/ImGuiSystem.cpp` | 後から頼んだ漢字が出ない不具合 |
+| `TutorialScript.txt` | B-1 ステージの範囲のテスト（逆の期待値の確認込み） |
 
-C++ の変更は無し。建築の腕振りの再生は `scene/GameScene/GameSceneBuild.cpp`（`PlayOverlayClip(kBuildSwingClipName)`）、新しいクリップを場面で再生するには `PlayOverlayClip("<名前>")` を1行足す。
+前回（ジャンプ）の C++ の変更は無し。建築の腕振りの再生は `scene/GameScene/GameSceneBuild.cpp`（`PlayOverlayClip(kBuildSwingClipName)`）、新しいクリップを場面で再生するには `PlayOverlayClip("<名前>")` を1行足す。
 
 ---
 
 ## 4. 実施済みのビルド・テスト・検証
 
-- ビルド: 9/29 は C++ の変更が無いのでビルドしていない（最終ビルド成功は 9/28、Debug / Develop / Release x64）。
-- **回帰テスト6本（Develop・9/29・全件通過）**: DebugScript 684/684・TutorialScript 401/401・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581（82 PASS）。
+- ビルド: 9/29 Debug / Develop / Release x64 成功（警告なし）。
+- **回帰テスト6本（Develop・9/29 ステージ外の制御の後・全件通過）**: DebugScript 684/684・TutorialScript 401/401（B-1 追加後 427/427）・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581（82 PASS）。
   - **依頼者のゲームが起動中だと FPS の ASSERT が落ちる**（TutorialScript `ASSERT_GAME_FPS 45`・EditorScript `ASSERT_MIN_FPS 40`・DebugScript 344 行の迫る壁の1コマの歩幅）。変更前のクリップでも同じく落ちることを 9/29 に確認済み。閉じていれば全件通る。
-- 見た目: UE と Y Bot に写した姿勢を Blender で後ろ・横から並べて一致を確認。ゲームで地面の上の再生（`OVERLAY_PLAY`）と本物のジャンプ（その場・歩きながら）を撮影。着地の沈み込みで足が床から浮かないことも撮影で確認。依頼者の実機確認 OK。
+- ステージ外の制御（依頼者の今の `TutorialStageLayout` の写しで遠隔確認）: 範囲 430 マス。壁の上に置いた床から外へ歩く → x=9 で止まる・斜めは外周に沿って滑る。赤い格子・警告文（漢字も表示）を撮影。範囲外の床は赤プレビューで置けず警告文が出る。ステージは高い壁で囲まれているので、外へ出られたのは「建築で壁より上に登った時」だけ（通路の中の壁の近くでは境界は出ない）。
+- 見た目（ジャンプ）: UE と Y Bot に写した姿勢を Blender で後ろ・横から並べて一致を確認。ゲームで地面の上の再生（`OVERLAY_PLAY`）と本物のジャンプ（その場・歩きながら）を撮影。着地の沈み込みで足が床から浮かないことも撮影で確認。依頼者の実機確認 OK。
 
 ### 検証のコツ
 - 遠隔: `tools/tps.ps1 -Start` は**パイプ付き・同じ PowerShell の Start-Job だと終わらない**。bash から `(powershell ... -Start > /dev/null 2>&1 &)` で起動し、`PING` が通るまで待つ。`-ExecutionPolicy Bypass` を付ける。
@@ -89,6 +109,7 @@ C++ の変更は無し。建築の腕振りの再生は `scene/GameScene/GameSce
 
 ## 5. 未解決の問題
 
+0. **ステージ外の制御は依頼者の実機確認待ち**。調整候補: 警告文の文言・位置（画面の上から 20%）、赤い格子の色・濃さ・出ている時間（`StageBoundaryRenderComponent.cpp` の先頭の定数）、SE の音（仮）、外周の手前で止める距離（半径×0.5）。範囲を手で足したい場所が出たら objects に `PLAYAREA` のような行を足す案がある（未実装）。
 1. 依頼者の `GameSceneDebugSettings.txt` は `PlayerJumpPower 420` / `PlayerGravity 980`（滞空約0.86秒）。コードの既定値 327 / 595（約1.1秒）に合わせるかは依頼者の判断（今のジャンプはこの滞空で OK をもらっている）。
 2. `JumpAir` は Animation Editor の Play ではゲームと同じ見え方にならない（時刻＝空中の進み具合のため）。確かめるにはゲームでジャンプする。
 3. 依頼者の環境で Develop が 55 FPS 前後になることがある。

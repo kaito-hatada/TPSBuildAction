@@ -366,6 +366,12 @@
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="GameObject\Stage\StageBounds.h">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
+    </ClInclude>
     <ClInclude Include="GameObject\Stage\StageObjects.h">
       <Filter>ソース ファイル\GameObject\Stage</Filter>
     </ClInclude>
@@ -685,6 +691,12 @@
     </ClCompile>
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Renderer\StageBoundaryRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Stage\StageBounds.cpp">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
     </ClCompile>
     <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>

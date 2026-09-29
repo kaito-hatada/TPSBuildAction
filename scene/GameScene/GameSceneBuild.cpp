@@ -1100,6 +1100,22 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
     m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
     if (!m_isWallPreviewPlaceable) {
+        // 赤いプレビューの所へ置こうとした: 置けない SE を鳴らし、ステージの外・建築禁止なら理由を出す。
+        if (m_wallPreviewHasTarget && m_gameState == GameState::Playing) {
+            SoundManager::PlaySE(SeId::BuildDenied);
+            if (!m_isCreateStageMode) {
+                switch (GetStagePlacementBlock(m_wallPreviewPlacement)) {
+                case StagePlacementBlock::OutsideStage:
+                    ShowStageWarning(kStageWarningOutsideBuild);
+                    break;
+                case StagePlacementBlock::NoBuildZone:
+                    ShowStageWarning(kStageWarningNoBuild);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
         RefreshWallPreview();
         return false;
     }

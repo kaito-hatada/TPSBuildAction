@@ -88,6 +88,8 @@ void AddHudFonts(ImGuiIO& io)
     // Scene側から RequestHudGlyphs で頼まれた字(ステージ名・説明文など)も
     // Small/Body/Large に焼いておく(これらのフォントでメニューの文字を描くため)。
     builder.AddText(g_hudExtraGlyphText.c_str());
+    // BuildRanges は後ろへ足すだけなので、焼き直しの時に前回の一覧(終端の0で止まる)が残らないよう空にする。
+    g_hudJapaneseRanges.clear();
     builder.BuildRanges(&g_hudJapaneseRanges);
 
     // Display(テキストUI)は ASCII + 要求された字だけ(大きく焼くのでアトラスを膨らませない)。

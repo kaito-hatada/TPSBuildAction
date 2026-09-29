@@ -580,7 +580,25 @@ void GameScene::CreateBuildingObjects()
             m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
             m_playerBuildingCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
             m_playerBuildingCollisionComponent->SetGroundCollision(m_playerGroundCollisionComponent);
+            // ステージの範囲の外へは出さない(範囲が空の間=チュートリアル以外は何もしない)。
+            m_playerBuildingCollisionComponent->SetStageBounds(&m_stageBounds);
         }
+
+        // 見えない壁にぶつかった時だけ、近くの外周を赤い格子で見せる。
+        m_stageBoundaryObject = CreateGameObject("StageBoundary");
+        if (m_stageBoundaryObject) {
+            m_stageBoundaryRender = m_stageBoundaryObject->AddComponent<StageBoundaryRenderComponent>();
+            if (m_stageBoundaryRender) {
+                m_stageBoundaryRender->SetBounds(&m_stageBounds);
+                m_stageBoundaryRender->SetTarget(m_playerObject);
+            }
+        }
+#if GAME_ENABLE_GAME_UI
+        // 警告文の字を HUD フォントへ焼いておく。
+        ImGuiSystem::RequestHudGlyphs(kStageWarningOutsideMove);
+        ImGuiSystem::RequestHudGlyphs(kStageWarningOutsideBuild);
+        ImGuiSystem::RequestHudGlyphs(kStageWarningNoBuild);
+#endif
 
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。
         if (m_playerGroundCollisionComponent) {
@@ -1006,6 +1024,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
     // Active Cameraだけを更新する。TPSCameraはPlayerのTransformを追従する。
     CameraManager::Update(deltatime);
 
+    // ステージの範囲(見えない壁・範囲外の建築)を、ピースが変わっていれば作り直す。
+    RebuildStageBoundsIfNeeded();
+
     // Camera方向を使って、壁建築のプレビューと入力を更新する。
     UpdateBuildingSystem();
 
@@ -1079,6 +1100,8 @@ void GameScene::OnDispose()
     m_groundRenderComponent = nullptr;
     m_playerAnimationComponent = nullptr;
     m_playerBuildingCollisionComponent = nullptr;
+    m_stageBoundaryObject = nullptr;
+    m_stageBoundaryRender = nullptr;
     m_playerControllerComponent = nullptr;
     m_playerGroundCollisionComponent = nullptr;
     m_playerTransformDebugComponent = nullptr;

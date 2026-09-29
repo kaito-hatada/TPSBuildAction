@@ -20,4 +20,6 @@ enum class SeId
     Edit,
     Destroy,
     PlayerJump,
+    BuildDenied,    // 置けない所へ建築しようとした(ブブッ)
+    StageBoundary,  // ステージの外へ出ようとして見えない壁に当たった
 };

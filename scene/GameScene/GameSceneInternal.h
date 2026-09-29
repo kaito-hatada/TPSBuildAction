@@ -31,6 +31,7 @@
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Renderer/SpikeFieldRenderComponent.h"
+#include "Component/Renderer/StageBoundaryRenderComponent.h"
 #include "Component/Renderer/GoalFlagRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingPlacementResolver.h"
@@ -153,6 +154,12 @@ static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene:
 constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
 constexpr const char* kBuildSwingClipName = "BuildSwing"; // 建築した時に重ねる自作アニメーション(assets/animation/custom/BuildSwing.clip.txt)
 constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
+// ステージの範囲(見えない壁・範囲外の建築)の警告。
+constexpr float kStageWarningSeconds = 1.6f;       // 警告文の表示時間(ぶつかり続けている間は出し続ける)
+constexpr float kStageBoundarySeInterval = 1.0f;   // 見えない壁に押し付けている間、SE を鳴らし直す間隔
+constexpr const char* kStageWarningOutsideMove = "\xE3\x81\x93\xE3\x82\x8C\xE3\x82\x88\xE3\x82\x8A\xE5\x85\x88\xE3\x81\xAF\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xA7\xE3\x81\x99";   // これより先はステージの外です
+constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xAB\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93";   // ステージの外には建築できません
+constexpr const char* kStageWarningNoBuild = "\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです
 // リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
 constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)
 constexpr float kRespawnBlinkPeriodSeconds = 0.16f; // 無敵中の点滅の周期(半分の間だけ消える)

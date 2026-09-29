@@ -345,6 +345,8 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::Edit:       return "assets/sound/se/se_action_placeholder.wav";
     case SeId::Destroy:    return "assets/sound/se/se_action_placeholder.wav";
     case SeId::PlayerJump: return "assets/sound/se/se_action_placeholder.wav";
+    case SeId::BuildDenied:   return "assets/sound/se/se_build_denied.wav";
+    case SeId::StageBoundary: return "assets/sound/se/se_stage_boundary.wav";
     }
     return "";
 }

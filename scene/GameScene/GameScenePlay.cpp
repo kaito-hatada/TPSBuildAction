@@ -192,6 +192,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
             break;
         }
         m_respawnInvincibleRemaining = std::max(0.0f, m_respawnInvincibleRemaining - deltaSeconds);
+        UpdateStageBoundsFeedback(deltaSeconds);
         UpdateTutorialGuide();
         UpdateStageGuide();
         UpdateStageProgress(deltaSeconds);
@@ -226,6 +227,39 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
             RestartFromResultScreen();
         }
         break;
+    }
+}
+
+// -----------------------------
+//  ステージの範囲の警告(画面上部の文・見えない壁の赤い格子・SE)。
+// -----------------------------
+void GameScene::ShowStageWarning(const char* text)
+{
+    // 同じ文を出している最中に出し直す時(押し付け続けている間)は、フェードインをやり直さず残り時間だけ延ばす。
+    if (m_stageWarningText != text || m_stageWarningRemaining <= 0.0f) {
+        m_stageWarningShownSeconds = 0.0f;
+    }
+    m_stageWarningText = text;
+    m_stageWarningRemaining = kStageWarningSeconds;
+}
+
+void GameScene::UpdateStageBoundsFeedback(float deltaSeconds)
+{
+    m_stageWarningRemaining = std::max(0.0f, m_stageWarningRemaining - deltaSeconds);
+    m_stageWarningShownSeconds += deltaSeconds;
+    m_stageBoundsSeCooldown = std::max(0.0f, m_stageBoundsSeCooldown - deltaSeconds);
+    if (m_isDying || !m_playerBuildingCollisionComponent || !m_playerBuildingCollisionComponent->WasBlockedByStageBounds()) {
+        return;
+    }
+    // 見えない壁にぶつかった: 近くの外周を赤い格子で光らせ、警告文を出す。
+    // 押し付けている間は出し続け、SE は間を空けて鳴らす。
+    if (m_stageBoundaryRender) {
+        m_stageBoundaryRender->Flash();
+    }
+    ShowStageWarning(kStageWarningOutsideMove);
+    if (m_stageBoundsSeCooldown <= 0.0f) {
+        SoundManager::PlaySE(SeId::StageBoundary);
+        m_stageBoundsSeCooldown = kStageBoundarySeInterval;
     }
 }
 

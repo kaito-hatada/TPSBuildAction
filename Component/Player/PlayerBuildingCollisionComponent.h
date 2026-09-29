@@ -19,6 +19,7 @@
 
 class BuildingManager;
 class PlayerGroundCollisionComponent;
+class StageBounds;
 
 #pragma endregion
 
@@ -54,6 +55,8 @@ public:
     void SetPlayerHeight(float height);
     // 階段へ登れる高さの基準(直近の接地面)を参照するために設定する。
     void SetGroundCollision(const PlayerGroundCollisionComponent* groundCollisionComponent);
+    // ステージの範囲(見えない壁)。nullptr か範囲が空の時は判定しない。
+    void SetStageBounds(const StageBounds* stageBounds) { m_stageBounds = stageBounds; }
 
 #pragma endregion
 
@@ -65,6 +68,8 @@ public:
     float GetPlayerRadius() const { return m_playerRadius; }
     float GetPlayerHeight() const { return m_playerHeight; }
     bool WasResolvedLastFrame() const { return m_resolvedLastFrame; }
+    // このフレーム、ステージの範囲の外へ出ようとして止めたか(警告の表示に使う)。
+    bool WasBlockedByStageBounds() const { return m_blockedByStageBounds; }
 
 #pragma endregion
 
@@ -91,6 +96,8 @@ private:
     float m_playerRadius = 18.0f;
     float m_playerHeight = 40.0f;
     bool m_resolvedLastFrame = false;
+    const StageBounds* m_stageBounds = nullptr;
+    bool m_blockedByStageBounds = false;
     // 1フレーム前に実際に反映した位置(頭の円が床の板に入る動きを打ち消す時に使う)。
     Vector3 m_previousPosition = Vector3(0.0f, 0.0f, 0.0f);
     bool m_hasPreviousPosition = false;

@@ -688,14 +688,44 @@ void GameScene::UpdateSpikeFields()
 
 bool GameScene::IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& placement) const
 {
+    return GetStagePlacementBlock(placement) != StagePlacementBlock::None;
+}
+
+GameScene::StagePlacementBlock GameScene::GetStagePlacementBlock(const BuildingPiecePlacement& placement) const
+{
     if (!m_stageObjectsActive) {
-        return false;
+        return StagePlacementBlock::None;
     }
     Vector3 lo, hi;
     PieceAabb(placement, lo, hi);
+
+    // ステージの範囲の外には置けない。床・階段はマスが全部範囲の中、
+    // グリッド線上の壁は線の両側のマスのどちらかが範囲の中なら置ける(外周の線の上も可)。
+    if (IsStageBoundsEnabled() && !m_stageBounds.IsEmpty()) {
+        bool inside = false;
+        if (placement.type == BuildingType::Wall) {
+            // 長い向きは縁を少し削り(隣のマスに触れない)、薄い向きは少し膨らませる(線の両側を見る)。
+            constexpr float kThin = 10.0f;
+            const auto adjust = [](float& a, float& b) {
+                if (b - a < kThin) { a -= 2.0f; b += 2.0f; }
+                else { a += 2.0f; b -= 2.0f; }
+            };
+            float x0 = lo.x, x1 = hi.x, z0 = lo.z, z1 = hi.z;
+            adjust(x0, x1);
+            adjust(z0, z1);
+            inside = m_stageBounds.TouchesRect(x0, z0, x1, z1);
+        }
+        else {
+            inside = m_stageBounds.IsRectInside(lo.x, lo.z, hi.x, hi.z);
+        }
+        if (!inside) {
+            return StagePlacementBlock::OutsideStage;
+        }
+    }
+
     for (const NoBuildDef& n : m_stageObjects.noBuilds) {
         if (Overlaps(lo, hi, n.min, n.max, 0.5f)) {
-            return true;
+            return StagePlacementBlock::NoBuildZone;
         }
     }
     for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
@@ -711,11 +741,67 @@ bool GameScene::IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& p
             const Vector3 boxLo(std::min(sLo.x, sHi.x), f.y0, std::min(sLo.z, sHi.z));
             const Vector3 boxHi(std::max(sLo.x, sHi.x), f.y1, std::max(sLo.z, sHi.z));
             if (Overlaps(lo, hi, boxLo, boxHi, 0.5f)) {
-                return true;
+                return StagePlacementBlock::Crusher;
             }
         }
     }
-    return false;
+    return StagePlacementBlock::None;
+}
+
+// =============================================================
+//  ステージの範囲(外へ出られない・外に建築できない)
+// =============================================================
+
+bool GameScene::IsStageBoundsEnabled() const
+{
+    return m_stageObjectsActive && !m_isCreateStageMode && m_gameState == GameState::Playing;
+}
+
+void GameScene::RebuildStageBoundsIfNeeded()
+{
+    // 範囲 = ステージの床・階段のマス + とげ床の範囲。ステージの壁は外周の線の上に立つので含めない。
+    // ピースの数や位置が変わった時(エディタで直した等)だけ作り直す。見分けは足し合わせた値で行う。
+    const bool enabled = IsStageBoundsEnabled();
+    double signature = enabled ? 1.0 : 0.0;
+    const float cellSize = std::max(1.0f, m_buildGridSpacing);
+    if (enabled) {
+        signature += static_cast<double>(cellSize) * 7.0;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            const BuildingPiecePlacement& p = record.placement;
+            if (!record.component || record.component->IsPlayerPlaced()
+                || p.type == BuildingType::Wall || p.isMarker || p.isRespawnZone) {
+                continue;
+            }
+            signature += 1.0 + static_cast<double>(p.position.x) * 0.013 + static_cast<double>(p.position.z) * 0.029
+                + static_cast<double>(p.size.x) * 0.0017 + static_cast<double>(p.size.z) * 0.0031
+                + static_cast<double>(p.yawQuarterTurns) * 0.37;
+        }
+        for (const SpikeDef& s : m_stageObjects.spikes) {
+            signature += 1000.0 + static_cast<double>(s.minX + s.maxX) * 0.011 + static_cast<double>(s.minZ + s.maxZ) * 0.023;
+        }
+    }
+    if (signature == m_stageBoundsSignature) {
+        return;
+    }
+    m_stageBoundsSignature = signature;
+    m_stageBounds.Clear();
+    m_stageBounds.SetCellSize(cellSize);
+    if (!enabled) {
+        return;
+    }
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        const BuildingPiecePlacement& p = record.placement;
+        if (!record.component || record.component->IsPlayerPlaced()
+            || p.type == BuildingType::Wall || p.isMarker || p.isRespawnZone) {
+            continue;
+        }
+        Vector3 lo, hi;
+        PieceAabb(p, lo, hi);
+        m_stageBounds.AddRect(lo.x, lo.z, hi.x, hi.z);
+    }
+    for (const SpikeDef& s : m_stageObjects.spikes) {
+        m_stageBounds.AddRect(s.minX, s.minZ, s.maxX, s.maxZ);
+    }
 }
 
 // =============================================================
@@ -1094,6 +1180,25 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         }
         else {
             fail("EXPECT_FAIL: command passed unexpectedly: " + inner);
+        }
+        return true;
+    }
+    if (command == "ASSERT_STAGE_BOUNDS") {
+        // ASSERT_STAGE_BOUNDS <x> <z> <0|1>: その点がステージの範囲の中(1)か外(0)か。
+        float x = 0.0f, z = 0.0f;
+        int expected = 0;
+        if (!(args >> x >> z >> expected)) {
+            fail("ASSERT_STAGE_BOUNDS: bad args");
+            return true;
+        }
+        const int actual = m_stageBounds.ContainsPoint(x, z) ? 1 : 0;
+        const std::string detail = " (cells=" + std::to_string(m_stageBounds.GetCellCount())
+            + " enabled=" + std::to_string(IsStageBoundsEnabled() ? 1 : 0) + ")";
+        if (actual != expected) {
+            fail("ASSERT_STAGE_BOUNDS: expected " + std::to_string(expected) + " actual " + std::to_string(actual) + detail);
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_STAGE_BOUNDS: OK" + detail;
         }
         return true;
     }

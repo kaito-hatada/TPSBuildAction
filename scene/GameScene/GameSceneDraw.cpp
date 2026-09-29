@@ -369,6 +369,7 @@ void GameScene::DrawGameUI()
         DrawLifeUI();
         DrawStageProgressBar();
         DrawDeathMessageUI();
+        DrawStageWarningUI();
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
@@ -1097,6 +1098,56 @@ void GameScene::DrawDeathMessageUI()
         IM_COL32(120, 10, 20, static_cast<int>(170.0f * alpha)), HudPx(8.0f));
     DrawHudText(drawList, HudFont::Large,
         ImVec2(centerX - textSize.x * 0.5f, centerY - textSize.y * 0.5f),
+        IM_COL32(255, 255, 255, static_cast<int>(255.0f * alpha)), text, true);
+}
+
+// -----------------------------
+//  ステージの外へ出ようとした・範囲外/建築禁止に建築しようとした時の警告(画面上部)。
+//  死因の表示と同じ作りで、左に黄色い警告の三角を付ける。
+// -----------------------------
+void GameScene::DrawStageWarningUI()
+{
+    if (!m_stageWarningText || m_stageWarningRemaining <= 0.0f || m_isDying) {
+        return;
+    }
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+
+    const char* text = m_stageWarningText;
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Body, text);
+    const float fadeIn = std::clamp(m_stageWarningShownSeconds / 0.10f, 0.0f, 1.0f);
+    const float fadeOut = std::clamp(m_stageWarningRemaining / 0.4f, 0.0f, 1.0f);
+    const float alpha = std::min(fadeIn, fadeOut);
+
+    const float iconSize = textSize.y * 0.95f;
+    const float gap = HudPx(12.0f);
+    const float contentWidth = iconSize + gap + textSize.x;
+    const float centerX = vpX + screenWidth * 0.5f;
+    const float centerY = vpY + screenHeight * 0.20f;
+    const float padX = HudPx(22.0f);
+    const float padY = HudPx(9.0f);
+    const float left = centerX - contentWidth * 0.5f;
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(
+        ImVec2(left - padX, centerY - textSize.y * 0.5f - padY),
+        ImVec2(left + contentWidth + padX, centerY + textSize.y * 0.5f + padY),
+        IM_COL32(120, 10, 20, static_cast<int>(185.0f * alpha)), HudPx(8.0f));
+
+    // 警告の三角(黄)と「!」。
+    const ImU32 iconColor = IM_COL32(255, 206, 60, static_cast<int>(255.0f * alpha));
+    const ImU32 markColor = IM_COL32(90, 10, 16, static_cast<int>(255.0f * alpha));
+    const ImVec2 top(left + iconSize * 0.5f, centerY - iconSize * 0.5f);
+    const ImVec2 bottomLeft(left, centerY + iconSize * 0.45f);
+    const ImVec2 bottomRight(left + iconSize, centerY + iconSize * 0.45f);
+    drawList->AddTriangleFilled(top, bottomRight, bottomLeft, iconColor);
+    const float markWidth = std::max(1.5f, iconSize * 0.11f);
+    drawList->AddLine(ImVec2(top.x, centerY - iconSize * 0.18f), ImVec2(top.x, centerY + iconSize * 0.14f), markColor, markWidth);
+    drawList->AddCircleFilled(ImVec2(top.x, centerY + iconSize * 0.30f), markWidth * 0.65f, markColor);
+
+    DrawHudText(drawList, HudFont::Body,
+        ImVec2(left + iconSize + gap, centerY - textSize.y * 0.5f),
         IM_COL32(255, 255, 255, static_cast<int>(255.0f * alpha)), text, true);
 }
 

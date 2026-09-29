@@ -208,6 +208,8 @@
     <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h" />
+    <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h" />
+    <ClInclude Include="GameObject\Stage\StageBounds.h" />
     <ClInclude Include="GameObject\Stage\StageObjects.h" />
     <ClInclude Include="system\Camera\CameraFov.h" />
     <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h" />
@@ -341,6 +343,8 @@
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp" />
+    <ClCompile Include="Component\Renderer\StageBoundaryRenderComponent.cpp" />
+    <ClCompile Include="GameObject\Stage\StageBounds.cpp" />
     <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp" />
     <ClCompile Include="Component\Debug\TransformDebugControlComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerAnimationComponent.cpp" />

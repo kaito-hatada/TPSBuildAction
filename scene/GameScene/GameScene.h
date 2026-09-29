@@ -14,6 +14,7 @@
 
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Stage/StageObjects.h"
+#include "GameObject/Stage/StageBounds.h"
 #include "system/BuildConfig.h"
 #include "system/CTexture.h"
 #include "system/RemoteControlServer.h"
@@ -44,6 +45,7 @@ class PlayerGroundCollisionComponent;
 class TPSCamera;
 class TransformDebugControlComponent;
 class StageEditorController;
+class StageBoundaryRenderComponent;
 
 #pragma endregion
 
@@ -578,6 +580,18 @@ private:
     void UpdateCrusherSlabTransforms(std::size_t index);
     // 迫る壁の板と重なる・建築禁止の範囲に入る位置には置けない。
     bool IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& placement) const;
+    // ---- ステージの範囲(外へ出られない・外に建築できない) ----
+    // 置けない理由(警告文を出し分ける)。
+    enum class StagePlacementBlock { None, OutsideStage, NoBuildZone, Crusher };
+    StagePlacementBlock GetStagePlacementBlock(const BuildingPiecePlacement& placement) const;
+    // ステージの床・階段・とげ床のマスから範囲を作り直す(ピースが変わった時だけ)。
+    void RebuildStageBoundsIfNeeded();
+    // 範囲を使うか(objects を使うステージのプレイ中。ステージ作成モードでは使わない)。
+    bool IsStageBoundsEnabled() const;
+    // 見えない壁にぶつかった時の警告・赤い格子・SE。
+    void UpdateStageBoundsFeedback(float deltaSeconds);
+    // 画面上部の警告文(ステージの外・建築禁止)。
+    void ShowStageWarning(const char* text);
     // 迫る壁の左右の面(軸方向の座標)。A=マイナス側 / B=プラス側。
     void GetCrusherFaces(std::size_t index, float& faceA, float& faceB) const;
     // テキストUIの外接矩形(回転込みの4隅、画面座標)。表示できない時は false。
@@ -770,6 +784,7 @@ private:
     void DrawLifeUI();
     void DrawStageProgressBar();
     void DrawDeathMessageUI();
+    void DrawStageWarningUI();
 
     // -----------------------------
     //  画面中央固定の建築カーソル(照準)を描画する。デバッグ表示ではなく
@@ -1107,6 +1122,16 @@ private:
     StageObjectSet m_stageObjects;
     // このステージで objects ファイル(ギミック・UI)を使っているか。
     bool m_stageObjectsActive = false;
+    // ステージの範囲(見えない壁)と、ぶつかった時の見た目・警告。
+    StageBounds m_stageBounds;
+    double m_stageBoundsSignature = -1.0;
+    GameObject* m_stageBoundaryObject = nullptr;
+    StageBoundaryRenderComponent* m_stageBoundaryRender = nullptr;
+    const char* m_stageWarningText = nullptr;
+    float m_stageWarningRemaining = 0.0f;
+    float m_stageWarningShownSeconds = 0.0f;   // 今の警告文を出し始めてからの秒数(フェードイン用)
+    // SE を鳴らし続けないための待ち時間(見えない壁に押し付けている間)。
+    float m_stageBoundsSeCooldown = 0.0f;
     // 自走検証用: 旧テストレイアウトでも編集できるピースを保存する(STAGE_PERSIST_EDITABLE)。
     bool m_forcePersistEditablePieces = false;
     std::vector<std::string> m_stageObjectsLog;
