@@ -1,6 +1,6 @@
 # HANDOFF
 
-更新日: 2026-09-28
+更新日: 2026-09-29
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
 - 参考資料: [docs/チュートリアルステージ_実装仕様書.md](docs/チュートリアルステージ_実装仕様書.md) / [docs/シャドウマップ_実装仕様書.md](docs/シャドウマップ_実装仕様書.md)（シェーダーを触る前に必ず読む）/ [docs/カメラ_仕様書.md](docs/カメラ_仕様書.md) / [docs/TCP検証サーバ_実装仕様書.md](docs/TCP検証サーバ_実装仕様書.md)
@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`。取り込みは依頼者のゲームが起動中でも可（ソースだけ。ビルドの前にゲームを閉じてもらう）。
-- **現在: `hatada` は JumpAir の左右分け（`75b42f2`）まで取り込み済み。UE から写したジャンプ（9/29）は `claude-work` にある（依頼者の確認後に取り込む。依頼者のフォルダの `JumpAir.clip.txt` は調整中の未コミットの変更があるので、取り込む前にどうするか確認する）**。`origin/hatada` は `d1ebf26` のまま（**未 push が多数**）。
+- **現在: `hatada` は UE から写したジャンプ（`a4d359f`・9/29 依頼者の実機確認 OK）まで取り込み・push 済み**。依頼者が捨てた調整中の `JumpAir` は scratchpad に控えただけ（不要）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、`assets/animation/custom/BuildSwing.clip.txt`、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、書き換えてよいか確認し、元の版を scratchpad に控える。
 
@@ -30,7 +30,7 @@
 - **横・後ろ**: 後ろは Mixamo の `Anim_WalkBack.fbx`（状態 `WalkBack`）。左右・斜めは腰から下を進む向きへひねり（最大70°）、上半身は6割戻す（胸は真横で約28°回る）。進む向きへ傾く・一歩ごとに肩が揺れる。腕は前後の歩きと同じ（`StrafeUpper.clip.txt` は全部 0 の置き場）。
 - **迫る壁の板にカメラが入り込む**: カメラの遮蔽掃査に板を追加（`GameScene::FindNearestCrusherHitDistance`）。
 - **ポーズ画面の文字のにじみ**: 見出しを引き伸ばしではなく HUD フォントで描く。遠隔コマンドはポーズ中も進む。
-- **ジャンプ（`JumpAir` / `JumpLand`）: 9/29 に UE5 テンプレートのアニメから写して作り直した**（手で角度を読む方式は左足が後ろへ曲がる・プルプルするので廃止）。
+- **ジャンプ（`JumpAir` / `JumpLand`）: 9/29 に UE5 テンプレートのアニメから写して作り直した（依頼者の実機確認 OK「完璧」）**（手で角度を読む方式は左足が後ろへ曲がる・プルプルするので廃止）。
   - `JumpAir` = UE の `MM_Jump`（28コマ）を 3コマおき 10キー。`JumpLand` = `MM_Land` の 1〜19コマ（0.6秒）を 2コマおき。着地は膝を曲げたまま → 沈み込み → 立つ、でつながる。腰を下げる `Hips PosY`（足が床の高さのまま）入り。
   - 元の FBX: `C:\Users\kaito\Downloads\UE_Jump.FBX` / `UE_Fall_Loop.FBX`（未使用）/ `UE_Land.FBX`（Quinn・30fps）。
   - `JumpAir` の時刻は秒ではなく**空中の進み具合**（0=踏み切り / 0.5=頂点 / 1=着地の直前）。
@@ -112,7 +112,7 @@
 2. 依頼者はジャンプなどのクリップを Animation Editor で調整中。Claude に補間を頼まれることがある（§1 の手順）。首（`Neck`）は 0.00 だけ 6.5° で空中の間ずっと保たれている（依頼は無し）。
 3. `JumpAir` は Animation Editor の Play ではゲームと同じ見え方にならない（時刻＝空中の進み具合のため）。確かめるにはゲームでジャンプする。
 4. 依頼者の環境で Develop が 55 FPS 前後になることがある。
-5. 未 push が多数（`d1ebf26` より後）。push するか依頼者に確認する。
+5. （解決）9/29 に `hatada` を push 済み。
 6. 以前からの課題: 設計勉強資料のパス表記が古い（`tools/study_deck.json`）／Play→Stop ログが Release でも動く／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり。
 
 ---
