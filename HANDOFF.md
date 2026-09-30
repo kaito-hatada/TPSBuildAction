@@ -15,7 +15,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可。ビルドの前にゲームを閉じてもらう）→ push も確認してから。
-- **現在: 9/30 の建築・編集のアニメ（§1）まで `hatada` に取り込み済み（依頼者の指示で取り込みまで実施。push はまだ・実機確認待ち）**。
+- **現在: `hatada` = `origin/hatada`（9/30 に push 済み。建築・編集のアニメ `a987114` まで）**。この HANDOFF の更新だけ `claude-work` にある（次の作業のついでに取り込む）。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認し、元の版を scratchpad に控える。
 
@@ -23,7 +23,7 @@
 
 ## 1. 今回実装した内容（9/30 建築・編集のアニメ）
 
-依頼者の実機確認はまだ。参考: [docs/Fortnite_プレイヤー視点分析書.md](docs/Fortnite_プレイヤー視点分析書.md) §12.4（動画1＝プレイヤー視点 / 動画2＝ドローン 0.5倍速。動画2 の秒 → 動画1 の秒の対応表あり）。
+依頼者の実機確認 OK。push 済み。参考: [docs/Fortnite_プレイヤー視点分析書.md](docs/Fortnite_プレイヤー視点分析書.md) §12.4（動画1＝プレイヤー視点 / 動画2＝ドローン 0.5倍速。動画2 の秒 → 動画1 の秒の対応表あり）。
 
 - **建築モード中は左手に設計図・右手に鉛筆を持って構える**（`BuildStance`）。編集中は設計図を少し下げる（`EditStance`）。
   - 新しい重ね方 **`blend=Hold`**（`CAnimationClip::BlendMode::Hold`）: 腕（肩・腕・手・指）は**待機(Idle)の1コマ目＋ずらし量で置き換え**、胴体などは Additive。歩いても構えが崩れない（Fortnite も走る時は構えたまま）。
@@ -31,6 +31,7 @@
   - 状態は GameScene が毎フレーム `PlayerAnimationComponent::SetBuildPose(None/Build/Edit)` で渡す（`GameScene::OnUpdate` の最後）。
 - 1回だけ重ねる動き: **`BuildEquip`**（建築モードに入った瞬間。設計図を右の顔の横へ縦に掲げてから構える 0.45秒）/ **`BuildPlace`**（置いた時。鉛筆の右手を前へ 0.4秒）/ **`BuildPlaceUp`**（足元より 0.8マス以上高い所に置いた時。右手を上へ）/ **`EditTap`**（編集で新しいマスを選ぶたび・リセットした時 0.28秒）。以前の `BuildSwing` はクリップとして残しているが、置いた時には使わない。
 - **持ち物の見た目**: `PlayerAnimationComponent::DrawBuildProps`（青い設計図の板＋白い線、黄色い鉛筆）。手の骨の位置は `CAnimationMesh::GetBoneModelMatrix`（新規。CP932 のファイルなのでバイト単位で追記）。手首→中指の付け根＝10.16cm を基準に大きさを決める。
+  - **設計図は左手のひらの上**（依頼者の指摘で2回直した）: 中心は手の枠で (3, 7, -4.5)cm・30x22cm。**ゲーム（左手系）では palm = finger × knuckle の + 側が手の甲、Blender（右手系）では + 側が手のひら**なので、`build_poses.py` の PROPS は z を逆（+4.5）にしてある。左手の指は -15° でまっすぐ（曲げると指先が板を突き抜ける）。確かめる時は真上から撮って、板が手を覆っているか見る。
 - **クリップの作り方（新しい道具）**: `tools/anim_retarget/pose_ybot.py` ＋ 姿勢の定義 `build_poses.py`。上腕・前腕・手の**向き（体から見た方向）**と指の曲げで Y Bot に姿勢を付け、ゲームの値に直してクリップを書く。`render` で前・横・後ろ・ゲームのカメラから描き、参考動画と並べて直す。
   - `blender -b --python tools/anim_retarget/pose_ybot.py -- tools/anim_retarget/build_poses.py assets/animation/custom` でクリップ7本を書き直す（**Animation Editor で手直ししたら上書きされるので注意**）。
   - 姿勢だけ描く: `... -- build_poses.py <出力> render stance,edit_tap`
