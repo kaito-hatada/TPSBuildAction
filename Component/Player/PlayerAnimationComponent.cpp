@@ -1781,9 +1781,12 @@ void PlayerAnimationComponent::DrawBuildProps(const Matrix4x4& worldMatrix)
 
     // 設計図: 左手のひらの上に載せる（板の中心を手のひらに置き、両手の間へはみ出さないように少し外側へ）。
     //  9/30 依頼者指摘「両手の間にある」で、中心を小指側 21cm → 人差し指側 3cm へ、大きさを 36x26 → 30x22 へ。
+    //  9/30 依頼者指摘「手のひらの下にある」: ゲーム(左手系)では palm(= finger × knuckle) の + 側が手の甲なので、
+    //  - 側（手のひら側）へ置く。Blender(右手系)の build_poses.py では同じ位置が +4.5 になる。
+    //  指は板の下でまっすぐ支える（BuildStance の左手の指の曲げは -15°。曲げると指先が板を突き抜ける）。
     HandFrame left;
     if (makeFrame("Left", left)) {
-        const Vector3 board(3.0f, 7.0f, 1.5f);
+        const Vector3 board(3.0f, 7.0f, -4.5f);
         drawBox(left, board, Vector3(30.0f, 22.0f, 0.6f), Color(0.16f, 0.42f, 0.92f, 1.0f));
         const Color line(0.85f, 0.93f, 1.0f, 1.0f);
         drawBox(left, board, Vector3(27.0f, 0.5f, 0.8f), line);                                    // 横の線（中央）
