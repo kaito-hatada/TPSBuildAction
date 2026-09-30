@@ -1,0 +1,105 @@
+# ==== ステージ1(応用ステージ)のエディタ検証: 開く・編集・保存・Play ====
+# 実行: powershell -File tools/run_test.ps1 -Mode editor -Script Stage1EditorScript.txt -Stage Stage1 -UseStageLayout -LayoutFile tests/Stage1Layout.txt -WorkOnCopy
+# -WorkOnCopy で tests/Stage1Layout*.txt を debug_output/Stage1Layout.work*.txt へ写してから開くので、
+# Apply しても本物の Stage1Layout*.txt と tests/ の写しは書き換わらない。
+# 保存した結果は、続けて Stage1ReloadScript.txt(ゲームとして読み直す)で確かめる。
+# WAIT の単位はミリ秒。
+
+# 指定した座標へそのまま置けるよう、吸着を切る(EditorScript.txt と同じ。この起動の間だけ)
+EDITOR_SNAP_SET edge off
+EDITOR_SNAP_SET floor off
+EDITOR_SNAP_SET line off
+EDITOR_SNAP_SET grid off
+EDITOR_SNAP_SET move 1
+WAIT 300
+
+# ---------------- 読み込み・スタート/ゴールのマーカー ----------------
+SELFTEST_BEGIN S1_LOAD
+ASSERT_STAGE_ID Stage1
+EXPECT_FAIL ASSERT_STAGE_ID Tutorial
+ASSERT_LAYOUT_LINES 30
+ASSERT_EDITABLE_LINES 0
+ASSERT_EDITABLE_COUNT 0
+ASSERT_OBJ_COUNT crusher 0
+ASSERT_OBJ_COUNT spikes 0
+EDITOR_ASSERT_MARKER_AT spawn 135 90 135 1
+EDITOR_ASSERT_MARKER_AT goal 135 90 765 1
+EXPECT_FAIL EDITOR_ASSERT_MARKER_AT goal 135 90 135 1
+EDITOR_CAM_TARGET 135 90 450
+WAIT 200
+EDITOR_SCREENSHOT stage1_editor_loaded
+WAIT 200
+SELFTEST_END
+
+# ---------------- ステージチェック(Error 0) ----------------
+SELFTEST_BEGIN S1_STAGE_CHECK
+EDITOR_STAGE_CHECK
+WAIT 100
+EDITOR_ASSERT_STAGE_ERRORS 0
+EXPECT_FAIL EDITOR_ASSERT_STAGE_ERRORS 1
+SELFTEST_END
+
+# ---------------- 編集 → Apply To Stage で保存 ----------------
+SELFTEST_BEGIN S1_EDIT_SAVE
+ASSERT_DIRTY_COUNT 0
+# 床を1枚、通路の先(列1・行10)へ足す
+EDITOR_CAM_TARGET 135 90 945
+WAIT 100
+EDITOR_ADD Floor
+WAIT 120
+EDITOR_MOVE_TO 135 89 945
+WAIT 120
+ASSERT_PIECE_TRANSFORM last pos 135 89 945
+ASSERT_DIRTY_COUNT 1
+# 編集できる壁を1枚、通路の中へ足す
+EDITOR_CAM_TARGET 135 100 450
+WAIT 100
+EDITOR_PALETTE_ADD EditableWall
+WAIT 150
+ASSERT_EDITABLE_COUNT 1
+# ギミック(とげ床・建築禁止エリア)を足す
+EDITOR_PALETTE_ADD SpikeField
+EDITOR_PALETTE_ADD NoBuildZone
+ASSERT_OBJ_COUNT spikes 1
+ASSERT_OBJ_COUNT nobuild 1
+# Apply する前はファイルは元のまま
+ASSERT_LAYOUT_LINES 30
+EXPECT_FAIL EDITOR_ASSERT_OBJECTS_FILE
+EDITOR_APPLY_OPEN
+WAIT 100
+EDITOR_APPLY_CONFIRM
+WAIT 150
+# 床1枚 + 編集できる壁1枚が増えている
+ASSERT_LAYOUT_LINES 32
+EXPECT_FAIL ASSERT_LAYOUT_LINES 30
+ASSERT_EDITABLE_LINES 1
+EDITOR_ASSERT_OBJECTS_FILE
+ASSERT_DIRTY_COUNT 0
+EDITOR_SCREENSHOT stage1_editor_saved
+WAIT 200
+SELFTEST_END
+
+# ---------------- エディタの Play でスタートからゴールまで歩ける ----------------
+SELFTEST_BEGIN S1_EDITOR_PLAY
+# 通路に足した物(編集できる壁・とげ床)を消してから試す
+EDITOR_UNDO
+EDITOR_UNDO
+EDITOR_UNDO
+WAIT 150
+ASSERT_EDITABLE_COUNT 0
+ASSERT_OBJ_COUNT spikes 0
+EDITOR_PLAY
+WAIT 300
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+ASSERT_PLAYER_NEAR 135 135 10
+ASSERT_PLAYER_Y 85 95
+FACE_YAW 0
+CAMERA_YAW 0
+WALK 0 1 20
+WAIT_GAME_STATE clear 15000
+EXPECT_FAIL ASSERT_GAME_STATE playing
+EDITOR_STOP
+WAIT 200
+SELFTEST_END

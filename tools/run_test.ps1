@@ -8,7 +8,9 @@ param(
     [string]$Stage = "",
     [switch]$UseStageLayout,
     [int]$TimeoutSec = 400,
-    [string]$LayoutFile = ""
+    [string]$LayoutFile = "",
+    # LayoutFile(と同じ名前の .objects.txt)を debug_output へ写してから読む。Apply で保存するテスト用(元のファイルを書き換えない)。
+    [switch]$WorkOnCopy
 )
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
@@ -36,6 +38,17 @@ if ($Mode -eq "debug") {
     if ($Script) { $psi.EnvironmentVariables["TPS_EDITOR_SCRIPT_FILE"] = $Script }
 }
 if ($Stage) { [IO.File]::WriteAllText((Join-Path $root "DebugStage.txt"), $Stage) }
+else { Remove-Item (Join-Path $root "DebugStage.txt") -Force -ErrorAction SilentlyContinue }   # 前の検証の残りで別のステージが開かないように
+if ($WorkOnCopy -and $LayoutFile) {
+    $workDir = Join-Path $root "debug_output"
+    New-Item -ItemType Directory -Force $workDir | Out-Null
+    $base = [IO.Path]::GetFileNameWithoutExtension($LayoutFile)
+    $srcObjects = $LayoutFile -replace '\.txt$', '.objects.txt'
+    Copy-Item (Join-Path $root $LayoutFile) (Join-Path $workDir "$base.work.txt") -Force
+    Copy-Item (Join-Path $root $srcObjects) (Join-Path $workDir "$base.work.objects.txt") -Force
+    Remove-Item (Join-Path $workDir "$base.work.hierarchy.txt") -Force -ErrorAction SilentlyContinue
+    $LayoutFile = "debug_output/$base.work.txt"
+}
 if ($UseStageLayout) { $psi.EnvironmentVariables["TPS_SCRIPT_USE_STAGE_LAYOUT"] = "1" }
 if ($LayoutFile) { $psi.EnvironmentVariables["TPS_SCRIPT_LAYOUT_FILE"] = $LayoutFile }
 

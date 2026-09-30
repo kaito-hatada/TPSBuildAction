@@ -239,7 +239,8 @@ bool IsEditorScriptEnabledByEnvironment()
 
 void GameScene::ApplyDebugStageOverrideIfPresent()
 {
-    if (!IsDebugScriptEnabledByEnvironment()) {
+    // エディタの自走検証(TPS_ENABLE_EDITOR_SCRIPT)でも、開くステージを選べるようにする。
+    if (!IsDebugScriptEnabledByEnvironment() && !IsEditorScriptEnabledByEnvironment()) {
         return;
     }
 
@@ -257,6 +258,9 @@ void GameScene::ApplyDebugStageOverrideIfPresent()
     }
     else if (stageName == "FreeBuild") {
         m_currentStageId = StageId::FreeBuild;
+    }
+    else if (stageName == "Stage1") {
+        m_currentStageId = StageId::Stage1;
     }
     else {
         m_debugScriptStatus = "DebugStage: unknown stage " + stageName;

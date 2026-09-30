@@ -1166,6 +1166,8 @@ const char* GameScene::GetCurrentStageDebugName() const
         return "FreeBuild";
     case StageId::Prototype:
         return "Prototype";
+    case StageId::Stage1:
+        return "Stage1";
     case StageId::Tutorial:
     default:
         return "Tutorial";

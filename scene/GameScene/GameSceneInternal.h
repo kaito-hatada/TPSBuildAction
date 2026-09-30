@@ -255,6 +255,7 @@ const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
 // ステージ配置(Plain Wall/Floor/Stairs)の保存先ファイル。
 constexpr const char* kStageLayoutFileName = "StageLayout.txt";
 constexpr const char* kTutorialStageLayoutFileName = "TutorialStageLayout.txt";
+constexpr const char* kStage1LayoutFileName = "Stage1Layout.txt";
 
 // -----------------------------
 //  ステージごとの設定(読むファイルと、旧チュートリアル固有の処理を動かすか)。
@@ -272,9 +273,12 @@ inline const StageProfile& GetStageProfile(StageId id)
     static const StageProfile kTutorial{ kTutorialStageLayoutFileName, true, true, false };
     static const StageProfile kPrototype{ kStageLayoutFileName, false, false, true };
     static const StageProfile kFreeBuild{ kStageLayoutFileName, false, false, false };
+    // 応用ステージは新チュートリアルと同じ仕組み(objects ファイル)で動かす。読むファイルだけが違う。
+    static const StageProfile kStage1{ kStage1LayoutFileName, true, true, false };
     switch (id) {
     case StageId::Prototype: return kPrototype;
     case StageId::FreeBuild: return kFreeBuild;
+    case StageId::Stage1:    return kStage1;
     case StageId::Tutorial:
     default:                 return kTutorial;
     }

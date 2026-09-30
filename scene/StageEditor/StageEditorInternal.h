@@ -105,6 +105,7 @@ inline const char* StageDisplayName(StageId stageId)
     switch (stageId) {
     case StageId::FreeBuild: return "FreeBuild";
     case StageId::Prototype: return "Prototype";
+    case StageId::Stage1:    return "Stage1";
     case StageId::Tutorial:
     default:                 return "Tutorial";
     }

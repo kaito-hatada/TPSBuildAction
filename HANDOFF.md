@@ -16,13 +16,25 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可）→ push も確認してから。
-- **現在: `hatada` = `origin/hatada`（9/30 push 済み・`a987114` 建築・編集のアニメまで）。`claude-work` はこの HANDOFF の更新だけ先行**（次の作業のついでに取り込む）。
-- 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
+- **現在: `hatada` = `origin/hatada`（9/30 push 済み・`a987114` 建築・編集のアニメまで）。`claude-work` は「審査会の計画の文書」と「ステージ1 の組み込み」が先行。依頼者の OK が出たら取り込む**（取り込み・push は毎回 OK を待つ）。
+- 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`（`.hierarchy.txt` も）、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認する。
 
 ---
 
-## 1. 今回実装した内容（9/30 建築・編集のアニメ）— 実機確認 OK・push 済み
+## 1. 今回実装した内容（9/30 夜 ステージ1 の組み込み）— 依頼者の取り込み待ち
+
+審査会に向けた応用ステージの「入れ物」だけを先に作った。**構成（区間・ギミックの並び）は依頼者が 10/1〜10/2 に決める**。今の配置は仮の形。
+
+- `StageId::Stage1`（列挙の末尾に追加）。`GetStageProfile()` に `Stage1Layout.txt`・objects を使う・EDITABLE を保存する、の1行。**新チュートリアルと同じ道を通るので、ゲームのロジックは増やしていない**（地面の大きさも新チュートリアルと同じ値を使う。ステージが x −565〜2635 / z −325〜3475 からはみ出す時だけ見直す）。
+- 名前が要る所: ステージセレクト（2番目に「ステージ1」。プロトタイプ・フリービルドは1段下へ）／エディタの scene 切り替え／`GetCurrentStageDebugName`・`StageDisplayName`（`Stage1`）／`DebugStage.txt` の `Stage1`。
+- `DebugStage.txt` を**エディタの自走検証（`TPS_ENABLE_EDITOR_SCRIPT=1`）でも読む**ようにした（エディタで Stage1 を開いてテストするため。環境変数のゲートは今までどおり）。
+- データ: `Stage1Layout.txt`（幅3マス x 10行の床。高さ1段）＋ `Stage1Layout.objects.txt`（SPAWN 135,90,135 / GOAL 135,90,765 だけ）。固定した写し `tests/Stage1Layout*.txt`。
+- テスト3本を追加（`run_all_tests.ps1` は9本）: `Stage1PlaythroughScript.txt`（歩いてゴール→クリア）／`Stage1EditorScript.txt`（エディタで開く→床・編集できる壁・とげ床・建築禁止を足す→Apply→Play でゴール）／`Stage1ReloadScript.txt`（保存したファイルをゲームとして読み直す）。
+- `tools/run_test.ps1`: `-WorkOnCopy`（レイアウトを `debug_output/<名前>.work.txt` へ写してから開く。Apply しても元のファイルは変わらない）。`-Stage` を付けない時は残っている `DebugStage.txt` を消す。
+- **`tools/stage_map.ps1`（新規）**: レイアウトのファイルから、真上から見た配置図（PNG）を描く（ゲームは起動しない）。列＝英字・行＝数字。計画 §8 の「確認の材料①」に使う。
+
+### 9/30 建築・編集のアニメ — 実機確認 OK・push 済み
 
 - **Fortnite の動画2本を分析**して分析書にまとめた（構成・秒の対応表・持ち替え/置く/編集の時間・カメラの画面内の位置・組み上がりの演出・今のゲームとの差）。
 - **建築モード中は左手に設計図・右手に鉛筆を持って構える**（`BuildStance`）。編集中は設計図を少し下げる（`EditStance`）。
@@ -51,12 +63,27 @@
 ## 2. 現在正常に動作している内容
 
 - 本編の通しプレイ（新チュートリアル）: 移動・ジャンプ・落下・建築・編集・ギミック・ゴール・死亡と復活・ステージ外の制御。
+- ステージ1（仮の直線通路）: ステージセレクトから選ぶ → スタート → ゴール → クリア。ステージエディタで開く・編集・Apply・Play。
 - Y Bot のアニメ: 待機・歩き・後ろ歩き・横歩き・ダッシュ（始まり/終わり）・ジャンプ・着地・落下・よじ登り・**建築の構え/持ち替え/置く/頭上に置く・編集の構え/突き・ダッシュ中は素手→戻る**。
 - Animation Editor（通常プレイ・ステージエディタ。`Hold` の切り替えも追加）、ポーズ画面・設定画面、遠隔検証サーバ、ステージエディタ。
 
 ---
 
 ## 3. 主な変更ファイル（9/30）
+
+ステージ1 の組み込み:
+
+| ファイル | 内容 |
+|---|---|
+| `scene/StageSelection.h` / `scene/GameScene/GameSceneInternal.h` | `StageId::Stage1`・`GetStageProfile()` の1行 |
+| `scene/StageSelectScene.*` | 一覧の2番目に「ステージ1」 |
+| `scene/GameScene/GameScenePlay.cpp` / `GameSceneDebugScript.cpp` | デバッグ名 `Stage1`・`DebugStage.txt`（エディタの自走検証でも読む） |
+| `scene/StageEditor/StageEditorInternal.h` / `StageEditorPanels.cpp` | 表示名と scene 切り替え |
+| `Stage1Layout.txt` / `Stage1Layout.objects.txt` / `tests/Stage1Layout*.txt`（新規） | 仮の配置と、テスト用に固定した写し |
+| `Stage1PlaythroughScript.txt` / `Stage1EditorScript.txt` / `Stage1ReloadScript.txt`（新規） | 通し・エディタ・保存の読み直し |
+| `tools/run_test.ps1` / `run_all_tests.ps1` / `stage_map.ps1`（新規） | `-WorkOnCopy`・9本・配置図 |
+
+建築・編集のアニメ:
 
 | ファイル | 内容 |
 |---|---|
@@ -75,9 +102,11 @@
 
 ## 4. 実施済みのビルド・テスト・検証
 
-- ビルド: 9/30 Debug / Develop / Release x64 成功（警告なし）。
-- 回帰テスト6本（Develop・9/30 設計図の修正後）: DebugScript 695/695・TutorialScript 427/427・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581（82 PASS）。
-  - **DebugScript 320 行（迫る壁の `ASSERT_LIVES 8`）は時間で進むのでたまに落ちる**（依頼者のゲームが起動中だと落ちやすい）。流し直すと通る。ほかに FPS の ASSERT（TutorialScript `ASSERT_GAME_FPS 45`・EditorScript `ASSERT_MIN_FPS 40`）も依頼者のゲーム起動中は落ちる。
+- ビルド: 9/30 夜 Debug / Develop / Release x64 成功（Develop / Release のリンクで `LNK4075`（directxtk.lib 由来。今回の変更とは無関係）が1件出る）。
+- 回帰テスト9本（Develop・9/30 夜 ステージ1 の組み込み後）: DebugScript 695/695・TutorialScript 427/427・TutorialPlaythrough 239/239・Prototype 30/30・TutorialEditor 318/318（14 PASS）・EditorScript 2581/2581（82 PASS）・**Stage1Playthrough 35/35・Stage1Editor 105/105（4 PASS）・Stage1SavedReload 23/23**。
+  - **TutorialScript の `ASSERT_GAME_FPS 45`（36 行・139 行）は、この PC の調子で落ちることがある**。9/30 夜は 30〜40 FPS で2回落ち、3回目に通った。**ステージ1 の変更を外したビルドでも同じ行で落ちた（39.6 FPS）ので、変更とは無関係**。依頼者のゲームは起動していなかった。
+  - **DebugScript 320 行（迫る壁の `ASSERT_LIVES 8`）は時間で進むのでたまに落ちる**（依頼者のゲームが起動中だと落ちやすい）。流し直すと通る。EditorScript `ASSERT_MIN_FPS 40` も依頼者のゲーム起動中は落ちる。
+- ステージセレクトの画面（一覧の「ステージ1」と説明文）は自動では撮れない（GameScene の外には撮影の経路が無い・自動起動中は本物の入力を読まない）。**依頼者の実機確認が必要**。
 - 見た目: Blender で姿勢を前・横・後ろ・ゲームのカメラから描き、動画1（t=132.7 後ろ）・動画2（262 正面・309 横）と並べて調整。ゲームで FreeBuild を横・前・後ろ・真上から撮影（構え・歩き・持ち替え・置く・頭上・ダッシュ・編集の構えと突き・設計図が手のひらに載ること）。依頼者の実機確認 OK。
 
 ### 検証のコツ
@@ -101,7 +130,12 @@
 
 ## 6. 次に行う作業
 
-0. **審査会（10/10）まで**: [docs/第1回審査会_計画.md](docs/第1回審査会_計画.md) のとおり進める。応用ステージ（仮の名前 `Stage1`）の組み込み → 依頼者の構成（10/1〜10/2 に決まる）で配置 → スマホへ画像・動画を送って確認。§5-3 の演出などは凍結。下の 1〜4 は審査会の後。
+0. **審査会（10/10）まで**: [docs/第1回審査会_計画.md](docs/第1回審査会_計画.md) のとおり進める。§5-3 の演出などは凍結。下の 1〜4 は審査会の後。
+   1. ~~応用ステージ（`Stage1`）の組み込み~~ → 済み（§1）。依頼者の OK が出たら取り込む。
+   2. **依頼者が構成を伝えたら**（10/1〜10/2。Fortnite の参考動画は `C:\Users\kaito\Downloads` に置かれ、ファイル名が伝えられることがある）、分からない所を**作り始める前にまとめて質問**してから配置する。新しいギミックは作らない。目安は1ステージ・3区間・クリアまで3〜5分。
+   3. 配置したら `Stage1Layout*.txt` → `tests/` の写し → `Stage1PlaythroughScript.txt`（想定の解き方で通す）→ `Stage1EditorScript.txt` / `Stage1ReloadScript.txt` の行数を合わせる。
+   4. 計画 §8 の確認の材料を `SendUserFile` で送る: ①配置図（`tools/stage_map.ps1`）②上空からの動画・クリアまで通す動画（`SHOT SEQ` → ffmpeg）③区間ごとのチェックリスト。送ったら `PushNotification` でスマホへ知らせる。
+   5. 依頼者の直しを反映して送り直す。操作感・難しさの最終判断は 10/3〜10/4 に依頼者が実機で行う。
 1. 依頼者の次の指示を確認する（候補: §5-3 の演出・背骨の層・カメラ位置、§5-1 の `BuildSwing` の扱い）。
 2. 建築・編集のアニメを直す時は `build_poses.py` の値を変えて `pose_ybot.py` で書き出し、参考動画と同じ角度で並べる（Animation Editor で依頼者が手直しした版がある時は、その版を正とする）。
 3. 第1回審査会（10/10）に向けた資料・紹介動画の仕上げ（ジャンプ・建築アニメが新しくなったので撮り直すか確認）。
@@ -112,7 +146,7 @@
 ## 7. 現在の完了条件（Definition of Done）
 
 - Claude のフォルダで Debug / Develop / Release x64 ビルドが成功する（C++ を変えた時。通常の出力先）。
-- **回帰テスト6本が全件通過**（依頼者のゲームを閉じた状態で）。新しい検証には逆の期待値の確認（`EXPECT_FAIL`）を入れる。移動が絡む修正は `WALK` か `KEY` で実際に動かして確かめる。
+- **回帰テスト9本（既存6本＋ステージ1の3本）が全件通過**（依頼者のゲームを閉じた状態で）。新しい検証には逆の期待値の確認（`EXPECT_FAIL`）を入れる。移動が絡む修正は `WALK` か `KEY` で実際に動かして確かめる。
 - テストが落ちた時は、まず「今回の変更が原因か」を切り分ける（流し直す・変更を戻して流す）。環境要因なら報告に根拠を添える。
 - 見た目の修正は、**直す前の症状を撮影で再現**し、直した後も撮影で確かめる。参考動画と同じ角度で並べる。持ち物の位置は真上からも撮る。
 - 新規 C++ ファイルは **UTF-8 BOM 付き・CRLF**。CP932 のファイルはバイト単位で編集する。`.vcxproj`（BOM なし）と `.vcxproj.filters`（BOM あり）の**両方**に登録する。

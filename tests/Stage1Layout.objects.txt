@@ -1,0 +1,3 @@
+# TPSBuildAction stage objects v1
+SPAWN pos=135,90,135 yaw=0
+GOAL pos=135,90,765 radius=42 pole=240 clothYaw=0

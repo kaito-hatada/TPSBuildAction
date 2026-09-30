@@ -54,8 +54,18 @@ void StageSelectScene::OnInit()
         ""
     };
 
-    // SELECT2: 最初に作ったチュートリアル(4ゾーン)。資料の Before/After 撮影用に残す。
+    // SELECT2: 応用ステージ。チュートリアルの次に遊ぶので、すぐ下に並べる。
     m_stages[1] = StageEntry{
+        reinterpret_cast<const char*>(u8"ステージ1"),
+        true,
+        StageId::Stage1,
+        reinterpret_cast<const char*>(u8"チュートリアルで学んだ操作を組み合わせて進むステージです。"),
+        "",
+        ""
+    };
+
+    // SELECT3: 最初に作ったチュートリアル(4ゾーン)。資料の Before/After 撮影用に残す。
+    m_stages[2] = StageEntry{
         reinterpret_cast<const char*>(u8"プロトタイプステージ"),
         true,
         StageId::Prototype,
@@ -64,8 +74,8 @@ void StageSelectScene::OnInit()
         ""
     };
 
-    // SELECT3: 建築・編集確認用。制限時間とGoalを持たず、地面だけで自由に検証する。
-    m_stages[2] = StageEntry{
+    // SELECT4: 建築・編集確認用。制限時間とGoalを持たず、地面だけで自由に検証する。
+    m_stages[3] = StageEntry{
         "\xE3\x83\x95\xE3\x83\xAA\xE3\x83\xBC\xE3\x83\x93\xE3\x83\xAB\xE3\x83\x89\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8",  // フリービルドステージ
         true,
         StageId::FreeBuild,
@@ -74,8 +84,8 @@ void StageSelectScene::OnInit()
         "No Limit"
     };
 
-    // SELECT4~5: 未実装枠。一覧・情報ともに"None"を表示するだけにする。
-    for (int i = 3; i < kStageCount; ++i) {
+    // SELECT5: 未実装枠。一覧・情報ともに"None"を表示するだけにする。
+    for (int i = 4; i < kStageCount; ++i) {
         m_stages[i] = StageEntry{
             "NONE",
             false,
