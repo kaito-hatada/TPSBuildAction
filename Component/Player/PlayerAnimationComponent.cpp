@@ -1779,17 +1779,18 @@ void PlayerAnimationComponent::DrawBuildProps(const Matrix4x4& worldMatrix)
         m_propBox->Draw(rotation * Matrix4x4::CreateTranslation(center), color);
     };
 
-    // 設計図: 左手のひらに載せる。青い板に白い線（図面）を描く
+    // 設計図: 左手のひらの上に載せる（板の中心を手のひらに置き、両手の間へはみ出さないように少し外側へ）。
+    //  9/30 依頼者指摘「両手の間にある」で、中心を小指側 21cm → 人差し指側 3cm へ、大きさを 36x26 → 30x22 へ。
     HandFrame left;
     if (makeFrame("Left", left)) {
-        const Vector3 board(-21.0f, 6.0f, 1.5f);
-        drawBox(left, board, Vector3(36.0f, 26.0f, 0.6f), Color(0.16f, 0.42f, 0.92f, 1.0f));
+        const Vector3 board(3.0f, 7.0f, 1.5f);
+        drawBox(left, board, Vector3(30.0f, 22.0f, 0.6f), Color(0.16f, 0.42f, 0.92f, 1.0f));
         const Color line(0.85f, 0.93f, 1.0f, 1.0f);
-        drawBox(left, board, Vector3(33.0f, 0.5f, 0.8f), line);                                    // 横の線（中央）
-        drawBox(left, board + Vector3(0.0f, 6.5f, 0.0f), Vector3(33.0f, 0.5f, 0.8f), line);
-        drawBox(left, board + Vector3(0.0f, -6.5f, 0.0f), Vector3(33.0f, 0.5f, 0.8f), line);
-        drawBox(left, board + Vector3(-8.5f, 0.0f, 0.0f), Vector3(0.5f, 23.0f, 0.8f), line);       // 縦の線
-        drawBox(left, board + Vector3(8.5f, 0.0f, 0.0f), Vector3(0.5f, 23.0f, 0.8f), line);
+        drawBox(left, board, Vector3(27.0f, 0.5f, 0.8f), line);                                    // 横の線（中央）
+        drawBox(left, board + Vector3(0.0f, 5.5f, 0.0f), Vector3(27.0f, 0.5f, 0.8f), line);
+        drawBox(left, board + Vector3(0.0f, -5.5f, 0.0f), Vector3(27.0f, 0.5f, 0.8f), line);
+        drawBox(left, board + Vector3(-7.0f, 0.0f, 0.0f), Vector3(0.5f, 19.0f, 0.8f), line);       // 縦の線
+        drawBox(left, board + Vector3(7.0f, 0.0f, 0.0f), Vector3(0.5f, 19.0f, 0.8f), line);
     }
     // 鉛筆: 右の握りこぶしを縦に貫く（先は人差し指の側）
     HandFrame right;
