@@ -8,7 +8,12 @@ param(
     [string]$Out = "",
     [string]$Title = "",
     [float]$Grid = 90,
-    [int]$CellPx = 40
+    [int]$CellPx = 40,
+    # 書き込み(区間の枠・想定ルート・番号付きの説明)。省略時は <レイアウト名>.notes.txt があれば読む。
+    #   SECTION <名前> x0 z0 x1 z1 r g b   … 区間の枠(ワールド座標)
+    #   ROUTE x,z x,z ...                   … 想定の道順(矢印。下に「高さの流れ」も描く)
+    #   NOTE <番号> x z <説明>              … 地図に番号、図の下に説明
+    [string]$Notes = ""
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -86,10 +91,42 @@ $row0 = [int][Math]::Floor((($zs | Measure-Object -Minimum).Minimum + 0.5) / $Gr
 $row1 = [int][Math]::Ceiling((($zs | Measure-Object -Maximum).Maximum - 0.5) / $Grid) - 1
 $cols = $col1 - $col0 + 1; $rows = $row1 - $row0 + 1
 
+
+# ---- 書き込み(区間・ルート・説明) ----
+if (-not $Notes) { $Notes = $Layout -replace '\.txt$', '.notes.txt' }
+elseif (-not [IO.Path]::IsPathRooted($Notes)) { $Notes = Join-Path $root $Notes }
+$sections = @(); $route = @(); $noteItems = @(); $ghosts = @()
+if (Test-Path $Notes) {
+    foreach ($line in [IO.File]::ReadAllLines($Notes, [Text.Encoding]::UTF8)) {
+        $s = $line.Trim().TrimStart([char]0xFEFF)
+        if ($s -eq "" -or $s.StartsWith("#")) { continue }
+        $tok = $s -split '\s+'
+        switch ($tok[0]) {
+            "SECTION" { $sections += [pscustomobject]@{ Name = $tok[1]; X0 = (Num $tok[2]); Z0 = (Num $tok[3]); X1 = (Num $tok[4]); Z1 = (Num $tok[5]); R = [int]$tok[6]; G = [int]$tok[7]; B = [int]$tok[8] } }
+            "ROUTE" { foreach ($pt in $tok[1..($tok.Count - 1)]) { $xz = $pt -split ','; $route += , @((Num $xz[0]), (Num $xz[1])) } }
+            "BUILD" {
+                # BUILD Floor|Stairs|Wall x y z yaw … プレイヤーが建てる想定のピース(点線で描き、高さの流れにも入れる)
+                $ty = @{ Wall = 0; Floor = 1; Stairs = 2 }[$tok[1]]
+                $ghosts += [pscustomobject]@{ Type = $ty; X = (Num $tok[2]); Y = (Num $tok[3]); Z = (Num $tok[4]); SX = $Grid; SY = $(if ($ty -eq 0) { $Grid } else { 2 }); SZ = $(if ($ty -eq 0) { 1 } else { $Grid }); Yaw = ([int]$tok[5] % 4); Editable = $false; Zone = $false }
+            }
+            "NOTE" { $noteItems += [pscustomobject]@{ No = $tok[1]; X = (Num $tok[2]); Z = (Num $tok[3]); Text = (($tok[4..($tok.Count - 1)]) -join ' ') } }
+        }
+    }
+}
+
 $left = 46; $top = 86; $right = 46; $legendH = 150
 $w = $left + $cols * $CellPx + $right
-$w = [Math]::Max($w, 560)
-$h = $top + $rows * $CellPx + 40 + $legendH
+$w = [Math]::Max($w, $(if ($noteItems.Count -gt 0) { 760 } else { 560 }))
+$profileH = if ($route.Count -ge 2) { 230 } else { 0 }
+# 説明の行の高さを先に測る(折り返しを含める)。
+$measureBmp = New-Object System.Drawing.Bitmap 1, 1
+$mg = [System.Drawing.Graphics]::FromImage($measureBmp)
+$noteFont = New-Object System.Drawing.Font "Meiryo", 10
+$notesH = 0
+foreach ($n in $noteItems) { $n | Add-Member -NotePropertyName H -NotePropertyValue ([Math]::Ceiling($mg.MeasureString($n.Text, $noteFont, ($w - 70)).Height) + 6); $notesH += $n.H }
+if ($noteItems.Count -gt 0) { $notesH += 30 }
+$mg.Dispose(); $measureBmp.Dispose()
+$h = $top + $rows * $CellPx + 40 + $legendH + $profileH + $notesH
 $bmp = New-Object System.Drawing.Bitmap $w, $h
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
@@ -154,6 +191,25 @@ foreach ($p in $flat) {
     }
 }
 
+# ---- プレイヤーが建てる想定のピース(水色の点線) ----
+foreach ($p in $ghosts) {
+    $gp = PenOf 120 230 255 3; $gp.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dot
+    if ($p.Type -eq 0) {
+        if ($p.Yaw % 2 -eq 0) { $g.DrawLine($gp, (PX ($p.X - 45)), (PY $p.Z), (PX ($p.X + 45)), (PY $p.Z)) }
+        else { $g.DrawLine($gp, (PX $p.X), (PY ($p.Z - 45)), (PX $p.X), (PY ($p.Z + 45))) }
+        continue
+    }
+    $r = RectOf ($p.X - 45) ($p.Z - 45) ($p.X + 45) ($p.Z + 45)
+    $g.FillRectangle((Brush 120 230 255 60), $r)
+    $g.DrawRectangle($gp, ($r.X + 2), ($r.Y + 2), ($r.Width - 4), ($r.Height - 4))
+    if ($p.Type -eq 2) {
+        $cx = $r.X + $r.Width / 2; $cy = $r.Y + $r.Height / 2; $a = $r.Width * 0.3
+        $dir = @(@(0, -1), @(1, 0), @(0, 1), @(-1, 0))[$p.Yaw]
+        $pts = [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF ($cx + $dir[0] * $a), ($cy + $dir[1] * $a)), (New-Object System.Drawing.PointF ($cx - $dir[0] * $a - $dir[1] * $a), ($cy - $dir[1] * $a + $dir[0] * $a)), (New-Object System.Drawing.PointF ($cx - $dir[0] * $a + $dir[1] * $a), ($cy - $dir[1] * $a - $dir[0] * $a)))
+        $g.DrawPolygon((PenOf 120 230 255 2), $pts)
+    }
+}
+
 # ---- マスの線と番号 ----
 $gridPen = PenOf 255 255 255 1 34
 for ($c = 0; $c -le $cols; $c++) { $x = $left + $c * $CellPx; $g.DrawLine($gridPen, $x, $top, $x, $top + $rows * $CellPx) }
@@ -191,12 +247,35 @@ foreach ($c in $crushers) {
 }
 
 # ---- 壁(グリッド線の上。編集できる壁は茶色) ----
-foreach ($p in ($pieces | Where-Object { $_.Type -eq 0 -and -not $_.Zone })) {
+foreach ($p in ($pieces | Where-Object { $_.Type -eq 0 -and -not $_.Zone } | Sort-Object Editable)) {
     $pen = if ($p.Editable) { PenOf 214 140 60 5 } else { PenOf 225 228 235 5 }
     $half = $p.SX / 2
     if ($p.Yaw % 2 -eq 0) { $g.DrawLine($pen, (PX ($p.X - $half)), (PY $p.Z), (PX ($p.X + $half)), (PY $p.Z)) }
     else { $g.DrawLine($pen, (PX $p.X), (PY ($p.Z - $half)), (PX $p.X), (PY ($p.Z + $half))) }
 }
+
+# ---- 書き込み: 区間の枠・想定ルート・番号 ----
+foreach ($s in $sections) {
+    $r = RectOf $s.X0 $s.Z0 $s.X1 $s.Z1
+    $pen = PenOf $s.R $s.G $s.B 3; $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
+    $g.DrawRectangle($pen, $r.X, $r.Y, $r.Width, $r.Height)
+    $tag = $g.MeasureString($s.Name, $fontS)
+    $g.FillRectangle((Brush $s.R $s.G $s.B 230), $r.X, ($r.Y - $tag.Height - 2), ($tag.Width + 6), ($tag.Height + 2))
+    $g.DrawString($s.Name, $fontS, (Brush 20 20 24), ($r.X + 3), ($r.Y - $tag.Height - 1))
+}
+if ($route.Count -ge 2) {
+    $routePen = PenOf 255 255 255 3 210
+    $routePen.CustomEndCap = New-Object System.Drawing.Drawing2D.AdjustableArrowCap 4, 4
+    for ($i = 1; $i -lt $route.Count; $i++) {
+        $g.DrawLine($routePen, (PX $route[$i - 1][0]), (PY $route[$i - 1][1]), (PX $route[$i][0]), (PY $route[$i][1]))
+    }
+}
+function NoteBadge([float]$x, [float]$y, [string]$no) {
+    $g.FillEllipse((Brush 255 255 255), ($x - 10), ($y - 10), 20, 20)
+    $g.DrawEllipse((PenOf 20 20 24 2), ($x - 10), ($y - 10), 20, 20)
+    $g.DrawString($no, $fontS, (Brush 20 20 24), (New-Object System.Drawing.RectangleF ($x - 11), ($y - 10), 22, 20), $center)
+}
+foreach ($n in $noteItems) { NoteBadge (PX $n.X) (PY $n.Z) $n.No }
 
 # ---- 矢印の中継地点・スタート・ゴール ----
 foreach ($gd in $guides) {
@@ -236,7 +315,8 @@ $items2 = @(
     @{ T = "とげ床"; D = { param($x, $y) $g.FillRectangle((New-Object System.Drawing.Drawing2D.HatchBrush ([System.Drawing.Drawing2D.HatchStyle]::ZigZag), ([System.Drawing.Color]::FromArgb(230, 90, 80)), ([System.Drawing.Color]::FromArgb(60, 28, 30))), $x, $y, 18, 14) } },
     @{ T = "迫る壁(太線 = 板)"; D = { param($x, $y) $g.DrawRectangle((PenOf 250 150 50 2), $x, $y, 18, 14) } },
     @{ T = "建築禁止エリア"; D = { param($x, $y) $g.FillRectangle((Brush 170 110 230 90), $x, $y, 18, 14) } },
-    @{ T = "矢印の中継地点"; D = { param($x, $y) $g.DrawEllipse((PenOf 120 220 255 2), $x + 2, $y, 14, 14) } }
+    @{ T = "矢印の中継地点"; D = { param($x, $y) $g.DrawEllipse((PenOf 120 220 255 2), $x + 2, $y, 14, 14) } },
+    @{ T = "プレイヤーが建てる所"; D = { param($x, $y) $pp = PenOf 120 230 255 2; $pp.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dot; $g.DrawRectangle($pp, $x, $y, 18, 14) } }
 )
 foreach ($row in @($items, $items2)) {
     $lx = 12
@@ -248,6 +328,89 @@ foreach ($row in @($items, $items2)) {
     $ly += 24
 }
 $g.DrawString("マスの呼び方: 列(英字) + 行(数字)。例 B4 = 左から2列目・下から4行目", $fontS, (Brush 170 176 190), 12, $ly)
+$ly += 30
+
+# ---- 高さの流れ(想定ルートに沿った断面) ----
+if ($route.Count -ge 2) {
+    $floorLv = @{}; $stairAt = @{}
+    foreach ($p in @($pieces) + @($ghosts)) {
+        if ($p.Zone) { continue }
+        $key = "{0},{1}" -f [int][Math]::Floor($p.X / $Grid), [int][Math]::Floor($p.Z / $Grid)
+        if ($p.Type -eq 1) { if (-not $floorLv.ContainsKey($key)) { $floorLv[$key] = @() }; $floorLv[$key] += [Math]::Round(($p.Y + $p.SY / 2) / $Grid) }
+        elseif ($p.Type -eq 2) { $stairAt[$key] = $p }
+    }
+    $samples = @(); $dist = 0.0; $prev = $null
+    for ($i = 1; $i -lt $route.Count; $i++) {
+        $ax = $route[$i - 1][0]; $az = $route[$i - 1][1]; $bx = $route[$i][0]; $bz = $route[$i][1]
+        $len = [Math]::Sqrt(($bx - $ax) * ($bx - $ax) + ($bz - $az) * ($bz - $az)); $steps = [Math]::Max(1, [int]($len / 15))
+        for ($k = 0; $k -lt $steps; $k++) {
+            $t = $k / $steps; $x = $ax + ($bx - $ax) * $t; $z = $az + ($bz - $az) * $t
+            $c = [int][Math]::Floor($x / $Grid); $rr = [int][Math]::Floor($z / $Grid); $key = "$c,$rr"
+            $cands = @()
+            if ($floorLv.ContainsKey($key)) { $cands += $floorLv[$key] }
+            if ($stairAt.ContainsKey($key)) {
+                $st = $stairAt[$key]; $fx = ($x - $c * $Grid) / $Grid; $fz = ($z - $rr * $Grid) / $Grid
+                $f = @($fz, $fx, (1 - $fz), (1 - $fx))[$st.Yaw]
+                $cands += ([Math]::Round(($st.Y - $Grid / 2) / $Grid) + $f)
+            }
+            $kind = "floor"; $lvv = $null
+            if ($cands.Count -gt 0) {
+                $ref = if ($null -ne $prev) { $prev } else { $cands[0] }
+                $lvv = ($cands | Sort-Object { [Math]::Abs($_ - $ref) } | Select-Object -First 1); $prev = $lvv
+            }
+            else {
+                $kind = "gap"
+                foreach ($s in $spikes) { if ($x -ge $s.X0 -and $x -le $s.X1 -and $z -ge $s.Z0 -and $z -le $s.Z1) { $kind = "spike" } }
+            }
+            $sec = $null
+            foreach ($s in $sections) { if ($x -ge $s.X0 -and $x -le $s.X1 -and $z -ge $s.Z0 -and $z -le $s.Z1) { $sec = $s } }
+            $samples += [pscustomobject]@{ D = $dist + $len * $t; X = $x; Z = $z; Lv = $lvv; Kind = $kind; Sec = $sec }
+        }
+        $dist += $len
+    }
+    $g.DrawString("高さの流れ（想定ルートに沿った断面。横 = 進んだ距離 / 縦 = 段。赤 = とげ＝自分で床を架ける所）", $fontS, $white, 12, $ly)
+    $px0 = 50; $px1 = $w - 20; $base = $ly + 200; $unit = 30
+    $maxLv = 5
+    for ($lv = 0; $lv -le $maxLv; $lv++) {
+        $yy = $base - $lv * $unit
+        $g.DrawLine((PenOf 255 255 255 1 30), $px0, $yy, $px1, $yy)
+        $g.DrawString([string]$lv, $fontS, (Brush 170 176 190), 30, ($yy - 8))
+    }
+    $sx = ($px1 - $px0) / [Math]::Max(1.0, $dist)
+    $prevSec = $null
+    foreach ($sm in $samples) {
+        $x0 = $px0 + $sm.D * $sx; $bw = [Math]::Max(1.5, 15 * $sx + 0.6)
+        if ($sm.Kind -eq "floor") {
+            $col = if ($sm.Sec) { Brush $sm.Sec.R $sm.Sec.G $sm.Sec.B 200 } else { Brush 150 156 170 200 }
+            $hh = [Math]::Max(2, $sm.Lv * $unit)
+            $g.FillRectangle($col, $x0, ($base - $hh), $bw, $hh)
+        }
+        elseif ($sm.Kind -eq "spike") {
+            $g.FillRectangle((Brush 230 80 70 230), $x0, ($base - 10), $bw, 10)
+        }
+        if ($sm.Sec -and $sm.Sec -ne $prevSec) {
+            $g.DrawLine((PenOf $sm.Sec.R $sm.Sec.G $sm.Sec.B 1 200), $x0, ($base - $maxLv * $unit), $x0, $base)
+            $g.DrawString($sm.Sec.Name, $fontS, (Brush $sm.Sec.R $sm.Sec.G $sm.Sec.B), ($x0 + 2), ($base - $maxLv * $unit - 16))
+        }
+        $prevSec = $sm.Sec
+    }
+    foreach ($n in $noteItems) {
+        $best = $samples | Sort-Object { ($_.X - $n.X) * ($_.X - $n.X) + ($_.Z - $n.Z) * ($_.Z - $n.Z) } | Select-Object -First 1
+        if ((($best.X - $n.X) * ($best.X - $n.X) + ($best.Z - $n.Z) * ($best.Z - $n.Z)) -gt $Grid * $Grid) { continue }   # ルートから離れた説明は断面に出さない
+        $hh = if ($best.Kind -eq "floor") { $best.Lv * $unit } else { 10 }
+        NoteBadge ($px0 + $best.D * $sx) ($base - $hh - 14) $n.No
+    }
+    $ly = $base + 26
+}
+
+# ---- 番号の説明 ----
+if ($noteItems.Count -gt 0) {
+    foreach ($n in $noteItems) {
+        NoteBadge 22 ($ly + 10) $n.No
+        $g.DrawString($n.Text, $noteFont, $white, (New-Object System.Drawing.RectangleF 40, $ly, ($w - 60), $n.H))
+        $ly += $n.H
+    }
+}
 
 $dir = Split-Path -Parent $Out
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
