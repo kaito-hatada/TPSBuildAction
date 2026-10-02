@@ -2,19 +2,19 @@
 # Stage1EditorScript.txt の直後に流す(その Apply が書いた debug_output/Stage1Layout.work*.txt を読む)。
 # 実行: powershell -File tools/run_test.ps1 -Mode debug -Script Stage1ReloadScript.txt -Stage Stage1 -UseStageLayout -LayoutFile debug_output/Stage1Layout.work.txt
 ASSERT_STAGE_ID Stage1
-# 元の30行 + 足した床1枚 + 編集できる壁1枚
-ASSERT_LAYOUT_LINES 32
-EXPECT_FAIL ASSERT_LAYOUT_LINES 30
-ASSERT_EDITABLE_LINES 1
-ASSERT_EDITABLE_PIECES 1
-# 足した床(列1・高さ1・行10)が読めている。足していない行11には無い。
+# 元の178行 + 足した床1枚 + 編集できる壁1枚
+ASSERT_LAYOUT_LINES 180
+EXPECT_FAIL ASSERT_LAYOUT_LINES 178
+ASSERT_EDITABLE_LINES 7
+ASSERT_EDITABLE_PIECES 7
+# 足した床(列1・高さ1・行10)が読めている。足していない行9(とげの穴)には無い。
 ASSERT_PIECE_EXISTS Floor 1 1 10
-ASSERT_NO_PIECE Floor 1 1 11
+ASSERT_NO_PIECE Floor 1 1 9
 EXPECT_FAIL ASSERT_NO_PIECE Floor 1 1 10
 # 足したギミックが objects ファイルから読めている
-ASSERT_OBJ_COUNT spikes 1
+ASSERT_OBJ_COUNT spikes 2
 ASSERT_OBJ_COUNT nobuild 1
-EXPECT_FAIL ASSERT_OBJ_COUNT spikes 0
+EXPECT_FAIL ASSERT_OBJ_COUNT spikes 1
 # スタート地点は変えていない
 START_PLAYING
 WAIT 300

@@ -829,7 +829,11 @@ void GameScene::UpdateStageGuide()
         incoming.y = 0.0f;
         const float incomingLength = incoming.Length();
         const float along = (incomingLength > 0.0001f) ? offset.Dot(incoming) / incomingLength : -reach * 2.0f;
-        if (offset.LengthSquared() <= reach * reach || along >= -reach) {
+        // 「手前の縁を越えた」は、来る道の近く(横に 半径の2倍 以内)にいる時だけ。
+        // ステージ1 のようにルートがスタートの近くへ戻ってくる形だと、遠く離れた所でも越えた扱いになるため。
+        const float lateralSq = offset.LengthSquared() - along * along;
+        const bool nearIncomingLine = lateralSq <= (reach * 2.0f) * (reach * 2.0f);
+        if (offset.LengthSquared() <= reach * reach || (along >= -reach && nearIncomingLine)) {
             m_guideWaypointIndex = index + 1;
         }
     }

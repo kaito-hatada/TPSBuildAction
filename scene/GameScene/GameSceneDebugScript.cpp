@@ -1782,6 +1782,16 @@ void GameScene::ExecuteDebugScriptSelectPattern(std::istringstream& args)
             false, false, false
         };
     }
+    else if (patternName.size() == 12 && patternName.rfind("floor_keep_", 0) == 0
+        && patternName[11] >= '0' && patternName[11] <= '3') {
+        // floor_keep_N: 床の4マスのうち N 番目(0〜3)だけ残し、残り3マスを抜く(進む向きに合わせて残す側を選ぶ)。
+        const int keep = patternName[11] - '0';
+        m_selectedEditCells = {
+            keep != 0, keep != 1, keep != 2,
+            keep != 3, false, false,
+            false, false, false
+        };
+    }
     else if (patternName == "floor_all") {
         m_selectedEditCells = {
             true, true, true,

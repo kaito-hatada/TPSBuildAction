@@ -1,3 +1,11 @@
 # TPSBuildAction stage objects v1
 SPAWN pos=135,90,135 yaw=0
-GOAL pos=135,90,765 radius=42 pole=240 clothYaw=0
+SPIKES name=SP_S1 min=0,720 max=270,990 baseY=0 killY=45 radius=18 height=70 spacing=50
+CRUSHER name=CR_S1 mode=Trap axis=X center=135,90,810 lane=270 length=540 height=180 thickness=60 closeSpeed=140 openSpeed=90 closedHold=1.5 openHold=0 startDelay=0 kill=1 respawn=135,90,495 trigger=0,60,720..270,270,1080
+GUIDE order=1 pos=135,90,1395 radius=135
+GUIDE order=2 pos=1035,180,1395 radius=135
+CRUSHER name=CR_S3 mode=Trap axis=X center=1395,180,1035 lane=270 length=450 height=180 thickness=60 closeSpeed=32 openSpeed=90 closedHold=1.5 openHold=0 startDelay=0 kill=1 respawn=1395,180,1395 trigger=1260,150,810..1530,360,1170
+GUIDE order=3 pos=1395,180,1395 radius=135
+CRUSHER name=CR_FIN mode=Cycle axis=Z center=945,90,135 lane=270 length=450 height=180 thickness=60 closeSpeed=120 openSpeed=90 closedHold=1.5 openHold=2 startDelay=0 kill=1 respawn=1215,90,135
+GUIDE order=4 pos=1395,90,135 radius=135
+GOAL pos=495,90,135 radius=42 pole=240 clothYaw=0

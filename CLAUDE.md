@@ -76,6 +76,7 @@
 - `StageId` は **Tutorial（新チュートリアル）/ Prototype（最初に作ったチュートリアル）/ FreeBuild / Stage1（応用ステージ。表示名「ステージ1」。2026-09-30 追加）**。ステージごとの差は `GameScene::GetStageProfile()`（レイアウトのファイル名・objects を使うか・EDITABLE を保存するか）にまとめる。Prototype 専用の処理（`kPrototype*`・`CreatePrototype*`）は Prototype の時だけ動かす。
 - Tutorial のデータは `TutorialStageLayout.txt` と **`TutorialStageLayout.objects.txt`**（`<レイアウト名>.objects.txt`。SPAWN / GOAL / FALL_DEATH_Y / CRUSHER / SPIKES / NOBUILD / GUIDE / CAMCUE / TEXTUI を key=value で1行ずつ）。どちらも**依頼者が調整するファイル**なので、テストで Apply しない・勝手に上書きしない。
 - Stage1 のデータは `Stage1Layout.txt` と `Stage1Layout.objects.txt`（新チュートリアルと同じ形式・同じ仕組み。コードの違いは `GetStageProfile()` の1行だけ）。**新しいギミックは足さない**（迫る壁・とげ床・建築禁止エリア・落下だけ）。依頼者がエディタで調整し始めたら、Tutorial と同じく勝手に上書きしない。
+- **Stage1 の構成（2026-10-02 依頼者確定）**: 1つの区間でチュートリアルの操作を2つ「噛み合わせる」（片方がもう片方の条件を作る）。区間1 止めて渡る（壁建築×床建築）／区間2 高い扉（階段×壁編集。上の段だけ木の壁）／区間3 抜いて逃げる（わなの迫る壁×床編集。橋の端の床を抜いて下の段へ）／仕上げ ダッシュで迫る壁を抜けてゴール。
 - StageLayout の行末の **`EDITABLE`** は「プレイヤーが編集できるステージのピース」（木目）。`RESPAWNZONE` と順不同。
 - 迫る壁は**壁（Wall）でだけ止まる**（A案）。挟まれたら `DeathCause::Crush`（ハート−1・直前の復活地点へ）。建築禁止は「置けるか」の判定に条件を足すだけで、既存の建築ルールは変えない。
 - エディタの Inspector の数値は**スライダー＋直接入力の2段**、日本語ツールチップ付き。
