@@ -419,6 +419,12 @@ private:
     BuildingGridCoord WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const;
     Vector3 GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
     void NormalizeBuildingGridSettings();
+    // 体の当たり判定の形(脚・胴・頭)を今の調整値から作る。
+    PlayerBodyShape MakePlayerBodyShape() const;
+    // 体のいちばん太い段の半径(高さを分けない判定に使う)。
+    float GetPlayerBodyRadius() const { return MakePlayerBodyShape().BodyRadius(); }
+    // 3段の値を正しい範囲へ丸める(脚の上端 ≦ 胴の上端 ≦ 頭の上 など)。
+    void NormalizePlayerBodyShape();
     void RefreshPlacedWallsForGridSettings();
     void ApplyPlayerDebugParameters();
 
@@ -706,6 +712,9 @@ private:
     // TRACK_BEGIN 〜 TRACK_ASSERT: 歩いている途中の全フレームを検査するための記録。
     static constexpr std::size_t kDebugTrackMaxFrames = 4000;
     std::vector<Vector3> m_debugTrackPositions;
+    // BODY_SHAPE で上書きする前の体の形(脚R・脚上端・胴R・胴上端・頭R・頭上端)。BODY_SHAPE restore で戻す。
+    bool m_debugBodyShapeSaved = false;
+    std::array<float, 6> m_debugSavedBodyShape{};
     bool m_debugTrackActive = false;
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
     // WAIT_CRUSHER / WAIT_GAME_STATE: 条件を満たすまで、このフレームは止めて次のフレームで同じ行を実行し直す。
@@ -1052,8 +1061,15 @@ private:
     float m_playerYawFollowDeadzoneDegrees = 45.0f;
     // 遊びを超えた時に目標方向へ近づく回転速度(度/秒)。
     float m_playerYawFollowTurnSpeedDegrees = 480.0f;
+    // 体の当たり判定は高さ3段(10/3 依頼者確定「案B」)。この2つが「胴」の半径と上端。
     float m_playerCollisionRadius = 18.0f;
     float m_playerCollisionHeight = 40.0f;
+    // 脚(足元〜m_playerLegHeight)の半径。設定ファイルに無い時は胴と同じにする(負 = 未設定)。
+    float m_playerLegRadius = -1.0f;
+    float m_playerLegHeight = 24.0f;
+    // 頭(床の板・天井・階段の下をくぐる判定だけに使う)。
+    float m_playerHeadRadius = BuildingManager::kPlayerHeadRadius;
+    float m_playerHeadTopHeight = BuildingManager::kPlayerHeadTopHeight;
     // 足場判定(床/階段の上面を掴む判定)だけに使う余裕。従来は体の半径をそのまま
     // 流用していたので既定値は同じ18。Inspectorで別々に詰められるようにした。
     float m_playerFootSupportMargin = 18.0f;

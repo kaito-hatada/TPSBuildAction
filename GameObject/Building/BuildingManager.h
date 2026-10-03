@@ -24,6 +24,37 @@ class GameObject;
 
 #pragma endregion
 
+// -----------------------------
+//  キャラの体の当たり判定の形(高さ3段。2026-10-03 依頼者確定「案B」)。
+//  脚・胴は壁・迫る壁に、頭は床の板・天井・階段の下をくぐる判定だけに使う
+//  (頭を壁に当てると、編集で開けた扉の上の段に頭が当たって通れなくなるため)。
+//  高さはすべて足元から。脚 = 0〜legTop、胴 = legTop〜torsoTop、頭の上 = headTop。
+// -----------------------------
+struct PlayerBodyShape
+{
+    float legRadius = 18.0f;
+    float legTop = 24.0f;
+    float torsoRadius = 18.0f;
+    float torsoTop = 40.0f;
+    float headRadius = 10.0f;
+    float headTop = 55.0f;
+
+    // 体(脚・胴)のいちばん太い所の半径。迫る壁の「挟まれた」判定・ステージの範囲など、高さを分けない判定に使う。
+    float BodyRadius() const { return std::max(legRadius, torsoRadius); }
+    // 足元から [bottom, top] の高さに掛かる段(脚・胴)の半径の大きい方。どちらにも掛からなければ 0。
+    float RadiusForSpan(float bottom, float top) const
+    {
+        float r = 0.0f;
+        if (bottom < legTop && top > 0.0f) {
+            r = std::max(r, legRadius);
+        }
+        if (bottom < torsoTop && top > legTop) {
+            r = std::max(r, torsoRadius);
+        }
+        return r;
+    }
+};
+
 struct BuildingPieceRecord
 {
     GameObject* gameObject = nullptr;
@@ -56,12 +87,16 @@ public:
 #pragma region 判定
 
     bool CanPlace(const BuildingPiecePlacement& placement) const;
-    bool ResolvePlayerCollision(Vector3& position, float radius, float height) const;
+    // 壁との当たり判定。壁のセルごとに、そのセルの高さに掛かる段(脚・胴)の半径で押し返す。
+    bool ResolvePlayerCollision(Vector3& position, const PlayerBodyShape& shape) const;
     bool ResolvePlayerCeilingCollision(Vector3& position, const Vector3& previousPosition, float radius, float height) const;
     // 床の板に頭を当てる時だけ使う値(9/17 依頼者確定)。体の当たり判定(半径18・高さ40)は変えない。
     // 体の半径で見ると編集で開けた穴の下でも隣の板に反応してしまうため、頭は小さい円で見る。
-    static constexpr float kPlayerHeadRadius = 10.0f;      // 頭の円の半径(見た目の頭とほぼ同じ)
-    static constexpr float kPlayerHeadTopHeight = 55.0f;   // 足元から頭の上まで(見た目の身長)
+    static constexpr float kPlayerHeadRadius = 10.0f;      // 頭の円の半径の既定値(見た目の頭とほぼ同じ)
+    static constexpr float kPlayerHeadTopHeight = 55.0f;   // 足元から頭の上までの既定値(見た目の身長)
+    // 体の形(頭の半径・高さはここから使う)。Inspector で変えたら GameScene が渡し直す。
+    void SetPlayerBodyShape(const PlayerBodyShape& shape) { m_playerShape = shape; }
+    const PlayerBodyShape& GetPlayerBodyShape() const { return m_playerShape; }
     // 頭の円が床の板の中に入っているか(階段の上の床をすり抜けない・頭がめり込まないための判定)。
     // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)の既定値。
     static constexpr float kStairsStepUpHeight = 30.0f;
@@ -307,6 +342,8 @@ private:
 
     // 階段の踏み面まで歩いて乗れる段差の上限。Inspectorから調整できる。
     float m_stairsStepUpHeight = kStairsStepUpHeight;
+    // キャラの体の形(頭の判定で使う)。
+    PlayerBodyShape m_playerShape;
     RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
 
     // 根本判定のキャッシュ。ピース追加/削除/移動で無効化する。

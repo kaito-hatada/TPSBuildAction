@@ -1,6 +1,6 @@
 # HANDOFF
 
-更新日: 2026-10-02
+更新日: 2026-10-03
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
 - **10/10 の第1回審査会までは [docs/第1回審査会_計画.md](docs/第1回審査会_計画.md) が最優先**（応用ステージを1つ作る・依頼者が作品を説明できるようにする・機能は 10/4 の夜で凍結）。会話は「ステージ用・勉強用・質問用」の3つに分け、**ビルド・テスト・コミットをするのはステージ用だけ**。最初の指示文は [docs/第1回審査会_会話の指示文.md](docs/第1回審査会_会話の指示文.md)。
@@ -16,13 +16,23 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは必ず絶対パスで Claude のフォルダを指す**。
 - 作業の始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 作業の終わり: `claude-work` にコミット → 依頼者に確認してから依頼者のフォルダで `git merge --ff-only claude-work`（ゲーム起動中でも可）→ push も確認してから。
-- **現在: `hatada` は `87b8462`（ステージ1 の組み込み）まで取り込み済み・push はまだ（`origin/hatada` より2コミット先）。`claude-work` はその先に「配置図の書き込み」「ステージ1 の構成（10/2）」が先行。取り込み・push は毎回 OK を待つ**。
+- **現在: `hatada` は `e698be2`（編集で抜いた床へ落ちられない不具合の修正）まで取り込み済み・push はまだ（`origin/hatada` より5コミット先）。`claude-work` はその先に「当たり判定の3段（案B）」が先行。取り込み・push は毎回 OK を待つ**。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、調整中の `TutorialStageLayout*.txt`（`.hierarchy.txt` も）、**`assets/animation/custom/BuildSwing.clip.txt`（依頼者が調整中）**、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
 - **依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する**。Claude がクリップを書き換える時は、先に依頼者のフォルダの版を読み、未コミットの変更があれば扱いを確認する。
 
 ---
 
 ## 1. 今回実装した内容
+
+### 10/3 当たり判定を高さ3段（脚・胴・頭）に（案B）— 取り込み待ち
+
+- 依頼者の狙い: 審査会で当たり判定が大ざっぱに見えないように。4案（今 / 楕円柱 / 3段 / 骨に沿う / メッシュ）を Y Bot に重ねた図で比べ、依頼者が **案B** を選んだ。
+- `PlayerBodyShape`（`BuildingManager.h`）: 脚（足元〜Leg Top）・胴（〜Torso Top）・頭（〜Head Top）の半径と高さ。壁のセルごとに、そのセルの高さ（上下の余白込み）に掛かる段の半径で押し返す（`RadiusForSpan`）。頭は床の板・天井・階段の裏だけ（壁には使わない）。
+- **既定値では今までと同じ動き**（脚の半径が設定ファイルに無ければ胴と同じ）。Inspector の Collision に脚・胴・頭を スライダー＋直接入力 で並べ、`Fit To Model`（モデルから測った値: 脚 10/30・胴 9/46・頭 5/55）と `Reset To Default` のボタン。表示は 脚 = 黄緑・胴 = 黄色の円柱、頭 = 水色の球。
+- テスト: 台本に `BODY_SHAPE`（実行中だけ上書き。`BODY_SHAPE restore` で戻す）と `ASSERT_WALL_PUSH`（壁の前に体を置いて押し戻されるか）。`DebugScript.txt` の最後に段ごとの確認（`EXPECT_FAIL` 付き）。既定値で9本、`Fit To Model` の値でも9本を流した。`TRACK_ASSERT` が失敗した時は全フレームの位置を `debug_output/track_last_fail.txt` へ書き出す。
+- **細い値で見つかった不具合（直した）**: 頭の半径を 5 にすると、階段の手前の地面からジャンプして階段に乗った時に、その場で止まったあと階段を下へすり抜けた（EditorScript A7）。`IsHeadInsideFloorSlab` の階段の部分（踏み面が体に掛かる所へ進めない）が前への届きに頭の半径を使っていて、足場の判定と食い違ったため。**階段の部分は今までの値 10 に固定**（頭の半径の調整から切り離した）。回帰テスト `A7B_STAIRS_JUMP_THIN_HEAD`。
+- 体の太さに依存していた期待値を2つ広げた（DebugScript C-6 止まった板の前で止まる位置 / EditorScript 階段の頂上の先の長さ）。どちらもすり抜けの検出の意味は同じ。
+- 測り方: Blender で Y Bot の待機の姿勢の頂点を高さの段ごとに集め、腰の真下からの距離を測った（脚は つま先まで max 13・p95 8 / 胴は腕込み max 9 / 頭 max 5）。
 
 ### 10/3 編集で抜いた床へ落ちられない（依頼者の実機の報告）— 修正済み・取り込み待ち
 

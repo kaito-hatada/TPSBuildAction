@@ -142,14 +142,16 @@ bool BuildingManager::CanPlace(const BuildingPiecePlacement& placement) const
     return true;
 }
 
-bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, float height) const
+bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBodyShape& shape) const
 {
+    // 高さを分けない判定(近くの床・階段を探す範囲)には、体のいちばん太い段の半径を使う。
+    const float radius = shape.BodyRadius();
+    const float height = shape.torsoTop;
     if (radius <= 0.0f || height <= 0.0f) {
         return false;
     }
 
     bool resolvedAny = false;
-    const float radiusSquared = radius * radius;
     const float playerBottomY = position.y;
     const float playerTopY = position.y + height;
 
@@ -241,6 +243,13 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
                 continue;
             }
 
+            // このセルの高さに掛かる段(脚・胴)の半径で押し返す(10/3 案B: 高さごとに太さが違う)。
+            const float cellRadius = shape.RadiusForSpan(cellBottomY - playerBottomY, cellTopY - playerBottomY);
+            if (cellRadius <= 0.0f) {
+                continue;
+            }
+            const float radiusSquared = cellRadius * cellRadius;
+
             const float minX = rect.center.x - rect.halfX;
             const float maxX = rect.center.x + rect.halfX;
             const float minZ = rect.center.z - rect.halfZ;
@@ -254,7 +263,7 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
 
             if (distanceSquared > 0.000001f && distanceSquared < radiusSquared) {
                 const float distance = std::sqrt(distanceSquared);
-                const float push = radius - distance;
+                const float push = cellRadius - distance;
                 position.x += (diffX / distance) * push;
                 position.z += (diffZ / distance) * push;
                 resolvedAny = true;
@@ -273,10 +282,10 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
                 const float minPushZ = std::min(pushBack, pushFront);
 
                 if (minPushX < minPushZ) {
-                    position.x = (pushLeft < pushRight) ? (minX - radius) : (maxX + radius);
+                    position.x = (pushLeft < pushRight) ? (minX - cellRadius) : (maxX + cellRadius);
                 }
                 else {
-                    position.z = (pushBack < pushFront) ? (minZ - radius) : (maxZ + radius);
+                    position.z = (pushBack < pushFront) ? (minZ - cellRadius) : (maxZ + cellRadius);
                 }
 
                 resolvedAny = true;
@@ -300,9 +309,9 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, float radius, fl
 bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const
 {
     constexpr float kBodyBlockMinHeight = 20.0f;
-    const float radius = kPlayerHeadRadius;
+    const float radius = m_playerShape.headRadius;
     const float feetY = position.y;
-    const float headY = position.y + kPlayerHeadTopHeight;
+    const float headY = position.y + m_playerShape.headTop;
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if (record.placement.isMarker || !record.gameObject || record.gameObject->IsDestroyRequested()) {
@@ -315,13 +324,17 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
         //    直近で接地していた面(lastGroundedY)。これにより、地面からジャンプしても
         //    階段の高い所へは入れない(=ジャンプで階段の上に乗れない)。
         if (record.placement.type == BuildingType::Stairs) {
+            // ここは「体が斜面に入るか」の判定で、前へ届く長さは頭の太さとは別物。頭の半径を
+            // 小さくすると止まる位置だけ奥へずれ、足場の判定と食い違って階段の上で止まった後に
+            // 下へ抜けた(10/3)。調整済みの値(10)のまま固定し、頭の半径の調整から切り離す。
+            constexpr float stairsReach = kPlayerHeadRadius;
             const float halfSize = std::max(1.0f, record.placement.gridSize) * 0.5f;
             const Vector3 right = GetWallRight(record.placement.yawQuarterTurns);
             const Vector3 forward = GetWallForward(record.placement.yawQuarterTurns);
             const Vector3 toPlayer = position - record.placement.position;
             const float lateral = toPlayer.Dot(right);
             const float along = toPlayer.Dot(forward);
-            if (std::abs(lateral) > halfSize + radius) {
+            if (std::abs(lateral) > halfSize + stairsReach) {
                 continue;
             }
 
@@ -335,7 +348,7 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             if (clampedMin >= clampedMax) {
                 continue;   // 登れる高さ、または頭より上(潜り込める)
             }
-            if (along + radius > clampedMin && along - radius < clampedMax) {
+            if (along + stairsReach > clampedMin && along - stairsReach < clampedMax) {
                 return true;
             }
             continue;
@@ -393,7 +406,7 @@ bool BuildingManager::IsBodyInsidePiece(const Vector3& position, float radius, f
             // 斜面が体を貫いている時だけ「中」とみなす。踏み面より上に立つのも、
             // 踏み面より下(階段の下に潜り込む)のも正常なので中にはしない。
             const float treadY = record.placement.position.y + along;
-            const float bodyHeadY = position.y + std::max(height, kPlayerHeadTopHeight);
+            const float bodyHeadY = position.y + std::max(height, m_playerShape.headTop);
             if (treadY > position.y + kInsideMargin && treadY < bodyHeadY - kInsideMargin) {
                 return true;
             }
@@ -435,8 +448,8 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
 
     // ジャンプで頭が板に入らないよう、頭は見た目の身長(55)・小さい円(10)で見る
     // (9/17 依頼者確定 ①: 当たり判定の高さ40のままだと見た目の頭が15めり込む)。
-    const float headHeight = std::max(height, kPlayerHeadTopHeight);
-    const float headRadius = std::min(radius, kPlayerHeadRadius);
+    const float headHeight = std::max(height, m_playerShape.headTop);
+    const float headRadius = std::min(radius, m_playerShape.headRadius);
 
     for (const BuildingPieceRecord& record : m_pieces) {
         if ((record.placement.type != BuildingType::Floor && record.placement.type != BuildingType::Stairs)

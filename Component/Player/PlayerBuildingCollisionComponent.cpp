@@ -26,14 +26,11 @@ void PlayerBuildingCollisionComponent::SetBuildingManager(const BuildingManager*
     m_resolvedLastFrame = false;
 }
 
-void PlayerBuildingCollisionComponent::SetPlayerRadius(float radius)
+void PlayerBuildingCollisionComponent::SetBodyShape(const PlayerBodyShape& shape)
 {
-    m_playerRadius = std::max(1.0f, radius);
-}
-
-void PlayerBuildingCollisionComponent::SetPlayerHeight(float height)
-{
-    m_playerHeight = std::max(1.0f, height);
+    m_bodyShape = shape;
+    m_playerRadius = std::max(1.0f, shape.BodyRadius());
+    m_playerHeight = std::max(1.0f, shape.torsoTop);
 }
 
 // -----------------------------
@@ -64,7 +61,7 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
     }
 
     Vector3 position = owner->GetTransform().GetPosition();
-    bool resolved = m_buildingManager->ResolvePlayerCollision(position, m_playerRadius, m_playerHeight);
+    bool resolved = m_buildingManager->ResolvePlayerCollision(position, m_bodyShape);
 
     // 頭の円が床の板に入る位置へは進めないようにする(9/17 依頼者確定: 階段の上に置いた床を
     // すり抜けない・頭がめり込まない)。めり込んでから押し出すとキャラとカメラが震えるため、

@@ -262,12 +262,25 @@ void GameScene::DrawPlayerParametersEditor()
 
     if (ImGui::CollapsingHeader("Collision", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
+        // 体の当たり判定は高さ 3 段(脚・胴・頭)。段ごとに太さと上端の高さを決める。
+        constexpr const char8_t* kLegRadiusTip =
+            u8"脚の段(足元 〜 Leg Top)の半径。壁の下の方にぶつかる太さ。"
+            u8"設定ファイルに無い時は胴と同じ太さで始まる(今までと同じ動き)。";
+        constexpr const char8_t* kLegTopTip =
+            u8"脚の段の上端(足元からの高さ)。ここから上は胴の段。"
+            u8"モデルでは股の高さが約 30。胴の上端より上にはできない。";
         constexpr const char8_t* kRadiusTip =
-            u8"体の当たり判定の半径。壁や建築にぶつかる体の太さ。既定は 18。";
+            u8"胴の段(Leg Top 〜 Torso Top)の半径。壁の中ほどにぶつかる太さ。既定は 18。";
         constexpr const char8_t* kHeightTip =
-            u8"体の当たり判定の高さ(足元から)。既定は 40。"
-            u8"見た目の身長は約 55 なので、頭の 15 ぶんは体の判定に入っていない。"
-            u8"その差は Visual Height Line Visible で見える。";
+            u8"胴の段の上端 = 壁にぶつかる体の高さ(足元から)。既定は 40。"
+            u8"モデルでは肩の高さが約 46。上げすぎると、編集で開けた扉の上の枠"
+            u8"(下端 約 52)に当たって通れなくなる。";
+        constexpr const char8_t* kHeadRadiusTip =
+            u8"頭の段の半径。床の板・天井・階段の裏に頭をぶつける判定だけに使う"
+            u8"(壁には使わない)。既定は 10。";
+        constexpr const char8_t* kHeadTopTip =
+            u8"頭のてっぺんの高さ(足元から) = 見た目の身長。既定は 55。"
+            u8"床の板の下をくぐれるか・階段の下に潜れるかがこの高さで決まる。";
         constexpr const char8_t* kMarginTip =
             u8"足場判定の余裕。床や階段の縁から、これだけ外へはみ出しても立っていられる。"
             u8"小さくするほど縁で落ちやすくなる。既定は 18。"
@@ -279,12 +292,58 @@ void GameScene::DrawPlayerParametersEditor()
             u8"階段の上に乗れない)。既定は 30。"
             u8"Ground / Step Line Visible のピンクの線がこの高さ。";
 
-        changed |= ImGui::SliderFloat("Collision Radius", &m_playerCollisionRadius, 1.0f, 120.0f);
-        ItemTooltipJa(kRadiusTip);
-        changed |= ImGui::SliderFloat("Collision Height", &m_playerCollisionHeight, 1.0f, 300.0f);
-        ItemTooltipJa(kHeightTip);
-
         // 調整用の値は「スライダー」と「直接入力」の2段で出す(9/17 依頼者指定)。
+        const auto sliderAndInput = [&](const char* label, const char* id, float* value,
+            float minValue, float maxValue, const char8_t* tip) {
+            LabelWithTooltipJa(label, tip);
+            const std::string sliderId = std::string("##") + id + "Slider";
+            const std::string inputId = std::string("##") + id + "Input";
+            changed |= ImGui::SliderFloat(sliderId.c_str(), value, minValue, maxValue, "%.1f");
+            ItemTooltipJa(tip);
+            changed |= ImGui::InputFloat(inputId.c_str(), value, 0.5f, 5.0f, "%.1f");
+            ItemTooltipJa(tip);
+        };
+        ImGui::TextUnformatted("Legs (green)");
+        ItemTooltipJa(u8"脚の段。足元から Leg Top まで。");
+        sliderAndInput("Leg Radius", "LegRadius", &m_playerLegRadius, 1.0f, 60.0f, kLegRadiusTip);
+        sliderAndInput("Leg Top", "LegTop", &m_playerLegHeight, 1.0f, 120.0f, kLegTopTip);
+        ImGui::TextUnformatted("Torso (yellow)");
+        ItemTooltipJa(u8"胴の段。Leg Top から Torso Top まで。");
+        sliderAndInput("Torso Radius", "TorsoRadius", &m_playerCollisionRadius, 1.0f, 60.0f, kRadiusTip);
+        sliderAndInput("Torso Top", "TorsoTop", &m_playerCollisionHeight, 1.0f, 120.0f, kHeightTip);
+        ImGui::TextUnformatted("Head (cyan)");
+        ItemTooltipJa(u8"頭の段。床の板・天井・階段の裏に頭をぶつける判定だけに使う。");
+        sliderAndInput("Head Radius", "HeadRadius", &m_playerHeadRadius, 1.0f, 30.0f, kHeadRadiusTip);
+        sliderAndInput("Head Top", "HeadTop", &m_playerHeadTopHeight, 1.0f, 120.0f, kHeadTopTip);
+        if (ImGui::Button("Fit To Model")) {
+            // Y Bot の待機の姿勢から測った値(Blender で段ごとの頂点の広がりを測定)。
+            // 脚: 股の高さ 30・つま先を含む太さ 約 10 / 胴: 肩の高さ 46・腕を含む太さ 約 9 /
+            // 頭: 頭のてっぺん 55・頭の太さ 約 5。
+            m_playerLegRadius = 10.0f;
+            m_playerLegHeight = 30.0f;
+            m_playerCollisionRadius = 9.0f;
+            m_playerCollisionHeight = 46.0f;
+            m_playerHeadRadius = 5.0f;
+            m_playerHeadTopHeight = 55.0f;
+            changed = true;
+        }
+        ItemTooltipJa(
+            u8"モデル(Y Bot の待機の姿勢)から測った値を 6 つまとめて入れる。"
+            u8"脚 半径 10・上端 30 / 胴 半径 9・上端 46 / 頭 半径 5・上端 55。"
+            u8"Save で保存するまでは設定ファイルは変わらない。");
+        ImGui::SameLine();
+        if (ImGui::Button("Reset To Default")) {
+            m_playerLegRadius = 18.0f;
+            m_playerLegHeight = 24.0f;
+            m_playerCollisionRadius = 18.0f;
+            m_playerCollisionHeight = 40.0f;
+            m_playerHeadRadius = BuildingManager::kPlayerHeadRadius;
+            m_playerHeadTopHeight = BuildingManager::kPlayerHeadTopHeight;
+            changed = true;
+        }
+        ItemTooltipJa(
+            u8"コードの既定値に戻す(脚・胴 とも半径 18・胴の上端 40 / 頭 半径 10・上端 55)。");
+
         ImGui::Separator();
         LabelWithTooltipJa("Foot Support Margin", kMarginTip);
         changed |= ImGui::SliderFloat("##FootSupportMarginSlider", &m_playerFootSupportMargin, 0.0f, 45.0f, "%.1f");
@@ -299,19 +358,19 @@ void GameScene::DrawPlayerParametersEditor()
 
         ImGui::Separator();
         changed |= ImGui::Checkbox("Collision Visible", &m_showPlayerCollision);
-        ItemTooltipJa(u8"体の当たり判定(半径 x 高さ)を黄色い半透明のカプセルで表示する。");
+        ItemTooltipJa(u8"体の当たり判定を表示する。黄緑 = 脚の段、黄色 = 胴の段(どちらも半透明の円柱)。");
         changed |= ImGui::Checkbox("Foot Support Circle Visible", &m_showPlayerSupportCircle);
         ItemTooltipJa(
             u8"足場判定の円を、足元に緑の円盤で表示する。半径は上の Foot Support Margin。"
             u8"床や階段の縁からどれだけはみ出して立てるかが目で見える。");
         changed |= ImGui::Checkbox("Head Circle Visible", &m_showPlayerHeadCircle);
         ItemTooltipJa(
-            u8"頭の円を水色の球で表示する(半径 10・足元から 55)。"
-            u8"床の板に頭をぶつける判定だけに使う専用の円で、体の当たり判定とは別。");
+            u8"頭の段を水色の球で表示する(半径 Head Radius・てっぺんが Head Top)。"
+            u8"床の板・天井に頭をぶつける判定だけに使い、壁には使わない。");
         changed |= ImGui::Checkbox("Visual Height Line Visible", &m_showPlayerVisualHeightLine);
         ItemTooltipJa(
-            u8"高さの基準線を 2 本出す。オレンジ = 見た目の身長 55、"
-            u8"うすいオレンジ = 体の当たり判定の上端 40。"
+            u8"高さの基準線を 2 本出す。オレンジ = 頭のてっぺん(Head Top)、"
+            u8"うすいオレンジ = 壁にぶつかる体の上端(Torso Top)。"
             u8"この 2 本の差が「見た目では当たっているのに通り抜ける」原因。");
         changed |= ImGui::Checkbox("Ground / Step Line Visible", &m_showPlayerStepLine);
         ItemTooltipJa(
@@ -332,12 +391,14 @@ void GameScene::DrawPlayerParametersEditor()
         ImGui::TextUnformatted("Tuned values (read only)");
         ItemTooltipJa(
             u8"すでに詰め終わっている数値の一覧。上の調整値と見比べる用で、ここからは変更できない。");
-        ImGui::Text("Body radius x height : %.1f x %.1f", m_playerCollisionRadius, m_playerCollisionHeight);
-        ItemTooltipJa(u8"体の当たり判定の 半径 x 高さ。");
-        ImGui::Text("Head circle radius   : %.1f", BuildingManager::kPlayerHeadRadius);
-        ItemTooltipJa(u8"床の板に頭をぶつける判定だけに使う、頭の円の半径。");
-        ImGui::Text("Head top height      : %.1f (visual height)", BuildingManager::kPlayerHeadTopHeight);
-        ItemTooltipJa(u8"足元から頭の上まで = 見た目の身長。体の当たり判定の高さ(40)とは別。");
+        ImGui::Text("Legs  radius / top   : %.1f / %.1f", m_playerLegRadius, m_playerLegHeight);
+        ItemTooltipJa(u8"脚の段の 半径 / 上端の高さ。");
+        ImGui::Text("Torso radius / top   : %.1f / %.1f", m_playerCollisionRadius, m_playerCollisionHeight);
+        ItemTooltipJa(u8"胴の段の 半径 / 上端の高さ(= 壁にぶつかる体の高さ)。");
+        ImGui::Text("Head  radius / top   : %.1f / %.1f (default %.1f / %.1f)",
+            m_playerHeadRadius, m_playerHeadTopHeight,
+            BuildingManager::kPlayerHeadRadius, BuildingManager::kPlayerHeadTopHeight);
+        ItemTooltipJa(u8"頭の段の 半径 / てっぺんの高さ(= 見た目の身長)と、その既定値。");
         ImGui::Text("Foot support margin  : %.1f (default %.1f)", m_playerFootSupportMargin, 18.0f);
         ItemTooltipJa(u8"いま効いている足場判定の余裕と、その既定値。");
         ImGui::Text("Stairs step up       : %.1f (default %.1f)",

@@ -705,7 +705,7 @@ void StageEditorController::DrawObjectInspector()
         }
         // 調整の目安(読み取り専用)。
         ImGui::SeparatorText(U8(u8"目安(読み取り専用)"));
-        const float radius = m_owner.m_playerCollisionRadius;
+        const float radius = m_owner.GetPlayerBodyRadius();
         const float crushTime = std::max(0.0f, d.lane * 0.5f - radius) / std::max(1.0f, d.closeSpeed);
         ImGui::Text(U8(u8"閉じ始めてから潰れるまで : %.2f 秒"), crushTime);
         ImGui::Text(U8(u8"長さを歩いて抜ける : %.2f 秒"), d.length / std::max(1.0f, m_owner.m_playerMoveSpeed));
@@ -1423,7 +1423,7 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
                 issue(StageIssue::Level::Warning, "OBJ_TRAP_EMPTY", d.name + U8(u8" のわなの範囲が空です"), d.center);
             }
         }
-        const float crushTime = std::max(0.0f, d.lane * 0.5f - m_owner.m_playerCollisionRadius) / std::max(1.0f, d.closeSpeed);
+        const float crushTime = std::max(0.0f, d.lane * 0.5f - m_owner.GetPlayerBodyRadius()) / std::max(1.0f, d.closeSpeed);
         char buf[256];
         std::snprintf(buf, sizeof(buf), "%s: %.2fs / walk %.2fs / dash %.2fs", d.name.c_str(), crushTime,
             d.length / std::max(1.0f, m_owner.m_playerMoveSpeed), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));

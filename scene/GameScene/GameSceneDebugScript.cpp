@@ -146,6 +146,9 @@ std::string RunAnimationCurveSelfTest()
 //                               当たり判定の可視化を0|1で切り替える
 //                               (体 / 足場判定の円 / 頭の円 / 見た目の身長の線 / 接地面と段差の線)
 //    FOOT_SUPPORT_MARGIN value  足場判定の余裕を実行中だけ上書きする(設定ファイルへは保存しない)
+//    BODY_SHAPE legR legTop torsoR torsoTop headR headTop
+//                               体の当たり判定(脚・胴・頭の3段)を実行中だけ上書きする(同上)
+//    BODY_SHAPE restore         最初に上書きする前の体の形へ戻す
 //    STAIRS_STEP_UP_HEIGHT value 階段を歩いて登れる段差の上限を実行中だけ上書きする(同上)
 //    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
 //    CAMERA_TARGET_HEIGHT value TPSCameraの注視点の高さを実行中だけ上書きする(同上)
@@ -183,6 +186,9 @@ std::string RunAnimationCurveSelfTest()
 //    ASSERT_FLOOR_SUPPORT x y z expected  足場判定の有無を検証する
 //    ASSERT_CEILING x y z expected        天井判定の有無を検証する
 //    ASSERT_BODY_BLOCKED x y z expected   体が床の板にぶつかって押し戻されるかを検証する
+//    ASSERT_WALL_PUSH gx gy gz dy dist expected
+//                               そのグリッドの壁の前(壁面から dist・壁の下端から dy の高さ)に
+//                               立った時、壁に押し戻されるかを検証する(脚・胴の段ごとの太さの確認用)
 //    ASSERT_RAY_HIT ox oy oz dx dy dz expected  レイ判定の有無を検証する
 //    ASSERT_STAGE Tutorial|FreeBuild      現在のステージ種別を検証する
 //    ASSERT_TIME_LIMIT on|off             制限時間の有効/無効を検証する
@@ -972,6 +978,73 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "ASSERT_BODY_BLOCKED") {
         ExecuteDebugScriptAssertBodyBlocked(stream);
     }
+    else if (command == "BODY_SHAPE") {
+        // 自走検証用: 体の当たり判定(脚・胴・頭)を実行中だけ上書きする(設定ファイルへは保存しない)。
+        std::string first;
+        stream >> first;
+        float legRadius = 0.0f, legTop = 0.0f, torsoRadius = 0.0f, torsoTop = 0.0f, headRadius = 0.0f, headTop = 0.0f;
+        std::istringstream values(first + ' ' + std::string(std::istreambuf_iterator<char>(stream), {}));
+        if (first == "restore") {
+            if (m_debugBodyShapeSaved) {
+                m_playerLegRadius = m_debugSavedBodyShape[0];
+                m_playerLegHeight = m_debugSavedBodyShape[1];
+                m_playerCollisionRadius = m_debugSavedBodyShape[2];
+                m_playerCollisionHeight = m_debugSavedBodyShape[3];
+                m_playerHeadRadius = m_debugSavedBodyShape[4];
+                m_playerHeadTopHeight = m_debugSavedBodyShape[5];
+                ApplyPlayerDebugParameters();
+            }
+            m_debugScriptStatus = "BODY_SHAPE: restored";
+        }
+        else if (!(values >> legRadius >> legTop >> torsoRadius >> torsoTop >> headRadius >> headTop)) {
+            m_debugScriptStatus = "BODY_SHAPE: bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            if (!m_debugBodyShapeSaved) {
+                m_debugSavedBodyShape = { m_playerLegRadius, m_playerLegHeight, m_playerCollisionRadius,
+                    m_playerCollisionHeight, m_playerHeadRadius, m_playerHeadTopHeight };
+                m_debugBodyShapeSaved = true;
+            }
+            m_playerLegRadius = legRadius;
+            m_playerLegHeight = legTop;
+            m_playerCollisionRadius = torsoRadius;
+            m_playerCollisionHeight = torsoTop;
+            m_playerHeadRadius = headRadius;
+            m_playerHeadTopHeight = headTop;
+            ApplyPlayerDebugParameters();
+            m_debugScriptStatus = "BODY_SHAPE: OK";
+        }
+    }
+    else if (command == "ASSERT_WALL_PUSH") {
+        // 壁の前に体を置いた時に押し戻されるか(実際の移動と同じ ResolvePlayerCollision を通す)。
+        BuildingGridCoord gridCoord;
+        float heightFromWallBottom = 0.0f;
+        float distanceFromFace = 0.0f;
+        int expectedValue = 0;
+        const BuildingPieceRecord* wall = nullptr;
+        if (!(stream >> gridCoord.x >> gridCoord.y >> gridCoord.z >> heightFromWallBottom >> distanceFromFace >> expectedValue)
+            || (wall = m_buildingManager.FindPieceAtGrid(BuildingType::Wall, gridCoord)) == nullptr) {
+            m_debugScriptStatus = "ASSERT_WALL_PUSH: bad args or no wall";
+            m_debugScriptActive = false;
+        }
+        else {
+            const BuildingPiecePlacement& placement = wall->placement;
+            Vector3 position = placement.position
+                + BuildingManager::GetWallForward(placement.yawQuarterTurns) * (placement.size.z * 0.5f + distanceFromFace);
+            position.y = placement.position.y - placement.size.y * 0.5f + heightFromWallBottom;
+            const bool actual = m_buildingManager.ResolvePlayerCollision(position, MakePlayerBodyShape());
+            const bool expected = expectedValue != 0;
+            if (actual != expected) {
+                m_debugScriptStatus = std::string("ASSERT_WALL_PUSH: expected ")
+                    + (expected ? "pushed" : "free") + " actual " + (actual ? "pushed" : "free");
+                m_debugScriptActive = false;
+            }
+            else {
+                m_debugScriptStatus = "ASSERT_WALL_PUSH: OK";
+            }
+        }
+    }
     else if (command == "ASSERT_RAY_HIT") {
         ExecuteDebugScriptAssertRayHit(stream);
     }
@@ -1576,6 +1649,14 @@ void GameScene::ExecuteDebugScriptTrackAssert(std::istringstream& args)
     const auto fail = [&](const std::string& reason) {
         m_debugScriptStatus = "TRACK_ASSERT: " + reason;
         m_debugScriptActive = false;
+        // 原因を追えるよう、失敗した時は全フレームの位置を書き出す。
+        std::error_code dumpError;
+        std::filesystem::create_directories(kDebugScreenshotDirectory, dumpError);
+        std::ofstream dump(std::string(kDebugScreenshotDirectory) + "/track_last_fail.txt");
+        for (std::size_t i = 0; i < m_debugTrackPositions.size(); ++i) {
+            const Vector3& q = m_debugTrackPositions[i];
+            dump << i << ' ' << q.x << ' ' << q.y << ' ' << q.z << '\n';
+        }
     };
 
     constexpr float kFlipStep = 0.5f;   // これ未満の動きは止まっているとみなす
@@ -1589,7 +1670,7 @@ void GameScene::ExecuteDebugScriptTrackAssert(std::istringstream& args)
             return;
         }
         if (notInside != 0
-            && m_buildingManager.IsBodyInsidePiece(p, m_playerCollisionRadius, m_playerCollisionHeight)) {
+            && m_buildingManager.IsBodyInsidePiece(p, GetPlayerBodyRadius(), m_playerCollisionHeight)) {
             fail("frame " + std::to_string(i) + " inside piece at ("
                 + std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + ")");
             return;
@@ -1637,7 +1718,7 @@ void GameScene::ExecuteDebugScriptAssertInsidePiece(std::istringstream& args)
         return;
     }
 
-    const bool actual = m_buildingManager.IsBodyInsidePiece(position, m_playerCollisionRadius, m_playerCollisionHeight);
+    const bool actual = m_buildingManager.IsBodyInsidePiece(position, GetPlayerBodyRadius(), m_playerCollisionHeight);
     const bool expected = expectedValue != 0;
     if (actual != expected) {
         m_debugScriptStatus = std::string("ASSERT_INSIDE_PIECE: expected ")
@@ -1939,7 +2020,7 @@ void GameScene::ExecuteDebugScriptAssertCeiling(std::istringstream& args)
     float ceilingBottomY = 0.0f;
     const bool actual = m_buildingManager.TryGetNearestCeilingBottomY(
         position,
-        m_playerCollisionRadius,
+        GetPlayerBodyRadius(),
         position.y,
         ceilingBottomY);
     const bool expected = expectedValue != 0;

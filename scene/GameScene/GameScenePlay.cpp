@@ -7,19 +7,48 @@
 
 using namespace GameSceneInternal;
 
+// -----------------------------
+//  体の当たり判定の形(高さ3段: 脚・胴・頭。10/3 依頼者確定「案B」)。
+// -----------------------------
+PlayerBodyShape GameScene::MakePlayerBodyShape() const
+{
+    PlayerBodyShape shape;
+    shape.torsoRadius = m_playerCollisionRadius;
+    shape.torsoTop = m_playerCollisionHeight;
+    shape.legRadius = (m_playerLegRadius > 0.0f) ? m_playerLegRadius : m_playerCollisionRadius;
+    shape.legTop = std::clamp(m_playerLegHeight, 1.0f, m_playerCollisionHeight);
+    shape.headRadius = m_playerHeadRadius;
+    shape.headTop = std::max(m_playerHeadTopHeight, m_playerCollisionHeight);
+    return shape;
+}
+
+void GameScene::NormalizePlayerBodyShape()
+{
+    m_playerCollisionRadius = std::clamp(m_playerCollisionRadius, 1.0f, 120.0f);
+    m_playerCollisionHeight = std::clamp(m_playerCollisionHeight, 1.0f, 300.0f);
+    // 脚の半径が設定ファイルに無い時は、今までどおり胴と同じ太さにする(動きを変えない)。
+    if (m_playerLegRadius <= 0.0f) {
+        m_playerLegRadius = m_playerCollisionRadius;
+    }
+    m_playerLegRadius = std::clamp(m_playerLegRadius, 1.0f, 120.0f);
+    m_playerLegHeight = std::clamp(m_playerLegHeight, 1.0f, m_playerCollisionHeight);
+    m_playerHeadRadius = std::clamp(m_playerHeadRadius, 1.0f, 60.0f);
+    m_playerHeadTopHeight = std::clamp(m_playerHeadTopHeight, m_playerCollisionHeight, 300.0f);
+}
+
 void GameScene::ApplyPlayerDebugParameters()
 {
     m_playerMoveSpeed = std::clamp(m_playerMoveSpeed, 1.0f, 600.0f);
     m_playerSprintSpeed = std::clamp(std::max(m_playerSprintSpeed, m_playerMoveSpeed), 1.0f, 900.0f);
     m_playerJumpPower = std::clamp(m_playerJumpPower, 0.0f, 1200.0f);
     m_playerGravity = std::clamp(m_playerGravity, 0.0f, 2400.0f);
-    m_playerCollisionRadius = std::clamp(m_playerCollisionRadius, 1.0f, 120.0f);
-    m_playerCollisionHeight = std::clamp(m_playerCollisionHeight, 1.0f, 300.0f);
+    NormalizePlayerBodyShape();
     m_playerFootSupportMargin = std::clamp(m_playerFootSupportMargin, 0.0f, 120.0f);
     m_playerStairsStepUpHeight = std::clamp(m_playerStairsStepUpHeight, 0.0f, 90.0f);
     m_tpsMouseSensitivity = std::clamp(m_tpsMouseSensitivity, 0.0001f, 0.02f);
 
     m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
+    m_buildingManager.SetPlayerBodyShape(MakePlayerBodyShape());
 
     if (m_playerControllerComponent) {
         m_playerControllerComponent->SetMoveSpeed(m_playerMoveSpeed);
@@ -30,13 +59,12 @@ void GameScene::ApplyPlayerDebugParameters()
     }
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
-        m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+        m_playerGroundCollisionComponent->SetPlayerRadius(GetPlayerBodyRadius());
         m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
         m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
     }
     if (m_playerBuildingCollisionComponent) {
-        m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
-        m_playerBuildingCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+        m_playerBuildingCollisionComponent->SetBodyShape(MakePlayerBodyShape());
     }
     if (m_tpsCamera) {
         m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
@@ -65,7 +93,7 @@ void GameScene::UpdateCameraDistanceAndCollision()
     Vector3 targetOffset(0.0f, m_tpsCameraTargetHeight, 0.0f);
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
     float ceilingBottomY = 0.0f;
-    if (m_buildingManager.TryGetNearestCeilingBottomY(playerPosition, m_playerCollisionRadius, playerPosition.y, ceilingBottomY)) {
+    if (m_buildingManager.TryGetNearestCeilingBottomY(playerPosition, GetPlayerBodyRadius(), playerPosition.y, ceilingBottomY)) {
         constexpr float kPivotCeilingClearance = 40.0f;
         constexpr float kMinimumTargetHeight = 6.0f;
         const float maxTargetHeightUnderCeiling = ceilingBottomY - playerPosition.y - kPivotCeilingClearance;

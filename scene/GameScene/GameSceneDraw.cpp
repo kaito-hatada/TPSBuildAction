@@ -82,9 +82,14 @@ void GameScene::DrawPlayerCollisionGizmos() const
 {
     if (m_playerObject) {
         const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+        const PlayerBodyShape shape = MakePlayerBodyShape();
+        // 体の当たり判定(高さ3段)。脚 = 緑がかった黄色、胴 = 黄色。頭は下の Head Circle Visible。
         if (m_showPlayerCollision) {
-            Capsule capsule(m_playerCollisionRadius, m_playerCollisionHeight);
-            capsule.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(1.0f, 0.9f, 0.1f, 0.35f));
+            Cylinder legs(shape.legRadius, shape.legTop);
+            legs.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(0.65f, 0.95f, 0.2f, 0.35f));
+            const float torsoHeight = std::max(0.5f, shape.torsoTop - shape.legTop);
+            Cylinder torso(shape.torsoRadius, torsoHeight);
+            torso.Draw(Matrix4x4::CreateTranslation(playerPosition + Vector3(0.0f, shape.legTop, 0.0f)), Color(1.0f, 0.85f, 0.1f, 0.35f));
         }
         // 足場判定の円: 床/階段の上面を掴む判定が、足元からどこまで外に効くか(緑の薄い円盤)。
         if (m_showPlayerSupportCircle) {
@@ -92,12 +97,12 @@ void GameScene::DrawPlayerCollisionGizmos() const
             Cylinder disc(std::max(0.5f, m_playerFootSupportMargin), kSupportDiscThickness);
             disc.Draw(Matrix4x4::CreateTranslation(playerPosition), Color(0.2f, 1.0f, 0.5f, 0.45f));
         }
-        // 頭の円: 床の板に頭を当てる判定だけに使う小さい球(半径10・足元から55)。
+        // 頭: 床の板・天井に頭を当てる判定だけに使う(3段の一番上。半径と高さは Inspector で調整)。
         if (m_showPlayerHeadCircle) {
-            Sphere head(BuildingManager::kPlayerHeadRadius);
+            Sphere head(shape.headRadius);
             const Vector3 headCenter(
                 playerPosition.x,
-                playerPosition.y + BuildingManager::kPlayerHeadTopHeight - BuildingManager::kPlayerHeadRadius,
+                playerPosition.y + shape.headTop - shape.headRadius,
                 playerPosition.z);
             head.Draw(Matrix4x4::CreateTranslation(headCenter), Color(0.2f, 0.8f, 1.0f, 0.45f));
         }
@@ -112,8 +117,8 @@ void GameScene::DrawPlayerCollisionGizmos() const
 
         // 見た目の身長(足元から55)と、当たり判定の上端(足元から40)の差を見せる。
         if (m_showPlayerVisualHeightLine) {
-            const float lineRadius = m_playerCollisionRadius * 1.5f;
-            drawHeightLine(playerPosition.y + BuildingManager::kPlayerHeadTopHeight, lineRadius,
+            const float lineRadius = shape.BodyRadius() * 1.5f;
+            drawHeightLine(playerPosition.y + shape.headTop, lineRadius,
                 Color(1.0f, 0.5f, 0.15f, 0.55f));    // 見た目の身長
             drawHeightLine(playerPosition.y + m_playerCollisionHeight, lineRadius,
                 Color(1.0f, 0.78f, 0.45f, 0.45f));   // 当たり判定の上端

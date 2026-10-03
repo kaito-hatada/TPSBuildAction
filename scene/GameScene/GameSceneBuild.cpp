@@ -428,7 +428,7 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
     // ④ 照準(Ray)はキャラから1マスで打ち切る。以前は「カメラ距離+2マス」まで探していたため、
     //    何マスも先の壁に最初に当たってしまい、1マス以内の辺(左の壁とL字になる辺など)を選べなかった。
     const float maxReach = gridSize;
-    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - m_playerCollisionRadius);
+    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - GetPlayerBodyRadius());
     const float aimReachEnd = m_tpsCamera->GetDistance() + maxReach;
     const float wallSearchEnd = (planeDistance > 0.0f) ? std::min(planeDistance, aimReachEnd) : aimReachEnd;
     float wallHitDistance = 0.0f;
@@ -601,7 +601,7 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
 
     // ④ 床の面より手前でカーソルが壁に当たったら、その壁を基準にする。
     //    カメラからキャラまでの間(キャラの後ろ)にある壁は対象外にする。
-    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - m_playerCollisionRadius);
+    const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - GetPlayerBodyRadius());
     const float wallSearchEnd = (planeDistance > 0.0f)
         ? planeDistance
         : m_tpsCamera->GetDistance() + gridSize * 3.0f;

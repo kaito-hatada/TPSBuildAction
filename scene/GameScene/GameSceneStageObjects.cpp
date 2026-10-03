@@ -597,7 +597,8 @@ void GameScene::ResolvePlayerVsCrushers()
         return;
     }
     Vector3 pos = m_playerObject->GetTransform().GetPosition();
-    const float radius = std::max(1.0f, m_playerCollisionRadius);
+    // 迫る壁の板は体の高さをまるごと覆うので、体(脚・胴)のいちばん太い段で見る。
+    const float radius = std::max(1.0f, GetPlayerBodyRadius());
     const float height = std::max(1.0f, m_playerCollisionHeight);
     bool changed = false;
 

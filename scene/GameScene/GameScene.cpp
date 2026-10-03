@@ -212,6 +212,18 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerCollisionHeight") {
             m_playerCollisionHeight = std::clamp(value, 1.0f, 300.0f);
         }
+        else if (key == "PlayerLegRadius") {
+            m_playerLegRadius = std::clamp(value, 1.0f, 120.0f);
+        }
+        else if (key == "PlayerLegHeight") {
+            m_playerLegHeight = std::clamp(value, 1.0f, 300.0f);
+        }
+        else if (key == "PlayerHeadRadius") {
+            m_playerHeadRadius = std::clamp(value, 1.0f, 60.0f);
+        }
+        else if (key == "PlayerHeadTopHeight") {
+            m_playerHeadTopHeight = std::clamp(value, 1.0f, 300.0f);
+        }
         else if (key == "PlayerCollisionVisible") {
             m_showPlayerCollision = value != 0.0f;
         }
@@ -333,6 +345,7 @@ bool GameScene::LoadDebugSettings()
     }
 
     NormalizeBuildingGridSettings();
+    NormalizePlayerBodyShape();
     return true;
 }
 
@@ -357,6 +370,10 @@ bool GameScene::SaveDebugSettings() const
     file << "PlayerYawFollowTurnSpeedDegrees " << m_playerYawFollowTurnSpeedDegrees << '\n';
     file << "PlayerCollisionRadius " << m_playerCollisionRadius << '\n';
     file << "PlayerCollisionHeight " << m_playerCollisionHeight << '\n';
+    file << "PlayerLegRadius " << m_playerLegRadius << '\n';
+    file << "PlayerLegHeight " << m_playerLegHeight << '\n';
+    file << "PlayerHeadRadius " << m_playerHeadRadius << '\n';
+    file << "PlayerHeadTopHeight " << m_playerHeadTopHeight << '\n';
     file << "PlayerCollisionVisible " << (m_showPlayerCollision ? 1 : 0) << '\n';
     file << "PlayerFootSupportMargin " << m_playerFootSupportMargin << '\n';
     file << "PlayerStairsStepUpHeight " << m_playerStairsStepUpHeight << '\n';
@@ -577,8 +594,8 @@ void GameScene::CreateBuildingObjects()
         m_playerBuildingCollisionComponent = m_playerObject->AddComponent<PlayerBuildingCollisionComponent>();
         if (m_playerBuildingCollisionComponent) {
             m_playerBuildingCollisionComponent->SetBuildingManager(&m_buildingManager);
-            m_playerBuildingCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
-            m_playerBuildingCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
+            NormalizePlayerBodyShape();
+            m_playerBuildingCollisionComponent->SetBodyShape(MakePlayerBodyShape());
             m_playerBuildingCollisionComponent->SetGroundCollision(m_playerGroundCollisionComponent);
             // ステージの範囲の外へは出さない(範囲が空の間=チュートリアル以外は何もしない)。
             m_playerBuildingCollisionComponent->SetStageBounds(&m_stageBounds);
@@ -603,11 +620,12 @@ void GameScene::CreateBuildingObjects()
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。
         if (m_playerGroundCollisionComponent) {
             m_playerGroundCollisionComponent->SetBuildingManager(&m_buildingManager);
-            m_playerGroundCollisionComponent->SetPlayerRadius(m_playerCollisionRadius);
+            m_playerGroundCollisionComponent->SetPlayerRadius(GetPlayerBodyRadius());
             m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
             m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
         }
         m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
+        m_buildingManager.SetPlayerBodyShape(MakePlayerBodyShape());
     }
 }
 

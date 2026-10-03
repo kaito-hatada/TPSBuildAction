@@ -676,7 +676,7 @@ void StageEditorController::PickPieceAlongRay(const Vector3& nearP, const Vector
     float playerT = 3.0e38f;
     if (m_playing && m_owner.m_playerObject) {
         const Vector3 pp = m_owner.m_playerObject->GetTransform().GetPosition();
-        const float r = std::max(4.0f, m_owner.m_playerCollisionRadius);
+        const float r = std::max(4.0f, m_owner.GetPlayerBodyRadius());
         const float h = std::max(4.0f, m_owner.m_playerCollisionHeight);
         playerHit = RayIntersectsAabb(nearP, dir,
             Vector3(pp.x - r, pp.y, pp.z - r), Vector3(pp.x + r, pp.y + h, pp.z + r), playerT);

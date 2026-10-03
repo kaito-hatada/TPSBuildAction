@@ -351,7 +351,8 @@ TELEPORT 110 1 300
 WAIT 100
 WALK -1 0 1.0
 WAIT 1200
-ASSERT_POS_RANGE x 58 110
+# 板の面は x=45。止まる位置は 45 + 体の半径(体の太さを変えても通るよう、半径5以上を許す)
+ASSERT_POS_RANGE x 50 110
 # ---- C-8 板と重なる位置には置けない ----
 ASSERT_STAGE_BLOCKED Wall 0 0 3 0 1
 EXPECT_FAIL ASSERT_STAGE_BLOCKED Wall 0 0 3 0 0
@@ -690,6 +691,25 @@ ASSERT_STRAFE_YAW -5 5
 WAIT 1200
 ASSERT_ANIM_STATE Idle
 ASSERT_STRAFE_YAW -5 5
+
+# 体の当たり判定の3段(10/3 案B): 壁に当たる太さは、その壁のセルの高さに掛かる段(脚・胴)の半径
+# 空中の壁(グリッド y=5)を使い、壁の下端/上端の近くに体を置いて段ごとに確かめる
+PLACE_GRID Wall 70 5 70 0 1 0
+# 脚が太く(18)胴が細い(6): 壁の下端より35下 = 胴だけが壁に掛かる
+BODY_SHAPE 18 24 6 40 10 55
+ASSERT_WALL_PUSH 70 5 70 0 12 1
+ASSERT_WALL_PUSH 70 5 70 -35 12 0
+EXPECT_FAIL ASSERT_WALL_PUSH 70 5 70 -35 12 1
+ASSERT_WALL_PUSH 70 5 70 -35 4 1
+# 脚が細く(6)胴が太い(18): 壁の上端に足元 = 脚だけが壁に掛かる
+BODY_SHAPE 6 24 18 40 10 55
+ASSERT_WALL_PUSH 70 5 70 90 12 0
+EXPECT_FAIL ASSERT_WALL_PUSH 70 5 70 90 12 1
+ASSERT_WALL_PUSH 70 5 70 90 4 1
+ASSERT_WALL_PUSH 70 5 70 -35 12 1
+# 頭の段は壁には使わない(頭を太くしても、頭だけが掛かる高さでは押されない)
+BODY_SHAPE 6 24 6 40 30 55
+ASSERT_WALL_PUSH 70 5 70 -50 12 0
 
 # ゴール到達(この直後にGameClearSceneへ自動遷移する)
 TELEPORT 585 0 1035

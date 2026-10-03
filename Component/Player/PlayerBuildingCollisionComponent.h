@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "Component/Core/Component.h"
+#include "GameObject/Building/BuildingManager.h"
 #include "system/commontypes.h"
 
 #pragma endregion
@@ -51,8 +52,8 @@ public:
 #pragma region 値設定
 
     void SetBuildingManager(const BuildingManager* buildingManager);
-    void SetPlayerRadius(float radius);
-    void SetPlayerHeight(float height);
+    // 体の当たり判定の形(高さ3段: 脚・胴・頭)。
+    void SetBodyShape(const PlayerBodyShape& shape);
     // 階段へ登れる高さの基準(直近の接地面)を参照するために設定する。
     void SetGroundCollision(const PlayerGroundCollisionComponent* groundCollisionComponent);
     // ステージの範囲(見えない壁)。nullptr か範囲が空の時は判定しない。
@@ -93,6 +94,8 @@ private:
 
     const BuildingManager* m_buildingManager = nullptr;
     const PlayerGroundCollisionComponent* m_groundCollisionComponent = nullptr;
+    PlayerBodyShape m_bodyShape;
+    // 体のいちばん太い段の半径と、胴の上端(高さを分けない判定に使う)。
     float m_playerRadius = 18.0f;
     float m_playerHeight = 40.0f;
     bool m_resolvedLastFrame = false;

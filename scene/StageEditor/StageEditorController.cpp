@@ -650,7 +650,7 @@ void StageEditorController::FocusOrbitCameraOnSelection()
     }
     else if (m_playerSelected && m_owner.m_playerObject) {
         const Vector3 foot = m_owner.m_playerObject->GetTransform().GetPosition();
-        const float r = std::max(4.0f, m_owner.m_playerCollisionRadius);
+        const float r = std::max(4.0f, m_owner.GetPlayerBodyRadius());
         const float h = std::max(4.0f, m_owner.m_playerCollisionHeight);
         center = Vector3(foot.x, foot.y + h * 0.5f, foot.z);
         radius = std::max(r, h * 0.5f);
