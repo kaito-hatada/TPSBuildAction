@@ -530,25 +530,8 @@ bool BuildingManager::TryGetFloorSupportTopY(
             }
         }
         else {
-            bool floorCellFound = false;
             float floorCellTopY = 0.0f;
-            const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
-            for (const CollisionRect& rect : rects) {
-                if (position.x < rect.center.x - rect.halfX - radius
-                    || position.x > rect.center.x + rect.halfX + radius
-                    || position.z < rect.center.z - rect.halfZ - radius
-                    || position.z > rect.center.z + rect.halfZ + radius) {
-                    continue;
-                }
-
-                const float rectTopY = rect.center.y + rect.halfY;
-                if (!floorCellFound || rectTopY > floorCellTopY) {
-                    floorCellTopY = rectTopY;
-                    floorCellFound = true;
-                }
-            }
-
-            if (!floorCellFound) {
+            if (!TryGetFloorPieceSupportTopY(record.placement, position, radius, floorCellTopY)) {
                 continue;
             }
 
@@ -689,25 +672,8 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
             }
         }
         else {
-            bool floorCellFound = false;
             float floorCellTopY = 0.0f;
-            const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
-            for (const CollisionRect& rect : rects) {
-                if (position.x < rect.center.x - rect.halfX - radius
-                    || position.x > rect.center.x + rect.halfX + radius
-                    || position.z < rect.center.z - rect.halfZ - radius
-                    || position.z > rect.center.z + rect.halfZ + radius) {
-                    continue;
-                }
-
-                const float rectTopY = rect.center.y + rect.halfY;
-                if (!floorCellFound || rectTopY > floorCellTopY) {
-                    floorCellTopY = rectTopY;
-                    floorCellFound = true;
-                }
-            }
-
-            if (!floorCellFound) {
+            if (!TryGetFloorPieceSupportTopY(record.placement, position, radius, floorCellTopY)) {
                 continue;
             }
 
@@ -1484,6 +1450,38 @@ BuildingManager::CollisionRect BuildingManager::MakeFloorCellCollisionRect(const
     rect.halfY = std::max(1.0f, placement.size.y) * 0.5f;
     rect.halfZ = (std::abs(right.z) * cellWidth + std::abs(forward.z) * cellDepth) * 0.5f;
     return rect;
+}
+
+bool BuildingManager::TryGetFloorPieceSupportTopY(const BuildingPiecePlacement& placement, const Vector3& position, float margin, float& outTopY)
+{
+    const std::vector<CollisionRect> rects = MakeActiveCollisionRects(placement);
+    if (rects.empty()) {
+        return false;
+    }
+
+    // 足元が床の外周の内側なら、余裕なしで「真下のマスが残っているか」だけを見る。
+    // 余裕を床の中でも効かせると、抜いたマス(1辺45)が両側の残りのマスの余裕で埋まり、穴へ落ちられなかった(10/3)。
+    const CollisionRect footprint = MakeCollisionRect(placement);
+    const bool insideFootprint =
+        std::abs(position.x - footprint.center.x) < footprint.halfX
+        && std::abs(position.z - footprint.center.z) < footprint.halfZ;
+    const float reach = insideFootprint ? 0.0f : margin;
+
+    bool found = false;
+    for (const CollisionRect& rect : rects) {
+        if (position.x < rect.center.x - rect.halfX - reach
+            || position.x > rect.center.x + rect.halfX + reach
+            || position.z < rect.center.z - rect.halfZ - reach
+            || position.z > rect.center.z + rect.halfZ + reach) {
+            continue;
+        }
+        const float rectTopY = rect.center.y + rect.halfY;
+        if (!found || rectTopY > outTopY) {
+            outTopY = rectTopY;
+            found = true;
+        }
+    }
+    return found;
 }
 
 std::vector<BuildingManager::CollisionRect> BuildingManager::MakeActiveCollisionRects(const BuildingPiecePlacement& placement)

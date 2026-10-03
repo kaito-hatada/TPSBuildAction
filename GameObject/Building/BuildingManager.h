@@ -264,6 +264,9 @@ private:
     static CollisionRect MakeCollisionRect(const BuildingPiecePlacement& placement, int cellIndex = -1);
     static CollisionRect MakeFloorCellCollisionRect(const BuildingPiecePlacement& placement, int cellIndex);
     static std::vector<CollisionRect> MakeActiveCollisionRects(const BuildingPiecePlacement& placement);
+    // 床ピース1枚が position を支えるか(支える時は上面の高さ)。足元の余裕 margin は床の外周の外側にだけ効かせ、
+    // 床の中で編集して抜いたマスの上では効かせない(抜いたマスへ落ちられるように)。
+    static bool TryGetFloorPieceSupportTopY(const BuildingPiecePlacement& placement, const Vector3& position, float margin, float& outTopY);
     static bool IsOverlapping(const CollisionRect& left, const CollisionRect& right);
     static bool TryGetRayHitDistance(const CollisionRect& rect, const Vector3& origin, const Vector3& direction, float maxDistance, float& outDistance);
     // 根本判定用: 2つの建築のバウンディングがほぼ接している(=隣接している)かを見る。
