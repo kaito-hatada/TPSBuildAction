@@ -29,7 +29,8 @@
 - 依頼者の指摘: キャラが来てから動くわな（Trap）は、初見の人がほぼ反応できない＝初見殺し。
 - ステージ1 の CR_S1（区間1）・CR_S3（区間3）を `mode=Cycle` に。閉じる速さは今のまま、開いて待つ時間は CR_S1 = 4秒、CR_S3 = 3秒（閉じて待つ 1.5秒）。CR_FIN はもとから Cycle。
 - 通しの台本は「迫る壁の外で止まって動きを見る → 開き切ったら（`WAIT_CRUSHER … OpenHold`）入る」に。`EXPECT_FAIL ASSERT_CRUSHER_PHASE … Armed` でわなでないことを確認。`Stage1EditorScript` の S1_BRIDGE_HOLE_FALL は `OBJ_SET CR_S3 openHold 100` + `CRUSHER_FORCE_PHASE OpenHold` で止める形に。
-- **チュートリアルの CR_B は Trap のまま**（依頼者が調整中のファイルなので触っていない）→ 依頼者に確認中。
+- **チュートリアルの CR_B も Cycle に（依頼者の許可を得て）**: 依頼者のフォルダの `TutorialStageLayout.objects.txt` の CR_B の1行だけ（`mode=Cycle`・`openHold=4`）を書き換えた（依頼者の未コミットのまま。ほかの行は触っていない）。`tests/TutorialStageLayout.objects.txt` も同じに。`TutorialScript` の「突っかい棒なしでやられる」は `openHold 100` で開き切らせ → 中へ TELEPORT → `CRUSHER_FORCE_PHASE Closing` に、T-4d は突っかい棒の後に `openHold 4` へ戻す形に。`TutorialPlaythrough` は迫る壁の外（x=560）で開き切るのを待ってから入る。
+- 注意: 閉じている最中に `CRUSHER_FORCE_PHASE … OpenHold` にすると、板が閉じた位置のまま止まる（開かない）。開かせたい時は自然に開き切るのを `WAIT_CRUSHER … OpenHold` で待つ。
 
 ### 10/4 ステージ1 の橋の下へ入ってステージの下を歩けた（依頼者の動画）— 取り込み済み
 

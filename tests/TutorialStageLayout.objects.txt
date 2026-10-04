@@ -2,7 +2,7 @@
 SPAWN pos=135,90,135 yaw=0
 GOAL pos=135,90,2925 radius=42 pole=240 clothYaw=0
 CRUSHER name=CR_A mode=Cycle axis=X center=135,90,1530 lane=270 length=540 height=180 thickness=60 closeSpeed=120 openSpeed=90 closedHold=2 openHold=2 startDelay=4 kill=1 respawn=135,90,1170
-CRUSHER name=CR_B mode=Trap axis=Z center=900,90,1935 lane=270 length=540 height=180 thickness=60 closeSpeed=140 openSpeed=90 closedHold=1.5 openHold=0 startDelay=0 kill=1 respawn=405,90,1935 trigger=810,60,1800..1170,270,2070
+CRUSHER name=CR_B mode=Cycle axis=Z center=900,90,1935 lane=270 length=540 height=180 thickness=60 closeSpeed=140 openSpeed=90 closedHold=1.5 openHold=4 startDelay=0 kill=1 respawn=405,90,1935 trigger=810,60,1800..1170,270,2070
 CRUSHER name=CR_EX mode=Cycle axis=X center=405,90,2160 lane=270 length=180 height=180 thickness=60 closeSpeed=150 openSpeed=90 closedHold=1 openHold=1 startDelay=0 kill=1 respawn=405,90,1935
 SPIKES name=SP_BRIDGE min=0,450 max=270,810 baseY=0 killY=45 radius=18 height=70 spacing=50
 SPIKES name=SP_JUMP min=0,990 max=270,1080 baseY=0 killY=45 radius=18 height=70 spacing=50
