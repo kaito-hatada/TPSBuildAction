@@ -111,6 +111,7 @@ OK debug_output/screenshots/jump_01.png
 | `GET POS` | `OK x,y,z` | Player のワールド座標 |
 | `GET GRID` | `OK gx,gy,gz,yaw` | 今いるグリッド座標と向き |
 | `GET FPS` | `OK 59.8` | 実測 FPS |
+| `GET INBOUNDS` | `OK 1 enabled=1 cells=162` | 今の位置がステージの範囲(見えない壁の内側)か。enabled=0 は範囲が効いていない時 |
 | `GET STATE` | `OK Play life=3 build=Wall` | ゲームの状態・残ライフ・建築モード |
 | `GET CAM` | `OK yaw,pitch,dist` | カメラの向きと距離 |
 | `SHOT <名前>` | `OK <保存先>` | 既存の撮影経路。保存後に返す |

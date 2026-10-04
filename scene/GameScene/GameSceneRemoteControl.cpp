@@ -499,6 +499,19 @@ bool GameScene::HandleRemoteGet(std::istringstream& args, std::string& reply)
         return true;
     }
 
+    if (what == "INBOUNDS") {
+        // 今の位置がステージの範囲(見えない壁の内側)か。範囲が効いていない時は enabled=0。
+        if (!m_playerObject) {
+            reply = "NG no_player";
+            return false;
+        }
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        const bool enabled = IsStageBoundsEnabled() && !m_stageBounds.IsEmpty();
+        reply = std::string("OK ") + (m_stageBounds.ContainsPoint(p.x, p.z) ? "1" : "0")
+            + " enabled=" + (enabled ? "1" : "0") + " cells=" + std::to_string(m_stageBounds.GetCellCount());
+        return true;
+    }
+
     if (what == "FPS") {
 #if GAME_ENABLE_IMGUI
         reply = "OK " + FormatFloat(ImGui::GetIO().Framerate);
