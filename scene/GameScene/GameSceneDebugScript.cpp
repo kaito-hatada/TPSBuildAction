@@ -149,6 +149,8 @@ std::string RunAnimationCurveSelfTest()
 //    BODY_SHAPE legR legTop torsoR torsoTop headR headTop
 //                               体の当たり判定(脚・胴・頭の3段)を実行中だけ上書きする(同上)
 //    BODY_SHAPE restore         最初に上書きする前の体の形へ戻す
+//    GLASS_ALPHA a              半透明(ガラス)の壁の濃さを実行中だけ変える
+//    ASSERT_GLASS_PIECES n      半透明(ガラス)の壁の数を検証する
 //    STAIRS_STEP_UP_HEIGHT value 階段を歩いて登れる段差の上限を実行中だけ上書きする(同上)
 //    CAMERA_DISTANCE value      TPSCameraの最大距離を実行中だけ上書きする(設定ファイルへは保存しない)
 //    CAMERA_TARGET_HEIGHT value TPSCameraの注視点の高さを実行中だけ上書きする(同上)
@@ -977,6 +979,36 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "ASSERT_BODY_BLOCKED") {
         ExecuteDebugScriptAssertBodyBlocked(stream);
+    }
+    else if (command == "GLASS_ALPHA") {
+        // GLASS_ALPHA a: 半透明(ガラス)の壁の濃さ(0〜1)を実行中だけ変える(見た目の比較の写真用)。
+        float alpha = 0.0f;
+        if (stream >> alpha) {
+            BuildingPieceComponent::SetGlassAlpha(alpha);
+            m_debugScriptStatus = "GLASS_ALPHA: OK";
+        }
+        else {
+            m_debugScriptStatus = "GLASS_ALPHA: bad args";
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_GLASS_PIECES") {
+        // ASSERT_GLASS_PIECES n: 半透明(ガラス)の壁の数(レイアウトの GLASS が読めているか)。
+        int want = -1;
+        stream >> want;
+        int count = 0;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.placement.isGlass && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+                ++count;
+            }
+        }
+        if (count != want) {
+            m_debugScriptStatus = "ASSERT_GLASS_PIECES: want " + std::to_string(want) + " got " + std::to_string(count);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_GLASS_PIECES: OK";
+        }
     }
     else if (command == "BODY_SHAPE") {
         // 自走検証用: 体の当たり判定(脚・胴・頭)を実行中だけ上書きする(設定ファイルへは保存しない)。

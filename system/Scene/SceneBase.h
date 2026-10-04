@@ -32,6 +32,8 @@ protected:
     virtual void OnInit() {}
     virtual void OnUpdate(uint64_t deltatime) {}
     virtual void OnDraw(uint64_t deltatime) {}
+    // GameObjectを全部描いた後に呼ばれる(半透明の物をまとめて最後に描く用)。
+    virtual void OnDrawAfterGameObjects(uint64_t deltatime) {}
     virtual void OnDispose() {}
 
     GameObject* CreateGameObject(const std::string& name);

@@ -301,6 +301,7 @@ void StageEditorController::RenderWorldInto(
     // リスポーンゾーンの目印は SceneView だけに描く(GameView は実際のゲーム画面と同じ見た目にする)。
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(&target == &m_sceneTarget);
     m_owner.DrawGameObjectsForEditor(deltatime);
+    BuildingPieceComponent::DrawDeferredGlass();   // 半透明(ガラス)の壁は最後にまとめて
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 
     // 当たり判定の可視化(Inspector の Collision の Visible 系)。SceneView / GameView の

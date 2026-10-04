@@ -74,6 +74,16 @@ void GameScene::OnDraw(uint64_t deltatime)
 }
 
 // -----------------------------
+//  GameObject を全部描いた後。半透明(ガラス)の壁をまとめて最後に描く。
+//  StageEditer は StageEditorController::RenderWorldInto で同じ物を呼ぶ。
+// -----------------------------
+void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
+{
+    (void)deltatime;
+    BuildingPieceComponent::DrawDeferredGlass();
+}
+
+// -----------------------------
 //  当たり判定の可視化。StageEditer は OnDraw を早期 return するため、
 //  ここを SceneView / GameView の描画からも呼ぶ(9/18 依頼者指摘: エディタで
 //  Collision の Visible にチェックを入れても何も出なかった)。

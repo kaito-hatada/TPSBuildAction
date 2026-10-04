@@ -30,6 +30,7 @@ ComPtr<ID3D11Buffer> Renderer::m_LightBuffer;
 
 ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
 ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateDisable;
+ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateReadOnly;
 
 ComPtr<ID3D11BlendState> Renderer::m_BlendState[MAX_BLENDSTATE];
 ComPtr<ID3D11BlendState> Renderer::m_BlendStateATC;
@@ -161,6 +162,9 @@ void Renderer::Init()
     depthStencilDesc.StencilEnable = FALSE;
 
     m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateEnable.GetAddressOf());
+
+    depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateReadOnly.GetAddressOf());
 
     depthStencilDesc.DepthEnable = FALSE;
     depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
@@ -309,6 +313,7 @@ void Renderer::Dispose()
     m_BlendStateATC.Reset();
     m_DepthStateEnable.Reset();
     m_DepthStateDisable.Reset();
+    m_DepthStateReadOnly.Reset();
     m_WorldBuffer.Reset();
     m_ViewBuffer.Reset();
     m_ProjectionBuffer.Reset();
@@ -358,6 +363,11 @@ void Renderer::SetDepthEnable(bool Enable)
 {
     m_DeviceContext->OMSetDepthStencilState(
         Enable ? m_DepthStateEnable.Get() : m_DepthStateDisable.Get(), 0);
+}
+
+void Renderer::SetDepthReadOnly()
+{
+    m_DeviceContext->OMSetDepthStencilState(m_DepthStateReadOnly.Get(), 0);
 }
 
 /**

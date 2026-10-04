@@ -74,6 +74,10 @@ struct BuildingPiecePlacement
     // それぞれ独立してエディタで変更できる(復活地点は範囲の中心である必要はない)。
     bool isRespawnZone = false;
     Vector3 respawnPoint = Vector3(0.0f, 0.0f, 0.0f);
+
+    // trueの場合、半透明(ガラス)の見た目で描くステージの壁(10/4 依頼者指定: ステージの外周の壁)。
+    // 当たり判定・迫る壁が止まる・建築の判定は普通の壁と同じで、変わるのは見た目だけ(影も落とさない)。
+    bool isGlass = false;
 };
 
 #pragma endregion

@@ -104,6 +104,12 @@ public:
     // リスポーンゾーンの目印(紫の枠・緑の復活地点)を描くか。StageEditer の SceneView を描く間だけ true
     // (GameView・通常のゲーム画面では描かない)。Release では目印自体を描かない。
     static void SetRespawnZoneOverlayVisible(bool visible);
+    // 半透明(ガラス)の壁は、ほかの物を全部描いた後にまとめて描く(OnDraw では予約だけする)。
+    // 先に描くと、後から描く向こう側の物にガラスの色が掛からないため。
+    static void DrawDeferredGlass();
+    // ガラスの濃さ(0〜1)。見た目の比較用。
+    static void SetGlassAlpha(float alpha);
+    static float GetGlassAlpha();
 
 #pragma endregion
 
@@ -121,7 +127,7 @@ public:
     bool IsPreview() const { return m_isPreview; }
 
     // プレビュー(半透明の仮表示)は影を落とさない。壁・床・階段・編集壁は落とす。
-    bool CastsShadow() const override { return !m_isPreview; }
+    bool CastsShadow() const override { return !m_isPreview && !m_placement.isGlass; }
 
 #pragma endregion
 

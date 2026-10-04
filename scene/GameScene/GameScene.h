@@ -233,6 +233,7 @@ protected:
     //  本編用Sceneの描画入口。
     // -----------------------------
     void OnDraw(uint64_t deltatime) override;
+    void OnDrawAfterGameObjects(uint64_t deltatime) override;
 
     // -----------------------------
     //  本編用Sceneの終了入口。

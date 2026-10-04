@@ -46,6 +46,7 @@ void SceneBase::draw(uint64_t deltatime)
     OnDraw(deltatime);
     if (m_gameObjectDrawEnabled) {
         DrawGameObjects(deltatime);
+        OnDrawAfterGameObjects(deltatime);
     }
 }
 

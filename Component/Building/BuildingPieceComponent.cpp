@@ -15,6 +15,9 @@
 #include "system/CTexture.h"
 #include "system/ShadowMap.h"
 #include "system/TexturedBoxDrawer.h"
+#include "system/renderer.h"
+
+#include <vector>
 
 #pragma endregion
 
@@ -94,6 +97,13 @@ Color WithAlpha(const Color& color, float alpha)
 
 // リスポーンゾーンの目印を描くか(SetRespawnZoneOverlayVisible)。既定は描かない。
 bool g_respawnZoneOverlayVisible = false;
+
+// 半透明(ガラス)の壁。OnDraw で予約し、DrawDeferredGlass でまとめて描く。
+std::vector<BuildingPieceComponent*> g_deferredGlass;
+float g_glassAlpha = 0.22f;                                  // 面の濃さ
+const Color kGlassFillColor(0.72f, 0.90f, 1.00f, 1.0f);      // 面の色(薄い水色)
+const Color kGlassFrameColor(0.86f, 0.96f, 1.00f, 1.0f);     // 縁の色(面より明るく濃い)
+constexpr float kGlassFrameWidth = 3.0f;                     // 縁の太さ
 
 #if GAME_ENABLE_DEBUG_UI
 // -----------------------------
@@ -285,6 +295,55 @@ void BuildingPieceComponent::SetRespawnZoneOverlayVisible(bool visible)
     g_respawnZoneOverlayVisible = visible;
 }
 
+void BuildingPieceComponent::SetGlassAlpha(float alpha)
+{
+    g_glassAlpha = std::clamp(alpha, 0.0f, 1.0f);
+}
+
+float BuildingPieceComponent::GetGlassAlpha()
+{
+    return g_glassAlpha;
+}
+
+// -----------------------------
+//  半透明(ガラス)の壁をまとめて描く。奥行きは比べるが書かないので、ガラス同士・
+//  向こう側の物が消えない。面(薄い水色)の上に、縁(明るい枠)を重ねて「板がある」と分かるようにする。
+// -----------------------------
+void BuildingPieceComponent::DrawDeferredGlass()
+{
+    if (g_deferredGlass.empty()) {
+        return;
+    }
+    Renderer::SetDepthReadOnly();
+    for (BuildingPieceComponent* piece : g_deferredGlass) {
+        GameObject* owner = piece ? piece->GetGameObject() : nullptr;
+        if (!owner || !piece->m_box) {
+            continue;
+        }
+        const Matrix4x4 world = owner->GetTransform().GetWorldMatrix();
+        const Vector3 size(std::max(1.0f, piece->m_placement.size.x), std::max(1.0f, piece->m_placement.size.y),
+            std::max(1.0f, piece->m_placement.size.z));
+        // 建築のカーソルが当たっている時は、普通の壁と同じく赤く見せる。
+        const Color fillBase = piece->m_isAimed ? Color(0.95f, 0.35f, 0.30f, 1.0f) : kGlassFillColor;
+        piece->m_box->SetSize(size.x, size.y, size.z);
+        piece->m_box->Draw(world, Color(fillBase.x, fillBase.y, fillBase.z, g_glassAlpha));
+
+        // 縁(上下・左右の4本)。面より少しだけ厚くして、面の外側に描く。
+        const float frameAlpha = std::min(1.0f, g_glassAlpha * 2.6f + 0.15f);
+        const Color frameColor(kGlassFrameColor.x, kGlassFrameColor.y, kGlassFrameColor.z, frameAlpha);
+        const float w = std::min(kGlassFrameWidth, std::min(size.x, size.y) * 0.5f);
+        const float depth = size.z + 0.6f;
+        Box horizontal(size.x, w, depth);
+        Box vertical(w, size.y, depth);
+        horizontal.Draw(Matrix4x4::CreateTranslation(0.0f, (size.y - w) * 0.5f, 0.0f) * world, frameColor);
+        horizontal.Draw(Matrix4x4::CreateTranslation(0.0f, -(size.y - w) * 0.5f, 0.0f) * world, frameColor);
+        vertical.Draw(Matrix4x4::CreateTranslation((size.x - w) * 0.5f, 0.0f, 0.0f) * world, frameColor);
+        vertical.Draw(Matrix4x4::CreateTranslation(-(size.x - w) * 0.5f, 0.0f, 0.0f) * world, frameColor);
+    }
+    Renderer::SetDepthEnable(true);
+    g_deferredGlass.clear();
+}
+
 void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
@@ -314,6 +373,14 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         DrawRespawnZoneWireframe(m_placement.position, zoneSize, Color(0.78f, 0.40f, 1.00f, 0.95f));
         DrawRespawnPointMarker(m_placement.respawnPoint, m_placement.position, Color(0.25f, 1.00f, 0.40f, 1.0f));
 #endif
+        return;
+    }
+
+    // 半透明(ガラス)のステージの壁は、ここでは予約だけして後でまとめて描く。影は落とさない。
+    if (m_placement.isGlass && !m_isPreview && !m_placement.isEditable) {
+        if (!ShadowMap::IsInPass()) {
+            g_deferredGlass.push_back(this);
+        }
         return;
     }
 
@@ -537,5 +604,6 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 // -----------------------------
 void BuildingPieceComponent::OnShutdown()
 {
+    g_deferredGlass.erase(std::remove(g_deferredGlass.begin(), g_deferredGlass.end(), this), g_deferredGlass.end());
     m_box.reset();
 }

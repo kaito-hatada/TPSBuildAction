@@ -26,12 +26,16 @@ bool GameScene::WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacem
         // 末尾の任意の追記。追記が無い行は今までどおり8トークンなので、旧フォーマットのファイルもそのまま読める。
         //  EDITABLE           … 編集できる壁/床(新チュートリアルのみ。穴は保存しない)
         //  RESPAWNZONE rx ry rz … リスポーンゾーン
+        //  GLASS              … 半透明(ガラス)の見た目のステージの壁
         if (placement.isEditable && !placement.isRespawnZone) {
             file << " EDITABLE";
         }
         if (placement.isRespawnZone) {
             file << " RESPAWNZONE " << placement.respawnPoint.x << ' '
                 << placement.respawnPoint.y << ' ' << placement.respawnPoint.z;
+        }
+        if (placement.isGlass) {
+            file << " GLASS";
         }
         file << '\n';
     }
@@ -161,13 +165,16 @@ bool GameScene::LoadStageLayout()
         placement.size = size;
         placement.yawQuarterTurns = yawQuarterTurns;
 
-        // 任意の追記(EDITABLE / RESPAWNZONE rx ry rz。順不同)。同じ行の中だけを
+        // 任意の追記(EDITABLE / RESPAWNZONE rx ry rz / GLASS。順不同)。同じ行の中だけを
         // 見るので、次の行の読み取りには一切影響しない。
         bool editable = false;
         std::string extraTag;
         while (lineStream >> extraTag) {
             if (extraTag == "EDITABLE") {
                 editable = true;
+            }
+            else if (extraTag == "GLASS") {
+                placement.isGlass = true;
             }
             else if (extraTag == "RESPAWNZONE") {
                 Vector3 respawnPoint;

@@ -1067,6 +1067,11 @@ bool BuildingManager::FindNearestPieceHitDistance(
         if (forCamera && record.placement.isMarker) {
             continue;
         }
+        // 半透明(ガラス)の壁は向こうが見えるので、カメラは通り抜けてよい(外周の壁の前に立っても
+        // カメラがキャラの真後ろへ寄らない)。キャラの当たり判定・建築の照準は普通の壁と同じ。
+        if (forCamera && record.placement.isGlass) {
+            continue;
+        }
 
         // カメラ用の遮蔽は 壁 / 床 / 階段 すべてを対象にする。
         //  以前は「壁だけ」にしていたが、ピッチが見下ろし 8.6 度までしか無く

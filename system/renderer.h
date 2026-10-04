@@ -151,6 +151,8 @@ private:
 
     static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
     static ComPtr<ID3D11DepthStencilState> m_DepthStateDisable;
+    // Depth test on, depth write off (for translucent pieces drawn after opaque ones).
+    static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
 
     static ComPtr<ID3D11BlendState> m_BlendState[MAX_BLENDSTATE];
     static ComPtr<ID3D11BlendState> m_BlendStateATC;
@@ -166,6 +168,8 @@ public:
     static void Begin();
     static void End();
     static void SetDepthEnable(bool Enable);
+    // Keep depth test but stop writing depth (translucent). SetDepthEnable(true) restores.
+    static void SetDepthReadOnly();
     static void SetDepthAllwaysWrite();
     static void SetATCEnable(bool Enable);
     static void SetWorldViewProjection2D();

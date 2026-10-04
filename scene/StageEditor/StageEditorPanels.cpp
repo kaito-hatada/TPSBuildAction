@@ -1303,6 +1303,21 @@ void StageEditorController::DrawInspectorPanel()
     }
     if (ImGui::IsItemActivated()) { PushUndo(); }
 
+    // ステージの壁(Plain Wall)だけ: 半透明(ガラス)の見た目にする(10/4 依頼者指定: ステージの外周の壁)。
+    if (placement.type == BuildingType::Wall && !placement.isEditable && !isMarkerPiece) {
+        bool glass = placement.isGlass;
+        if (ImGui::Checkbox(U8(u8"半透明（ガラス）"), &glass)) {
+            PushUndo();
+            BuildingPiecePlacement p = placement;
+            p.isGlass = glass;
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            MarkChanged(m_selected, "Inspector", glass ? "Glass on" : "Glass off");
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", U8(u8"見た目だけ半透明にする。当たり判定・迫る壁が止まる・建築の判定は普通の壁と同じ。\n向こうが見えるが通れない壁(ステージの外周など)に使う。影は落とさない。"));
+        }
+    }
+
     ImGui::Separator();
     if (ImGui::Button("Snap To Grid")) {
         PushUndo();

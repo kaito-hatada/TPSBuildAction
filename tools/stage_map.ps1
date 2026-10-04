@@ -34,7 +34,7 @@ foreach ($line in [IO.File]::ReadAllLines($Layout)) {
     $pieces += [pscustomobject]@{
         Type = [int]$t[0]; X = (Num $t[1]); Y = (Num $t[2]); Z = (Num $t[3])
         SX = (Num $t[4]); SY = (Num $t[5]); SZ = (Num $t[6]); Yaw = (([int]$t[7] % 4) + 4) % 4
-        Editable = ($t -contains "EDITABLE"); Zone = ($t -contains "RESPAWNZONE")
+        Editable = ($t -contains "EDITABLE"); Zone = ($t -contains "RESPAWNZONE"); Glass = ($t -contains "GLASS")
     }
 }
 
@@ -248,7 +248,7 @@ foreach ($c in $crushers) {
 
 # ---- 壁(グリッド線の上。編集できる壁は茶色) ----
 foreach ($p in ($pieces | Where-Object { $_.Type -eq 0 -and -not $_.Zone } | Sort-Object Editable)) {
-    $pen = if ($p.Editable) { PenOf 214 140 60 5 } else { PenOf 225 228 235 5 }
+    $pen = if ($p.Editable) { PenOf 214 140 60 5 } elseif ($p.Glass) { PenOf 120 210 255 5 } else { PenOf 225 228 235 5 }
     $half = $p.SX / 2
     if ($p.Yaw % 2 -eq 0) { $g.DrawLine($pen, (PX ($p.X - $half)), (PY $p.Z), (PX ($p.X + $half)), (PY $p.Z)) }
     else { $g.DrawLine($pen, (PX $p.X), (PY ($p.Z - $half)), (PX $p.X), (PY ($p.Z + $half))) }
@@ -308,6 +308,7 @@ $items = @(
     @{ T = "スタート"; D = { param($x, $y) $g.FillEllipse((Brush 90 170 255), $x, $y, 14, 14) } },
     @{ T = "ゴール"; D = { param($x, $y) $g.FillEllipse((Brush 250 210 60), $x, $y, 14, 14) } },
     @{ T = "壁"; D = { param($x, $y) $g.DrawLine((PenOf 225 228 235 5), $x, $y + 7, $x + 18, $y + 7) } },
+    @{ T = "ガラスの壁"; D = { param($x, $y) $g.DrawLine((PenOf 120 210 255 5), $x, $y + 7, $x + 18, $y + 7) } },
     @{ T = "編集できる壁/床"; D = { param($x, $y) $g.DrawLine((PenOf 214 140 60 5), $x, $y + 7, $x + 18, $y + 7) } },
     @{ T = "階段(三角 = 登る向き)"; D = { param($x, $y) $g.FillPolygon((Brush 245 210 90), [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF ($x + 9), $y), (New-Object System.Drawing.PointF $x, ($y + 14)), (New-Object System.Drawing.PointF ($x + 18), ($y + 14)))) } }
 )
