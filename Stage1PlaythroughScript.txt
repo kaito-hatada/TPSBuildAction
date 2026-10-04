@@ -30,12 +30,19 @@ FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
-# ---- 区間1: わなの迫る壁の手前(行7)で左右に突っかい棒 → とげの穴に床を3枚 ----
+# ---- 区間1: 迫る壁(周期)の中で左右に突っかい棒 → とげの穴に床を3枚 ----
+# 迫る壁はキャラが来る前から開いて閉じてを繰り返す(10/4 依頼者指定: 初見殺しにしない)。
+# 手前(行6・迫る壁の外)で動きを見て、開き切ったら入る
 WALK 0 1 20
-WAIT_POS z >= 650 8000
+WAIT_POS z >= 470 8000
+WALK 0 0 0
+EXPECT_FAIL ASSERT_CRUSHER_PHASE CR_S1 Armed
+WAIT_CRUSHER CR_S1 ClosedHold 15000
+WAIT_CRUSHER CR_S1 OpenHold 15000
+WALK 0 1 20
+WAIT_POS z >= 650 4000
 WALK 0 0 0
 WAIT 300
-ASSERT_CRUSHER_PHASE CR_S1 Armed
 FACE_YAW 3
 CAMERA_YAW 270
 CAMERA_SNAP
@@ -64,7 +71,7 @@ WAIT_POS z >= 750 3000
 WALK 0 0 0
 CAMERA_SNAP
 WAIT 300
-# 床に乗ると迫る壁が閉じ始め、突っかい棒で止まる
+# 迫る壁は閉じても突っかい棒で止まる(真ん中の1列は空いたまま)
 PLACE
 WAIT 200
 WALK 0 1 20
@@ -133,17 +140,18 @@ WALK 0 0 0
 WAIT 300
 ASSERT_POS_RANGE y 175 185
 ASSERT_DEATH_CAUSE none
-# ---- 区間3: 段2の橋に乗ると迫る壁が閉じ始める。行10 で止まり、橋の端(壁の手前・行9)の木目の床を抜いて段1へ ----
+# ---- 区間3: 段2の橋の迫る壁(周期・ゆっくり閉じる)。開き切ったら入り、橋の端(壁の手前・行9)の木目の床を抜いて段1へ ----
+# 橋の手前(迫る壁の外)で動きを見てから入る(初見殺しにしない)
 FACE_YAW 2
 CAMERA_YAW 180
 CAMERA_PITCH -30
 CAMERA_SNAP
-ASSERT_CRUSHER_PHASE CR_S3 Armed
+EXPECT_FAIL ASSERT_CRUSHER_PHASE CR_S3 Armed
+WAIT_CRUSHER CR_S3 ClosedHold 20000
+WAIT_CRUSHER CR_S3 OpenHold 20000
 WALK 0 -1 20
 WAIT_POS z <= 960 8000
 WALK 0 0 0
-ASSERT_CRUSHER_PHASE CR_S3 Closing
-EXPECT_FAIL ASSERT_CRUSHER_PHASE CR_S3 Armed
 BEGIN_EDIT_AT Floor 15 2 9
 SELECT_PATTERN floor_keep_0
 APPLY_EDIT

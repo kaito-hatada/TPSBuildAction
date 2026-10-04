@@ -111,8 +111,9 @@ WAIT 300
 LIFE_STOCK 9
 START_PLAYING
 WAIT 300
-# 迫る壁が閉じないよう、わなの範囲を遠くへ(この確認の間だけ)
-OBJ_SET CR_S3 trigger=0,0,0..1,1,1
+# 迫る壁が閉じないよう、開いたまま待たせる(この確認の間だけ)
+OBJ_SET CR_S3 openHold 100
+CRUSHER_FORCE_PHASE CR_S3 OpenHold
 TELEPORT 1395 180 1035
 WAIT 200
 BEGIN_EDIT_AT Floor 15 2 9
