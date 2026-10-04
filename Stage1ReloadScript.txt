@@ -2,9 +2,9 @@
 # Stage1EditorScript.txt の直後に流す(その Apply が書いた debug_output/Stage1Layout.work*.txt を読む)。
 # 実行: powershell -File tools/run_test.ps1 -Mode debug -Script Stage1ReloadScript.txt -Stage Stage1 -UseStageLayout -LayoutFile debug_output/Stage1Layout.work.txt
 ASSERT_STAGE_ID Stage1
-# 元の181行 + 足した床1枚 + 編集できる壁1枚
-ASSERT_LAYOUT_LINES 183
-EXPECT_FAIL ASSERT_LAYOUT_LINES 181
+# 元の267行 + 足した床1枚 + 編集できる壁1枚
+ASSERT_LAYOUT_LINES 269
+EXPECT_FAIL ASSERT_LAYOUT_LINES 267
 ASSERT_EDITABLE_LINES 7
 ASSERT_EDITABLE_PIECES 7
 # 足した床(列1・高さ1・行10)が読めている。足していない行9(とげの穴)には無い。
