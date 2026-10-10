@@ -200,7 +200,6 @@ using HudFont = ImGuiSystem::HudFont;
 // HUDの文言(UTF-8)。漢字を足した時は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す。
 constexpr const char* kHudTextPlace = "\xE7\xBD\xAE\xE3\x81\x8F";                                                     // 置く
 constexpr const char* kHudTextQuit = "\xE3\x82\x84\xE3\x82\x81\xE3\x82\x8B";                                            // やめる
-constexpr const char* kHudTextUndo = "\xE3\x81\xB2\xE3\x81\xA8\xE3\x81\xA4\xE6\x88\xBB\xE3\x81\x99";                    // ひとつ戻す
 constexpr const char* kHudTextSelectCells = "\xE3\x81\xAA\xE3\x81\x9E\xE3\x81\xA3\xE3\x81\xA6\xE9\x81\xB8\xE3\x81\xB6"; // なぞって選ぶ
 constexpr const char* kHudTextResetEdit = "\xE5\x85\x83\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x99";                          // 元に戻す
 constexpr const char* kHudTextEdit = "\xE7\xB7\xA8\xE9\x9B\x86";                                                       // 編集
@@ -1353,7 +1352,6 @@ void GameScene::DrawControlGuide(float buildBarLeft)
             }
             chips.push_back({ keyOf(pieceAction), kHudTextQuit });
         }
-        chips.push_back({ keyOf(InputAction::UndoBuild), kHudTextUndo });
     }
     else {
         chips.push_back({ keyOf(InputAction::Jump), kHudTextJump });
