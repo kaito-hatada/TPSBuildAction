@@ -40,6 +40,7 @@ Color KindColor(int kind, bool selected)
     case 5: c = Color(0.30f, 0.60f, 1.00f, 1.0f); break;   // 矢印の中継地点 = 青
     case 6: c = Color(0.75f, 0.45f, 1.00f, 1.0f); break;   // カメラ演出 = 紫
     case 7: c = Color(1.00f, 0.45f, 0.80f, 1.0f); break;   // テキストUI = 桃
+    case 8: c = Color(1.00f, 0.86f, 0.20f, 1.0f); break;   // 目印 = 金
     default: c = Color(1.0f, 1.0f, 1.0f, 1.0f); break;
     }
     if (!selected) {
@@ -161,6 +162,7 @@ void StageEditorController::SyncObjectSelection()
     case ObjKind::Guide: count = s.guides.size(); break;
     case ObjKind::CamCue: count = s.camCues.size(); break;
     case ObjKind::Text: count = s.texts.size(); break;
+    case ObjKind::Marker: count = s.markers.size(); break;
     default: break;
     }
     if (IsObjectSelected() && m_objIndex >= static_cast<int>(count)) {
@@ -179,8 +181,15 @@ std::string StageEditorController::ObjectDisplayName(ObjKind kind, int index) co
     case ObjKind::Guide:    return (index >= 0 && index < static_cast<int>(s.guides.size())) ? ("G" + std::to_string(s.guides[index].order)) : "?";
     case ObjKind::CamCue:   return (index >= 0 && index < static_cast<int>(s.camCues.size())) ? s.camCues[index].name : "?";
     case ObjKind::Text:     return (index >= 0 && index < static_cast<int>(s.texts.size())) ? s.texts[index].name : "?";
+    case ObjKind::Marker:   return (index >= 0 && index < static_cast<int>(s.markers.size())) ? s.markers[index].name : "?";
     default: return "";
     }
+}
+
+// 目印の足元(ゴールに付いていく目印はゴールの位置)。
+static Vector3 MarkerBase(const GameScene& owner, const MarkerDef& d)
+{
+    return d.targetGoal ? owner.GetEditorGoalPosition() : d.pos;
 }
 
 // =============================================================
@@ -219,6 +228,10 @@ bool StageEditorController::GetObjectAnchor(ObjKind kind, int index, Vector3& ou
     case ObjKind::Text:
         if (index < 0 || index >= static_cast<int>(s.texts.size())) return false;
         out = boxBottom(s.texts[index].areaMin, s.texts[index].areaMax);
+        return true;
+    case ObjKind::Marker:
+        if (index < 0 || index >= static_cast<int>(s.markers.size())) return false;
+        out = MarkerBase(m_owner, s.markers[index]);
         return true;
     default:
         return false;
@@ -266,6 +279,11 @@ bool StageEditorController::GetObjectFocusBounds(ObjKind kind, int index, Vector
         lo = s.texts[index].areaMin;
         hi = s.texts[index].areaMax;
         break;
+    case ObjKind::Marker:
+        if (index < 0 || index >= static_cast<int>(s.markers.size())) return false;
+        lo = MarkerBase(m_owner, s.markers[index]);
+        hi = lo + Vector3(0.0f, s.markers[index].height, 0.0f);
+        break;
     default:
         return false;
     }
@@ -311,6 +329,10 @@ void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Ve
         break;
     }
     case ObjKind::Text: s.texts[index].areaMin += d; s.texts[index].areaMax += d; break;
+    case ObjKind::Marker:
+        // ゴールに付いていく目印は動かさない(動かすとゴールから外れる)。Target を Pos にすると動かせる。
+        if (!s.markers[index].targetGoal) s.markers[index].pos += d;
+        break;
     default: break;
     }
 }
@@ -440,6 +462,17 @@ void StageEditorController::PaletteAddObject(ObjKind kind)
         selectIndex = static_cast<int>(s.texts.size()) - 1;
         break;
     }
+    case ObjKind::Marker: {
+        // 置いた所の上に浮かべる目印(ゴールに付けたい時は Inspector の Target を Goal にする)。
+        MarkerDef d;
+        d.name = "Marker";
+        d.targetGoal = false;
+        d.pos = Vector3(pos.x, floorY, pos.z);
+        d.showAlways = true;
+        s.markers.push_back(d);
+        selectIndex = static_cast<int>(s.markers.size()) - 1;
+        break;
+    }
     default:
         return;
     }
@@ -467,6 +500,7 @@ void StageEditorController::DeleteSelectedObject()
     case ObjKind::Guide:   s.guides.erase(s.guides.begin() + i); break;
     case ObjKind::CamCue:  s.camCues.erase(s.camCues.begin() + i); break;
     case ObjKind::Text:    s.texts.erase(s.texts.begin() + i); break;
+    case ObjKind::Marker:  s.markers.erase(s.markers.begin() + i); break;
     default: break;
     }
     ClearObjectSelection();
@@ -491,6 +525,7 @@ void StageEditorController::DuplicateSelectedObject()
     case ObjKind::Guide:   s.guides.push_back(s.guides[i]); s.guides.back().order += 1; newIndex = static_cast<int>(s.guides.size()) - 1; break;
     case ObjKind::CamCue:  s.camCues.push_back(s.camCues[i]); newIndex = static_cast<int>(s.camCues.size()) - 1; break;
     case ObjKind::Text:    s.texts.push_back(s.texts[i]); newIndex = static_cast<int>(s.texts.size()) - 1; break;
+    case ObjKind::Marker:  s.markers.push_back(s.markers[i]); s.markers.back().targetGoal = false; newIndex = static_cast<int>(s.markers.size()) - 1; break;
     default: return;
     }
     StageObjectsIO::MakeNamesUnique(s);
@@ -523,6 +558,8 @@ void StageEditorController::DrawObjectPalette()
     ImGui::SetItemTooltip("%s", U8(u8"行動誘導の矢印が順に指す中継地点"));
     if (ImGui::Button("Camera Cue", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CamCue); }
     ImGui::SetItemTooltip("%s", U8(u8"範囲に入るとカメラを向けて戻す演出(ズーム付き)"));
+    if (ImGui::Button("Marker", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Marker); }
+    ImGui::SetItemTooltip("%s", U8(u8"「ここを見て！」の矢印と光の柱。ゴールなどの上に浮かべ、カメラ演出の間に弾ませる"));
 }
 
 // =============================================================
@@ -571,7 +608,8 @@ void StageEditorController::DrawObjectHierarchy()
     if (ImGui::TreeNodeEx("Guide##hObjGuide", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
         for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) row(ObjKind::Guide, i, "G" + std::to_string(s.guides[i].order) + U8(u8"  (矢印の中継地点)"));
         for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) row(ObjKind::CamCue, i, s.camCues[i].name + U8(u8"  (カメラ演出)"));
-        if (s.guides.empty() && s.camCues.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
+        for (int i = 0; i < static_cast<int>(s.markers.size()); ++i) row(ObjKind::Marker, i, s.markers[i].name + U8(u8"  (目印)"));
+        if (s.guides.empty() && s.camCues.empty() && s.markers.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
         ImGui::TreePop();
     }
 
@@ -592,6 +630,7 @@ void StageEditorController::DrawObjectHierarchy()
             case ObjKind::NoBuild: s.noBuilds[m_objIndex].name = name; break;
             case ObjKind::CamCue:  s.camCues[m_objIndex].name = name; break;
             case ObjKind::Text:    s.texts[m_objIndex].name = name; break;
+            case ObjKind::Marker:  s.markers[m_objIndex].name = name; break;
             default: break;
             }
             StageObjectsIO::MakeNamesUnique(s);
@@ -673,7 +712,7 @@ void StageEditorController::DrawObjectInspector()
     switch (m_objKind) {
     case ObjKind::Crusher: {
         CrusherDef& d = s.crushers[i];
-        ImGui::Text("%s", (d.mode == CrusherMode::Trap ? U8(u8"種類 : 迫る壁(わな)(左右2枚で1式)") : U8(u8"種類 : 迫る壁(左右2枚で1式)")));
+        ImGui::Text("%s", (d.mode == CrusherMode::Trap ? U8(u8"種類 : 迫る壁(わな)") : U8(u8"種類 : 迫る壁")));
         nameField(d.name);
         int mode = (d.mode == CrusherMode::Trap) ? 1 : 0;
         const char* modes[] = { "Cycle", "Trap" };
@@ -683,6 +722,16 @@ void StageEditorController::DrawObjectInspector()
         const char* axes[] = { "X", "Z" };
         if (ImGui::Combo("Axis", &axis, axes, 2)) { PushObjectEditUndo(); d.axis = axis ? CrusherAxis::Z : CrusherAxis::X; changed = true; }
         ImGui::SetItemTooltip("%s", U8(u8"板が動く向き。X なら左右の板が ±X から中心へ迫る"));
+        int plates = (d.plates >= 2) ? 1 : 0;
+        const char* plateNames[] = { "1", "2" };
+        if (ImGui::Combo("Plates", &plates, plateNames, 2)) { PushObjectEditUndo(); d.plates = plates ? 2 : 1; changed = true; }
+        ImGui::SetItemTooltip("%s", U8(u8"板の枚数。2=左右から挟む / 1=片側の板だけがレーンの反対の端まで進む。板1枚につき、向かい合う壁1枚で止まる"));
+        if (d.plates == 1) {
+            int side = d.fromB ? 1 : 0;
+            const char* sides[] = { "A (- side)", "B (+ side)" };
+            if (ImGui::Combo("Side", &side, sides, 2)) { PushObjectEditUndo(); d.fromB = (side == 1); changed = true; }
+            ImGui::SetItemTooltip("%s", U8(u8"1枚の時、板がどちらから来るか。A=座標の小さい側から+向きへ / B=大きい側から-向きへ"));
+        }
         vecField("Center", u8"レーンの中心(床の高さ)", d.center, -1000.0f, 5000.0f);
         floatField("Lane", u8"開いた時の左右の面の間隔", d.lane, 90.0f, 900.0f, "%.0f");
         floatField("Length", u8"レーンの長さ(板の長さ)", d.length, 90.0f, 1800.0f, "%.0f");
@@ -706,7 +755,9 @@ void StageEditorController::DrawObjectInspector()
         // 調整の目安(読み取り専用)。
         ImGui::SeparatorText(U8(u8"目安(読み取り専用)"));
         const float radius = m_owner.GetPlayerBodyRadius();
-        const float crushTime = std::max(0.0f, d.lane * 0.5f - radius) / std::max(1.0f, d.closeSpeed);
+        // 2枚は左右から半分ずつ、1枚は片側からレーンの幅ぶん進んで潰す。
+        const float crushTravel = (d.plates >= 2) ? (d.lane * 0.5f - radius) : (d.lane - radius * 2.0f);
+        const float crushTime = std::max(0.0f, crushTravel) / std::max(1.0f, d.closeSpeed);
         ImGui::Text(U8(u8"閉じ始めてから潰れるまで : %.2f 秒"), crushTime);
         ImGui::Text(U8(u8"長さを歩いて抜ける : %.2f 秒"), d.length / std::max(1.0f, m_owner.m_playerMoveSpeed));
         ImGui::Text(U8(u8"長さをダッシュで抜ける : %.2f 秒"), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));
@@ -770,6 +821,45 @@ void StageEditorController::DrawObjectInspector()
         floatField("Zoom In", u8"視野角を狭め切るまでの秒数(徐々にドアップ)", d.zoomIn, 0.05f, 10.0f, "%.2f");
         boolField("Lock Input", u8"再生中はプレイヤーの移動・視点操作を止める", d.lock);
         boolField("Once", u8"1回の挑戦で1度だけ再生する", d.once);
+        // ---- 演出カメラ(docs/ゴールのアピール演出_仕様書.md §3)----
+        ImGui::SeparatorText(U8(u8"演出カメラ"));
+        int style = static_cast<int>(d.style);
+        const char* styles[] = { "Turn", "Flyover", "Overhead" };
+        if (ImGui::Combo("Style", &style, styles, 3)) { PushObjectEditUndo(); d.style = static_cast<CamCueStyle>(style); changed = true; }
+        ImGui::SetItemTooltip("%s", U8(u8"Turn=キャラの位置のまま向きを回して寄る(今まで) / Flyover=上がって俯瞰で注目先へ飛び、斜め上から見せる / Overhead=キャラの真上へ上がって見下ろす"));
+        if (d.style != CamCueStyle::Turn) {
+            floatField("Height", u8"俯瞰の高さ(キャラの足元から)", d.height, 100.0f, 2000.0f, "%.0f");
+            floatField("Dist", u8"③で注目先からどれだけ離れて見るか(Flyover)", d.dist, 50.0f, 1500.0f, "%.0f");
+            floatField("Rise", u8"① 上がるまでの秒数", d.rise, 0.05f, 5.0f, "%.2f");
+            if (d.style == CamCueStyle::Flyover) {
+                floatField("Travel", u8"② 注目先の上空へ進む秒数", d.travel, 0.05f, 8.0f, "%.2f");
+            }
+            boolField("Skip", u8"Space / 左クリックで飛ばせる", d.skip);
+        }
+        {
+            // ③の間に演出を入れる目印(MARKER)。
+            std::vector<std::string> names{ "" };
+            for (const MarkerDef& m : s.markers) names.push_back(m.name);
+            int current = 0;
+            for (int k = 1; k < static_cast<int>(names.size()); ++k) if (names[k] == d.marker) current = k;
+            if (ImGui::BeginCombo("Marker", current == 0 ? U8(u8"(なし)") : names[current].c_str())) {
+                for (int k = 0; k < static_cast<int>(names.size()); ++k) {
+                    if (ImGui::Selectable(k == 0 ? U8(u8"(なし)") : names[k].c_str(), k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.marker = names[k];
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"③(注目先で止まっている間)にポンと出して弾ませる目印"));
+        }
+        if (m_playing && i < static_cast<int>(s.camCues.size())) {
+            if (ImGui::Button(U8(u8"この演出を再生する"), ImVec2(-1, 0))) {
+                m_owner.StopStageCamCue();
+                m_owner.StartStageCamCue(i);
+            }
+        }
         break;
     }
     case ObjKind::Text: {
@@ -815,6 +905,24 @@ void StageEditorController::DrawObjectInspector()
         floatField("Fade In", u8"出てくる時のフェード(秒)", d.fadeIn, 0.0f, 3.0f, "%.2f");
         floatField("Fade Out", u8"消える時のフェード(秒)", d.fadeOut, 0.0f, 3.0f, "%.2f");
         boolField("Once", u8"1回の挑戦で1度だけ出す(やり直すとまた出る)", d.once);
+        {
+            // カメラ演出と一緒に出す(範囲の代わり)。
+            std::vector<std::string> names{ "" };
+            for (const CamCueDef& c : s.camCues) names.push_back(c.name);
+            int current = 0;
+            for (int k = 1; k < static_cast<int>(names.size()); ++k) if (names[k] == d.cue) current = k;
+            if (ImGui::BeginCombo("Cue", current == 0 ? U8(u8"(なし: 範囲で出す)") : names[current].c_str())) {
+                for (int k = 0; k < static_cast<int>(names.size()); ++k) {
+                    if (ImGui::Selectable(k == 0 ? U8(u8"(なし: 範囲で出す)") : names[k].c_str(), k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.cue = names[k];
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"選ぶと、範囲の代わりに、そのカメラ演出が注目先で止まっている間(③)だけ出す"));
+        }
         if (m_playing) {
             if (ImGui::Button(U8(u8"今すぐ表示して確かめる"), ImVec2(-1, 0)) && i < static_cast<int>(m_owner.m_textUiRuntime.size())) {
                 auto& r = m_owner.m_textUiRuntime[i];
@@ -827,6 +935,35 @@ void StageEditorController::DrawObjectInspector()
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", U8(u8"ヒント: Pause 中は GameView で文字を直接ドラッグ(移動・四隅で拡大縮小・上の丸で回転)"));
         ImGui::PopTextWrapPos();
+        break;
+    }
+    case ObjKind::Marker: {
+        MarkerDef& d = s.markers[i];
+        ImGui::Text("%s", U8(u8"種類 : 目印(「ここを見て！」の矢印と光の柱)"));
+        nameField(d.name);
+        int target = d.targetGoal ? 0 : 1;
+        const char* targets[] = { "Goal", "Pos" };
+        if (ImGui::Combo("Target", &target, targets, 2)) { PushObjectEditUndo(); d.targetGoal = (target == 0); changed = true; }
+        ImGui::SetItemTooltip("%s", U8(u8"Goal=ゴールの上に出す(ゴールを動かすと付いていく) / Pos=下の Pos の上に出す"));
+        if (!d.targetGoal) {
+            vecField("Pos", u8"目印を出す所(足元)", d.pos, -1000.0f, 5000.0f);
+        }
+        float col[4] = { d.color.x, d.color.y, d.color.z, d.color.w };
+        if (ImGui::ColorEdit4("Color##markercolor", col)) {
+            if (ImGui::IsItemActivated()) PushObjectEditUndo();
+            d.color = Color(col[0], col[1], col[2], col[3]);
+            changed = true;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"矢印と光の柱の色"));
+        floatField("Size", u8"矢印の大きさ(倍率)", d.size, 0.2f, 5.0f, "%.2f");
+        floatField("Height", u8"足元から矢印の先までの高さ", d.height, 0.0f, 1500.0f, "%.0f");
+        boolField("Bob", u8"上下に弾む", d.bob);
+        boolField("Spin", u8"ゆっくり回る", d.spin);
+        boolField("Beam", u8"足元から空へ伸びる光の柱(遠くからでも行き先が分かる)", d.beam);
+        ImGui::SeparatorText(U8(u8"いつ見せるか"));
+        boolField("Show On Cue", u8"この目印を使うカメラ演出の③(注目先で止まっている間)にポンと出す", d.showCue);
+        boolField("Show Always", u8"演出の後も浮かべ続ける(初級だけ。中級・上級では演出の間だけ)", d.showAlways);
+        boolField("Hide Near", u8"キャラが近く(2マス以内)に来たら消す", d.hideNear);
         break;
     }
     default:
@@ -892,12 +1029,40 @@ void StageEditorController::DrawSceneViewObjects() const
             DrawWireBox3D(d.triggerMin, d.triggerMax, KindColor(6, on), on ? 3.0f : 1.5f);
             from = (d.triggerMin + d.triggerMax) * 0.5f;
         }
-        DrawLine3D(from, d.look, KindColor(6, on), on ? 3.0f : 1.5f);
+        if (d.style == CamCueStyle::Turn) {
+            DrawLine3D(from, d.look, KindColor(6, on), on ? 3.0f : 1.5f);
+        }
+        else {
+            // 演出カメラの通り道のおおよそ(① 上がる → ② 上空を進む → ③ 注目先の斜め上 → 注目先)。
+            Vector3 dir = d.look - from;
+            dir.y = 0.0f;
+            if (dir.LengthSquared() < 1.0f) dir = Vector3(0.0f, 0.0f, 1.0f);
+            dir.Normalize();
+            const Vector3 up(0.0f, std::max(100.0f, d.height), 0.0f);
+            const Vector3 p1 = from - dir * 120.0f + up;
+            const Vector3 p2 = (d.style == CamCueStyle::Flyover)
+                ? d.look - dir * d.dist + Vector3(0.0f, d.dist * 0.75f, 0.0f) : p1;
+            const Color c = KindColor(6, on);
+            DrawLine3D(from, p1, c, on ? 3.0f : 1.5f);
+            DrawLine3D(p1, p2, c, on ? 3.0f : 1.5f);
+            DrawLine3D(p2, d.look, Color(c.x, c.y, c.z, c.w * 0.6f), on ? 2.0f : 1.0f);
+        }
     }
     for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) {
         const TextUiDef& d = s.texts[i];
         const bool on = sel(ObjKind::Text, i);
         DrawWireBox3D(d.areaMin, d.areaMax, KindColor(7, on), on ? 3.0f : 1.2f);
+    }
+    for (int i = 0; i < static_cast<int>(s.markers.size()); ++i) {
+        // 目印: 足元から矢印の先までの線と、先の小さな箱。
+        const MarkerDef& d = s.markers[i];
+        const bool on = sel(ObjKind::Marker, i);
+        const Vector3 base = MarkerBase(m_owner, d);
+        const Vector3 tip = base + Vector3(0.0f, d.height, 0.0f);
+        const Color c(d.color.x, d.color.y, d.color.z, 1.0f);
+        DrawLine3D(base, tip, c, on ? 4.0f : 2.0f);
+        const float r = 20.0f * std::max(0.2f, d.size);
+        DrawWireBox3D(tip - Vector3(r, 0.0f, r), tip + Vector3(r, r * 2.0f, r), c, on ? 3.0f : 1.5f);
     }
 }
 
@@ -1070,6 +1235,7 @@ bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, co
     add(ObjKind::Guide, s.guides.size());
     add(ObjKind::CamCue, s.camCues.size());
     add(ObjKind::Text, s.texts.size());
+    add(ObjKind::Marker, s.markers.size());
 
     const ImVec2 mouse(imageMin.x + localX, imageMin.y + localY);
     int hoverIndex = -1;
@@ -1423,7 +1589,9 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
                 issue(StageIssue::Level::Warning, "OBJ_TRAP_EMPTY", d.name + U8(u8" のわなの範囲が空です"), d.center);
             }
         }
-        const float crushTime = std::max(0.0f, d.lane * 0.5f - m_owner.GetPlayerBodyRadius()) / std::max(1.0f, d.closeSpeed);
+        const float crushTravel = (d.plates >= 2) ? (d.lane * 0.5f - m_owner.GetPlayerBodyRadius())
+                                                   : (d.lane - m_owner.GetPlayerBodyRadius() * 2.0f);
+        const float crushTime = std::max(0.0f, crushTravel) / std::max(1.0f, d.closeSpeed);
         char buf[256];
         std::snprintf(buf, sizeof(buf), "%s: %.2fs / walk %.2fs / dash %.2fs", d.name.c_str(), crushTime,
             d.length / std::max(1.0f, m_owner.m_playerMoveSpeed), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));
@@ -1459,6 +1627,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         if (n == "TextUI" || n == "Text") return ObjKind::Text;
         if (n == "GuidePoint" || n == "Guide") return ObjKind::Guide;
         if (n == "CameraCue" || n == "CamCue") return ObjKind::CamCue;
+        if (n == "Marker") return ObjKind::Marker;
         return ObjKind::None;
     };
     const auto findByName = [this](const std::string& name, ObjKind& kind, int& index) {
@@ -1469,6 +1638,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) if (s.camCues[i].name == name) { kind = ObjKind::CamCue; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) if (s.texts[i].name == name) { kind = ObjKind::Text; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) if ("G" + std::to_string(s.guides[i].order) == name) { kind = ObjKind::Guide; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.markers.size()); ++i) if (s.markers[i].name == name) { kind = ObjKind::Marker; index = i; return true; }
         return false;
     };
 
@@ -1524,6 +1694,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         case ObjKind::Guide:   line = StageObjectsIO::FormatGuide(s.guides[i]); break;
         case ObjKind::CamCue:  line = StageObjectsIO::FormatCamCue(s.camCues[i]); break;
         case ObjKind::Text:    line = StageObjectsIO::FormatText(s.texts[i]); break;
+        case ObjKind::Marker:  line = StageObjectsIO::FormatMarker(s.markers[i]); break;
         default: break;
         }
         StageObjectSet temp;
@@ -1537,6 +1708,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         case ObjKind::Guide:   s.guides[i] = temp.guides.front(); break;
         case ObjKind::CamCue:  s.camCues[i] = temp.camCues.front(); break;
         case ObjKind::Text:    s.texts[i] = temp.texts.front(); break;
+        case ObjKind::Marker:  s.markers[i] = temp.markers.front(); break;
         default: break;
         }
         OnObjectsEdited();

@@ -7,7 +7,9 @@ SPIKES name=SP_TRENCH min=1440,1800 max=1800,2070 baseY=0 killY=45 radius=18 hei
 SPIKES name=SP_YARD min=0,2070 max=1890,2700 baseY=0 killY=45 radius=18 height=70 spacing=80
 NOBUILD name=NB_YARD box=0,-10,2075..1885,900,2695
 GUIDE order=1 pos=2025,90,1935 radius=135
-CAMCUE name=CAM_INTRO start=spawn look=900,180,1935 turn=0.6 hold=2.2 return=0.6 zoomFov=30 zoomIn=1.6 lock=1 once=1
 CAMCUE name=CAM_BRACE start=trigger trigger=360,60,1800..630,270,2070 look=405,150,2160 turn=0.5 hold=1.6 return=0.5 zoomFov=40 zoomIn=0.5 lock=1 once=1
-TEXTUI name=TX_TITLE text="チュートリアル2　建築" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,60,1800..270,360,2070 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1
-TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,1800..270,360,2070 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1
+CAMCUE name=CAM_INTRO start=spawn look=2025,360,2925 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
+MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
+TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
+TEXTUI name=TX_TITLE text="チュートリアル2　建築" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,60,1800..270,360,2070 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,1800..270,360,2070 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1

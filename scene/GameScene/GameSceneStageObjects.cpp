@@ -28,6 +28,11 @@
 #include "system/Camera/CameraFov.h"
 #include "system/Camera/TPSCamera.h"
 #include "system/GameSettings.h"
+#include "system/Sound/SoundManager.h"
+#include "system/Camera/CueCamera.h"
+#include "system/CameraManager.h"
+#include "system/CDirectInput.h"
+#include "Component/Renderer/StageMarkerRenderComponent.h"
 #include "scene/StageEditor/StageEditorController.h"
 
 #if GAME_ENABLE_IMGUI
@@ -84,6 +89,15 @@ CrusherFrame FrameOf(const CrusherDef& d)
     f.y1 = f.y0 + std::max(1.0f, d.height);
     f.open = std::max(0.0f, d.lane) * 0.5f;
     return f;
+}
+
+// その側の板があるか。2枚なら両方、1枚なら side で決めた方だけ。
+bool IsCrusherPlateActive(const CrusherDef& d, bool sideA)
+{
+    if (d.plates >= 2) {
+        return true;
+    }
+    return sideA ? !d.fromB : d.fromB;
 }
 
 float AxisOf(const Vector3& p, bool axisX) { return axisX ? p.x : p.z; }
@@ -210,6 +224,8 @@ void GameScene::DestroyStageObjectRuntime()
     }
     m_stageObjectGameObjects.clear();
     m_crusherRuntime.clear();
+    m_markerComponents.clear();
+    m_markerObjects.clear();
 }
 
 void GameScene::RebuildStageObjectRuntime()
@@ -259,10 +275,19 @@ void GameScene::RebuildStageObjectRuntime()
             r.offB = f.open;
             r.phase = (d.mode == CrusherMode::Trap) ? CrusherPhase::Armed : CrusherPhase::StartDelay;
         }
-        r.slabA = makeSlabPiece("CrusherSlab", kCrusherTint);
-        r.slabB = makeSlabPiece("CrusherSlab", kCrusherTint);
-        r.stripeA = makeSlabPiece("CrusherStripe", kCrusherStripeTint);
-        r.stripeB = makeSlabPiece("CrusherStripe", kCrusherStripeTint);
+        // 1枚の迫る壁は、動く側の板だけ作る(反対の端は見えない受けの面として扱う)。
+        r.stopperA.clear();
+        r.stopperB.clear();
+        const bool activeA = IsCrusherPlateActive(d, true);
+        const bool activeB = IsCrusherPlateActive(d, false);
+        r.slabA = activeA ? makeSlabPiece("CrusherSlab", kCrusherTint) : nullptr;
+        r.slabB = activeB ? makeSlabPiece("CrusherSlab", kCrusherTint) : nullptr;
+        r.stripeA = activeA ? makeSlabPiece("CrusherStripe", kCrusherStripeTint) : nullptr;
+        r.stripeB = activeB ? makeSlabPiece("CrusherStripe", kCrusherStripeTint) : nullptr;
+        if (!activeA) r.offA = f.open;
+        if (!activeB) r.offB = f.open;
+        // 閉じている途中で作り直した時は、受けを数え直すためにもう一度進ませる(すぐ同じ所で止まる)。
+        if (r.phase == CrusherPhase::Closing) r.stoppedA = r.stoppedB = false;
         UpdateCrusherSlabTransforms(i);
     }
 
@@ -291,6 +316,18 @@ void GameScene::RebuildStageObjectRuntime()
             m_stageObjectGameObjects.push_back(spikes);
         }
     }
+
+    // ---- 目印(MARKER)。位置と出し入れは UpdateStageMarkers が毎フレーム決める ----
+    for (std::size_t markerIndex = 0; markerIndex < m_stageObjects.markers.size(); ++markerIndex) {
+        GameObject* obj = CreateGameObject("StageMarker");
+        StageMarkerRenderComponent* comp = obj ? obj->AddComponent<StageMarkerRenderComponent>() : nullptr;
+        if (obj) {
+            m_stageObjectGameObjects.push_back(obj);
+        }
+        m_markerObjects.push_back(obj);
+        m_markerComponents.push_back(comp);
+    }
+    m_markerRevealed.resize(m_stageObjects.markers.size(), false);
 
     // ---- テキストUI・カメラ演出の状態の数を合わせる ----
     m_textUiRuntime.resize(m_stageObjects.texts.size());
@@ -359,6 +396,8 @@ void GameScene::ResetStageObjectState()
         r.offB = f.open;
         r.timer = 0.0f;
         r.stoppedA = r.stoppedB = false;
+        r.stopperA.clear();
+        r.stopperB.clear();
         r.phase = (d.mode == CrusherMode::Trap) ? CrusherPhase::Armed : CrusherPhase::StartDelay;
         UpdateCrusherSlabTransforms(i);
     }
@@ -369,6 +408,12 @@ void GameScene::ResetStageObjectState()
     m_stageCuePlayed.assign(m_stageObjects.camCues.size(), false);
     m_stageCueSpawnPending = true;
     m_hasDiedSinceRestart = false;
+    m_markerRevealed.assign(m_stageObjects.markers.size(), false);
+    for (StageMarkerRenderComponent* comp : m_markerComponents) {
+        if (comp) {
+            comp->SetShown(false);
+        }
+    }
 }
 
 // =============================================================
@@ -383,11 +428,38 @@ void GameScene::UpdateCrushers(float deltaSeconds)
     const float dt = std::max(0.0f, deltaSeconds);
     const Vector3 playerPos = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, -99999.0f, 0.0f);
 
+    // 受けの壁がまだ残っているか(壊れて消えたら、その板はまた進み始める)。
+    const auto stoppersAlive = [this](const std::vector<const BuildingPieceComponent*>& stoppers) {
+        for (const BuildingPieceComponent* stopper : stoppers) {
+            bool found = false;
+            for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
+                if (rec.component == stopper && rec.gameObject && !rec.gameObject->IsDestroyRequested()) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return false;
+            }
+        }
+        return true;
+    };
+
     for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
         const CrusherDef& d = m_stageObjects.crushers[i];
         CrusherRuntime& r = m_crusherRuntime[i];
         const CrusherFrame f = FrameOf(d);
+        const bool activeA = IsCrusherPlateActive(d, true);
+        const bool activeB = IsCrusherPlateActive(d, false);
         bool moved = false;
+
+        const auto beginClosing = [&r]() {
+            r.phase = CrusherPhase::Closing;
+            r.timer = 0.0f;
+            r.stoppedA = r.stoppedB = false;
+            r.stopperA.clear();
+            r.stopperB.clear();
+        };
 
         switch (r.phase) {
         case CrusherPhase::StartDelay:
@@ -400,31 +472,56 @@ void GameScene::UpdateCrushers(float deltaSeconds)
         case CrusherPhase::OpenHold:
             r.timer += dt;
             if (r.timer >= d.openHold) {
-                r.phase = CrusherPhase::Closing;
-                r.timer = 0.0f;
-                r.stoppedA = r.stoppedB = false;
+                beginClosing();
             }
             break;
         case CrusherPhase::Armed: {
             const bool inside = !m_isDying && m_gameState == GameState::Playing
                 && InsideBox(playerPos, d.triggerMin, d.triggerMax);
             if (inside) {
-                r.phase = CrusherPhase::Closing;
-                r.timer = 0.0f;
-                r.stoppedA = r.stoppedB = false;
+                beginClosing();
             }
             break;
         }
         case CrusherPhase::Closing: {
-            // 各板を中心へ動かす。今回動く範囲に「壁」があれば、その手前で止める。
+            // 板1枚につき、向かい合う(板と平行な)壁1枚でだけ止まる(仕様: docs/迫る壁_止め方_仕様書.md)。
+            //  - ステージのピースは壊れず、向きに関係なく板を止める(どの板でも)。
+            //  - プレイヤーの向かい合う壁は、最初に当たった板の「受け」になって止める。
+            //    もう一方の板の受けになっている壁に当たったら、その壁は壊れる(両側から押されて壊れる)。
+            //  - プレイヤーの沿った壁(板と垂直)・床・階段は、当たったら壊れる。板は止まらない。
+            // 受けの壁が壊れて無くなった板は、また進み始める。
+            if (r.stoppedA && !r.stopperA.empty() && !stoppersAlive(r.stopperA)) {
+                r.stoppedA = false;
+                r.stopperA.clear();
+            }
+            if (r.stoppedB && !r.stopperB.empty() && !stoppersAlive(r.stopperB)) {
+                r.stoppedB = false;
+                r.stopperB.clear();
+            }
+
             const float step = std::max(0.0f, d.closeSpeed) * dt;
-            auto limitByWalls = [&](bool sideA, float currentOff, float wantedOff) {
-                float limitOff = wantedOff;
-                const float currentFace = sideA ? (f.c - currentOff) : (f.c + currentOff);
+            const float t = std::max(1.0f, d.thickness);
+            std::vector<BuildingPieceComponent*> toBreak;
+
+            // 片側の板を今回の分だけ進め、止まった・壊した物を決める。
+            // minOff = 何も無い時に進める所。2枚はもう一方の板の面まで(真ん中で決め打ちにしない:
+            // 片方が壁で止まっていても、もう一方はその壁まで進んで壁を壊せるように)、1枚はレーンの反対の端まで。
+            const auto sweep = [&](bool sideA, float& off, bool& stopped, float minOff,
+                                   std::vector<const BuildingPieceComponent*>& myStoppers,
+                                   const std::vector<const BuildingPieceComponent*>& otherStoppers) {
+                const float wantedOff = std::max(minOff, off - step);
+                // 面の位置。A は + 向き、B は - 向きへ進む。
+                const float curFace = sideA ? (f.c - off) : (f.c + off);
+                const float wantFace = sideA ? (f.c - wantedOff) : (f.c + wantedOff);
+                float stopFace = wantFace;
+                bool hitBlocker = false;
+                struct Contact { BuildingPieceComponent* comp; float face; bool facingPlayerWall; };
+                std::vector<Contact> blockers;
+                std::vector<Contact> breaks;
+
                 for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
                     const BuildingPiecePlacement& p = rec.placement;
-                    // 壁・床・階段で止まる(9/19 依頼者指定: 床と階段も壁と同じく突っかい棒になる)。
-                    if (p.isMarker || p.isRespawnZone || !rec.component) {
+                    if (p.isMarker || p.isRespawnZone || !rec.component || !rec.gameObject || rec.gameObject->IsDestroyRequested()) {
                         continue;
                     }
                     if (p.type == BuildingType::Wall) {
@@ -443,8 +540,8 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                     Vector3 lo, hi;
                     PieceAabb(p, lo, hi);
                     if (p.type == BuildingType::Floor) {
-                        // 床は薄い板なので、板の高さの中(下端・上端から 10 以上内側)にある時だけ止まる。
-                        // 足元の床(板の下端と同じ高さ)では止めない。
+                        // 床は薄い板なので、板の高さの中(下端・上端から 10 以上内側)にある時だけ当たる。
+                        // 足元の床(板の下端と同じ高さ)には当たらない。
                         const float midY = (lo.y + hi.y) * 0.5f;
                         if (midY < f.y0 + kCrusherMinVerticalOverlap || midY > f.y1 - kCrusherMinVerticalOverlap) continue;
                     }
@@ -456,36 +553,99 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                     if (std::min(latHi, f.lat + f.halfLen) - std::max(latLo, f.lat - f.halfLen) <= 0.5f) continue;
                     const float aLo = f.axisX ? lo.x : lo.z;
                     const float aHi = f.axisX ? hi.x : hi.z;
+
+                    const bool playerPiece = rec.component->IsPlayerPlaced();
+                    // 向かい合う壁: 軸 X の迫る壁なら向き1/3(面が X 向き)、軸 Z なら向き0/2。
+                    const bool facing = (p.type == BuildingType::Wall)
+                        && (((std::abs(p.yawQuarterTurns) % 2) != 0) == f.axisX);
+                    const bool claimedByOther = facing && playerPiece
+                        && std::find(otherStoppers.begin(), otherStoppers.end(), rec.component) != otherStoppers.end();
+                    const bool breakable = playerPiece && (!facing || claimedByOther);
+
+                    if (breakable) {
+                        // 板(厚みを含む)が今回通る範囲に掛かったら壊す。当たる面の位置も控える。
+                        const bool overlapsSweep = sideA
+                            ? (aLo < wantFace + 0.5f && aHi > curFace - t)
+                            : (aHi > wantFace - 0.5f && aLo < curFace + t);
+                        if (overlapsSweep) {
+                            breaks.push_back({ rec.component, sideA ? (aLo - 0.5f) : (aHi + 0.5f), false });
+                        }
+                        continue;
+                    }
+                    // 止める物: 面より前にある物の手前で止まる。
                     if (sideA) {
-                        // マイナス側の板は +方向へ動く。面より前(+側)にある壁の手前(aLo)で止まる。
-                        if (aLo < currentFace - 0.5f) continue;
+                        if (aLo < curFace - 0.5f) continue;
                         const float faceLimit = aLo - 0.5f;
-                        limitOff = std::max(limitOff, f.c - faceLimit);
+                        blockers.push_back({ rec.component, faceLimit, facing && playerPiece });
+                        if (faceLimit < stopFace) { stopFace = faceLimit; hitBlocker = true; }
                     }
                     else {
-                        if (aHi > currentFace + 0.5f) continue;
+                        if (aHi > curFace + 0.5f) continue;
                         const float faceLimit = aHi + 0.5f;
-                        limitOff = std::max(limitOff, faceLimit - f.c);
+                        blockers.push_back({ rec.component, faceLimit, facing && playerPiece });
+                        if (faceLimit > stopFace) { stopFace = faceLimit; hitBlocker = true; }
                     }
                 }
-                return limitOff;
+
+                // 止まる所までに当たった壊れる物を壊す。
+                for (const Contact& c : breaks) {
+                    const bool reached = sideA ? (c.face <= stopFace + 0.5f) : (c.face >= stopFace - 0.5f);
+                    if (reached) {
+                        toBreak.push_back(c.comp);
+                    }
+                }
+                // 新しい面の位置(後ろへは戻らない)。
+                const float newOff = sideA ? (f.c - stopFace) : (stopFace - f.c);
+                off = std::min(off, std::max(minOff, newOff));
+                if (hitBlocker) {
+                    stopped = true;
+                    // 止まった面に触れているプレイヤーの向かい合う壁を、全部この板の受けにする
+                    // (同じ線に積んだ壁も、この1枚の板の受けになる)。
+                    for (const Contact& c : blockers) {
+                        if (c.facingPlayerWall && std::abs(c.face - stopFace) <= 1.0f) {
+                            myStoppers.push_back(c.comp);
+                        }
+                    }
+                }
+                if (off <= minOff) {
+                    off = minOff;
+                    stopped = true;
+                }
             };
-            if (!r.stoppedA) {
-                float next = std::max(0.0f, r.offA - step);
-                const float limited = limitByWalls(true, r.offA, next);
-                if (limited > next) { next = std::min(limited, r.offA); r.stoppedA = true; }
-                if (next <= 0.0f) { next = 0.0f; r.stoppedA = true; }
-                r.offA = next;
+
+            if (!activeA) {
+                r.stoppedA = true;
+            }
+            else if (!r.stoppedA) {
+                sweep(true, r.offA, r.stoppedA, (d.plates >= 2) ? -r.offB : -f.open, r.stopperA, r.stopperB);
                 moved = true;
             }
-            if (!r.stoppedB) {
-                float next = std::max(0.0f, r.offB - step);
-                const float limited = limitByWalls(false, r.offB, next);
-                if (limited > next) { next = std::min(limited, r.offB); r.stoppedB = true; }
-                if (next <= 0.0f) { next = 0.0f; r.stoppedB = true; }
-                r.offB = next;
+            if (!activeB) {
+                r.stoppedB = true;
+            }
+            else if (!r.stoppedB) {
+                sweep(false, r.offB, r.stoppedB, (d.plates >= 2) ? -r.offA : -f.open, r.stopperB, r.stopperA);
                 moved = true;
             }
+
+            // 壊す(ピースの一覧を回している間には消さない)。上に載っていた物は支えが無くなれば崩れる。
+            if (!toBreak.empty()) {
+                bool broken = false;
+                for (BuildingPieceComponent* comp : toBreak) {
+                    if (comp == m_editTargetWallComponent) {
+                        CancelWallEdit();
+                    }
+                    if (m_buildingManager.RemovePiece(comp)) {
+                        broken = true;
+                    }
+                }
+                if (broken) {
+                    m_buildingManager.CollapseUnsupportedPieces();
+                    RefreshWallPreview();
+                    SoundManager::PlaySE(SeId::Destroy);
+                }
+            }
+
             if (r.stoppedA && r.stoppedB) {
                 r.phase = CrusherPhase::ClosedHold;
                 r.timer = 0.0f;
@@ -497,6 +657,8 @@ void GameScene::UpdateCrushers(float deltaSeconds)
             if (r.timer >= d.closedHold) {
                 r.phase = CrusherPhase::Opening;
                 r.timer = 0.0f;
+                r.stopperA.clear();
+                r.stopperB.clear();
             }
             break;
         case CrusherPhase::Opening: {
@@ -575,8 +737,9 @@ bool GameScene::FindNearestCrusherHitDistance(const Vector3& origin, const Vecto
             const Vector3 hi = MakePoint(f.axisX, a1 + radius, yMax, latMax);
             testBox(lo, hi);
         };
-        slab(faceA - t, faceA);
-        slab(faceB, faceB + t);
+        // 1枚の迫る壁は、動く側の板だけ(反対の端の受けは見えない面なので、カメラを止めない)。
+        if (IsCrusherPlateActive(d, true)) slab(faceA - t, faceA);
+        if (IsCrusherPlateActive(d, false)) slab(faceB, faceB + t);
     }
 
     if (hit) {
@@ -649,13 +812,17 @@ void GameScene::ResolvePlayerVsCrushers()
             pos.z = np.z;
             changed = true;
         };
-        pushOut(faceA - t, faceA);
-        pushOut(faceB, faceB + t);
+        // 1枚の迫る壁は動く側の板だけ押す。反対の端(板の無い側)は見えない受けの面としてやられる判定にだけ使う。
+        const bool activeA = IsCrusherPlateActive(d, true);
+        const bool activeB = IsCrusherPlateActive(d, false);
+        if (activeA) pushOut(faceA - t, faceA);
+        if (activeB) pushOut(faceB, faceB + t);
 
         // やられる判定: レーンの長さの内側で、左右の面の間隔が体の直径より狭い。
         const float a = AxisOf(pos, f.axisX);
         const float l = LatOf(pos, f.axisX);
-        const bool inLane = l >= latMin && l <= latMax && a >= faceA - t && a <= faceB + t;
+        const bool inLane = l >= latMin && l <= latMax
+            && a >= faceA - (activeA ? t : 0.0f) && a <= faceB + (activeB ? t : 0.0f);
         if (d.kill && inLane && (faceB - faceA) < radius * 2.0f + kCrushMargin) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
@@ -879,6 +1046,42 @@ void GameScene::UpdateStageCamCues(float deltaSeconds)
 
     const CamCueDef& q = m_stageObjects.camCues[m_stageCueActive];
     m_stageCueElapsed += std::max(0.0f, deltaSeconds);
+
+    if (m_stageCueUsesCamera) {
+        // ---- 演出カメラ(flyover / overhead) ----
+        // Space / 左クリックで④(戻る)へ飛ばす(自走検証では本物の入力を読まないので、台本の SKIP_CUE で確かめる)。
+        if (q.skip && m_stageCueElapsed < m_stageCueHoldEnd) {
+            auto& input = CDirectInput::GetInstance();
+            if (input.CheckKeyBufferTrigger(DIK_SPACE) || input.GetMouseLButtonTrigger()) {
+                SkipStageCamCue();
+            }
+        }
+        if (m_stageCueElapsed >= m_stageCueDuration) {
+            StopStageCamCue();
+            return;
+        }
+        if (m_cueCamera) {
+            m_cueCamera->Evaluate(m_stageCueElapsed);
+        }
+        // ③の間だけ zoomFov へ寄せる(50 なら寄せない)。
+        float zoom = 0.0f;
+        const float t = m_stageCueElapsed;
+        if (t >= m_stageCueHoldStart) {
+            zoom = SmoothStep01((t - m_stageCueHoldStart) / std::max(0.01f, q.zoomIn));
+            if (t >= m_stageCueHoldEnd) {
+                zoom = std::min(zoom, 1.0f - SmoothStep01((t - m_stageCueHoldEnd) / std::max(0.01f, q.ret)));
+            }
+        }
+        CameraFov::SetDegrees(CameraFov::kDefaultDegrees + (q.zoomFov - CameraFov::kDefaultDegrees) * zoom);
+        m_tpsCamera->SetMouseLookEnabled(false);
+        if (q.lock) {
+            GameSettings::GetInstance().SetInputSuppressed(true);
+            m_stageCueSuppressingInput = true;
+        }
+        return;
+    }
+
+    // ---- 今までの動き(turn): キャラの位置のまま、TPSカメラの向きを回して寄る ----
     const float turn = std::max(0.01f, q.turn);
     const float hold = std::max(0.0f, q.hold);
     const float ret = std::max(0.01f, q.ret);
@@ -925,10 +1128,109 @@ void GameScene::StartStageCamCue(int index)
     m_stageCueElapsed = 0.0f;
     m_stageCueStartYaw = m_tpsCamera->GetYaw();
     m_stageCueStartPitch = m_tpsCamera->GetPitch();
-    const Vector3 toTarget = m_stageObjects.camCues[index].look - m_tpsCamera->GetPivotPosition();
+    const CamCueDef& q = m_stageObjects.camCues[index];
+    const Vector3 toTarget = q.look - m_tpsCamera->GetPivotPosition();
     const float horizontal = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
     m_stageCueTargetYaw = (horizontal > 0.001f) ? std::atan2(toTarget.x, toTarget.z) : m_stageCueStartYaw;
     m_stageCueTargetPitch = std::clamp(std::atan2(toTarget.y, std::max(horizontal, 0.001f)), -1.3f, 1.3f);
+
+    // flyover / overhead は演出カメラへ切り替える(TPSカメラはそのまま。戻る時に元の絵へつながる)。
+    m_stageCueUsesCamera = (q.style != CamCueStyle::Turn) && m_cueCamera && m_playerObject;
+    if (m_stageCueUsesCamera) {
+        BuildStageCueCameraKeys(q);
+        m_cueCamera->Evaluate(0.0f);
+        CameraManager::SetActiveCamera("CueCamera");
+    }
+    else {
+        m_stageCueHoldStart = std::max(0.01f, q.turn);
+        m_stageCueHoldEnd = m_stageCueHoldStart + std::max(0.0f, q.hold);
+        m_stageCueDuration = m_stageCueHoldEnd + std::max(0.01f, q.ret);
+    }
+}
+
+// -----------------------------
+//  演出カメラのキーの並びを作る(docs/ゴールのアピール演出_仕様書.md §2・§3)。
+//  flyover: ①キャラの後ろから上がる → ②俯瞰で注目先の上空へ → ③注目先を斜め上から見て止まる → ④元のカメラへ戻る。
+//  overhead: ①キャラの真上へ上がり、注目先を画面に入れて止まる(③) → ④戻る。
+// -----------------------------
+void GameScene::BuildStageCueCameraKeys(const CamCueDef& q)
+{
+    if (!m_cueCamera || !m_playerObject) {
+        return;
+    }
+    const Vector3 startPos = m_tpsCamera ? m_tpsCamera->GetPosition() : CameraManager::GetActiveCameraPosition();
+    const Vector3 startLook = m_tpsCamera ? m_tpsCamera->GetLookat() : CameraManager::GetActiveCameraLookat();
+    const Vector3 player = m_playerObject->GetTransform().GetPosition();
+    const Vector3 target = q.look;
+    Vector3 dir = target - player;
+    dir.y = 0.0f;
+    float length = dir.Length();
+    if (length < 1.0f) {
+        // 注目先が真上・真下の時は、今のカメラの前を向きにする。
+        dir = startLook - startPos;
+        dir.y = 0.0f;
+        length = std::max(1.0f, dir.Length());
+    }
+    dir /= std::max(0.001f, dir.Length());
+    const float height = std::max(100.0f, q.height);
+    const float dist = std::max(50.0f, q.dist);
+    const float rise = std::max(0.05f, q.rise);
+    const float travel = std::max(0.05f, q.travel);
+    const float hold = std::max(0.0f, q.hold);
+    const float ret = std::max(0.05f, q.ret);
+
+    std::vector<CueCamera::Key> keys;
+    keys.push_back({ startPos, startLook, 0.0f });
+    if (q.style == CamCueStyle::Flyover) {
+        // ① キャラの少し後ろの上空。ステージを前へ見下ろす。
+        const Vector3 risePos = player - dir * 120.0f + Vector3(0.0f, height, 0.0f);
+        const Vector3 riseLook = player + dir * std::min(length * 0.5f, 900.0f);
+        // ③ 注目先の手前・斜め上。目印を使う時は、足元から矢印まで画面に入るよう、矢印の先の高さの9割の所を見る。
+        float lookUp = 40.0f;
+        for (const MarkerDef& m : m_stageObjects.markers) {
+            if (!q.marker.empty() && m.name == q.marker) {
+                lookUp = std::max(lookUp, m.height * 0.9f);
+            }
+        }
+        const Vector3 holdLook = target + Vector3(0.0f, lookUp, 0.0f);
+        const Vector3 holdPos = holdLook - dir * dist + Vector3(0.0f, dist * 0.35f, 0.0f);
+        m_stageCueHoldStart = rise + travel;
+        keys.push_back({ risePos, riseLook, rise });
+        keys.push_back({ holdPos, holdLook, m_stageCueHoldStart });
+    }
+    else {
+        // overhead: キャラの真上(少し後ろ)から、キャラと注目先の間を見下ろす。
+        const Vector3 risePos = player - dir * 60.0f + Vector3(0.0f, height, 0.0f);
+        const Vector3 riseLook = (player + target) * 0.5f;
+        m_stageCueHoldStart = rise;
+        keys.push_back({ risePos, riseLook, rise });
+    }
+    m_stageCueHoldEnd = m_stageCueHoldStart + hold;
+    keys.push_back({ keys.back().position, keys.back().lookat, m_stageCueHoldEnd });
+    m_stageCueDuration = m_stageCueHoldEnd + ret;
+    keys.push_back({ startPos, startLook, m_stageCueDuration });
+    m_cueCamera->SetKeys(keys);
+}
+
+bool GameScene::IsStageCueHolding(const std::string& name) const
+{
+    if (m_stageCueActive < 0 || m_stageCueActive >= static_cast<int>(m_stageObjects.camCues.size())) {
+        return false;
+    }
+    if (m_stageObjects.camCues[m_stageCueActive].name != name) {
+        return false;
+    }
+    return m_stageCueElapsed >= m_stageCueHoldStart && m_stageCueElapsed < m_stageCueHoldEnd;
+}
+
+void GameScene::SkipStageCamCue()
+{
+    if (m_stageCueActive < 0) {
+        return;
+    }
+    if (m_stageCueElapsed < m_stageCueHoldEnd) {
+        m_stageCueElapsed = m_stageCueHoldEnd;
+    }
 }
 
 void GameScene::StopStageCamCue()
@@ -937,12 +1239,85 @@ void GameScene::StopStageCamCue()
         m_tpsCamera->SetYaw(m_stageCueStartYaw);
         m_tpsCamera->SetPitch(m_stageCueStartPitch);
     }
+    if (m_stageCueUsesCamera) {
+        CameraManager::SetActiveCamera("TPSCamera");
+        m_stageCueUsesCamera = false;
+    }
     m_stageCueActive = -1;
     m_stageCueElapsed = 0.0f;
     CameraFov::Reset();
     if (m_stageCueSuppressingInput) {
         GameSettings::GetInstance().SetInputSuppressed(false);
         m_stageCueSuppressingInput = false;
+    }
+}
+
+// =============================================================
+//  目印(MARKER)
+// =============================================================
+
+void GameScene::UpdateStageMarkers()
+{
+    if (!m_stageObjectsActive) {
+        return;
+    }
+    const std::size_t count = std::min({ m_stageObjects.markers.size(), m_markerComponents.size(), m_markerObjects.size() });
+    if (m_markerRevealed.size() != count) {
+        m_markerRevealed.assign(count, false);
+    }
+    const Vector3 playerPos = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, -99999.0f, 0.0f);
+    const float grid = std::max(1.0f, m_buildGridSpacing);
+    const bool cueActive = m_stageCueActive >= 0 && m_stageCueActive < static_cast<int>(m_stageObjects.camCues.size());
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const MarkerDef& d = m_stageObjects.markers[i];
+        StageMarkerRenderComponent* comp = m_markerComponents[i];
+        GameObject* obj = m_markerObjects[i];
+        if (!comp || !obj) {
+            continue;
+        }
+        const Vector3 target = d.targetGoal ? m_goalPosition : d.pos;
+        obj->GetTransform().SetPosition(target);
+        comp->SetColor(d.color);
+        comp->SetSize(d.size);
+        comp->SetHeight(d.height);
+        comp->SetBob(d.bob);
+        comp->SetSpin(d.spin);
+        comp->SetBeam(d.beam);
+
+        // この目印を使う演出が③(注目先で止まっている)か。
+        bool holding = false;
+        if (cueActive) {
+            const CamCueDef& q = m_stageObjects.camCues[m_stageCueActive];
+            holding = (q.marker == d.name) && IsStageCueHolding(q.name);
+        }
+        // 演出の③が来たら(または、この目印を使う演出が無ければ最初から)「見せてよい」にする。
+        bool usedByCue = false;
+        for (const CamCueDef& q : m_stageObjects.camCues) {
+            if (q.marker == d.name) {
+                usedByCue = true;
+                break;
+            }
+        }
+        if (holding || !usedByCue) {
+            m_markerRevealed[i] = true;
+        }
+
+        bool shown = d.showCue && holding;
+        // いつも見せるのは初級だけ(矢印のヒントと同じ扱い)。中級・上級では演出の間だけ。
+        if (d.showAlways && m_markerRevealed[i] && IsHintEnabled(HintKind::GuideArrow)) {
+            shown = true;
+        }
+        if (d.hideNear && !holding) {
+            Vector3 toTarget = target - playerPos;
+            const float dy = std::abs(toTarget.y);
+            toTarget.y = 0.0f;
+            if (toTarget.LengthSquared() <= (grid * 2.0f) * (grid * 2.0f) && dy <= grid * 2.0f) {
+                shown = false;
+            }
+        }
+        comp->SetShown(shown);
+        comp->SetEmphasis(holding);
     }
 }
 
@@ -965,7 +1340,9 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         TextUiRuntime& r = m_textUiRuntime[i];
         const Vector3 size = d.areaMax - d.areaMin;
         const bool alwaysInArea = size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f;
-        const bool inArea = alwaysInArea || InsideBox(p, d.areaMin, d.areaMax);
+        // cue= があれば、範囲の代わりに「その演出が注目先で止まっている間(③)」だけ出す。
+        const bool inArea = !d.cue.empty() ? IsStageCueHolding(d.cue)
+            : (alwaysInArea || InsideBox(p, d.areaMin, d.areaMax));
         if (!inArea) {
             r.armed = true;
         }
@@ -1248,6 +1625,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         for (int i = 0; i < static_cast<int>(m_stageObjects.noBuilds.size()); ++i) if (m_stageObjects.noBuilds[i].name == name) { kind = 2; index = i; line = StageObjectsIO::FormatNoBuild(m_stageObjects.noBuilds[i]); }
         for (int i = 0; i < static_cast<int>(m_stageObjects.camCues.size()); ++i) if (m_stageObjects.camCues[i].name == name) { kind = 3; index = i; line = StageObjectsIO::FormatCamCue(m_stageObjects.camCues[i]); }
         for (int i = 0; i < static_cast<int>(m_stageObjects.texts.size()); ++i) if (m_stageObjects.texts[i].name == name) { kind = 4; index = i; line = StageObjectsIO::FormatText(m_stageObjects.texts[i]); }
+        for (int i = 0; i < static_cast<int>(m_stageObjects.markers.size()); ++i) if (m_stageObjects.markers[i].name == name) { kind = 5; index = i; line = StageObjectsIO::FormatMarker(m_stageObjects.markers[i]); }
         if (kind < 0) {
             fail("OBJ_SET: no object " + name);
             return true;
@@ -1264,6 +1642,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         case 2: m_stageObjects.noBuilds[index] = temp.noBuilds.front(); break;
         case 3: m_stageObjects.camCues[index] = temp.camCues.front(); break;
         case 4: m_stageObjects.texts[index] = temp.texts.front(); break;
+        case 5: m_stageObjects.markers[index] = temp.markers.front(); break;
         }
         RebuildStageObjectRuntime();
         ok(command);
@@ -1280,11 +1659,111 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         else if (type == "guide") actual = m_stageObjects.guides.size();
         else if (type == "camcue") actual = m_stageObjects.camCues.size();
         else if (type == "textui") actual = m_stageObjects.texts.size();
+        else if (type == "marker") actual = m_stageObjects.markers.size();
         else { fail("ASSERT_OBJ_COUNT: unknown type " + type); return true; }
         if (actual != expected) {
             fail("ASSERT_OBJ_COUNT: " + type + " want " + std::to_string(expected) + " got " + std::to_string(actual));
         }
         else ok(command);
+        return true;
+    }
+    // ---- 演出カメラ・目印(docs/ゴールのアピール演出_仕様書.md §8)----
+    if (command == "SKIP_CUE") {
+        // Space / 左クリックで飛ばしたのと同じ(④へ)。
+        SkipStageCamCue();
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_ACTIVE_CAMERA") {
+        std::string want;
+        args >> want;
+        const std::string actual = CameraManager::GetActiveCameraName();
+        if (actual != want) fail(command + ": want " + want + " got " + actual);
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CUE_CAMERA_NEAR") {
+        // ASSERT_CUE_CAMERA_NEAR x y z 誤差  … 今の演出カメラの位置
+        Vector3 want;
+        float tolerance = 1.0f;
+        args >> want.x >> want.y >> want.z >> tolerance;
+        if (!m_cueCamera) { fail(command + ": no cue camera"); return true; }
+        const Vector3 actual = m_cueCamera->GetPosition();
+        const float distance = (actual - want).Length();
+        if (distance > tolerance) {
+            fail(command + ": at " + std::to_string(actual.x) + "," + std::to_string(actual.y) + "," + std::to_string(actual.z)
+                + " dist " + std::to_string(distance));
+        }
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CUE_CAMERA_ABOVE_PLAYER") {
+        // ASSERT_CUE_CAMERA_ABOVE_PLAYER 高さ  … 演出カメラがキャラの足元よりこれ以上高いか(俯瞰になっているか)
+        float minHeight = 0.0f;
+        args >> minHeight;
+        if (!m_cueCamera || !m_playerObject) { fail(command + ": no cue camera"); return true; }
+        const float height = m_cueCamera->GetPosition().y - m_playerObject->GetTransform().GetPosition().y;
+        if (height < minHeight) fail(command + ": height " + std::to_string(height));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CUE_CAMERA_LOOKS") {
+        // ASSERT_CUE_CAMERA_LOOKS x y z 角度  … 演出カメラの向きと「カメラ → その点」の向きの差が角度(度)以内か
+        Vector3 point;
+        float maxDegrees = 10.0f;
+        args >> point.x >> point.y >> point.z >> maxDegrees;
+        if (!m_cueCamera) { fail(command + ": no cue camera"); return true; }
+        Vector3 forward = m_cueCamera->GetLookat() - m_cueCamera->GetPosition();
+        Vector3 toPoint = point - m_cueCamera->GetPosition();
+        if (forward.LengthSquared() < 1e-6f || toPoint.LengthSquared() < 1e-6f) { fail(command + ": degenerate"); return true; }
+        forward.Normalize();
+        toPoint.Normalize();
+        const float degrees = std::acos(std::clamp(forward.Dot(toPoint), -1.0f, 1.0f)) * 180.0f / kPi;
+        if (degrees > maxDegrees) fail(command + ": off by " + std::to_string(degrees) + " deg");
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_MARKER_VISIBLE") {
+        // ASSERT_MARKER_VISIBLE <名前> 0|1  … 目印が見えているか(出る・消える途中も「見えている」)
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        int index = -1;
+        for (int k = 0; k < static_cast<int>(m_stageObjects.markers.size()); ++k) {
+            if (m_stageObjects.markers[k].name == name) index = k;
+        }
+        if (index < 0 || index >= static_cast<int>(m_markerComponents.size()) || !m_markerComponents[index]) {
+            fail(command + ": no marker " + name);
+            return true;
+        }
+        const bool visible = m_markerComponents[index]->GetVisibleScale() > 0.001f;
+        if (visible != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (visible ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CRUSHER_OFFSET" || command == "ASSERT_CRUSHER_STOPPER") {
+        // ASSERT_CRUSHER_OFFSET <名前> A|B <最小> <最大>  … 中心からその板の面までの距離(開=lane/2、0=真ん中、マイナス=真ん中を越えた)
+        // ASSERT_CRUSHER_STOPPER <名前> A|B <数>          … その板の受けになっているプレイヤーの壁の数(0 = 受け無し)
+        std::string name, side;
+        args >> name >> side;
+        const int i = findCrusher(name);
+        if (i < 0 || i >= static_cast<int>(m_crusherRuntime.size())) { fail(command + ": no crusher " + name); return true; }
+        if (side != "A" && side != "B") { fail(command + ": side must be A or B"); return true; }
+        const CrusherRuntime& r = m_crusherRuntime[i];
+        if (command == "ASSERT_CRUSHER_OFFSET") {
+            float lo = 0.0f, hi = 0.0f;
+            args >> lo >> hi;
+            const float off = (side == "A") ? r.offA : r.offB;
+            if (off < lo || off > hi) fail(command + ": " + name + " " + side + " off " + std::to_string(off) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
+            else ok(command);
+        }
+        else {
+            int want = 0;
+            args >> want;
+            const int actual = static_cast<int>((side == "A") ? r.stopperA.size() : r.stopperB.size());
+            if (actual != want) fail(command + ": " + name + " " + side + " want " + std::to_string(want) + " got " + std::to_string(actual));
+            else ok(command);
+        }
         return true;
     }
     if (command == "ASSERT_CRUSHER_PHASE" || command == "CRUSHER_FORCE_PHASE") {
@@ -1300,6 +1779,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             r.phase = static_cast<CrusherPhase>(want);
             r.timer = 0.0f;
             r.stoppedA = r.stoppedB = false;
+            r.stopperA.clear();
+            r.stopperB.clear();
             if (r.phase == CrusherPhase::OpenHold || r.phase == CrusherPhase::Armed || r.phase == CrusherPhase::StartDelay) {
                 const CrusherFrame f = FrameOf(m_stageObjects.crushers[i]);
                 r.offA = r.offB = f.open;

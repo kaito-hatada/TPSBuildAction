@@ -561,7 +561,7 @@ private:
     //  ステージオブジェクト(迫る壁・とげ・建築禁止・矢印・カメラ演出・テキストUI)の編集。
     //  実装は scene/StageEditorObjects.cpp。仕様: docs/チュートリアルステージ_実装仕様書.md §5
     // =============================================================
-    enum class ObjKind { None, Crusher, CrusherTrap, Spikes, NoBuild, Guide, CamCue, Text };
+    enum class ObjKind { None, Crusher, CrusherTrap, Spikes, NoBuild, Guide, CamCue, Text, Marker };
     ObjKind m_objKind = ObjKind::None;   // 選択中の種類(CrusherTrap はパレット用。選択は Crusher)
     int m_objIndex = -1;
     // Pause 中に Inspector / GameView で変えた値を、Stop で戻さずに残すか(既定 ON)。

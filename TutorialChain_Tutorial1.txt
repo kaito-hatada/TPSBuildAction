@@ -11,7 +11,10 @@ ASSERT_STAGE_UNLOCKED Tutorial3 0
 ASSERT_STAGE_UNLOCKED Stage1 1
 EXPECT_FAIL ASSERT_STAGE_UNLOCKED Tutorial2 1
 START_PLAYING
-WAIT 3800
+# 開始時のゴールのアピールを飛ばす(Space / 左クリックと同じ)
+WAIT 200
+SKIP_CUE
+WAIT 1200
 # ライフを1つ減らしてからゴールへ(次のステージで最初の数に戻っているかを見る)
 KILL_PLAYER spike
 WAIT 1500

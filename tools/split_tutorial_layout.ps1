@@ -77,10 +77,21 @@ function With-Look([string]$line, [string]$look) { return ($line -replace 'look=
 function With-Zoom([string]$line, [string]$fov) { return ($line -replace 'zoomFov=\S+', "zoomFov=$fov") }
 
 # 最初に出す文(仕様 §2.3。文は仮で、実機確認の時に依頼者が言い回しを確認する)。出し方は元の TX_INTRO と同じ。
+# 開始時の演出で③(ゴールで止まる)に「ゴールを目指せ！！」が出る前に消えるよう、2.2 秒で消す。
 function Intro-Text([string]$title, [string]$desc, [string]$area) {
     return @(
-        "TEXTUI name=TX_TITLE text=`"$title`" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=$area seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1",
-        "TEXTUI name=TX_DESC text=`"$desc`" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=$area seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1"
+        "TEXTUI name=TX_TITLE text=`"$title`" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=$area seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1",
+        "TEXTUI name=TX_DESC text=`"$desc`" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=$area seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1"
+    )
+}
+
+# 開始時のゴールのアピール(docs/ゴールのアピール演出_仕様書.md §2・§6)。
+# 俯瞰でゴールの上空へ飛び、ゴールの上の矢印(MK_GOAL)を弾ませ、その間だけ「ゴールを目指せ！！」を出す。
+function Goal-Appeal([string]$goal) {
+    return @(
+        "CAMCUE name=CAM_INTRO start=spawn look=$goal turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL",
+        "MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near",
+        "TEXTUI name=TX_GOAL text=`"ゴールを目指せ！！`" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO"
     )
 }
 
@@ -90,9 +101,8 @@ $objects = @{
         "GOAL pos=135,90,1935 radius=42 pole=240 clothYaw=0",
         (Find-Object "CRUSHER" "CR_A"),
         (Find-Object "SPIKES" "SP_BRIDGE"),
-        (Find-Object "SPIKES" "SP_JUMP"),
-        (With-Look $camIntro "135,200,1935")
-    ) + (Intro-Text "チュートリアル1　移動" "走る・跳ぶ・ダッシュでゴールを目指せ！！" "0,60,0..270,360,450")
+        (Find-Object "SPIKES" "SP_JUMP")
+    ) + (Goal-Appeal "135,90,1935") + (Intro-Text "チュートリアル1　移動" "走る・跳ぶ・ダッシュでゴールを目指せ！！" "0,60,0..270,360,450")
     2 = @(
         "SPAWN pos=135,90,1935 yaw=90",
         "GOAL pos=2025,360,2925 radius=42 pole=240 clothYaw=0",
@@ -102,17 +112,14 @@ $objects = @{
         (Find-Object "SPIKES" "SP_YARD"),
         (Find-Object "NOBUILD" "NB_YARD"),
         "GUIDE order=1 pos=2025,90,1935 radius=135",
-        # ゴール(段4)はスタートから壁の陰で見えないので、最初に越える迫る壁B を見せる(この後 CAM_BRACE がヒントの CR_EX を見せる)。
-        (With-Zoom (With-Look $camIntro "900,180,1935") "30"),
+        # ゴール(段4)はスタートから壁の陰だが、俯瞰なら上から見せられる(この後 CAM_BRACE がヒントの CR_EX を見せる)。
         (Find-Object "CAMCUE" "CAM_BRACE")
-    ) + (Intro-Text "チュートリアル2　建築" "壁・床・階段を置いて道を作れ！！" "0,60,1800..270,360,2070")
+    ) + (Goal-Appeal "2025,360,2925") + (Intro-Text "チュートリアル2　建築" "壁・床・階段を置いて道を作れ！！" "0,60,1800..270,360,2070")
     3 = @(
         "SPAWN pos=2025,360,2925 yaw=270",
         $goalLine,
-        (Find-Object "NOBUILD" "NB_EDIT"),
-        # ゴールは編集する壁の向こうで見えないので、最初に編集する壁(行32、V 列の西の端)を見せる。
-        (With-Zoom (With-Look $camIntro "1890,405,2835") "40")
-    ) + (Intro-Text "チュートリアル3　編集" "壁と床を編集して通り道を開けろ！！" "1890,330,2700..2160,630,3150")
+        (Find-Object "NOBUILD" "NB_EDIT")
+    ) + (Goal-Appeal (($goalLine -replace '^.*pos=(\S+).*$', '$1'))) + (Intro-Text "チュートリアル3　編集" "壁と床を編集して通り道を開けろ！！" "1890,330,2700..2160,630,3150")
 }
 
 $utf8 = New-Object Text.UTF8Encoding $false

@@ -43,9 +43,11 @@ class PlayerBuildingCollisionComponent;
 class PlayerControllerComponent;
 class PlayerGroundCollisionComponent;
 class TPSCamera;
+class CueCamera;
 class TransformDebugControlComponent;
 class StageEditorController;
 class StageBoundaryRenderComponent;
+class StageMarkerRenderComponent;
 
 #pragma endregion
 
@@ -56,6 +58,9 @@ class GameScene final : public SceneBase
     friend class StageEditorController;
 
 public:
+
+    // 今のゴールの位置(エディタで、ゴールに付いていく目印の位置を出す時に使う)。
+    Vector3 GetEditorGoalPosition() const { return m_goalPosition; }
 
 // -----------------------------
 //  ゲーム全体の進行状態をまとめる。
@@ -583,6 +588,14 @@ private:
     void UpdateStageCamCues(float deltaSeconds);
     void StartStageCamCue(int index);
     void StopStageCamCue();
+    // 演出カメラ(flyover / overhead)のキーの並びを作る(docs/ゴールのアピール演出_仕様書.md §3)。
+    void BuildStageCueCameraKeys(const CamCueDef& cue);
+    // その名前のカメラ演出が今、注目先で止まっている(③)か。TEXTUI の cue= と目印の強調に使う。
+    bool IsStageCueHolding(const std::string& name) const;
+    // 演出を飛ばして④(戻る)へ。Space / 左クリック、台本の SKIP_CUE。
+    void SkipStageCamCue();
+    // 目印(MARKER)の位置・出し入れ・強調。
+    void UpdateStageMarkers();
     void UpdateTextUi(float deltaSeconds);
     void UpdateCrusherSlabTransforms(std::size_t index);
     // 迫る壁の板と重なる・建築禁止の範囲に入る位置には置けない。
@@ -1162,6 +1175,10 @@ private:
         float offB = 0.0f;   // 中心からプラス側の板の面までの距離
         bool stoppedA = false;
         bool stoppedB = false;
+        // 板を止めている「受け」のプレイヤーの壁(1枚の壁は1枚の板しか止められない。仕様: docs/迫る壁_止め方_仕様書.md)。
+        // ステージのピースで止まった時は記録しない(ステージのピースは壊れず、どの板でも止める)。
+        std::vector<const BuildingPieceComponent*> stopperA;
+        std::vector<const BuildingPieceComponent*> stopperB;
         GameObject* slabA = nullptr;
         GameObject* slabB = nullptr;
         GameObject* stripeA = nullptr;
@@ -1188,6 +1205,17 @@ private:
     float m_stageCueTargetYaw = 0.0f;
     float m_stageCueTargetPitch = 0.0f;
     bool m_stageCueSuppressingInput = false;
+    // 演出カメラ(flyover / overhead)。演出の間だけ CameraManager で切り替える。
+    CueCamera* m_cueCamera = nullptr;
+    bool m_stageCueUsesCamera = false;
+    float m_stageCueHoldStart = 0.0f;   // ③(注目先で止まる)の始まりの秒数
+    float m_stageCueHoldEnd = 0.0f;     // ③の終わり = ④(戻る)の始まり
+    float m_stageCueDuration = 0.0f;
+    // 目印(MARKER)。m_stageObjects.markers と同じ順。
+    std::vector<StageMarkerRenderComponent*> m_markerComponents;
+    std::vector<GameObject*> m_markerObjects;
+    // 「いつも見せる」目印を見せてよいか(この目印を使う演出の③が来たら true。やり直しで戻す)。
+    std::vector<bool> m_markerRevealed;
     // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
     bool m_hasDiedSinceRestart = false;
     // StageEditer: Pause 中の GameView で選んでいるテキストUI(-1=なし)。

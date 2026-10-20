@@ -203,7 +203,8 @@ bool Eq(const CrusherDef& a, const CrusherDef& b)
         && a.lane == b.lane && a.length == b.length && a.height == b.height && a.thickness == b.thickness
         && a.closeSpeed == b.closeSpeed && a.openSpeed == b.openSpeed && a.closedHold == b.closedHold
         && a.openHold == b.openHold && a.startDelay == b.startDelay && a.kill == b.kill
-        && Eq(a.respawn, b.respawn) && Eq(a.triggerMin, b.triggerMin) && Eq(a.triggerMax, b.triggerMax);
+        && Eq(a.respawn, b.respawn) && Eq(a.triggerMin, b.triggerMin) && Eq(a.triggerMax, b.triggerMax)
+        && a.plates == b.plates && a.fromB == b.fromB;
 }
 bool Eq(const SpikeDef& a, const SpikeDef& b)
 {
@@ -216,14 +217,22 @@ bool Eq(const CamCueDef& a, const CamCueDef& b)
 {
     return a.name == b.name && a.startOnSpawn == b.startOnSpawn && Eq(a.triggerMin, b.triggerMin) && Eq(a.triggerMax, b.triggerMax)
         && Eq(a.look, b.look) && a.turn == b.turn && a.hold == b.hold && a.ret == b.ret && a.zoomFov == b.zoomFov
-        && a.zoomIn == b.zoomIn && a.lock == b.lock && a.once == b.once;
+        && a.zoomIn == b.zoomIn && a.lock == b.lock && a.once == b.once
+        && a.style == b.style && a.height == b.height && a.dist == b.dist && a.rise == b.rise
+        && a.travel == b.travel && a.marker == b.marker && a.skip == b.skip;
+}
+bool Eq(const MarkerDef& a, const MarkerDef& b)
+{
+    return a.name == b.name && a.targetGoal == b.targetGoal && Eq(a.pos, b.pos) && Eq(a.color, b.color)
+        && a.size == b.size && a.height == b.height && a.bob == b.bob && a.spin == b.spin && a.beam == b.beam
+        && a.showAlways == b.showAlways && a.showCue == b.showCue && a.hideNear == b.hideNear;
 }
 bool Eq(const TextUiDef& a, const TextUiDef& b)
 {
     return a.name == b.name && a.text == b.text && a.posX == b.posX && a.posY == b.posY && a.size == b.size
         && a.scale == b.scale && a.rot == b.rot && Eq(a.color, b.color) && a.shadow == b.shadow
         && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.seconds == b.seconds
-        && a.fadeIn == b.fadeIn && a.fadeOut == b.fadeOut && a.once == b.once;
+        && a.fadeIn == b.fadeIn && a.fadeOut == b.fadeOut && a.once == b.once && a.cue == b.cue;
 }
 template <typename T>
 bool EqList(const std::vector<T>& a, const std::vector<T>& b)
@@ -241,7 +250,8 @@ bool StageObjectSet::operator==(const StageObjectSet& o) const
         && goalPole == o.goalPole && goalClothYaw == o.goalClothYaw
         && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY
         && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(noBuilds, o.noBuilds)
-        && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts);
+        && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts)
+        && EqList(markers, o.markers);
 }
 
 namespace StageObjectsIO
@@ -300,7 +310,10 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
             && GetF(kv, "closeSpeed", d.closeSpeed) && GetF(kv, "openSpeed", d.openSpeed)
             && GetF(kv, "closedHold", d.closedHold) && GetF(kv, "openHold", d.openHold)
             && GetF(kv, "startDelay", d.startDelay) && GetB(kv, "kill", d.kill)
-            && GetV3(kv, "respawn", d.respawn) && GetBox(kv, "trigger", d.triggerMin, d.triggerMax);
+            && GetV3(kv, "respawn", d.respawn) && GetBox(kv, "trigger", d.triggerMin, d.triggerMax)
+            && GetF(kv, "plates", d.plates);
+        d.plates = std::clamp(d.plates, 1, 2);
+        d.fromB = (GetS(kv, "side", "A") == "B");
         if (ok) set.crushers.push_back(d);
     }
     else if (type == "SPIKES") {
@@ -332,7 +345,13 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         ok = GetBox(kv, "trigger", d.triggerMin, d.triggerMax) && GetV3(kv, "look", d.look)
             && GetF(kv, "turn", d.turn) && GetF(kv, "hold", d.hold) && GetF(kv, "return", d.ret)
             && GetF(kv, "zoomFov", d.zoomFov) && GetF(kv, "zoomIn", d.zoomIn)
-            && GetB(kv, "lock", d.lock) && GetB(kv, "once", d.once);
+            && GetB(kv, "lock", d.lock) && GetB(kv, "once", d.once)
+            && GetF(kv, "height", d.height) && GetF(kv, "dist", d.dist)
+            && GetF(kv, "rise", d.rise) && GetF(kv, "travel", d.travel) && GetB(kv, "skip", d.skip);
+        const std::string style = GetS(kv, "style", "turn");
+        d.style = (style == "flyover") ? CamCueStyle::Flyover
+            : (style == "overhead") ? CamCueStyle::Overhead : CamCueStyle::Turn;
+        d.marker = GetS(kv, "marker", "");
         if (ok) set.camCues.push_back(d);
     }
     else if (type == "TEXTUI") {
@@ -348,7 +367,24 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
             && GetB(kv, "shadow", d.shadow) && GetBox(kv, "area", d.areaMin, d.areaMax)
             && GetF(kv, "seconds", d.seconds) && GetF(kv, "fadeIn", d.fadeIn) && GetF(kv, "fadeOut", d.fadeOut)
             && GetB(kv, "once", d.once);
+        d.cue = GetS(kv, "cue", "");
         if (ok) set.texts.push_back(d);
+    }
+    else if (type == "MARKER") {
+        MarkerDef d;
+        d.name = GetS(kv, "name", "Marker");
+        d.targetGoal = (GetS(kv, "target", "goal") == "goal");
+        if (kv.count("color")) ok = ok && ToColor(kv["color"], d.color);
+        ok = ok && GetV3(kv, "pos", d.pos) && GetF(kv, "size", d.size) && GetF(kv, "height", d.height)
+            && GetB(kv, "bob", d.bob) && GetB(kv, "spin", d.spin) && GetB(kv, "beam", d.beam);
+        // show = always / cue / near を , でつなぐ(書いていなければ cue,near)。
+        if (kv.count("show")) {
+            const std::string show = "," + kv["show"] + ",";
+            d.showAlways = show.find(",always,") != std::string::npos;
+            d.showCue = show.find(",cue,") != std::string::npos;
+            d.hideNear = show.find(",near,") != std::string::npos;
+        }
+        if (ok) set.markers.push_back(d);
     }
     else {
         error = "unknown type " + type;
@@ -396,6 +432,10 @@ std::string FormatCrusher(const CrusherDef& d)
         + " closedHold=" + Num(d.closedHold) + " openHold=" + Num(d.openHold)
         + " startDelay=" + Num(d.startDelay) + " kill=" + (d.kill ? "1" : "0")
         + " respawn=" + V3(d.respawn);
+    // 1枚の時だけ書く(2枚の今までの行は変えない)。
+    if (d.plates == 1) {
+        s += std::string(" plates=1 side=") + (d.fromB ? "B" : "A");
+    }
     if (d.mode == CrusherMode::Trap) {
         s += " trigger=" + Box(d.triggerMin, d.triggerMax);
     }
@@ -428,7 +468,33 @@ std::string FormatCamCue(const CamCueDef& d)
     s += " look=" + V3(d.look) + " turn=" + Num(d.turn) + " hold=" + Num(d.hold) + " return=" + Num(d.ret)
         + " zoomFov=" + Num(d.zoomFov) + " zoomIn=" + Num(d.zoomIn)
         + " lock=" + (d.lock ? "1" : "0") + " once=" + (d.once ? "1" : "0");
+    // 演出カメラのキーは Turn 以外の時だけ書く(今までの行は変えない)。
+    if (d.style != CamCueStyle::Turn) {
+        s += std::string(" style=") + (d.style == CamCueStyle::Flyover ? "flyover" : "overhead")
+            + " height=" + Num(d.height) + " dist=" + Num(d.dist) + " rise=" + Num(d.rise) + " travel=" + Num(d.travel);
+    }
+    if (!d.marker.empty()) {
+        s += " marker=" + d.marker;
+    }
+    if (!d.skip) {
+        s += " skip=0";
+    }
     return s;
+}
+
+std::string FormatMarker(const MarkerDef& d)
+{
+    std::string show;
+    const auto add = [&show](bool on, const char* key) { if (on) { show += (show.empty() ? "" : ","); show += key; } };
+    add(d.showCue, "cue");
+    add(d.showAlways, "always");
+    add(d.hideNear, "near");
+    if (show.empty()) show = "none";
+    return "MARKER name=" + d.name + " target=" + (d.targetGoal ? "goal" : "pos") + " pos=" + V3(d.pos)
+        + " kind=arrow color=" + Num(d.color.x) + "," + Num(d.color.y) + "," + Num(d.color.z) + "," + Num(d.color.w)
+        + " size=" + Num(d.size) + " height=" + Num(d.height)
+        + " bob=" + (d.bob ? "1" : "0") + " spin=" + (d.spin ? "1" : "0") + " beam=" + (d.beam ? "1" : "0")
+        + " show=" + show;
 }
 
 std::string FormatText(const TextUiDef& d)
@@ -441,7 +507,8 @@ std::string FormatText(const TextUiDef& d)
         + " rot=" + Num(d.rot) + " color=" + Num(d.color.x) + "," + Num(d.color.y) + "," + Num(d.color.z) + "," + Num(d.color.w)
         + " shadow=" + (d.shadow ? "1" : "0") + " area=" + Box(d.areaMin, d.areaMax)
         + " seconds=" + Num(d.seconds) + " fadeIn=" + Num(d.fadeIn) + " fadeOut=" + Num(d.fadeOut)
-        + " once=" + (d.once ? "1" : "0");
+        + " once=" + (d.once ? "1" : "0")
+        + (d.cue.empty() ? std::string() : " cue=" + d.cue);
 }
 
 bool Save(const std::string& path, const StageObjectSet& set)
@@ -467,6 +534,7 @@ bool Save(const std::string& path, const StageObjectSet& set)
     for (const auto& d : set.guides) file << FormatGuide(d) << '\n';
     for (const auto& d : set.camCues) file << FormatCamCue(d) << '\n';
     for (const auto& d : set.texts) file << FormatText(d) << '\n';
+    for (const auto& d : set.markers) file << FormatMarker(d) << '\n';
     return static_cast<bool>(file);
 }
 
@@ -493,7 +561,8 @@ int Uniq(std::vector<T>& list)
 
 int MakeNamesUnique(StageObjectSet& set)
 {
-    return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts);
+    return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts)
+        + Uniq(set.markers);
 }
 
 std::size_t Utf8Length(const std::string& text)

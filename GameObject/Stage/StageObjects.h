@@ -23,6 +23,9 @@
 enum class CrusherMode { Cycle, Trap };
 // 板が動く向き。X なら左右の板は ±X から中心へ動く。
 enum class CrusherAxis { X, Z };
+// カメラ演出の動き方。Turn=キャラの位置のまま向きを回して寄る(今まで) / Flyover=上がって俯瞰でゴールへ飛ぶ /
+// Overhead=キャラの真上へ上がって見下ろす(docs/ゴールのアピール演出_仕様書.md §3)。
+enum class CamCueStyle { Turn, Flyover, Overhead };
 
 struct CrusherDef
 {
@@ -43,6 +46,9 @@ struct CrusherDef
     Vector3 respawn = Vector3(0.0f, 0.0f, 0.0f);  // 既定の復活地点(チェックポイントがあればそちらが優先)
     Vector3 triggerMin = Vector3(0.0f, 0.0f, 0.0f);  // 罠の範囲(Trap のみ)
     Vector3 triggerMax = Vector3(0.0f, 0.0f, 0.0f);
+    // 板の枚数(docs/迫る壁_止め方_仕様書.md)。2 = 左右から挟む(今まで) / 1 = 片側の板だけがレーンの反対の端まで進む。
+    int plates = 2;
+    bool fromB = false;           // 1枚の時にどちらから来るか。false = A(座標の小さい側から+向き) / true = B(大きい側から-向き)
 };
 
 struct SpikeDef
@@ -84,6 +90,31 @@ struct CamCueDef
     float zoomIn = 0.5f;          // zoomFov まで狭める時間(秒)
     bool lock = true;             // 再生中は操作を止める
     bool once = true;             // 1回の挑戦で1度だけ
+    // ---- 演出カメラ(docs/ゴールのアピール演出_仕様書.md §3)----
+    CamCueStyle style = CamCueStyle::Turn;
+    float height = 600.0f;        // 俯瞰の高さ(キャラの足元から)
+    float dist = 350.0f;          // ③で注目先からどれだけ離れて見るか
+    float rise = 0.8f;            // ① 上がる(秒)
+    float travel = 1.6f;          // ② 注目先へ進む(秒)
+    std::string marker;           // ③の間に演出を入れる目印(MARKER の名前)
+    bool skip = true;             // Space / 左クリックで飛ばせるか
+};
+
+// 目印(ゴールなどの上に浮かべる「ここを見て！」の矢印。docs/ゴールのアピール演出_仕様書.md §4)。
+struct MarkerDef
+{
+    std::string name;
+    bool targetGoal = true;       // true = ゴールの上(ゴールが動いても付いていく) / false = pos の上
+    Vector3 pos = Vector3(0.0f, 0.0f, 0.0f);
+    Color color = Color(1.0f, 0.86f, 0.2f, 1.0f);
+    float size = 1.0f;            // 大きさの倍率
+    float height = 300.0f;        // 目標の足元から矢印の先までの高さ
+    bool bob = true;              // 上下に弾む
+    bool spin = true;             // ゆっくり回る
+    bool beam = true;             // 目標から空へ伸びる光の柱
+    bool showAlways = false;      // いつも見せる(演出の後も浮かべ続ける)
+    bool showCue = true;          // この目印を使う演出の③の間に見せる(ポンと出る)
+    bool hideNear = true;         // キャラが近く(2マス以内)に来たら消す
 };
 
 struct TextUiDef
@@ -102,6 +133,8 @@ struct TextUiDef
     float fadeIn = 0.25f;
     float fadeOut = 0.4f;
     bool once = true;
+    // カメラ演出の名前。書いてあれば、範囲の代わりにその演出の③(注目先で止まっている間)だけ出す。
+    std::string cue;
 };
 
 struct StageObjectSet
@@ -123,6 +156,7 @@ struct StageObjectSet
     std::vector<GuideDef> guides;
     std::vector<CamCueDef> camCues;
     std::vector<TextUiDef> texts;
+    std::vector<MarkerDef> markers;
 
     bool operator==(const StageObjectSet& other) const;
     bool operator!=(const StageObjectSet& other) const { return !(*this == other); }
@@ -148,6 +182,7 @@ namespace StageObjectsIO
     std::string FormatGuide(const GuideDef& d);
     std::string FormatCamCue(const CamCueDef& d);
     std::string FormatText(const TextUiDef& d);
+    std::string FormatMarker(const MarkerDef& d);
 
     // name の重複を _2, _3 … で解消する(読み込み時・追加時に使う)。変えた数を返す。
     int MakeNamesUnique(StageObjectSet& set);

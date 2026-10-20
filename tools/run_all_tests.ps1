@@ -19,7 +19,9 @@ $suites = @(
     @{ Name = "Tutorial1Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial1PlaythroughScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "Tutorial2Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial2PlaythroughScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } }
+    @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } },
+    # 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)。
+    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args

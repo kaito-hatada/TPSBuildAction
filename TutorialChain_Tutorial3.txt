@@ -4,7 +4,10 @@ ASSERT_GAME_STATE playing
 ASSERT_POS 2025 360 2925 4
 ASSERT_LIVES_FULL
 ASSERT_STAGE_UNLOCKED Tutorial3 0
-WAIT 3800
+# 開始時のゴールのアピールを飛ばす(Space / 左クリックと同じ)
+WAIT 200
+SKIP_CUE
+WAIT 1200
 # ゴールへ。チュートリアル3 をクリアした時に「通しでクリアした」記録が保存される
 TELEPORT -19.7 90 2947.5
 WAIT_GAME_STATE clear 5000

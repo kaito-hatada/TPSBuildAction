@@ -81,6 +81,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
 {
     (void)deltatime;
     BuildingPieceComponent::DrawDeferredGlass();
+    // 目印の光の柱(半透明)も最後にまとめて描く。
+    StageMarkerRenderComponent::DrawDeferredBeams();
 }
 
 // -----------------------------

@@ -1411,6 +1411,11 @@ void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
         m_debugScriptStatus = "PLACE_GRID: bad args";
         return;
     }
+    // 8番目(省略可): 1 ならプレイヤーが建てた物として置く(迫る壁で壊れる・やり直しで消える)。
+    int playerPlacedValue = 0;
+    if (!(args >> playerPlacedValue)) {
+        playerPlacedValue = 0;
+    }
 
     BuildingType type;
     Color pieceColor = kWallPlacedColor;
@@ -1482,6 +1487,7 @@ void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
     pieceComponent->ResetWallCells();
     pieceComponent->ResetFloorCells();
     pieceComponent->SetColor(pieceColor);
+    pieceComponent->SetPlayerPlaced(playerPlacedValue != 0);
     placement.wallCells = pieceComponent->GetWallCells();
     placement.floorCells = pieceComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(pieceObject, pieceComponent, placement);

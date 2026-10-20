@@ -208,6 +208,7 @@
     <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h" />
+    <ClInclude Include="Component\Renderer\StageMarkerRenderComponent.h" />
     <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h" />
     <ClInclude Include="GameObject\Stage\StageBounds.h" />
     <ClInclude Include="GameObject\Stage\StageObjects.h" />
@@ -275,6 +276,7 @@
     <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\PlayerProgress.h" />
     <ClInclude Include="system\Camera\TPSCamera.h" />
+    <ClInclude Include="system\Camera\CueCamera.h" />
     <ClInclude Include="system\Sound\SoundManager.h" />
     <ClInclude Include="system\Sound\SoundTypes.h" />
     <ClInclude Include="system\DirectWrite.h" />
@@ -344,6 +346,7 @@
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp" />
+    <ClCompile Include="Component\Renderer\StageMarkerRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\StageBoundaryRenderComponent.cpp" />
     <ClCompile Include="GameObject\Stage\StageBounds.cpp" />
     <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp" />
@@ -393,6 +396,7 @@
     <ClCompile Include="system\GameSettings.cpp" />
     <ClCompile Include="system\PlayerProgress.cpp" />
     <ClCompile Include="system\Camera\TPSCamera.cpp" />
+    <ClCompile Include="system\Camera\CueCamera.cpp" />
     <ClCompile Include="system\Sound\SoundManager.cpp" />
     <ClCompile Include="system\DebugUI.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>

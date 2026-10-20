@@ -533,6 +533,13 @@ void GameScene::CreatePlayerObject()
 // -----------------------------
 void GameScene::CreateTPSCamera()
 {
+    // カメラ演出(flyover / overhead)の間だけ使う演出カメラ。普段は使わない。
+    auto cueCamera = std::make_unique<CueCamera>();
+    m_cueCamera = cueCamera.get();
+    if (!CameraManager::RegisterCamera("CueCamera", std::move(cueCamera))) {
+        m_cueCamera = nullptr;
+    }
+
     auto tpsCamera = std::make_unique<TPSCamera>();
     m_tpsCamera = tpsCamera.get();
 
@@ -1027,6 +1034,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
     UpdateTutorialCameraCue(m_cameraFrameSeconds);
     // 新チュートリアルのカメラ演出(開始時のゴールへのドアップ・見本へ向ける等)。
     UpdateStageCamCues(m_cameraFrameSeconds);
+    // 目印(MARKER)の出し入れ・強調は、演出の進み具合を見て決める。
+    UpdateStageMarkers();
 
     if (m_pendingStageEditerAutoStopForDebug) {
         ++m_stageEditerAutoStopFrameCount;
@@ -1120,6 +1129,8 @@ void GameScene::OnDispose()
     // Sceneで登録したCameraを解除し、次のSceneへ参照を残さない。
     CameraManager::RemoveCamera("TPSCamera");
     m_tpsCamera = nullptr;
+    CameraManager::RemoveCamera("CueCamera");
+    m_cueCamera = nullptr;
 
 #if GAME_ENABLE_DEBUG_TOOLS
     // GameScene を出たら遠隔コマンドを受け付けない(サーバ自体は起動したまま残す)。
