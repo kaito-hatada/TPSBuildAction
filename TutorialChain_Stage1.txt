@@ -1,0 +1,13 @@
+# ==== TutorialChain_Tutorial3.txt の続き: チュートリアル3 のクリア画面の「次のステージへ」でステージ1 が始まった ====
+ASSERT_STAGE_ID Stage1
+ASSERT_GAME_STATE playing
+ASSERT_LIVES_FULL
+# 記録はファイル(自走検証では debug_output/PlayerProgress.txt)に保存されている。読み直しても選べるまま。
+PROGRESS_RELOAD
+ASSERT_STAGE_UNLOCKED Tutorial2 1
+ASSERT_STAGE_UNLOCKED Tutorial3 1
+# 記録を消すと、また初めて遊ぶ状態に戻る(DebugUI の「チュートリアルの記録を消す」と同じ)
+PROGRESS_RESET
+ASSERT_STAGE_UNLOCKED Tutorial2 0
+PROGRESS_RELOAD
+ASSERT_STAGE_UNLOCKED Tutorial3 0

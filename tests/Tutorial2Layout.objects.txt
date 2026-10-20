@@ -1,0 +1,13 @@
+# TPSBuildAction stage objects v1
+SPAWN pos=135,90,1935 yaw=90
+GOAL pos=2025,360,2925 radius=42 pole=240 clothYaw=0
+CRUSHER name=CR_B mode=Cycle axis=Z center=900,90,1935 lane=270 length=540 height=180 thickness=135 closeSpeed=140 openSpeed=90 closedHold=1.5 openHold=4 startDelay=0 kill=1 respawn=405,90,1935
+CRUSHER name=CR_EX mode=Cycle axis=X center=405,90,2160 lane=270 length=180 height=180 thickness=90 closeSpeed=150 openSpeed=90 closedHold=1 openHold=1 startDelay=0 kill=1 respawn=405,90,1935
+SPIKES name=SP_TRENCH min=1440,1800 max=1800,2070 baseY=0 killY=45 radius=18 height=70 spacing=50
+SPIKES name=SP_YARD min=0,2070 max=1890,2700 baseY=0 killY=45 radius=18 height=70 spacing=80
+NOBUILD name=NB_YARD box=0,-10,2075..1885,900,2695
+GUIDE order=1 pos=2025,90,1935 radius=135
+CAMCUE name=CAM_INTRO start=spawn look=900,180,1935 turn=0.6 hold=2.2 return=0.6 zoomFov=30 zoomIn=1.6 lock=1 once=1
+CAMCUE name=CAM_BRACE start=trigger trigger=360,60,1800..630,270,2070 look=405,150,2160 turn=0.5 hold=1.6 return=0.5 zoomFov=40 zoomIn=0.5 lock=1 once=1
+TEXTUI name=TX_TITLE text="チュートリアル2　建築" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,60,1800..270,360,2070 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,1800..270,360,2070 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1

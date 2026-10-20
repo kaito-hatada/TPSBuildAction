@@ -14,6 +14,7 @@
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 #include "scene/StageSelection.h"
+#include "system/imgui/imgui.h"
 
 #pragma endregion
 
@@ -21,8 +22,8 @@
 //  タイトル画面の「ゲーム開始」から遷移するステージ選択画面。
 //  左側にステージ一覧(フレーム枠)、右側にカーソルが指しているステージの
 //  情報(ハイスコア/クリアタイム/説明、フレーム枠)を表示する。
-//  実体ステージは「チュートリアルステージ」「ステージ1」「プロトタイプステージ」「フリービルドステージ」。
-//  残り枠は「NONE」の未実装プレースホルダとして表示専用(選択しても遷移しない)。
+//  並びは「チュートリアル1〜3」「ステージ1」「プロトタイプステージ」「フリービルドステージ」。
+//  チュートリアル2・3 は、1〜3 を一度通しでクリアするまで鍵が掛かって選べない。
 // -----------------------------
 class StageSelectScene final : public SceneBase
 {
@@ -66,12 +67,14 @@ private:
         std::string clearTimeValueText;
     };
 
-    static constexpr int kStageCount = 5;
+    static constexpr int kStageCount = 6;
 
     void UpdateSelectionInput();
     void DrawTitleText(float centerX) const;
     void DrawStageListPanel(float panelX, float panelY, float panelWidth, float panelHeight) const;
     void DrawStageInfoPanel(float panelX, float panelY, float panelWidth, float panelHeight) const;
+    // まだ選べないステージ(1〜3 を通しでクリアする前のチュートリアル2・3)の横に出す鍵の印。
+    static void DrawLockIcon(ImDrawList* drawList, const ImVec2& center, ImU32 color);
     // -----------------------------
     //  画面右下に操作キー(カーソル移動・決定・戻る)の案内を表示する。
     // -----------------------------

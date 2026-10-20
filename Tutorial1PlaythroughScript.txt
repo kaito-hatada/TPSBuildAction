@@ -1,0 +1,48 @@
+# ==== チュートリアル1(移動)をスタートからゴールまで通しでクリア(TELEPORT なし) ====
+# 実行: run_test.ps1 -Script Tutorial1PlaythroughScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# 仕様: docs/チュートリアル3分割_仕様書.md。中身は通しのチュートリアル(TutorialPlaythroughScript.txt)の ① の所。
+ASSERT_STAGE_ID Tutorial1
+ASSERT_OBJ_COUNT crusher 1
+ASSERT_OBJ_COUNT spikes 2
+ASSERT_OBJ_COUNT guide 0
+ASSERT_OBJ_COUNT textui 2
+# クリアした後の行き先(チュートリアル1 → 2)。逆なら FAIL すること。
+ASSERT_NEXT_STAGE Tutorial1 Tutorial2
+EXPECT_FAIL ASSERT_NEXT_STAGE Tutorial1 Tutorial1
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 100
+ASSERT_POS 135 90 135 4
+# 開始時: ゴールへドアップし、「チュートリアル1　移動」と覚えることが出る
+ASSERT_CAMCUE_ACTIVE CAM_INTRO
+WAIT 1900
+ASSERT_TEXTUI_ALPHA TX_TITLE 0.99 1
+ASSERT_TEXTUI_ALPHA TX_DESC 0.99 1
+SCREENSHOT tut1_intro
+WAIT 1800
+ASSERT_CAMCUE_ACTIVE none
+FACE_YAW 0
+CAMERA_YAW 0
+ASSERT_PROGRESS 0 0.05
+CAMERA_PITCH 0
+# ① 吊り橋 → 1マスの穴をジャンプ
+WALK 0 1 20
+WAIT_POS z >= 972 15000
+JUMP
+WAIT_POS z >= 1180 5000
+WALK 0 0 0
+WAIT 300
+ASSERT_POS_RANGE y 85 95
+ASSERT_DEATH_CAUSE none
+# ① 迫る壁A: 開き切った瞬間にダッシュで抜け、その先の通路のゴールへ(ゴールに着くと操作が止まる)
+WAIT_CRUSHER CR_A OpenHold 15000
+WALK 0 1 5 1
+WAIT_GAME_STATE clear 8000
+WALK 0 0 0
+ASSERT_LIVES 9
+ASSERT_DEATH_CAUSE none
+ASSERT_POS_RANGE z 1880 1990
+# ステージ進捗バー: ゴールに着いたら道のりを進み切っている。逆の期待値なら FAIL すること。
+ASSERT_PROGRESS 0.95 1.0
+EXPECT_FAIL ASSERT_PROGRESS 0 0.2

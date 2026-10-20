@@ -10,7 +10,10 @@ param(
     [int]$TimeoutSec = 400,
     [string]$LayoutFile = "",
     # LayoutFile(と同じ名前の .objects.txt)を debug_output へ写してから読む。Apply で保存するテスト用(元のファイルを書き換えない)。
-    [switch]$WorkOnCopy
+    [switch]$WorkOnCopy,
+    # クリア画面の「次のステージへ」を自動で決定する(TPS_AUTO_NEXT_STAGE=1)。チュートリアルを続けて進むテスト用。
+    # Script / LayoutFile の %STAGE% は、続けて始まったステージの名前(Tutorial2 など)に置き換わる。
+    [switch]$AutoNextStage
 )
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,9 +29,10 @@ $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $exe
 $psi.WorkingDirectory = $root
 $psi.UseShellExecute = $false
-foreach ($k in @("TPS_ENABLE_DEBUG_SCRIPT","TPS_ENABLE_EDITOR_SCRIPT","TPS_DEBUG_SCRIPT_FILE","TPS_EDITOR_SCRIPT_FILE","TPS_SCRIPT_USE_STAGE_LAYOUT","TPS_SCRIPT_LAYOUT_FILE")) {
+foreach ($k in @("TPS_ENABLE_DEBUG_SCRIPT","TPS_ENABLE_EDITOR_SCRIPT","TPS_DEBUG_SCRIPT_FILE","TPS_EDITOR_SCRIPT_FILE","TPS_SCRIPT_USE_STAGE_LAYOUT","TPS_SCRIPT_LAYOUT_FILE","TPS_AUTO_NEXT_STAGE")) {
     if ($psi.EnvironmentVariables.ContainsKey($k)) { $psi.EnvironmentVariables.Remove($k) }
 }
+if ($AutoNextStage) { $psi.EnvironmentVariables["TPS_AUTO_NEXT_STAGE"] = "1" }
 if ($Mode -eq "debug") {
     [IO.File]::WriteAllText((Join-Path $root "DebugBootScene.txt"), "GameScene")
     $psi.EnvironmentVariables["TPS_ENABLE_DEBUG_SCRIPT"] = "1"

@@ -1571,6 +1571,47 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         else ok(command);
         return true;
     }
+    // チュートリアルの記録(PlayerProgress)。自走検証では debug_output/PlayerProgress.txt を使う。
+    if (command == "PROGRESS_RESET") {
+        PlayerProgress::Reset();
+        ok(command);
+        return true;
+    }
+    if (command == "PROGRESS_RELOAD") {
+        PlayerProgress::Reload();
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_STAGE_UNLOCKED") {
+        // ASSERT_STAGE_UNLOCKED <ステージ名> <0|1>  … ステージセレクトで選べるか
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        StageId stageId = StageId::Tutorial;
+        if (!TryParseStageDebugName(name, stageId)) {
+            fail(command + ": unknown stage " + name);
+            return true;
+        }
+        const bool actual = IsStageUnlocked(stageId);
+        if (actual != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_NEXT_STAGE") {
+        // ASSERT_NEXT_STAGE <クリアしたステージ> <次のステージ|none>  … クリア画面の「次のステージへ」の行き先
+        std::string clearedName, want;
+        args >> clearedName >> want;
+        StageId cleared = StageId::Tutorial;
+        if (!TryParseStageDebugName(clearedName, cleared)) {
+            fail(command + ": unknown stage " + clearedName);
+            return true;
+        }
+        StageId next = StageId::Tutorial;
+        const std::string actual = TryGetNextStageId(cleared, next) ? GetStageDebugName(next) : "none";
+        if (actual != want) fail(command + ": " + clearedName + " want " + want + " got " + actual);
+        else ok(command);
+        return true;
+    }
     if (command == "ASSERT_LAYOUT_LINES" || command == "ASSERT_EDITABLE_LINES") {
         std::size_t want = 0;
         args >> want;

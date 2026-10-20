@@ -2,17 +2,87 @@
 
 #include <string>
 
+#include "system/PlayerProgress.h"
+
 // -----------------------------
 //  Selected stage shared from StageSelectScene to GameScene.
 //  Scene transitions keep using existing string scene names.
 // -----------------------------
 enum class StageId
 {
-    Tutorial,   // 新チュートリアル(TutorialStageLayout.txt + .objects.txt)
+    Tutorial,   // 通しのチュートリアル(TutorialStageLayout.txt + .objects.txt)。一覧には出さない(自動テスト・エディタ用)
     Prototype,  // 最初に作ったチュートリアル(StageLayout.txt。A〜D の4ゾーン)
     FreeBuild,
-    Stage1      // 応用ステージ(Stage1Layout.txt + .objects.txt)。チュートリアルの次に遊ぶ
+    Stage1,     // 応用ステージ(Stage1Layout.txt + .objects.txt)。チュートリアル3 の次に遊ぶ
+    Tutorial1,  // チュートリアル1 移動(Tutorial1Layout.txt + .objects.txt)
+    Tutorial2,  // チュートリアル2 建築
+    Tutorial3   // チュートリアル3 編集
 };
+
+// 自走検証・ログ・DebugStage.txt で使う名前。
+inline const char* GetStageDebugName(StageId stageId)
+{
+    switch (stageId) {
+    case StageId::FreeBuild: return "FreeBuild";
+    case StageId::Prototype: return "Prototype";
+    case StageId::Stage1:    return "Stage1";
+    case StageId::Tutorial1: return "Tutorial1";
+    case StageId::Tutorial2: return "Tutorial2";
+    case StageId::Tutorial3: return "Tutorial3";
+    case StageId::Tutorial:
+    default:                 return "Tutorial";
+    }
+}
+
+inline bool TryParseStageDebugName(const std::string& name, StageId& outStageId)
+{
+    const StageId all[] = {
+        StageId::Tutorial, StageId::Prototype, StageId::FreeBuild, StageId::Stage1,
+        StageId::Tutorial1, StageId::Tutorial2, StageId::Tutorial3 };
+    for (StageId stageId : all) {
+        if (name == GetStageDebugName(stageId)) {
+            outStageId = stageId;
+            return true;
+        }
+    }
+    return false;
+}
+
+// 画面に出すステージ名(ステージセレクトの一覧・クリア画面の「次のステージへ」)。
+inline const char* GetStageDisplayName(StageId stageId)
+{
+    switch (stageId) {
+    case StageId::Tutorial1: return reinterpret_cast<const char*>(u8"チュートリアル1　移動");
+    case StageId::Tutorial2: return reinterpret_cast<const char*>(u8"チュートリアル2　建築");
+    case StageId::Tutorial3: return reinterpret_cast<const char*>(u8"チュートリアル3　編集");
+    case StageId::Stage1:    return reinterpret_cast<const char*>(u8"ステージ1");
+    case StageId::Prototype: return reinterpret_cast<const char*>(u8"プロトタイプステージ");
+    case StageId::FreeBuild: return reinterpret_cast<const char*>(u8"フリービルドステージ");
+    case StageId::Tutorial:
+    default:                 return reinterpret_cast<const char*>(u8"チュートリアルステージ");
+    }
+}
+
+// クリアした後に続けて遊ぶステージ(チュートリアル1 → 2 → 3 → ステージ1)。無ければ false。
+inline bool TryGetNextStageId(StageId cleared, StageId& outNext)
+{
+    switch (cleared) {
+    case StageId::Tutorial1: outNext = StageId::Tutorial2; return true;
+    case StageId::Tutorial2: outNext = StageId::Tutorial3; return true;
+    case StageId::Tutorial3: outNext = StageId::Stage1;    return true;
+    default:                 return false;
+    }
+}
+
+// ステージセレクトで選べるか。チュートリアル2・3 は、1〜3 を一度通しでクリアするまで選べない
+// (初めて遊ぶ人は必ずチュートリアル1 から順に遊ぶ)。
+inline bool IsStageUnlocked(StageId stageId)
+{
+    if (stageId == StageId::Tutorial2 || stageId == StageId::Tutorial3) {
+        return PlayerProgress::IsTutorialCompleted();
+    }
+    return true;
+}
 
 class StageSelection final
 {
@@ -20,6 +90,22 @@ public:
     static void SetSelectedStageId(StageId stageId)
     {
         s_selectedStageId = stageId;
+    }
+
+    // クリア画面の「次のステージへ」で始める時に呼ぶ。GameScene はこの印を見て、
+    // 自走検証の DebugStage.txt で開くステージを上書きしない(続けて遊ぶ流れを確かめられるように)。
+    static void BeginNextStageFromClear(StageId stageId)
+    {
+        s_selectedStageId = stageId;
+        s_continuedFromClear = true;
+    }
+
+    // 印を読んで消す(GameScene の初期化で1回だけ呼ぶ)。
+    static bool ConsumeContinuedFromClear()
+    {
+        const bool continued = s_continuedFromClear;
+        s_continuedFromClear = false;
+        return continued;
     }
 
     static StageId GetSelectedStageId()
@@ -74,6 +160,7 @@ public:
 
 private:
     static inline StageId s_selectedStageId = StageId::Tutorial;
+    static inline bool s_continuedFromClear = false;
     static inline bool s_stageEditerRuntime = false;
     static inline std::string s_runtimeStageLayoutFileName;
     static inline bool s_stageEditorEditor = false;

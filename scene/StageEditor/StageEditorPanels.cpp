@@ -276,7 +276,9 @@ void StageEditorController::DrawToolbar()
     const StageId current = m_owner.m_currentStageId;
     ImGui::SetNextItemWidth(120.0f);
     if (ImGui::BeginCombo("##scene", StageDisplayName(current))) {
-        const StageId options[] = { StageId::Tutorial, StageId::Stage1, StageId::Prototype, StageId::FreeBuild };
+        const StageId options[] = {
+            StageId::Tutorial1, StageId::Tutorial2, StageId::Tutorial3,
+            StageId::Tutorial, StageId::Stage1, StageId::Prototype, StageId::FreeBuild };
         for (StageId option : options) {
             const bool sel = (option == current);
             if (ImGui::Selectable(StageDisplayName(option), sel) && option != current) {

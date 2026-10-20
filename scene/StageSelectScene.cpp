@@ -25,6 +25,8 @@ const char* const kClearTimeLabel = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xA2\xE3\x8
 // ゲームモード(難易度)の見出しと、操作案内に足す文言。
 const char* const kDifficultyLabel = "\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0\xe3\x83\xa2\xe3\x83\xbc\xe3\x83\x89";
 const char* const kDifficultyHint = "\x20\x20\x20\x41\x2f\x44\x3a\x20\xe3\x83\xa2\xe3\x83\xbc\xe3\x83\x89";
+// まだ選べないチュートリアル(2・3)を選んでいる時に出す文。
+const char* const kLockedMessage = reinterpret_cast<const char*>(u8"チュートリアル1 から順に遊ぶと選べるようになります");
 
 const char* const kHintText =
     "W/S: "
@@ -41,22 +43,40 @@ const char* const kHintText =
 void StageSelectScene::OnInit()
 {
     m_selectedIndex = 0;
-    StageSelection::SetSelectedStageId(StageId::Tutorial);
+    StageSelection::SetSelectedStageId(StageId::Tutorial1);
 
-    // SELECT1: チュートリアルステージ。ハイスコア/クリアタイムはまだ
-    // スコア計算を実装していないため、値は空のまま(隣に表示するための空間だけ確保)。
+    // SELECT1〜3: チュートリアル(移動・建築・編集)。初めて遊ぶ時は 1 からだけ選べ、
+    // 1 をクリアしたら 2、2 をクリアしたら 3 へ続けて進む(docs/チュートリアル3分割_仕様書.md)。
+    // ハイスコア/クリアタイムはまだスコア計算を実装していないため、値は空のまま(隣に表示するための空間だけ確保)。
+    // 説明文は各チュートリアルの最初に出す文と同じ(文は仮。実機確認の時に依頼者が確認する)。
     m_stages[0] = StageEntry{
-        "\xE3\x83\x81\xE3\x83\xA5\xE3\x83\xBC\xE3\x83\x88\xE3\x83\xAA\xE3\x82\xA2\xE3\x83\xAB\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8",  // チュートリアルステージ
+        GetStageDisplayName(StageId::Tutorial1),
         true,
-        StageId::Tutorial,
-        "\xE5\xA3\x81\xE5\xBB\xBA\xE7\xAF\x89\xE3\x82\x92\xE4\xBD\xBF\xE3\x81\xA3\xE3\x81\x9F\xE3\x83\x81\xE3\x83\xA5\xE3\x83\xBC\xE3\x83\x88\xE3\x83\xAA\xE3\x82\xA2\xE3\x83\xAB\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xA7\xE3\x81\x99\xE3\x80\x82",  // 壁建築を使ったチュートリアルステージです。
+        StageId::Tutorial1,
+        reinterpret_cast<const char*>(u8"走る・跳ぶ・ダッシュでゴールを目指せ！！"),
+        "",
+        ""
+    };
+    m_stages[1] = StageEntry{
+        GetStageDisplayName(StageId::Tutorial2),
+        true,
+        StageId::Tutorial2,
+        reinterpret_cast<const char*>(u8"壁・床・階段を置いて道を作れ！！"),
+        "",
+        ""
+    };
+    m_stages[2] = StageEntry{
+        GetStageDisplayName(StageId::Tutorial3),
+        true,
+        StageId::Tutorial3,
+        reinterpret_cast<const char*>(u8"壁と床を編集して通り道を開けろ！！"),
         "",
         ""
     };
 
-    // SELECT2: 応用ステージ。チュートリアルの次に遊ぶので、すぐ下に並べる。
-    m_stages[1] = StageEntry{
-        reinterpret_cast<const char*>(u8"ステージ1"),
+    // SELECT4: 応用ステージ。チュートリアル3 の次に遊ぶので、すぐ下に並べる。
+    m_stages[3] = StageEntry{
+        GetStageDisplayName(StageId::Stage1),
         true,
         StageId::Stage1,
         reinterpret_cast<const char*>(u8"チュートリアルで学んだ操作を組み合わせて進むステージです。"),
@@ -64,9 +84,9 @@ void StageSelectScene::OnInit()
         ""
     };
 
-    // SELECT3: 最初に作ったチュートリアル(4ゾーン)。資料の Before/After 撮影用に残す。
-    m_stages[2] = StageEntry{
-        reinterpret_cast<const char*>(u8"プロトタイプステージ"),
+    // SELECT5: 最初に作ったチュートリアル(4ゾーン)。資料の Before/After 撮影用に残す。
+    m_stages[4] = StageEntry{
+        GetStageDisplayName(StageId::Prototype),
         true,
         StageId::Prototype,
         reinterpret_cast<const char*>(u8"最初に作ったチュートリアルです。"),
@@ -74,27 +94,16 @@ void StageSelectScene::OnInit()
         ""
     };
 
-    // SELECT4: 建築・編集確認用。制限時間とGoalを持たず、地面だけで自由に検証する。
-    m_stages[3] = StageEntry{
-        "\xE3\x83\x95\xE3\x83\xAA\xE3\x83\xBC\xE3\x83\x93\xE3\x83\xAB\xE3\x83\x89\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8",  // フリービルドステージ
+    // SELECT6: 建築・編集確認用。制限時間とGoalを持たず、地面だけで自由に検証する。
+    m_stages[5] = StageEntry{
+        GetStageDisplayName(StageId::FreeBuild),
         true,
         StageId::FreeBuild,
         "No time limit. Ground-only stage for build/edit checks.",
         "None",
         "No Limit"
     };
-
-    // SELECT5: 未実装枠。一覧・情報ともに"None"を表示するだけにする。
-    for (int i = 4; i < kStageCount; ++i) {
-        m_stages[i] = StageEntry{
-            "NONE",
-            false,
-            StageId::Tutorial,
-            "None",
-            "None",
-            "None"
-        };
-    }
+    // 通しのチュートリアル(StageId::Tutorial)は一覧に出さない(自動テストとエディタで使う)。
 
     // 背景画像(ロード画面と同じ内装を使い回す)。無い場合は従来の単色背景になる。
     m_background.Load("assets/texture/Loading_BG.png");
@@ -105,6 +114,7 @@ void StageSelectScene::OnInit()
     ImGuiSystem::RequestHudGlyphs(kHintText);
     ImGuiSystem::RequestHudGlyphs(kDifficultyLabel);
     ImGuiSystem::RequestHudGlyphs(kDifficultyHint);
+    ImGuiSystem::RequestHudGlyphs(kLockedMessage);
     for (int i = 0; i < static_cast<int>(GameDifficulty::Count); ++i) {
         ImGuiSystem::RequestHudGlyphs(GetDifficultyDisplayName(static_cast<GameDifficulty>(i)));
     }
@@ -212,6 +222,11 @@ void StageSelectScene::UpdateSelectionInput()
     if (!m_stages[m_selectedIndex].hasStage) {
         return;
     }
+    // まだ選べないチュートリアル(1〜3 を通しでクリアする前の 2・3)は始めない。理由は情報パネルに出ている。
+    if (!IsStageUnlocked(m_stages[m_selectedIndex].stageId)) {
+        SoundManager::PlaySE(SeId::BuildDenied);
+        return;
+    }
 
     SoundManager::PlaySE(SeId::UiSelect);
     StageSelection::SetSelectedStageId(m_stages[m_selectedIndex].stageId);
@@ -266,8 +281,13 @@ void StageSelectScene::DrawStageListPanel(float panelX, float panelY, float pane
                 IM_COL32(120, 190, 255, 90), 4.0f);
         }
 
+        const bool locked = stage.hasStage && !IsStageUnlocked(stage.stageId);
         ImU32 textColor = IM_COL32(190, 194, 205, 255);
-        if (isSelected) {
+        if (locked) {
+            // まだ選べないチュートリアルは暗くする(選んでいる時も少しだけ明るくするだけ)。
+            textColor = isSelected ? IM_COL32(170, 174, 186, 255) : IM_COL32(110, 114, 126, 255);
+        }
+        else if (isSelected) {
             textColor = IM_COL32(255, 255, 255, 255);
         }
         else if (!stage.hasStage) {
@@ -280,7 +300,32 @@ void StageSelectScene::DrawStageListPanel(float panelX, float panelY, float pane
             ImVec2(panelMin.x + kLeftPadding, rowTop + (rowHeight - textSize.y) * 0.5f),
             textColor,
             stage.listLabel.c_str());
+
+        if (locked) {
+            DrawLockIcon(drawList, ImVec2(panelMax.x - 34.0f, rowTop + rowHeight * 0.5f), textColor);
+        }
     }
+}
+
+// -----------------------------
+//  まだ選べないステージの横に出す鍵の印(フォントに鍵の字が無いので図形で描く)。center は鍵の中心。
+// -----------------------------
+void StageSelectScene::DrawLockIcon(ImDrawList* drawList, const ImVec2& center, ImU32 color)
+{
+    constexpr float kBodyHalfWidth = 9.0f;
+    constexpr float kBodyHeight = 13.0f;
+    constexpr float kShackleRadius = 6.0f;
+    constexpr float kPi = 3.14159265f;
+    const ImVec2 bodyMin(center.x - kBodyHalfWidth, center.y - 2.0f);
+    const ImVec2 bodyMax(center.x + kBodyHalfWidth, center.y - 2.0f + kBodyHeight);
+    // 上の輪(半円＋両脇の縦線)。
+    drawList->PathArcTo(ImVec2(center.x, bodyMin.y - 4.0f), kShackleRadius, kPi, kPi * 2.0f, 12);
+    drawList->PathLineTo(ImVec2(center.x + kShackleRadius, bodyMin.y));
+    drawList->PathStroke(color, 0, 2.5f);
+    drawList->AddLine(ImVec2(center.x - kShackleRadius, bodyMin.y - 4.0f), ImVec2(center.x - kShackleRadius, bodyMin.y), color, 2.5f);
+    // 胴体と鍵穴。
+    drawList->AddRectFilled(bodyMin, bodyMax, color, 2.0f);
+    drawList->AddCircleFilled(ImVec2(center.x, center.y + 3.5f), 2.2f, IM_COL32(20, 24, 40, 255));
 }
 
 void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float panelWidth, float panelHeight) const
@@ -335,6 +380,16 @@ void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float pane
         ImVec2(panelMin.x + kLeftPadding, descriptionY),
         IM_COL32(200, 204, 214, 255),
         stage.description.c_str());
+
+    // まだ選べないチュートリアルは、選べるようになる条件を説明の下に出す。
+    if (stage.hasStage && !IsStageUnlocked(stage.stageId)) {
+        DrawLockIcon(drawList, ImVec2(panelMin.x + kLeftPadding + 9.0f, descriptionY + 52.0f), IM_COL32(242, 204, 38, 255));
+        SceneText::Draw(
+            drawList, kDescriptionFontSize,
+            ImVec2(panelMin.x + kLeftPadding + 30.0f, descriptionY + 40.0f),
+            IM_COL32(242, 204, 38, 255),
+            kLockedMessage);
+    }
 }
 
 void StageSelectScene::DrawKeyHints() const

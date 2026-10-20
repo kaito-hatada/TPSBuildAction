@@ -273,6 +273,7 @@
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
     <ClInclude Include="system\GameSettings.h" />
+    <ClInclude Include="system\PlayerProgress.h" />
     <ClInclude Include="system\Camera\TPSCamera.h" />
     <ClInclude Include="system\Sound\SoundManager.h" />
     <ClInclude Include="system\Sound\SoundTypes.h" />
@@ -390,6 +391,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="system\GameSettings.cpp" />
+    <ClCompile Include="system\PlayerProgress.cpp" />
     <ClCompile Include="system\Camera\TPSCamera.cpp" />
     <ClCompile Include="system\Sound\SoundManager.cpp" />
     <ClCompile Include="system\DebugUI.cpp">

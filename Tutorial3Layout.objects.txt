@@ -1,0 +1,7 @@
+# TPSBuildAction stage objects v1
+SPAWN pos=2025,360,2925 yaw=270
+GOAL pos=-19.7123,90,2947.5 radius=42 pole=240 clothYaw=0
+NOBUILD name=NB_EDIT box=0,60,2705..2160,900,3150
+CAMCUE name=CAM_INTRO start=spawn look=1890,405,2835 turn=0.6 hold=2.2 return=0.6 zoomFov=40 zoomIn=1.6 lock=1 once=1
+TEXTUI name=TX_TITLE text="チュートリアル3　編集" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=1890,330,2700..2160,630,3150 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="壁と床を編集して通り道を開けろ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=1890,330,2700..2160,630,3150 seconds=3.4 fadeIn=0.25 fadeOut=0.4 once=1

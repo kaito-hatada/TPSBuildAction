@@ -22,9 +22,15 @@ void GameScene::OnInit()
     m_currentStageId = StageSelection::GetSelectedStageId();
     m_isStageEditerRuntime = StageSelection::IsStageEditerRuntime();
     m_isStageEditorEditor = StageSelection::IsStageEditorEditor();
+    const bool continuedFromClear = StageSelection::ConsumeContinuedFromClear();
 #if GAME_ENABLE_DEBUG_UI
     // DebugStage.txt でのステージ上書き(自走検証)。読むレイアウトファイルも変わるので最初に決める。
-    ApplyDebugStageOverrideIfPresent();
+    // クリア画面の「次のステージへ」で始まった時は上書きしない(続けて進む流れを確かめるため)。
+    if (!continuedFromClear) {
+        ApplyDebugStageOverrideIfPresent();
+    }
+#else
+    (void)continuedFromClear;
 #endif
     m_stageLayoutFileName = m_isStageEditerRuntime && !StageSelection::GetRuntimeStageLayoutFileName().empty()
         ? StageSelection::GetRuntimeStageLayoutFileName()
@@ -53,7 +59,7 @@ void GameScene::OnInit()
         char layoutOverride[260]{};
         const DWORD length = GetEnvironmentVariableA("TPS_SCRIPT_LAYOUT_FILE", layoutOverride, sizeof(layoutOverride));
         if (length > 0 && length < sizeof(layoutOverride) && GetStageProfile(m_currentStageId).usesObjectsFile) {
-            m_stageLayoutFileName = layoutOverride;
+            m_stageLayoutFileName = ExpandStageNameInPath(layoutOverride);
         }
     }
 #endif

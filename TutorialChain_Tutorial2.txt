@@ -1,0 +1,16 @@
+# ==== TutorialChain_Tutorial1.txt の続き: チュートリアル1 のクリア画面の「次のステージへ」から始まった ====
+ASSERT_STAGE_ID Tutorial2
+EXPECT_FAIL ASSERT_STAGE_ID Tutorial1
+# 始めからやり直した時と同じ状態: スタート位置・ライフ・進み具合
+ASSERT_GAME_STATE playing
+ASSERT_POS 135 90 1935 4
+ASSERT_LIVES_FULL
+ASSERT_PROGRESS 0 0.05
+# まだ 1〜3 を通しでクリアしていないので、鍵は掛かったまま
+ASSERT_STAGE_UNLOCKED Tutorial2 0
+WAIT 3800
+TELEPORT 2025 360 2925
+WAIT_GAME_STATE clear 5000
+ASSERT_STAGE_UNLOCKED Tutorial3 0
+WAIT 60000
+ASSERT_STAGE_ID ChainDidNotContinue

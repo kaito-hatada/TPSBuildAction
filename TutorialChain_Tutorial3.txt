@@ -1,0 +1,14 @@
+# ==== TutorialChain_Tutorial2.txt の続き: チュートリアル2 のクリア画面の「次のステージへ」から始まった ====
+ASSERT_STAGE_ID Tutorial3
+ASSERT_GAME_STATE playing
+ASSERT_POS 2025 360 2925 4
+ASSERT_LIVES_FULL
+ASSERT_STAGE_UNLOCKED Tutorial3 0
+WAIT 3800
+# ゴールへ。チュートリアル3 をクリアした時に「通しでクリアした」記録が保存される
+TELEPORT -19.7 90 2947.5
+WAIT_GAME_STATE clear 5000
+ASSERT_STAGE_UNLOCKED Tutorial2 1
+ASSERT_STAGE_UNLOCKED Tutorial3 1
+WAIT 60000
+ASSERT_STAGE_ID ChainDidNotContinue

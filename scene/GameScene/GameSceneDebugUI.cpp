@@ -74,6 +74,14 @@ void GameScene::DrawDebugWindow()
         // LoadingSceneを経由したGameScene再生成を検証する。
         LoadingScene::RequestSceneChangeWithLoading("GameScene");
     }
+    // チュートリアルの記録を消して「初めて遊ぶ状態」に戻す(審査会で次の人に遊んでもらう時用)。
+    ImGui::Text("%s: %s", reinterpret_cast<const char*>(u8"チュートリアル通しクリア"),
+        PlayerProgress::IsTutorialCompleted() ? "ON" : "OFF");
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"チュートリアルの記録を消す"))) {
+        PlayerProgress::Reset();
+    }
+    ImGui::SetItemTooltip("%s", reinterpret_cast<const char*>(
+        u8"ステージセレクトでチュートリアル2・3 を選べない状態(初めて遊ぶ状態)に戻します"));
 
     if (ImGui::CollapsingHeader("Shadow")) {
         ShadowMap::Settings& shadow = ShadowMap::GetSettings();

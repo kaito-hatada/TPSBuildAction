@@ -75,6 +75,7 @@
 ### 3.1 ステージの種類とデータ（2026-09-18 依頼者確定）
 
 - `StageId` は **Tutorial（新チュートリアル）/ Prototype（最初に作ったチュートリアル）/ FreeBuild / Stage1（応用ステージ。表示名「ステージ1」。2026-09-30 追加）**。ステージごとの差は `GameScene::GetStageProfile()`（レイアウトのファイル名・objects を使うか・EDITABLE を保存するか）にまとめる。Prototype 専用の処理（`kPrototype*`・`CreatePrototype*`）は Prototype の時だけ動かす。
+- **チュートリアルは移動・建築・編集の3ステージ（`Tutorial1` / `Tutorial2` / `Tutorial3`。2026-10-20 依頼者確定）**。データは `Tutorial1Layout.txt` / `.objects.txt` など（依頼者が調整するファイル。勝手に上書きしない）。**クリアしたら 1 → 2 → 3 → ステージ1 と続けて進む**（クリア画面の「次のステージへ」。行き先は `TryGetNextStageId()`）。**初めて遊ぶ時は 1 からだけ選べ、3 をクリアしたら `PlayerProgress.txt` に記録して 2・3 も選べる**（記録を消すのは DebugUI のボタン）。通しの `Tutorial` はステージセレクトに出さず、自動テストとエディタ用に残す。仕様は `docs/チュートリアル3分割_仕様書.md`。
 - Tutorial のデータは `TutorialStageLayout.txt` と **`TutorialStageLayout.objects.txt`**（`<レイアウト名>.objects.txt`。SPAWN / GOAL / FALL_DEATH_Y / CRUSHER / SPIKES / NOBUILD / GUIDE / CAMCUE / TEXTUI を key=value で1行ずつ）。どちらも**依頼者が調整するファイル**なので、テストで Apply しない・勝手に上書きしない。
 - Stage1 のデータは `Stage1Layout.txt` と `Stage1Layout.objects.txt`（新チュートリアルと同じ形式・同じ仕組み。コードの違いは `GetStageProfile()` の1行だけ）。**新しいギミックは足さない**（迫る壁・とげ床・建築禁止エリア・落下だけ）。依頼者がエディタで調整し始めたら、Tutorial と同じく勝手に上書きしない。
 - **Stage1 の構成（2026-10-02 依頼者確定）**: 1つの区間でチュートリアルの操作を2つ「噛み合わせる」（片方がもう片方の条件を作る）。区間1 止めて渡る（壁建築×床建築）／区間2 高い扉（階段×壁編集。上の段だけ木の壁）／区間3 抜いて逃げる（迫る壁×床編集。橋の端の床を抜いて下の段へ）／仕上げ ダッシュで迫る壁を抜けてゴール。
@@ -98,7 +99,7 @@
 - **作業の始めに、依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を `TPSBuildAction_claude` へ写す**。テストは依頼者の今の設定（歩く速さ・カメラ等）を前提にしているため、コミット版の設定だとテストが落ちる。写したファイルは `claude-work` にもコミットしない。
 - 作業が終わったら `claude-work` にコミットし、**依頼者に確認してから**依頼者のフォルダで `git merge --ff-only claude-work` を行う（依頼者のビルド中は行わない）。push も依頼者に確認してから。
 - 取り込みで依頼者の未コミットのファイルとぶつかる時は止めて依頼者に相談する（上書きしない）。
-- テストは `tools/run_test.ps1`（1本）/ `tools/run_all_tests.ps1`（既存6本＋ステージ1の3本をまとめて）。`TPSBuildAction_claude` のフォルダで動くので、依頼者の exe・`imgui.ini`・ステージのファイルには触れない。テストで書き換わった `imgui.ini` / `debug_output/camera_probe_log.txt` などは、`TPSBuildAction_claude` の中で `git checkout --` で戻してよい（依頼者のフォルダでは禁止のまま）。
+- テストは `tools/run_test.ps1`（1本）/ `tools/run_all_tests.ps1`（既存6本＋ステージ1の3本＋3つに分けたチュートリアルの4本をまとめて）。`TPSBuildAction_claude` のフォルダで動くので、依頼者の exe・`imgui.ini`・ステージのファイルには触れない。テストで書き換わった `imgui.ini` / `debug_output/camera_probe_log.txt` などは、`TPSBuildAction_claude` の中で `git checkout --` で戻してよい（依頼者のフォルダでは禁止のまま）。
 - 「exe が使用中でも別の OutDir にビルドしない」ルールは同じフォルダの中の話。フォルダ自体が別なので、`TPSBuildAction_claude` の通常の出力先（`x64\<構成>`）へビルドしてよい。
 
 ## 4. AI自走操作環境（DebugScript）
@@ -115,6 +116,7 @@
 - 「期待値を逆にすると FAIL する」確認は **`EXPECT_FAIL <コマンド>`** の行としてスクリプトに残す。
 - 新チュートリアル／プロトタイプを実レイアウトでテストする時は `DebugStage.txt`（`Tutorial` / `Prototype`）＋ `TPS_SCRIPT_USE_STAGE_LAYOUT=1`。スクリプトは `TutorialScript.txt` / `TutorialPlaythroughScript.txt` / `TutorialEditorScript.txt` / `PrototypeScript.txt`。
 - 新チュートリアルの回帰テストは、依頼者が調整中の `TutorialStageLayout*.txt` ではなく **固定した写し `tests/TutorialStageLayout*.txt`** を `TPS_SCRIPT_LAYOUT_FILE=tests/TutorialStageLayout.txt` で読んで行う（依頼者の調整でテストが壊れないように）。
+- 3つに分けたチュートリアルも同じ（`DebugStage.txt` に `Tutorial1` など、固定した写しは `tests/Tutorial1Layout*.txt` など。台本は `Tutorial1PlaythroughScript.txt` など）。続けて進む流れは `TutorialChain_%STAGE%.txt` を `run_test.ps1 -AutoNextStage` で流す（クリア画面で「次のステージへ」を自動で決定し、`%STAGE%` を次のステージ名に置き換えて台本・レイアウトの写しを読む）。
 - ステージ1 も同じ（`DebugStage.txt` に `Stage1`、固定した写しは `tests/Stage1Layout*.txt`）。スクリプトは `Stage1PlaythroughScript.txt`（通し）/ `Stage1EditorScript.txt`（エディタで開く・編集・保存・Play）/ `Stage1ReloadScript.txt`（保存したファイルをゲームとして読み直す）。**ステージの配置を変えたら、`tests/` の写しと通しのスクリプトも一緒に直す**。
 - `DebugStage.txt` はエディタの自走検証（`TPS_ENABLE_EDITOR_SCRIPT=1`）でも効く。エディタで保存まで試す時は `run_test.ps1 -WorkOnCopy`（レイアウトを `debug_output/<名前>.work.txt` へ写してから開くので、元のファイルは書き換わらない）。
 - `TPS_ENABLE_DEBUG_SCRIPT` / `TPS_ENABLE_EDITOR_SCRIPT`=1 で起動した時は **依頼者のマウス・フォーカスを奪わない**（`CDirectInput::IsAutomationLaunch`。前面に出さない・カーソルを隠さない/閉じ込めない/動かさない・本物の入力を読まない）。新しくカーソルやウィンドウを操作する処理を足す時もこの判定を通す。

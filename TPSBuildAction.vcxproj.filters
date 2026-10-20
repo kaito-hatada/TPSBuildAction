@@ -204,6 +204,9 @@
     <ClInclude Include="system\GameSettings.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\PlayerProgress.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\DebugUI.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -525,6 +528,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\GameSettings.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\PlayerProgress.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\dx11helper.cpp">

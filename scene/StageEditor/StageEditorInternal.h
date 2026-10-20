@@ -102,13 +102,8 @@ inline bool PointInQuad(const ImVec2& p, const ImVec2 q[4])
 
 inline const char* StageDisplayName(StageId stageId)
 {
-    switch (stageId) {
-    case StageId::FreeBuild: return "FreeBuild";
-    case StageId::Prototype: return "Prototype";
-    case StageId::Stage1:    return "Stage1";
-    case StageId::Tutorial:
-    default:                 return "Tutorial";
-    }
+    // エディタでは自走検証と同じ英字の名前(Tutorial1 など)で出す。
+    return GetStageDebugName(stageId);
 }
 
 inline const char* TypeName(BuildingType type)

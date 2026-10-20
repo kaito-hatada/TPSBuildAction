@@ -6,7 +6,10 @@
 #pragma region インクルード
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
+#include "scene/StageSelection.h"
 #include "system/BuildConfig.h"
 #include "system/SceneBackground.h"
 #include "system/Scene/SceneBase.h"
@@ -58,11 +61,14 @@ private:
 
     enum class MenuItem
     {
+        NextStage,   // 次のステージへ(チュートリアル1 → 2 → 3 → ステージ1。次がある時だけ出す)
         StageSelect,
         Title,
         Count
     };
 
+    void BuildMenu();
+    void ConfirmMenuItem(MenuItem item);
     void UpdateMenuInput();
     void DrawBackground() const;
     void DrawClearText(float centerX, float centerY) const;
@@ -84,6 +90,16 @@ private:
     static inline float s_clearTimeSeconds = 0.0f;
 
     int m_selectedIndex = 0;
+
+    // 今出しているメニュー(上から順)。次のステージがある時は「次のステージへ」が一番上に来る。
+    std::vector<MenuItem> m_menuItems;
+    std::vector<std::string> m_menuLabels;
+    StageId m_nextStageId = StageId::Tutorial;
+
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証(TPS_AUTO_NEXT_STAGE=1)で「次のステージへ」を自動で決定するまでのフレーム数。
+    int m_autoNextFrameCount = 0;
+#endif
 
     // 背景画像(ロード画面と同じ内装)。読み込みに失敗した時は従来の単色背景になる。
     SceneBackground m_background;

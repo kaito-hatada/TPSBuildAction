@@ -672,6 +672,7 @@ private:
     void ExecuteDebugScriptAssertPreview(std::istringstream& args);
     void ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args);
     void ApplyDebugStageOverrideIfPresent();
+    std::string ExpandStageNameInPath(const std::string& path) const;
     void ExecuteDebugScriptWait(std::istringstream& args);
     void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);

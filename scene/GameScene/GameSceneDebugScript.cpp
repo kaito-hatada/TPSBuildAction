@@ -258,21 +258,25 @@ void GameScene::ApplyDebugStageOverrideIfPresent()
         return;
     }
 
-    if (stageName == "Tutorial") {
-        m_currentStageId = StageId::Tutorial;
-    }
-    else if (stageName == "Prototype") {
-        m_currentStageId = StageId::Prototype;
-    }
-    else if (stageName == "FreeBuild") {
-        m_currentStageId = StageId::FreeBuild;
-    }
-    else if (stageName == "Stage1") {
-        m_currentStageId = StageId::Stage1;
-    }
-    else {
+    if (!TryParseStageDebugName(stageName, m_currentStageId)) {
         m_debugScriptStatus = "DebugStage: unknown stage " + stageName;
     }
+}
+
+// -----------------------------
+//  自走検証のファイル名の %STAGE% を今のステージ名(Tutorial1 など)に置き換える。
+//  クリア画面の「次のステージへ」で続けて始まったステージでも、そのステージ用の
+//  台本・レイアウトの写しを読めるようにするため(例: tests/%STAGE%Layout.txt)。
+// -----------------------------
+std::string GameScene::ExpandStageNameInPath(const std::string& path) const
+{
+    static const std::string kToken = "%STAGE%";
+    std::string result = path;
+    const std::size_t found = result.find(kToken);
+    if (found != std::string::npos) {
+        result.replace(found, kToken.size(), GetCurrentStageDebugName());
+    }
+    return result;
 }
 
 void GameScene::LoadDebugScriptIfPresent()
@@ -282,7 +286,7 @@ void GameScene::LoadDebugScriptIfPresent()
     }
 
     // 本番ステージの自走確認など、回帰用以外のスクリプトを流す時だけファイルを差し替える。
-    const std::string overrideFile = GetEnvironmentString("TPS_DEBUG_SCRIPT_FILE");
+    const std::string overrideFile = ExpandStageNameInPath(GetEnvironmentString("TPS_DEBUG_SCRIPT_FILE"));
     std::ifstream file(overrideFile.empty() ? std::string(kDebugScriptFileName) : overrideFile);
     if (!file) {
         return;
@@ -635,6 +639,17 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
         else {
             m_debugScriptStatus = "ASSERT_LIVES: OK";
+        }
+    }
+    else if (command == "ASSERT_LIVES_FULL") {
+        // ライフが最初の数(設定のライフの数)に戻っているか。次のステージへ続けた時にライフを持ち越さないことの確認用。
+        if (m_livesRemaining != m_lifeStock) {
+            m_debugScriptStatus = "ASSERT_LIVES_FULL: want " + std::to_string(m_lifeStock)
+                + " got " + std::to_string(m_livesRemaining);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_LIVES_FULL: OK";
         }
     }
     else if (command == "OVERLAY_PLAY") {

@@ -1,0 +1,24 @@
+# ==== チュートリアルを続けて進む(1 → 2 → 3 → ステージ1)・チュートリアル2・3 の鍵(仕様: docs/チュートリアル3分割_仕様書.md §4・§5) ====
+# 実行: run_test.ps1 -Script "TutorialChain_%STAGE%.txt" -Stage Tutorial1 -UseStageLayout -LayoutFile "tests/%STAGE%Layout.txt" -AutoNextStage
+# クリア画面の「次のステージへ」を自動で決定し(TPS_AUTO_NEXT_STAGE=1)、次のステージの GameScene では
+# TutorialChain_<ステージ名>.txt が流れる(%STAGE% を今のステージ名に置き換える)。
+ASSERT_STAGE_ID Tutorial1
+# 初めて遊ぶ状態: チュートリアル2・3 は選べない
+PROGRESS_RESET
+ASSERT_STAGE_UNLOCKED Tutorial1 1
+ASSERT_STAGE_UNLOCKED Tutorial2 0
+ASSERT_STAGE_UNLOCKED Tutorial3 0
+ASSERT_STAGE_UNLOCKED Stage1 1
+EXPECT_FAIL ASSERT_STAGE_UNLOCKED Tutorial2 1
+START_PLAYING
+WAIT 3800
+# ライフを1つ減らしてからゴールへ(次のステージで最初の数に戻っているかを見る)
+KILL_PLAYER spike
+WAIT 1500
+EXPECT_FAIL ASSERT_LIVES_FULL
+TELEPORT 135 90 1935
+WAIT_GAME_STATE clear 5000
+# ここでクリア画面 → 「次のステージへ」→ チュートリアル2 が始まる。
+# 始まらずにこのステージのまま時間が過ぎたら FAIL にする。
+WAIT 60000
+ASSERT_STAGE_ID ChainDidNotContinue

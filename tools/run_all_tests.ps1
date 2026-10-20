@@ -1,4 +1,4 @@
-﻿# 回帰テスト(既存6本 + ステージ1の3本)をまとめて流し、結果を1行ずつ出す(AI 用)。
+﻿# 回帰テスト(既存6本 + ステージ1の3本 + 3つに分けたチュートリアルの4本)をまとめて流し、結果を1行ずつ出す(AI 用)。
 # 例: powershell -File tools/run_all_tests.ps1 -Config Develop
 param([string]$Config = "Develop")
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -14,7 +14,12 @@ $suites = @(
     @{ Name = "Stage1Playthrough";    Args = @{ Mode = "debug";  Script = "Stage1PlaythroughScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 200 } },
     # エディタで保存(写しへ) → その写しをゲームとして読み直す。この2本は続けて流す。
     @{ Name = "Stage1EditorScript";   Args = @{ Mode = "editor"; Script = "Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
-    @{ Name = "Stage1SavedReload";    Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "debug_output/Stage1Layout.work.txt"; TimeoutSec = 200 } }
+    @{ Name = "Stage1SavedReload";    Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "debug_output/Stage1Layout.work.txt"; TimeoutSec = 200 } },
+    # 3つに分けたチュートリアル(docs/チュートリアル3分割_仕様書.md)。通し3本と、1 → 2 → 3 → ステージ1 と続けて進む1本。
+    @{ Name = "Tutorial1Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial1PlaythroughScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "Tutorial2Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial2PlaythroughScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args

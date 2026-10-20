@@ -256,6 +256,10 @@ const Color kGoalMarkerColor(0.95f, 0.80f, 0.15f, 1.0f);
 constexpr const char* kStageLayoutFileName = "StageLayout.txt";
 constexpr const char* kTutorialStageLayoutFileName = "TutorialStageLayout.txt";
 constexpr const char* kStage1LayoutFileName = "Stage1Layout.txt";
+// 通しのチュートリアルを移動・建築・編集の3つに分けたもの(docs/チュートリアル3分割_仕様書.md)。
+constexpr const char* kTutorial1LayoutFileName = "Tutorial1Layout.txt";
+constexpr const char* kTutorial2LayoutFileName = "Tutorial2Layout.txt";
+constexpr const char* kTutorial3LayoutFileName = "Tutorial3Layout.txt";
 
 // -----------------------------
 //  ステージごとの設定(読むファイルと、旧チュートリアル固有の処理を動かすか)。
@@ -275,10 +279,17 @@ inline const StageProfile& GetStageProfile(StageId id)
     static const StageProfile kFreeBuild{ kStageLayoutFileName, false, false, false };
     // 応用ステージは新チュートリアルと同じ仕組み(objects ファイル)で動かす。読むファイルだけが違う。
     static const StageProfile kStage1{ kStage1LayoutFileName, true, true, false };
+    // 3つに分けたチュートリアルも同じ仕組み。読むファイルだけが違う。
+    static const StageProfile kTutorial1{ kTutorial1LayoutFileName, true, true, false };
+    static const StageProfile kTutorial2{ kTutorial2LayoutFileName, true, true, false };
+    static const StageProfile kTutorial3{ kTutorial3LayoutFileName, true, true, false };
     switch (id) {
     case StageId::Prototype: return kPrototype;
     case StageId::FreeBuild: return kFreeBuild;
     case StageId::Stage1:    return kStage1;
+    case StageId::Tutorial1: return kTutorial1;
+    case StageId::Tutorial2: return kTutorial2;
+    case StageId::Tutorial3: return kTutorial3;
     case StageId::Tutorial:
     default:                 return kTutorial;
     }

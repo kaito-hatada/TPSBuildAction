@@ -609,6 +609,14 @@ void GameScene::EnterGameState(GameState newState)
         // タイマーが実際に減っていた秒数)をGameClearSceneへ引き継いでから遷移する。
         m_gameClearSceneRequested = true;
         GameClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
+        // クリア画面が「次のステージへ」の行き先を決められるよう、クリアしたステージを渡す
+        // (自走検証の DebugStage.txt で開いた時は、ステージセレクトで選んだステージと違うため)。
+        StageSelection::SetSelectedStageId(m_currentStageId);
+        // チュートリアル3 は、初めのうちは 1 → 2 → 3 と続けて進まないと遊べない。
+        // なので 3 をクリアした ＝ 1〜3 を通しでクリアした、として記録する(以後は 2・3 も選べる)。
+        if (m_currentStageId == StageId::Tutorial3 && !m_isStageEditerRuntime) {
+            PlayerProgress::MarkTutorialCompleted();
+        }
         // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
         SceneManager::RequestSceneChange("GameClearScene");
     }
@@ -1189,15 +1197,5 @@ bool GameScene::DoesCurrentStageUseTimeLimit() const
 
 const char* GameScene::GetCurrentStageDebugName() const
 {
-    switch (m_currentStageId) {
-    case StageId::FreeBuild:
-        return "FreeBuild";
-    case StageId::Prototype:
-        return "Prototype";
-    case StageId::Stage1:
-        return "Stage1";
-    case StageId::Tutorial:
-    default:
-        return "Tutorial";
-    }
+    return GetStageDebugName(m_currentStageId);
 }
