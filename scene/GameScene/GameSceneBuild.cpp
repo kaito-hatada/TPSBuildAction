@@ -105,9 +105,63 @@ void GameScene::UpdateWallEditSystem()
     auto& settings = GameSettings::GetInstance();
     auto& input = CDirectInput::GetInstance();
 
+    // Tab: 編集のやり方(マスを選ぶ ⇔ リストから選ぶ)をその場で切り替える(設定にも残す)。
+    if (settings.IsActionTriggered(InputAction::SwitchEditMode)) {
+        settings.SetEditMode(IsEditListMode() ? EditInputMode::Cells : EditInputMode::List);
+        settings.Save();
+        m_isSelectingEditCells = false;
+        ResetEditSelection();
+        if (IsEditListMode()) {
+            ApplyEditListSelection();
+        }
+        RefreshEditOverlay();
+        SoundManager::PlaySE(SeId::UiSelect);
+        return;
+    }
+
     if (settings.IsActionTriggered(InputAction::ResetEdit)) {
         if (ResetCurrentEditTarget()) {
             CancelWallEdit();
+        }
+        return;
+    }
+
+    if (IsEditListMode()) {
+        // ---- リストから選ぶ(docs/編集の見直し_仕様書.md §4.2)----
+        // ホイール / ↑↓ で選び、1〜9 で直接選ぶ。左ボタンで決定。F でやめる(UpdateBuildingSystem)。
+        const int kind = GetEditTargetKindIndex();
+        const int count = static_cast<int>(EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind)).size());
+        if (count > 0) {
+            int index = m_editListIndex[kind];
+            const int wheel = input.GetMouseWheelDelta();
+            if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP)) {
+                index -= 1;
+            }
+            else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN)) {
+                index += 1;
+            }
+            const int numberKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9 };
+            for (int k = 0; k < 9; ++k) {
+                if (input.CheckKeyBufferTrigger(numberKeys[k]) && k < count) {
+                    index = k;
+                }
+            }
+            index = ((index % count) + count) % count;
+            if (index != m_editListIndex[kind]) {
+                m_editListIndex[kind] = index;
+                SoundManager::PlaySE(SeId::UiSelect);
+            }
+        }
+        // 見る向きが変わったら左右の当てはめも変わるので、毎フレーム当て直す。
+        ApplyEditListSelection();
+        RefreshEditOverlay();
+        if (count > 0 && settings.IsActionTriggered(InputAction::ConfirmEdit)) {
+            if (ApplySelectedEditPattern()) {
+                CancelWallEdit();
+            }
+            else {
+                NotifyEditPatternDenied();
+            }
         }
         return;
     }
@@ -129,8 +183,11 @@ void GameScene::UpdateWallEditSystem()
             CancelWallEdit();
         }
         else {
+            // 何も選ばずに離した時は何も言わない。形が使えない時だけ知らせる。
+            if (GetSelectedEditMask() != 0) {
+                NotifyEditPatternDenied();
+            }
             ResetEditSelection();
-            m_lastEditMessage = "Invalid Edit Pattern";
             RefreshEditOverlay();
         }
     }

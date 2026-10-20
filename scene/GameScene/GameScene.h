@@ -532,6 +532,21 @@ private:
     bool ResetCurrentEditTarget();
     bool IsSelectedPattern(const std::array<bool, 9>& pattern) const;
     std::string BuildSelectedCellsText() const;
+    // ---- 編集の見直し(docs/編集の見直し_仕様書.md)----
+    // 編集の形の決まり(EditPatterns.txt)を読み、通れるかの計算に使う大きさを渡す。
+    void LoadEditPatterns();
+    void UpdateEditPatternBodyParams();
+    // 今の対象が壁(0)か床(1)か。
+    int GetEditTargetKindIndex() const;
+    // 今選んでいるマス(m_selectedEditCells)を形のビットにする。
+    std::uint16_t GetSelectedEditMask() const;
+    bool IsEditListMode() const;
+    // リストのやり方: 選んでいる形を、プレイヤーから見た向きに合わせて対象のマスへ当てはめる。
+    void ApplyEditListSelection();
+    // 編集リストの表示(HUD)。
+    void DrawEditListUI();
+    // 使えない形を選んだ時の知らせ(赤い点滅・警告文・音)。
+    void NotifyEditPatternDenied();
 
     // -----------------------------
     //  ステージ配置(Plain Wall/Floor/Stairs)の保存・読込。
@@ -686,6 +701,9 @@ private:
     void ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& args);
     void ApplyDebugStageOverrideIfPresent();
     std::string ExpandStageNameInPath(const std::string& path) const;
+    // 編集の見直しの台本コマンド(SELECT_CELLS / EDIT_MODE / LIST_SELECT / CONFIRM_EDIT / ASSERT_EDIT_* /
+    // ASSERT_PIECE_CELLS / SELFTEST_EDIT_ALL)。扱ったら true。
+    bool ExecuteDebugScriptEditPatternCommand(const std::string& command, std::istringstream& args);
     void ExecuteDebugScriptWait(std::istringstream& args);
     void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
@@ -1127,6 +1145,9 @@ private:
         false, false, false
     };
     std::string m_lastEditMessage;
+    // 編集リストで選んでいる行(壁・床ごとに覚えておく。次の編集もそこから始める)。
+    int m_editListIndex[2] = { 0, 0 };
+    std::vector<std::string> m_editPatternsLog;
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;

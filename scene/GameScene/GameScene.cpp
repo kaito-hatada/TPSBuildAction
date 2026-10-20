@@ -79,6 +79,8 @@ void GameScene::OnInit()
     GameSettings::GetInstance().Load();
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
+    // 編集の形の決まり(EditPatterns.txt。docs/編集の見直し_仕様書.md §3)。
+    LoadEditPatterns();
 
     // 根元判定のルート定義。StageEditer は有限の足場(編集不可ピース)だけを地面扱いにし、
     // 編集可能ピースが宙に浮かないようにする。通常プレイは従来どおり(グリッド層0 / isFixedGeometry)。
@@ -628,6 +630,8 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kStageWarningOutsideMove);
         ImGuiSystem::RequestHudGlyphs(kStageWarningOutsideBuild);
         ImGuiSystem::RequestHudGlyphs(kStageWarningNoBuild);
+        ImGuiSystem::RequestHudGlyphs(kEditWarningPatternDenied);
+        ImGuiSystem::RequestHudGlyphs(kEditWarningNotPassable);
 #endif
 
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。

@@ -500,6 +500,29 @@ void GameScene::DrawBuildingDebugWindow()
 
     ImGui::Checkbox("\xE3\x82\xB0\xE3\x83\xAA\xE3\x83\x83\xE3\x83\x89\xE8\xA1\xA8\xE7\xA4\xBA", &m_isBuildGridVisible);
 
+    // 編集のやり方(docs/編集の見直し_仕様書.md §4.4)。確かめる時用。設定にも残す。
+    bool editList = IsEditListMode();
+    if (ImGui::Checkbox(reinterpret_cast<const char*>(u8"編集リストから選ぶ (Tab)"), &editList)) {
+        GameSettings::GetInstance().SetEditMode(editList ? EditInputMode::List : EditInputMode::Cells);
+        GameSettings::GetInstance().Save();
+        if (m_isWallEditMode) {
+            ResetEditSelection();
+            if (editList) {
+                ApplyEditListSelection();
+            }
+            RefreshEditOverlay();
+        }
+    }
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"EditPatterns.txt を読み直す"))) {
+        LoadEditPatterns();
+    }
+    ImGui::SameLine();
+    ImGui::Text(reinterpret_cast<const char*>(u8"使える形: 壁 %d / 床 %d"),
+        EditPatterns::Get().CountAllowed(EditPatterns::Kind::Wall), EditPatterns::Get().CountAllowed(EditPatterns::Kind::Floor));
+    for (const std::string& line : m_editPatternsLog) {
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", line.c_str());
+    }
+
     bool settingsChanged = false;
     bool settingsCommitted = false;
     int gridSizeValue = static_cast<int>(m_buildGridSpacing);

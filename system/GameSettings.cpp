@@ -232,6 +232,14 @@ void GameSettings::Load()
             continue;
         }
 
+        if (key == "EditMode") {
+            std::string name;
+            if (stream >> name) {
+                m_editMode = (name == "List") ? EditInputMode::List : EditInputMode::Cells;
+            }
+            continue;
+        }
+
         if (key == "MouseSensitivityX") {
             int value = 0;
             if (stream >> value) {
@@ -279,6 +287,7 @@ bool GameSettings::Save() const
 
     file << "Version 1\n";
     file << "Difficulty " << GetDifficultySaveName(m_difficulty) << "\n";
+    file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
     file << "MouseSensitivityY " << m_mouseSensitivityYPercent << '\n';
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
@@ -298,6 +307,7 @@ void GameSettings::ResetToDefault()
     m_difficulty = GameDifficulty::Beginner;
     m_mouseSensitivityXPercent = 35;
     m_mouseSensitivityYPercent = 35;
+    m_editMode = EditInputMode::Cells;
 }
 
 GameSettingsSnapshot GameSettings::CreateSnapshot() const
@@ -307,6 +317,7 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.difficulty = m_difficulty;
     snapshot.mouseSensitivityXPercent = m_mouseSensitivityXPercent;
     snapshot.mouseSensitivityYPercent = m_mouseSensitivityYPercent;
+    snapshot.editMode = m_editMode;
     return snapshot;
 }
 
@@ -328,6 +339,7 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     SetDifficulty(snapshot.difficulty);
     m_mouseSensitivityXPercent = ClampPercent(snapshot.mouseSensitivityXPercent);
     m_mouseSensitivityYPercent = ClampPercent(snapshot.mouseSensitivityYPercent);
+    m_editMode = snapshot.editMode;
 }
 
 bool GameSettings::IsActionPressed(InputAction action) const
@@ -447,6 +459,7 @@ const char* GameSettings::GetActionName(InputAction action)
     case InputAction::Destroy: return "Destroy";
     case InputAction::UndoBuild: return "UndoBuild";
     case InputAction::Pause: return "Pause";
+    case InputAction::SwitchEditMode: return "SwitchEditMode";
     default: return "Unknown";
     }
 }
@@ -471,6 +484,7 @@ const char* GameSettings::GetActionDisplayName(InputAction action)
     case InputAction::Destroy: return "Destroy";
     case InputAction::UndoBuild: return "Undo Build";
     case InputAction::Pause: return "Pause";
+    case InputAction::SwitchEditMode: return "Switch Edit Mode";
     default: return "Unknown";
     }
 }
@@ -495,6 +509,7 @@ const char* GameSettings::GetActionCategoryName(InputAction action)
     case InputAction::ResetEdit:
     case InputAction::Destroy:
     case InputAction::UndoBuild:
+    case InputAction::SwitchEditMode:
         return "BUILDING";
     case InputAction::Pause:
         return "SYSTEM";
@@ -558,6 +573,7 @@ InputBinding GameSettings::DefaultBinding(InputAction action)
     case InputAction::Destroy: return { InputBindingDevice::Keyboard, DIK_X };
     case InputAction::UndoBuild: return { InputBindingDevice::Keyboard, DIK_BACK };
     case InputAction::Pause: return { InputBindingDevice::Keyboard, DIK_ESCAPE };
+    case InputAction::SwitchEditMode: return { InputBindingDevice::Keyboard, DIK_TAB };
     default: return {};
     }
 }

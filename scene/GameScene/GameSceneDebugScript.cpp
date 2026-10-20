@@ -968,6 +968,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "APPLY_EDIT") {
         ApplySelectedEditPattern();
     }
+    else if (ExecuteDebugScriptEditPatternCommand(command, stream)) {
+        // 編集の見直しの台本コマンド(docs/編集の見直し_仕様書.md §7)。
+    }
     else if (command == "RESET_EDIT") {
         ResetCurrentEditTarget();
     }
@@ -2447,6 +2450,246 @@ void GameScene::CaptureDebugScreenshotIfPending()
         widePath.c_str());
 
     m_debugScriptStatus = SUCCEEDED(hr) ? ("Screenshot: " + path) : "Screenshot Failed (Save)";
+}
+
+// -----------------------------
+//  編集の見直しの台本コマンド(docs/編集の見直し_仕様書.md §7)。
+//   SELECT_CELLS <形>                       … 文字の形で選ぶ(例: SELECT_CELLS ###/..#/..#)
+//   EDIT_MODE cells|list                    … 編集のやり方(設定には保存しない)
+//   LIST_SELECT <番号(1〜)|名前>             … 編集リストの形を選ぶ(プレイヤーから見た向きで当てはめる)
+//   CONFIRM_EDIT                            … 左クリックで決定したのと同じ(使えない形なら知らせる)
+//   ASSERT_EDIT_ALLOWED wall|floor <形> 0|1 … その形が使えるか
+//   ASSERT_EDIT_LIST_COUNT wall|floor N     … 編集リストに出る数
+//   ASSERT_EDIT_MESSAGE <文字>               … 最後の編集の結果(Edit Applied / Edit Denied など)
+//   ASSERT_PIECE_CELLS Wall|Floor x y z <形> [yaw] … ピースの今の形(. = 開いている)
+//   SELFTEST_EDIT_ALL                       … 壁 511・床 15 の形を全部、当たり判定と決まりで確かめる
+// -----------------------------
+bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command, std::istringstream& args)
+{
+    const auto fail = [this](const std::string& text) {
+        m_debugScriptStatus = text;
+        m_debugScriptActive = false;
+    };
+    const auto kindFromName = [](const std::string& name, EditPatterns::Kind& kind) {
+        if (name == "wall" || name == "Wall") { kind = EditPatterns::Kind::Wall; return true; }
+        if (name == "floor" || name == "Floor") { kind = EditPatterns::Kind::Floor; return true; }
+        return false;
+    };
+    auto& catalog = EditPatterns::Get();
+
+    if (command == "SELECT_CELLS") {
+        std::string shape;
+        args >> shape;
+        const EditPatterns::Kind kind = static_cast<EditPatterns::Kind>(GetEditTargetKindIndex());
+        std::uint16_t mask = 0;
+        if (!EditPatterns::Catalog::ParseShape(kind, shape, mask)) {
+            fail("SELECT_CELLS: bad shape " + shape);
+            return true;
+        }
+        ResetEditSelection();
+        const int cells = (kind == EditPatterns::Kind::Floor) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+        for (int i = 0; i < cells; ++i) {
+            m_selectedEditCells[static_cast<std::size_t>(i)] = ((mask >> i) & 1u) != 0;
+        }
+        RefreshEditOverlay();
+        m_debugScriptStatus = "SELECT_CELLS: OK";
+        return true;
+    }
+    if (command == "EDIT_MODE") {
+        std::string mode;
+        args >> mode;
+        if (mode != "cells" && mode != "list") {
+            fail("EDIT_MODE: cells or list");
+            return true;
+        }
+        GameSettings::GetInstance().SetEditMode(mode == "list" ? EditInputMode::List : EditInputMode::Cells);
+        if (m_isWallEditMode) {
+            ResetEditSelection();
+            if (IsEditListMode()) {
+                ApplyEditListSelection();
+            }
+            RefreshEditOverlay();
+        }
+        m_debugScriptStatus = "EDIT_MODE: OK";
+        return true;
+    }
+    if (command == "LIST_SELECT") {
+        std::string value;
+        args >> value;
+        const int kind = GetEditTargetKindIndex();
+        const std::vector<EditPatterns::ListEntry> list = catalog.GetList(static_cast<EditPatterns::Kind>(kind));
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+            if (list[static_cast<std::size_t>(i)].name == value) index = i;
+        }
+        if (index < 0 && !value.empty() && std::isdigit(static_cast<unsigned char>(value[0]))) {
+            index = std::atoi(value.c_str()) - 1;
+        }
+        if (index < 0 || index >= static_cast<int>(list.size())) {
+            fail("LIST_SELECT: no entry " + value);
+            return true;
+        }
+        m_editListIndex[kind] = index;
+        ApplyEditListSelection();
+        RefreshEditOverlay();
+        m_debugScriptStatus = "LIST_SELECT: OK";
+        return true;
+    }
+    if (command == "CONFIRM_EDIT") {
+        if (ApplySelectedEditPattern()) {
+            CancelWallEdit();
+        }
+        else if (GetSelectedEditMask() != 0) {
+            NotifyEditPatternDenied();
+        }
+        m_debugScriptStatus = "CONFIRM_EDIT: " + m_lastEditMessage;
+        return true;
+    }
+    if (command == "ASSERT_EDIT_ALLOWED") {
+        std::string kindName, shape;
+        int want = 0;
+        args >> kindName >> shape >> want;
+        EditPatterns::Kind kind = EditPatterns::Kind::Wall;
+        std::uint16_t mask = 0;
+        if (!kindFromName(kindName, kind) || !EditPatterns::Catalog::ParseShape(kind, shape, mask)) {
+            fail("ASSERT_EDIT_ALLOWED: bad args");
+            return true;
+        }
+        UpdateEditPatternBodyParams();
+        const bool actual = catalog.IsAllowed(kind, mask);
+        if (actual != (want != 0)) fail("ASSERT_EDIT_ALLOWED: " + shape + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_EDIT_ALLOWED: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_PASSABLE") {
+        // ASSERT_EDIT_PASSABLE wall|floor <形> 0|1 … 通れる(床は落ちられる)の印が付くか
+        std::string kindName, shape;
+        int want = 0;
+        args >> kindName >> shape >> want;
+        EditPatterns::Kind kind = EditPatterns::Kind::Wall;
+        std::uint16_t mask = 0;
+        if (!kindFromName(kindName, kind) || !EditPatterns::Catalog::ParseShape(kind, shape, mask)) {
+            fail("ASSERT_EDIT_PASSABLE: bad args");
+            return true;
+        }
+        UpdateEditPatternBodyParams();
+        const EditPatterns::Info info = catalog.GetInfo(kind, mask);
+        const bool actual = (kind == EditPatterns::Kind::Wall) ? info.passable : info.fallthrough;
+        if (actual != (want != 0)) fail("ASSERT_EDIT_PASSABLE: " + shape + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_EDIT_PASSABLE: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_LIST_COUNT") {
+        std::string kindName;
+        std::size_t want = 0;
+        args >> kindName >> want;
+        EditPatterns::Kind kind = EditPatterns::Kind::Wall;
+        if (!kindFromName(kindName, kind)) {
+            fail("ASSERT_EDIT_LIST_COUNT: wall or floor");
+            return true;
+        }
+        const std::size_t actual = catalog.GetList(kind).size();
+        if (actual != want) fail("ASSERT_EDIT_LIST_COUNT: want " + std::to_string(want) + " got " + std::to_string(actual));
+        else m_debugScriptStatus = "ASSERT_EDIT_LIST_COUNT: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_MESSAGE") {
+        std::string want;
+        std::getline(args, want);
+        const std::size_t first = want.find_first_not_of(" \t");
+        want = (first == std::string::npos) ? std::string() : want.substr(first);
+        if (m_lastEditMessage != want) fail("ASSERT_EDIT_MESSAGE: want '" + want + "' got '" + m_lastEditMessage + "'");
+        else m_debugScriptStatus = "ASSERT_EDIT_MESSAGE: OK";
+        return true;
+    }
+    if (command == "ASSERT_PIECE_CELLS") {
+        std::string typeName, shape;
+        BuildingGridCoord grid;
+        args >> typeName >> grid.x >> grid.y >> grid.z >> shape;
+        int wantYaw = -1;
+        if (args >> wantYaw) {
+            wantYaw = (wantYaw % 4 + 4) % 4;
+        }
+        EditPatterns::Kind kind = EditPatterns::Kind::Wall;
+        std::uint16_t wantMask = 0;
+        if (!kindFromName(typeName, kind) || !EditPatterns::Catalog::ParseShape(kind, shape, wantMask)) {
+            fail("ASSERT_PIECE_CELLS: bad args");
+            return true;
+        }
+        const BuildingType type = (kind == EditPatterns::Kind::Floor) ? BuildingType::Floor : BuildingType::Wall;
+        const BuildingPieceRecord* found = nullptr;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.placement.type == type && record.placement.gridCoord == grid
+                && (wantYaw < 0 || (record.placement.yawQuarterTurns % 4 + 4) % 4 == wantYaw)) {
+                found = &record;
+                break;
+            }
+        }
+        if (!found) {
+            fail("ASSERT_PIECE_CELLS: no piece");
+            return true;
+        }
+        std::uint16_t actualMask = 0;
+        const int cells = (kind == EditPatterns::Kind::Floor) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+        for (int i = 0; i < cells; ++i) {
+            const bool on = (kind == EditPatterns::Kind::Floor) ? found->placement.floorCells[static_cast<std::size_t>(i)]
+                                                                : found->placement.wallCells[static_cast<std::size_t>(i)];
+            if (!on) actualMask |= static_cast<std::uint16_t>(1u << i);
+        }
+        if (actualMask != wantMask) {
+            fail("ASSERT_PIECE_CELLS: want " + shape + " got " + EditPatterns::Catalog::FormatShape(kind, actualMask));
+        }
+        else m_debugScriptStatus = "ASSERT_PIECE_CELLS: OK";
+        return true;
+    }
+    if (command == "SELFTEST_EDIT_ALL") {
+        // 全部の形について: 決まり(全部開ける形だけ使えない = 初期の EditPatterns.txt)どおりか、
+        // 当てはめた時に当たる箱の数 = 残るマスの数か、文字の形 ⇔ ビットが元に戻るか、左右反転を2回で元に戻るか。
+        UpdateEditPatternBodyParams();
+        int checked = 0;
+        for (int k = 0; k < 2; ++k) {
+            const EditPatterns::Kind kind = static_cast<EditPatterns::Kind>(k);
+            const int cells = (kind == EditPatterns::Kind::Floor) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+            const std::uint16_t all = static_cast<std::uint16_t>((1u << cells) - 1u);
+            BuildingPiecePlacement placement;
+            placement.type = (kind == EditPatterns::Kind::Floor) ? BuildingType::Floor : BuildingType::Wall;
+            placement.size = (kind == EditPatterns::Kind::Floor) ? Vector3(90.0f, 2.0f, 90.0f) : Vector3(90.0f, 90.0f, 1.0f);
+            placement.gridSize = 90.0f;
+            placement.wallThickness = (kind == EditPatterns::Kind::Floor) ? 2.0f : 1.0f;
+            for (int mask = 1; mask <= static_cast<int>(all); ++mask) {
+                const std::uint16_t m = static_cast<std::uint16_t>(mask);
+                const bool allowed = catalog.IsAllowed(kind, m);
+                if (allowed != (m != all)) {
+                    fail("SELFTEST_EDIT_ALL: allowed mismatch " + EditPatterns::Catalog::FormatShape(kind, m));
+                    return true;
+                }
+                std::uint16_t parsed = 0;
+                if (!EditPatterns::Catalog::ParseShape(kind, EditPatterns::Catalog::FormatShape(kind, m), parsed) || parsed != m) {
+                    fail("SELFTEST_EDIT_ALL: shape round trip " + EditPatterns::Catalog::FormatShape(kind, m));
+                    return true;
+                }
+                if (EditPatterns::Catalog::Mirror(kind, EditPatterns::Catalog::Mirror(kind, m)) != m) {
+                    fail("SELFTEST_EDIT_ALL: mirror " + EditPatterns::Catalog::FormatShape(kind, m));
+                    return true;
+                }
+                int remaining = 0;
+                for (int i = 0; i < cells; ++i) {
+                    const bool on = ((m >> i) & 1u) == 0;
+                    if (kind == EditPatterns::Kind::Floor) placement.floorCells[static_cast<std::size_t>(i)] = on;
+                    else placement.wallCells[static_cast<std::size_t>(i)] = on;
+                    remaining += on ? 1 : 0;
+                }
+                if (BuildingManager::CountActiveCollisionRects(placement) != static_cast<std::size_t>(remaining)) {
+                    fail("SELFTEST_EDIT_ALL: collision count " + EditPatterns::Catalog::FormatShape(kind, m));
+                    return true;
+                }
+                ++checked;
+            }
+        }
+        m_debugScriptStatus = "SELFTEST_EDIT_ALL: OK " + std::to_string(checked);
+        return true;
+    }
+    return false;
 }
 
 #pragma endregion

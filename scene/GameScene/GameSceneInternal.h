@@ -43,6 +43,7 @@
 #include "system/Camera/CueCamera.h"
 #include "system/CameraManager.h"
 #include "Component/Renderer/StageMarkerRenderComponent.h"
+#include "GameObject/Building/EditPatterns.h"
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
 #include "system/Scene/SceneManager.h"
@@ -164,7 +165,22 @@ constexpr float kStageWarningSeconds = 1.6f;       // 警告文の表示時間(�
 constexpr float kStageBoundarySeInterval = 1.0f;   // 見えない壁に押し付けている間、SE を鳴らし直す間隔
 constexpr const char* kStageWarningOutsideMove = "\xE3\x81\x93\xE3\x82\x8C\xE3\x82\x88\xE3\x82\x8A\xE5\x85\x88\xE3\x81\xAF\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xA7\xE3\x81\x99";   // これより先はステージの外です
 constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xAB\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93";   // ステージの外には建築できません
-constexpr const char* kStageWarningNoBuild = "\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです
+// 編集の見直し(docs/編集の見直し_仕様書.md §3.3・§4.1)。
+inline const char* const kEditWarningPatternDenied = reinterpret_cast<const char*>(u8"この形は使えない");
+inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"この形では通れない");
+constexpr const char* kEditPatternsFileName = "EditPatterns.txt";
+// 編集リストの表示・操作の札(HUD の字は RequestHudGlyphs で焼く)。
+inline const char* const kHudTextEditListWall = reinterpret_cast<const char*>(u8"編集リスト（壁）");
+inline const char* const kHudTextEditListFloor = reinterpret_cast<const char*>(u8"編集リスト（床）");
+inline const char* const kHudTextPassable = reinterpret_cast<const char*>(u8"通れる");
+inline const char* const kHudTextNotPassable = reinterpret_cast<const char*>(u8"通れない");
+inline const char* const kHudTextFallthrough = reinterpret_cast<const char*>(u8"落ちられる");
+inline const char* const kHudTextChoose = reinterpret_cast<const char*>(u8"選ぶ");
+inline const char* const kHudTextConfirm = reinterpret_cast<const char*>(u8"決定");
+inline const char* const kHudTextUseList = reinterpret_cast<const char*>(u8"リストで選ぶ");
+inline const char* const kHudTextUseCells = reinterpret_cast<const char*>(u8"マスで選ぶ");
+inline const char* const kHudTextEditListEmpty = reinterpret_cast<const char*>(u8"使える形がありません");
+constexpr const char* kStageWarningNoBuild ="\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです
 // リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
 constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)
 constexpr float kRespawnBlinkPeriodSeconds = 0.16f; // 無敵中の点滅の周期(半分の間だけ消える)

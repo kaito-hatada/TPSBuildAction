@@ -1,0 +1,22 @@
+# 編集の形の設定(docs/編集の見直し_仕様書.md §3)。依頼者が調整するファイル。
+# 形: 行を / で区切る。# = 残る、. = 開ける。壁は3行3列(上の段から)、床は2行2列(奥の行から)。
+# 形はプレイヤーから見た形(壁の裏から編集しても左右を合わせる)。
+# ---- 使える・使えない(上から順に当てはめ、後の行が勝つ)----
+#   DEFAULT wall=allow|deny floor=allow|deny   … 書いていない形を使えるか
+#   ALLOW|DENY wall|floor shape=<形>            … その形だけ
+#   ALLOW|DENY wall|floor rule=<決まり>          … allOpen(全部開ける) / notPassable(通れない・落ちられない) / open>=N / open<=N
+DEFAULT wall=allow floor=allow
+# 全部開ける形(こわすのと同じになる)は使わない
+DENY wall rule=allOpen
+DENY floor rule=allOpen
+# 例: 通れない形を全部止める → DENY wall rule=notPassable
+# ---- 編集リスト(上から順に並ぶ。名前はリストに出る。使えない形は書いても出ない)----
+LIST wall name=左のドア shape=###/..#/..#
+LIST wall name=右のドア shape=###/#../#..
+LIST wall name=アーチ shape=###/.../...
+LIST wall name=窓 shape=###/#.#/###
+LIST wall name=横長の窓 shape=###/.../###
+LIST wall name=左半分 shape=..#/..#/..#
+LIST floor name=1マス shape=##/#.
+LIST floor name=半分 shape=##/..
+LIST floor name=3マス shape=#./..

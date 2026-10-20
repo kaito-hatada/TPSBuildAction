@@ -1,9 +1,9 @@
 # HANDOFF
 
-更新日: 2026-10-20
+更新日: 2026-10-21
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。
-- **今の作業: 審査会（10月）の企業様フィードバックの改善**。1つ目の「チュートリアルを移動・建築・編集の3ステージに分ける」を実装した（[docs/チュートリアル3分割_仕様書.md](docs/チュートリアル3分割_仕様書.md)）。ほかの指摘（編集の仕組み・できない理由のフィードバック・カメラの誘導・迫る壁の見直し・マウスホイール・CR_EX の意図の伝え方）は仕様書 §10 にまとめてあり、これから1つずつ仕様にする。
+- **今の作業: 審査会（10月）の企業様フィードバックの改善**。実装済み（取り込み前・実機確認待ち）: ① チュートリアルの3分割（[docs/チュートリアル3分割_仕様書.md](docs/チュートリアル3分割_仕様書.md)） ② 迫る壁の止め方（[docs/迫る壁_止め方_仕様書.md](docs/迫る壁_止め方_仕様書.md)） ③ ゴールのアピール演出（[docs/ゴールのアピール演出_仕様書.md](docs/ゴールのアピール演出_仕様書.md)） ④ 編集の見直し（[docs/編集の見直し_仕様書.md](docs/編集の見直し_仕様書.md)）。残りの指摘（できない理由のフィードバック・ゴール方向の誘導・マウスホイールで建築の切り替え・こわすと編集の違い・CR_EX の意図の伝え方）は依頼者が実装するか相談中。
 - 参考資料: `docs/` のチュートリアル実装仕様書 / シャドウマップ仕様書（シェーダーを触る前に必ず読む）/ カメラ仕様書 / TCP検証サーバ仕様書 / Fortnite_プレイヤー視点分析書（§12.4 の訂正を優先）。
 
 ## 作業フォルダ（最重要。詳細は `CLAUDE.md` §4.0）
@@ -16,7 +16,7 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは絶対パスで Claude のフォルダを指す**。
 - 始め: ① Claude のフォルダで `git merge hatada` ② 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 終わり: `claude-work` にコミット → **依頼者の OK** → 依頼者のフォルダで `git merge --ff-only claude-work` → push も OK を待つ。
-- **現在: `hatada` = `a730c81`。`claude-work` はその先に3分割の仕様書・実装のコミットがある（依頼者のフォルダへの取り込みは OK 待ち）。push もまだ（依頼者の OK 待ち）**。
+- **現在: `hatada` = `a730c81`。`claude-work` はその先に3分割・迫る壁・ゴールの演出・編集の見直しのコミットがある（依頼者のフォルダへの取り込みは OK 待ち）。push もまだ（依頼者の OK 待ち）**。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、`TutorialStageLayout.txt` / `.objects.txt` / `.hierarchy.txt`（調整中）、`assets/animation/custom/BuildSwing.clip.txt`（調整中）、`assets/texture/Title_BG.png.png`、`DebugBootScene.txt` / `DebugStage.txt`（無害）。
   - **例外**: 10/4 に依頼者の許可を得て、`TutorialStageLayout.objects.txt` の **CR_B の1行だけ** Claude が書き換えた（`mode=Cycle`・`openHold=4`。未コミットのまま。ほかの行は依頼者の調整のまま）。
 - 依頼者はクリップ（`*.clip.txt`）を Animation Editor で自分で調整する。書き換える時は先に依頼者の版を読む。
@@ -25,6 +25,10 @@
 
 ## 1. 今回実装した内容
 
+### 迫る壁の止め方・ゴールのアピール演出・編集の見直し（10/21。取り込み前）
+- **迫る壁**: 板1枚につき向かい合うプレイヤーの壁1枚でだけ止まる（もう一方の板の受けの壁に当たると壊れる）。沿った壁・プレイヤーの床/階段は壊れる。ステージのピースは壊れない。1枚の迫る壁（`plates=1 side=A|B`、Inspector で切り替え）。`CrusherRuntime` に板ごとの受け（`stopperA/B`）。
+- **ゴールのアピール**: 演出カメラ `CueCamera`（`system/Camera/CueCamera.*`。キーの並びを曲線でつなぐ。CameraManager で演出の間だけ切り替え）。`CAMCUE style=flyover|overhead`（height/dist/rise/travel/marker/skip）。目印 `MARKER`（`Component/Renderer/StageMarkerRenderComponent.*`。下向きの矢印・光の柱・弾む/回る・ポンと出る）。`TEXTUI cue=`。チュートリアル1〜3 の開始を flyover に（ステージ1 は未変更。依頼者の objects が調整中のため）。エディタに目印（Palette / Hierarchy / Inspector / SceneView）と新しい設定、Play 中の「この演出を再生する」。
+- **編集の見直し**: `GameObject/Building/EditPatterns.*`（全パターン・決まり・リスト・通れるかの計算）と `EditPatterns.txt`。使えない形は赤い点滅＋「この形は使えない」＋音。通れない形は「この形では通れない」。リストから選ぶやり方（ホイール/↑↓/1〜9・左クリックで決定・F でやめる・裏からは左右反転）。設定の GAME タブと Tab（`InputAction::SwitchEditMode`）で切り替え、`GameSettings.txt` の `EditMode`。支えは編集で変わらない（`BuildingManager::MakeSupportRects`）。`CDirectInput::GetMouseWheelDelta()`（バイト単位で追加）。
 ### チュートリアルを移動・建築・編集の3ステージに分けた（10/20。取り込み前）
 - 仕様: [docs/チュートリアル3分割_仕様書.md](docs/チュートリアル3分割_仕様書.md)（依頼者確定）。配置図 `docs/images/チュートリアル3分割_配置案.png`。
 - `StageId::Tutorial1/2/3`、レイアウト `Tutorial1Layout.txt` / `.objects.txt` など。依頼者の 10/20 時点の `TutorialStageLayout.txt` を `tools/split_tutorial_layout.ps1` で座標そのまま切り出した（切り口に灰色の壁、チュートリアル2 の着地点の西の端の編集壁は普通の壁に）。**作った後は依頼者が調整するファイル**。
@@ -51,8 +55,22 @@
 
 ---
 
-## 3. 主な変更ファイル（10/20 チュートリアル3分割）
+## 3. 主な変更ファイル（10/21 迫る壁・ゴールの演出・編集の見直し）
 
+| ファイル | 内容 |
+|---|---|
+| `scene/GameScene/GameSceneStageObjects.cpp` | 迫る壁の受けの壁・壊す処理・1枚の迫る壁／演出カメラの組み立て・飛ばす・目印の更新／台本コマンド |
+| `GameObject/Stage/StageObjects.*` | `CRUSHER plates/side`・`CAMCUE style/height/dist/rise/travel/marker/skip`・`MARKER`・`TEXTUI cue` |
+| `system/Camera/CueCamera.*`（新規）/ `Component/Renderer/StageMarkerRenderComponent.*`（新規） | 演出カメラ／目印（矢印・光の柱） |
+| `scene/StageEditor/StageEditorObjects.cpp` ほか | エディタの目印・新しい設定・演出の再生 |
+| `GameObject/Building/EditPatterns.*`（新規）/ `EditPatterns.txt`（新規。**依頼者が調整するファイル**） | 編集の形の一覧・決まり・リスト・通れるか |
+| `scene/GameScene/GameSceneEdit.cpp` / `GameSceneBuild.cpp` / `GameSceneDraw.cpp` / `GameSceneDebugUI.cpp` | 形の判定・リストから選ぶ・Tab・HUD・設定の GAME タブ |
+| `system/GameSettings.*` / `system/CDirectInput.h` | `EditMode`・`SwitchEditMode`(Tab)・ホイールの量 |
+| `Component/Building/BuildingPieceComponent.*` / `GameObject/Building/BuildingManager.*` | 使えない形の赤い点滅／支えを形の全体で判定 |
+| `CrusherRuleScript.txt` / `EditPatternScript.txt` / `tools/run_all_tests.ps1`（15本） | 新しいテスト2本 |
+| `docs/迫る壁_止め方_仕様書.md` / `docs/ゴールのアピール演出_仕様書.md` / `docs/編集の見直し_仕様書.md` / `CLAUDE.md` §3 | |
+
+### 10/20 チュートリアル3分割
 | ファイル | 内容 |
 |---|---|
 | `scene/StageSelection.h` | `StageId::Tutorial1/2/3`・`GetStageDebugName` / `TryParseStageDebugName` / `GetStageDisplayName`・`TryGetNextStageId`・`IsStageUnlocked`・クリア画面から続けて始めた印 |
@@ -69,8 +87,13 @@
 ---
 ## 4. 実施済みのビルド・テスト・検証
 
-- ビルド: Debug / Develop / Release x64 成功（10/20、チュートリアル3分割の後）。
-- **回帰テスト13本すべて通過**（Develop・10/20）: DebugScript 715・TutorialScript 441・TutorialPlaythrough 245・Prototype 30・TutorialEditor 318（14 PASS）・EditorScript 2615（83 PASS）・Stage1Playthrough 188・Stage1Editor 135（5 PASS）・Stage1SavedReload 37・**Tutorial1Playthrough 48・Tutorial2Playthrough 156・Tutorial3Playthrough 133・TutorialChain（最後のステージ1 の台本 13 行まで）**。
+- ビルド: Debug / Develop / Release x64 成功（10/21、編集の見直しの後）。
+- 10/21 の新しいテスト: **CrusherRule**（受けの壁・壊れる壁・1枚の迫る壁・ステージのピースは壊れない）／**EditPattern**（全パターンの判定 511+15・決まり・リスト・反転・通れるか・使えない形の知らせ・支え）。回帰テストは15本。
+- 10/21 に変えた古いテストの期待値: `DebugScript.txt` の床の編集（奥の2マスを消しても先の床・壁は残る＝支えは形の全体／斜め2マスは使える形になった）。根本の切れ方は「床をこわす」で確かめるように直した。迫る壁 C-2（1枚の壁の時、板 B は真ん中で止まらず壁まで進む）も新しい決まりに合わせた。
+- **回帰テスト15本すべて通過**（Develop・10/21）: DebugScript 732・TutorialScript 441・TutorialPlaythrough 245・Prototype 30・TutorialEditor 318（14 PASS）・EditorScript 2615（83 PASS）・Stage1Playthrough 188・Stage1Editor 135（5 PASS）・Stage1SavedReload 37・Tutorial1Playthrough 64・Tutorial2Playthrough 172・Tutorial3Playthrough 149・TutorialChain 13・**CrusherRule 98・EditPattern 144**。
+- 見た目: ゴールのアピール（flyover・目印の矢印と光の柱）／編集リストの欄・使えない形の赤い点滅と文を撮影して確認（`debug_output/tut{1,2,3}_intro_goal.png`・`edit_list_wall.png`・`edit_denied.png`）。
+- ビルド（10/20、チュートリアル3分割の後）も Debug / Develop / Release 成功。
+- 回帰テスト13本すべて通過（Develop・10/20）: DebugScript 715・TutorialScript 441・TutorialPlaythrough 245・Prototype 30・TutorialEditor 318（14 PASS）・EditorScript 2615（83 PASS）・Stage1Playthrough 188・Stage1Editor 135（5 PASS）・Stage1SavedReload 37・**Tutorial1Playthrough 48・Tutorial2Playthrough 156・Tutorial3Playthrough 133・TutorialChain（最後のステージ1 の台本 13 行まで）**。
 - 見た目: 3つのチュートリアルの開始時（文とカメラ演出）を撮影して確認（`debug_output/tut1_intro.png` など）。チュートリアル2・3 はゴールが見えなかったので、カメラの見る先を変えた（仕様書 §2.2）。
 - ステージセレクトの鍵の印・クリア画面の「次のステージへ」は撮影できていない（台本は GameScene の中だけで動くため）。依頼者の実機確認で見てもらう。
 
@@ -78,19 +101,21 @@
 
 ## 5. 未解決の問題
 
-1. **依頼者の実機確認待ち（チュートリアル3分割）**: 表示する文の言い回し／ステージセレクトの鍵の見た目／クリア画面の「次のステージへ」／チュートリアル2・3 の開始のカメラの見る先／切り口の壁の見え方。
-2. 依頼者の実機確認待ち（10/4 から）: 当たり判定の3段（`Fit To Model` を使うか）／ガラスの濃さ／迫る壁の開いて待つ時間／外周の壁の見え方。
-3. **TutorialScript の `ASSERT_GAME_FPS 45` はこの PC の負荷で落ちることがある**（流し直すと通る。10/20 は通過）。
-4. `BuildSwing.clip.txt`（依頼者が調整中・未コミット）は今は使っていない。残すか消すか依頼者に確認。
-5. 依頼者の `TutorialStageLayout*.txt`（未コミット）は通しのチュートリアル用に残る。**これからの調整は `Tutorial1〜3Layout*.txt` の方**で行う（通しの方を直しても3つには反映されない）。
-6. 以前からの課題: 設計勉強資料のパス表記が古い／Play→Stop ログが Release でも動く／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり。分析書 §8 の未実装の演出。
+1. **依頼者の実機確認待ち（10/21）**: 迫る壁の止め方（受けの壁1枚で止まる・沿った壁は壊れる）／ゴールのアピール（カメラの飛び方・矢印と光の柱・文の出る時間）／編集（リストの中身・Tab の切り替え・使えない形の知らせ・リストの欄の位置）。**ステージ1 の objects は未変更**（依頼者が調整中のため。flyover と目印の行は `docs/ゴールのアピール演出_仕様書.md` に書いた）。チュートリアル3 のゴールの旗は止めたカメラから一部が壁に隠れる。
+2. 10/21 に分かったこと: 体の半径 18 でも 30 の隙間をすり抜けられる（以前からの当たり判定の打ち消し方による）。「この形では通れない」の判定は体の太さで計算しているが、実際の歩きと合わない時がある。リストの選び方は W/S ではなく ↑↓（W/S は歩く操作と重なるため）。Tab の切り替えはキー入力なので自動テストしていない（台本の `EDIT_MODE` で同じ処理を確認）。
+3. **依頼者の実機確認待ち（チュートリアル3分割）**: 表示する文の言い回し／ステージセレクトの鍵の見た目／クリア画面の「次のステージへ」／チュートリアル2・3 の開始のカメラの見る先／切り口の壁の見え方。
+4. 依頼者の実機確認待ち（10/4 から）: 当たり判定の3段（`Fit To Model` を使うか）／ガラスの濃さ／迫る壁の開いて待つ時間／外周の壁の見え方。
+5. **TutorialScript の `ASSERT_GAME_FPS 45` はこの PC の負荷で落ちることがある**（流し直すと通る。10/20 は通過）。
+6. `BuildSwing.clip.txt`（依頼者が調整中・未コミット）は今は使っていない。残すか消すか依頼者に確認。
+7. 依頼者の `TutorialStageLayout*.txt`（未コミット）は通しのチュートリアル用に残る。**これからの調整は `Tutorial1〜3Layout*.txt` の方**で行う（通しの方を直しても3つには反映されない）。
+8. 以前からの課題: 設計勉強資料のパス表記が古い／Play→Stop ログが Release でも動く／ツールバーが幅1280pxで切れる／階段の継ぎ目のうねり。分析書 §8 の未実装の演出。
 
 ---
 
 ## 6. 次に行う作業
 
-1. 依頼者の実機確認の結果を反映する（§5-1）。OK なら依頼者のフォルダで `git merge --ff-only claude-work`（依頼者のビルド中は行わない）、push も OK を待つ。
-2. 審査会フィードバックの残り（仕様書 §10）を1つずつ仕様にして実装: 編集の仕組みの見直し・できない理由のフィードバック・カメラの俯瞰とゴール/ルートへの誘導・迫る壁の見直し（1枚 → 2枚、挟み方）・建築の切り替えをマウスホイール・`CR_EX`（迫る壁B のヒント）の意図の伝え方。
+1. 依頼者の実機確認の結果を反映する（§5-1・§5-3）。OK なら依頼者のフォルダで `git merge --ff-only claude-work`（依頼者のビルド中は行わない）、push も OK を待つ。
+2. 10/21 の3つ（迫る壁・ゴールの演出・編集）の実機確認で出た修正を入れる（依頼者は「後で修正してもらう」と言っている）。編集の使える/使えないは `EditPatterns.txt` の `ALLOW`/`DENY`、リストは `LIST` で決める。審査会フィードバックの残り（できない理由のフィードバック・ゴール方向の誘導・建築の切り替えをマウスホイール・こわすと編集の違い・`CR_EX` の意図の伝え方）は依頼者と相談。
 3. ステージの配置を変えたら `tests/` の写し・通しの台本・行数（`ASSERT_LAYOUT_LINES`）も一緒に直す。3分割のステージは `tests/Tutorial*Layout*.txt` と `Tutorial*PlaythroughScript.txt`。
 4. ステージ設計の決まり: **初見殺しにしない**（危険は来る前から動かす・外で見てから入れる）／区間ごとに2〜3マスの余裕・曲がり角で次を見せる。
 

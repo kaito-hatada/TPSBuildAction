@@ -276,6 +276,8 @@ public:
 
     std::size_t GetPlacedCount() const { return m_pieces.size(); }
     std::size_t GetPlayerPlacedCount() const;
+    // プレイヤーと当たる箱の数(編集で開けたマスは数えない)。編集の全パターンの自走検証用。
+    static std::size_t CountActiveCollisionRects(const BuildingPiecePlacement& placement) { return MakeActiveCollisionRects(placement).size(); }
     const std::vector<BuildingPieceRecord>& GetPieces() const { return m_pieces; }
     std::vector<BuildingPieceRecord>& GetMutablePieces() { return m_pieces; }
 
@@ -308,6 +310,8 @@ private:
     // IsOverlappingと違い、深い重なりだけでなく面が触れている程度の近さも接続とみなす。
     static bool AreBoundsAdjacent(const CollisionRect& left, const CollisionRect& right);
     static bool AnyBoundsAdjacent(const std::vector<CollisionRect>& left, const std::vector<CollisionRect>& right);
+    // 支え合いの判定に使う箱(壁・床は編集で開けたマスも含めた形の全体)。
+    static std::vector<CollisionRect> MakeSupportRects(const BuildingPiecePlacement& placement);
     // 事前計算済みの当たり矩形を使う支持判定(PieceSupports の本体)。
     static bool SupportsWithRects(
         const BuildingPiecePlacement& supporter, const std::vector<CollisionRect>& supporterRects,

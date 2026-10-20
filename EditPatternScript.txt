@@ -1,0 +1,144 @@
+# ==== 編集の見直し(docs/編集の見直し_仕様書.md)の自走テスト ====
+# 実行: run_test.ps1 -Script EditPatternScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# チュートリアル2 の通路(段1、z 1800〜2070)に、プレイヤーの壁(向き1 = 面が X 向き、x = 360 の線)を3枚建てて確かめる。
+#   壁のマス: 向き1 の壁は「壁の右」が -Z。列0 = +Z 側(z の大きい方)、列2 = -Z 側。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1200
+TELEPORT 135 90 1935
+OBJ_SET CR_B openHold 100
+# ---- 1. 全パターンと決まり ----
+SELFTEST_EDIT_ALL
+ASSERT_EDIT_LIST_COUNT wall 6
+ASSERT_EDIT_LIST_COUNT floor 3
+ASSERT_EDIT_ALLOWED wall .../.../... 0
+EXPECT_FAIL ASSERT_EDIT_ALLOWED wall .../.../... 1
+ASSERT_EDIT_ALLOWED wall ###/#.#/### 1
+ASSERT_EDIT_ALLOWED wall #.#/#.#/#.# 1
+ASSERT_EDIT_ALLOWED floor ../.. 0
+# 前は受け付けなかった床の斜め2マスも使える
+ASSERT_EDIT_ALLOWED floor .#/#. 1
+# ---- 2. 通路をふさぐ壁3枚(行21・22・23) ----
+PLACE_GRID Wall 4 1 20 1 1 0 1
+PLACE_GRID Wall 4 1 21 1 1 0 1
+PLACE_GRID Wall 4 1 22 1 1 0 1
+ASSERT_PIECE_EXISTS Wall 4 1 21
+# ---- 3. マスを選ぶ: 前は使えなかった縦1列も開く ----
+EDIT_MODE cells
+BEGIN_EDIT_AT Wall 4 1 21 1
+SELECT_CELLS #.#/#.#/#.#
+CONFIRM_EDIT
+ASSERT_EDIT_MESSAGE Edit Applied
+ASSERT_PIECE_CELLS Wall 4 1 21 #.#/#.#/#.# 1
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_PITCH 0
+CAMERA_SNAP
+# 「通れる」の印は実際の体の大きさで決まる。細い体(半径 12、直径 24 < 1マス 30)なら縦1列を通れる
+BODY_SHAPE 12 24 12 40 10 55
+ASSERT_EDIT_PASSABLE wall #.#/#.#/#.# 1
+ASSERT_EDIT_PASSABLE wall ###/###/... 0
+ASSERT_EDIT_PASSABLE floor ##/#. 1
+TELEPORT 135 90 1935
+WAIT 300
+WALK 1 0 20
+WAIT_POS x >= 450 4000
+WALK 0 0 0
+# 太い体(半径 18、直径 36 > 30)なら縦1列は「通れない」の印
+# (※ 今の壁の当たり判定では、隙間の真ん中を歩くと両側のマスの押し返しが打ち消し合い、体より細い隙間もすり抜けられる。
+#    編集の変更より前からの動き。直すかは依頼者と相談するので、ここでは歩いて確かめない)
+BODY_SHAPE 18 24 18 40 10 55
+ASSERT_EDIT_PASSABLE wall #.#/#.#/#.# 0
+EXPECT_FAIL ASSERT_EDIT_PASSABLE wall #.#/#.#/#.# 1
+ASSERT_EDIT_PASSABLE wall ###/..#/..# 1
+BODY_SHAPE restore
+# ---- 4. 使えない形(全部開ける)は開かず、知らせる ----
+TELEPORT 270 90 1845
+WAIT 300
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+BEGIN_EDIT_AT Wall 4 1 20 1
+SELECT_CELLS .../.../...
+CONFIRM_EDIT
+WAIT 150
+SCREENSHOT edit_denied
+ASSERT_EDIT_MESSAGE Edit Denied
+ASSERT_PIECE_CELLS Wall 4 1 20 ###/###/### 1
+CANCEL_EDIT
+# ---- 5. アーチ(下2段を全部開ける) → 通り抜けられる ----
+BEGIN_EDIT_AT Wall 4 1 21 1
+SELECT_CELLS ###/.../...
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 21 ###/.../... 1
+TELEPORT 135 90 1935
+WAIT 300
+WALK 1 0 20
+WAIT_POS x >= 450 4000
+WALK 0 0 0
+# ---- 6. 支え: 下の段を全部開けても、上に積んだ壁ごと崩れない ----
+PLACE_GRID Wall 4 2 22 1 1 0 1
+BEGIN_EDIT_AT Wall 4 1 22 1
+SELECT_CELLS ###/###/...
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/###/... 1
+ASSERT_PIECE_EXISTS Wall 4 1 22
+ASSERT_PIECE_EXISTS Wall 4 2 22
+# ---- 7. リストから選ぶ: 「左のドア」は表(西から +X を向く)でも裏(東から -X を向く)でもプレイヤーから見て左が開く ----
+EDIT_MODE list
+TELEPORT 270 90 1845
+WAIT 300
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+BEGIN_EDIT_AT Wall 4 1 20 1
+LIST_SELECT 左のドア
+WAIT 300
+SCREENSHOT edit_list_wall
+CONFIRM_EDIT
+# 西から +X を向くと左は +Z = 壁の列0・1
+ASSERT_PIECE_CELLS Wall 4 1 20 ###/..#/..# 1
+EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 20 ###/#../#.. 1
+# 開いた所(z 1830〜1890)を通り抜けられる
+TELEPORT 270 90 1860
+WAIT 300
+WALK 1 0 20
+WAIT_POS x >= 450 4000
+WALK 0 0 0
+# 裏: 東の別の壁(x = 540)を、東から -X を向いて編集する
+PLACE_GRID Wall 6 1 20 1 1 0 1
+TELEPORT 630 90 1845
+WAIT 300
+FACE_YAW 3
+CAMERA_YAW 270
+CAMERA_SNAP
+WAIT 200
+BEGIN_EDIT_AT Wall 6 1 20 1
+LIST_SELECT 左のドア
+CONFIRM_EDIT
+# 東から -X を向くと左は -Z = 壁の列1・2(左右反転して当てはめる)
+ASSERT_PIECE_CELLS Wall 6 1 20 ###/#../#.. 1
+# ---- 8. リストから選ぶ: 床(浮かせた床)。+X を向いて「1マス」(手前の右)→ 床の行1・列0 ----
+PLACE_GRID Floor 2 2 21 0 1 0 1
+TELEPORT 135 90 1935
+WAIT 300
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+BEGIN_EDIT_AT Floor 2 2 21
+ASSERT_EDIT_LIST_COUNT floor 3
+LIST_SELECT 1マス
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Floor 2 2 21 ##/.#
+# ---- 9. マスを選ぶへ戻して、床の斜め2マス ----
+EDIT_MODE cells
+BEGIN_EDIT_AT Floor 2 2 21
+SELECT_CELLS .#/#.
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Floor 2 2 21 .#/#.
+EDIT_MODE cells

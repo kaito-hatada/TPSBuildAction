@@ -399,6 +399,9 @@
     <ClInclude Include="GameObject\Building\BuildingManager.h">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
+    <ClInclude Include="GameObject\Building\EditPatterns.h">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClInclude>
     <ClInclude Include="GameObject\Building\BuildingPlacementResolver.h">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
@@ -729,6 +732,9 @@
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Building\BuildingManager.cpp">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Building\EditPatterns.cpp">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Building\BuildingPlacementResolver.cpp">

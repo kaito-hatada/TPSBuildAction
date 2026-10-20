@@ -1273,8 +1273,21 @@ bool BuildingManager::SupportsWithRects(
 
 bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, const BuildingPiecePlacement& supportee)
 {
-    return SupportsWithRects(supporter, MakeActiveCollisionRects(supporter),
-        supportee, MakeActiveCollisionRects(supportee));
+    return SupportsWithRects(supporter, MakeSupportRects(supporter),
+        supportee, MakeSupportRects(supportee));
+}
+
+// -----------------------------
+//  支え合いの判定に使う箱。壁・床は編集で開けたマスも含めた「形の全体」で支える
+//  (docs/編集の見直し_仕様書.md §5。全パターンを開けられるので、開け方しだいで急に崩れないように)。
+//  プレイヤーとの当たり判定は今までどおりマスごと(MakeActiveCollisionRects)。
+// -----------------------------
+std::vector<BuildingManager::CollisionRect> BuildingManager::MakeSupportRects(const BuildingPiecePlacement& placement)
+{
+    BuildingPiecePlacement whole = placement;
+    whole.wallCells.fill(true);
+    whole.floorCells.fill(true);
+    return MakeActiveCollisionRects(whole);
 }
 
 void BuildingManager::EnsureRootCache() const
@@ -1286,7 +1299,7 @@ void BuildingManager::EnsureRootCache() const
     m_rectsCache.clear();
     m_rectsCache.reserve(n);
     for (const BuildingPieceRecord& r : m_pieces) {
-        m_rectsCache.push_back(MakeActiveCollisionRects(r.placement));
+        m_rectsCache.push_back(MakeSupportRects(r.placement));
     }
 
     auto alive = [](const BuildingPieceRecord& r) {
@@ -1329,7 +1342,7 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
     if (IsRootAnchor(placement)) {
         return true;
     }
-    const std::vector<CollisionRect> candidateBounds = MakeActiveCollisionRects(placement);
+    const std::vector<CollisionRect> candidateBounds = MakeSupportRects(placement);
     if (candidateBounds.empty()) {
         return false;
     }

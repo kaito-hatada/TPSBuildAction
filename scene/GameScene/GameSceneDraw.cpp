@@ -390,6 +390,7 @@ void GameScene::DrawGameUI()
         DrawEditPrompt();
         DrawDestroyPrompt();
         DrawControlGuide(DrawBuildBar());
+        DrawEditListUI();
         DrawGoalArrow();
         DrawStageTextUi();
         if (m_isStageEditerRuntime) {
@@ -751,6 +752,38 @@ void GameScene::DrawGameSettingsUI()
     ImGui::Spacing();
     ImGui::TextDisabled("%s", kUiDifficultyHelp);
 
+    // 編集のやり方(docs/編集の見直し_仕様書.md §4.4)。編集中は Tab でも切り替えられる。
+    ImGui::Spacing();
+    ImGui::Spacing();
+    ImGui::Text("%s", reinterpret_cast<const char*>(u8"編集のやり方"));
+    ImGui::Spacing();
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(18.0f, 12.0f));
+    const struct { EditInputMode mode; const char8_t* label; } editModes[] = {
+        { EditInputMode::Cells, u8"マスを選ぶ" },
+        { EditInputMode::List, u8"リストから選ぶ" },
+    };
+    for (int index = 0; index < 2; ++index) {
+        const bool selected = (m_editingSettings.editMode == editModes[index].mode);
+        if (index > 0) {
+            ImGui::SameLine();
+        }
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+        }
+        if (ImGui::Button(reinterpret_cast<const char*>(editModes[index].label), ImVec2(200.0f, 52.0f))) {
+            m_editingSettings.editMode = editModes[index].mode;
+        }
+        if (selected) {
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", reinterpret_cast<const char*>(
+        u8"マスを選ぶ: 左クリックでマスをなぞって開ける / リストから選ぶ: ホイールで形を選んで左クリックで開ける(編集中は Tab で切り替え)"));
+
     ImGui::EndChild();
 }
 
@@ -822,6 +855,7 @@ void GameScene::DrawKeyboardControlsUI()
         InputAction::ResetEdit,
         InputAction::Destroy,
         InputAction::UndoBuild,
+        InputAction::SwitchEditMode,
         InputAction::Pause,
     };
 
@@ -1335,9 +1369,18 @@ void GameScene::DrawControlGuide(float buildBarLeft)
     };
 
     std::vector<HudKeyChip> chips;
-    if (m_isWallEditMode) {
+    if (m_isWallEditMode && IsEditListMode()) {
+        // 編集中(リストから選ぶ): ホイールで形を選び、左クリックで決定する。Tab でマスを選ぶやり方へ。
+        chips.push_back({ kHudTextMouseWheel, kHudTextChoose });
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextConfirm });
+        chips.push_back({ keyOf(InputAction::SwitchEditMode), kHudTextUseCells });
+        chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
+    }
+    else if (m_isWallEditMode) {
         // 編集中: 押したままマスをなぞって選び、離すと確定する(UpdateWallEditSystem)。
         chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextSelectCells });
+        chips.push_back({ keyOf(InputAction::SwitchEditMode), kHudTextUseList });
         chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
         chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
     }
@@ -1376,6 +1419,96 @@ void GameScene::DrawControlGuide(float buildBarLeft)
     float x = left;
     for (const HudKeyChip& chip : chips) {
         x += DrawHudKeyChip(drawList, ImVec2(x, top), chip) + HudPx(kHudChipGap);
+    }
+    drawList->PopClipRect();
+}
+
+// -----------------------------
+//  編集リスト(docs/編集の見直し_仕様書.md §4.2)。リストのやり方で編集している間だけ、画面の右寄りに
+//  「形の小さな絵(白 = 残る / 暗い = 開ける) + 名前 + 通れる/落ちられる」の行を並べる。選んでいる行は青。
+// -----------------------------
+void GameScene::DrawEditListUI()
+{
+    if (!m_isWallEditMode || !IsEditListMode() || !m_editTargetWallComponent) {
+        return;
+    }
+    const int kind = GetEditTargetKindIndex();
+    const EditPatterns::Kind patternKind = static_cast<EditPatterns::Kind>(kind);
+    const std::vector<EditPatterns::ListEntry> list = EditPatterns::Get().GetList(patternKind);
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+    const float scale = ImGuiSystem::GetHudScale();
+    const float rowHeight = HudPx(44.0f);
+    const float panelWidth = HudPx(300.0f);
+    const float padding = HudPx(10.0f);
+    constexpr int kMaxRows = 8;
+    const int count = static_cast<int>(list.size());
+    const int shown = std::max(1, std::min(count, kMaxRows));
+    const float titleHeight = HudPx(34.0f);
+    const float panelHeight = titleHeight + rowHeight * static_cast<float>(shown) + padding;
+    const float left = std::floor(vpX + screenWidth - HudPx(kHudMargin) - panelWidth);
+    const float top = std::floor(vpY + (screenHeight - panelHeight) * 0.45f);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + panelWidth, top + panelHeight), IM_COL32(10, 12, 18, 200), HudPx(8.0f));
+    drawList->AddRect(ImVec2(left, top), ImVec2(left + panelWidth, top + panelHeight), IM_COL32(255, 255, 255, 70), HudPx(8.0f));
+    DrawHudText(drawList, HudFont::Body, ImVec2(left + padding, top + HudPx(6.0f)), IM_COL32(255, 220, 90, 255),
+        kind == 1 ? kHudTextEditListFloor : kHudTextEditListWall, true);
+
+    if (count == 0) {
+        DrawHudText(drawList, HudFont::Small, ImVec2(left + padding, top + titleHeight + HudPx(8.0f)),
+            IM_COL32(220, 220, 220, 255), kHudTextEditListEmpty, true);
+        drawList->PopClipRect();
+        return;
+    }
+
+    // 選んでいる行が見えるよう、8行を超える時はずらして見せる。
+    const int selected = ((m_editListIndex[kind] % count) + count) % count;
+    const int first = std::clamp(selected - kMaxRows / 2, 0, std::max(0, count - kMaxRows));
+    const int columns = (kind == 1) ? 2 : 3;
+    const int rows = (kind == 1) ? 2 : 3;
+    for (int r = 0; r < shown; ++r) {
+        const int index = first + r;
+        const EditPatterns::ListEntry& entry = list[static_cast<std::size_t>(index)];
+        const float rowTop = top + titleHeight + rowHeight * static_cast<float>(r);
+        if (index == selected) {
+            drawList->AddRectFilled(ImVec2(left + HudPx(4.0f), rowTop), ImVec2(left + panelWidth - HudPx(4.0f), rowTop + rowHeight - HudPx(4.0f)),
+                IM_COL32(28, 104, 210, 215), HudPx(6.0f));
+        }
+        // 番号(1〜9 キーで直接選べる)。
+        char number[8];
+        std::snprintf(number, sizeof(number), "%d", index + 1);
+        DrawHudText(drawList, HudFont::Small, ImVec2(left + padding, rowTop + HudPx(11.0f)), IM_COL32(200, 200, 200, 255), number, false);
+        // 形の小さな絵。
+        const float cell = std::round(10.0f * scale);
+        const float iconLeft = left + padding + HudPx(20.0f);
+        const float iconTop = rowTop + (rowHeight - HudPx(4.0f) - cell * static_cast<float>(rows)) * 0.5f;
+        for (int cr = 0; cr < rows; ++cr) {
+            for (int cc = 0; cc < columns; ++cc) {
+                const bool open = ((entry.mask >> (cr * columns + cc)) & 1u) != 0;
+                const ImVec2 a(iconLeft + cell * static_cast<float>(cc), iconTop + cell * static_cast<float>(cr));
+                const ImVec2 b(a.x + cell - 1.0f, a.y + cell - 1.0f);
+                if (open) {
+                    drawList->AddRect(a, b, IM_COL32(255, 255, 255, 110));
+                }
+                else {
+                    drawList->AddRectFilled(a, b, IM_COL32(235, 235, 235, 255));
+                }
+            }
+        }
+        // 名前と、通れる/落ちられるの印。
+        const float textLeft = iconLeft + cell * 3.0f + HudPx(12.0f);
+        DrawHudText(drawList, HudFont::Body, ImVec2(textLeft, rowTop + HudPx(8.0f)), IM_COL32(255, 255, 255, 255), entry.name.c_str(), true);
+        const EditPatterns::Info info = EditPatterns::Get().GetInfo(patternKind, entry.mask);
+        const bool good = (kind == 1) ? info.fallthrough : info.passable;
+        const char* tag = (kind == 1) ? (good ? kHudTextFallthrough : "") : (good ? kHudTextPassable : kHudTextNotPassable);
+        if (tag[0] != '\0') {
+            const ImVec2 tagSize = CalcHudTextSize(HudFont::Small, tag);
+            DrawHudText(drawList, HudFont::Small, ImVec2(left + panelWidth - padding - tagSize.x, rowTop + HudPx(12.0f)),
+                good ? IM_COL32(120, 230, 140, 255) : IM_COL32(170, 170, 170, 255), tag, false);
+        }
     }
     drawList->PopClipRect();
 }

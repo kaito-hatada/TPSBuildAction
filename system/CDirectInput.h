@@ -251,6 +251,10 @@ public:
 		// DirectInputの相対移動量を返す。DebugFreeCameraの視点回転で使用する。
 		return static_cast<int>(m_MouseState.lY);
 	}
+	// Mouse wheel movement this frame (relative). Positive = wheel up. Always 0 during automation launch.
+	int GetMouseWheelDelta() const {
+		return static_cast<int>(m_MouseState.lZ);
+	}
 	bool GetMouseLButtonCheck() const{
 		if(m_MouseState.rgbButtons[0] & 0x80){
 			return true;

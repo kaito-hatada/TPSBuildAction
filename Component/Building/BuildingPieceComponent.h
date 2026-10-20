@@ -101,6 +101,8 @@ public:
     void ResetFloorCells();
     void SetEditOverlayVisible(bool visible);
     void SetSelectedEditCells(const std::array<bool, 9>& selectedCells);
+    // 使えない形を選んだ時に、そのマスを赤く点滅させる(docs/編集の見直し_仕様書.md §3.3)。
+    void FlashDeniedEditCells(const std::array<bool, 9>& cells);
     // リスポーンゾーンの目印(紫の枠・緑の復活地点)を描くか。StageEditer の SceneView を描く間だけ true
     // (GameView・通常のゲーム画面では描かない)。Release では目印自体を描かない。
     static void SetRespawnZoneOverlayVisible(bool visible);
@@ -176,6 +178,9 @@ private:
         false, false, false,
         false, false, false
     };
+    // 使えない形の点滅(残り秒数と、点滅させるマス)。
+    std::array<bool, 9> m_deniedEditCells{};
+    float m_deniedFlashSeconds = 0.0f;
 
 #pragma endregion
 };

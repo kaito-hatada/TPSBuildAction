@@ -225,6 +225,7 @@
     <ClInclude Include="Component\Player\PlayerControllerComponent.h" />
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h" />
     <ClInclude Include="GameObject\Building\BuildingManager.h" />
+    <ClInclude Include="GameObject\Building\EditPatterns.h" />
     <ClInclude Include="GameObject\Building\BuildingPlacementResolver.h" />
     <ClInclude Include="GameObject\Building\BuildingTypes.h" />
     <ClInclude Include="GameObject\Core\GameObject.h" />
@@ -361,6 +362,7 @@
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp" />
     <ClCompile Include="GameObject\Building\BuildingManager.cpp" />
+    <ClCompile Include="GameObject\Building\EditPatterns.cpp" />
     <ClCompile Include="GameObject\Building\BuildingPlacementResolver.cpp" />
     <ClCompile Include="GameObject\Core\GameObject.cpp" />
     <ClCompile Include="GameObject\Player\PlayerFactory.cpp" />

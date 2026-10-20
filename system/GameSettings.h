@@ -23,7 +23,15 @@ enum class InputAction
     Destroy,
     UndoBuild,
     Pause,
+    SwitchEditMode,   // 編集中に「マスを選ぶ ⇔ リストから選ぶ」を切り替える(docs/編集の見直し_仕様書.md §4.4)
     Count
+};
+
+// 編集のやり方(docs/編集の見直し_仕様書.md §4)。Cells=マスをなぞって選ぶ(今まで) / List=編集リストから形を選ぶ。
+enum class EditInputMode
+{
+    Cells,
+    List
 };
 
 enum class InputBindingDevice
@@ -69,6 +77,7 @@ struct GameSettingsSnapshot
     GameDifficulty difficulty = GameDifficulty::Beginner;
     int mouseSensitivityXPercent = 35;
     int mouseSensitivityYPercent = 35;
+    EditInputMode editMode = EditInputMode::Cells;
 };
 
 class GameSettings
@@ -100,6 +109,9 @@ public:
     GameDifficulty GetDifficulty() const { return m_difficulty; }
     void SetDifficulty(GameDifficulty difficulty);
 
+    EditInputMode GetEditMode() const { return m_editMode; }
+    void SetEditMode(EditInputMode mode) { m_editMode = mode; }
+
     int GetMouseSensitivityXPercent() const { return m_mouseSensitivityXPercent; }
     int GetMouseSensitivityYPercent() const { return m_mouseSensitivityYPercent; }
     void SetMouseSensitivityXPercent(int value);
@@ -130,5 +142,6 @@ private:
     GameDifficulty m_difficulty = GameDifficulty::Beginner;
     int m_mouseSensitivityXPercent = 35;
     int m_mouseSensitivityYPercent = 35;
+    EditInputMode m_editMode = EditInputMode::Cells;
     bool m_inputSuppressed = false;
 };

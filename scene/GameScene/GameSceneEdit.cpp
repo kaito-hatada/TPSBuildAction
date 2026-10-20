@@ -113,6 +113,11 @@ bool GameScene::TryBeginWallEdit()
     m_hoveredEditCell = (targetRecord->placement.type == BuildingType::Floor) ? 0 : 4;
     CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
 
+    // リストのやり方では、前に選んだ形をすぐに穴の形で見せる。
+    UpdateEditPatternBodyParams();
+    if (IsEditListMode()) {
+        ApplyEditListSelection();
+    }
     RefreshEditOverlay();
     return true;
 }
@@ -346,83 +351,31 @@ bool GameScene::ApplySelectedEditPattern()
 
     BuildingPieceComponent* editedComponent = m_editTargetWallComponent;
     BuildingPiecePlacement editedPlacement = m_editTargetWallComponent->GetPlacement();
-    if (editedPlacement.type == BuildingType::Floor) {
-        std::array<bool, 4> selectedFloorCells = {
-            m_selectedEditCells[0],
-            m_selectedEditCells[1],
-            m_selectedEditCells[2],
-            m_selectedEditCells[3]
-        };
+    const bool isFloor = (editedPlacement.type == BuildingType::Floor);
+    const EditPatterns::Kind kind = isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall;
 
-        const int selectedCount = static_cast<int>(std::count(selectedFloorCells.begin(), selectedFloorCells.end(), true));
-        const bool adjacentTwo =
-            selectedCount == 2
-            && ((selectedFloorCells[0] && selectedFloorCells[1])
-                || (selectedFloorCells[0] && selectedFloorCells[2])
-                || (selectedFloorCells[1] && selectedFloorCells[3])
-                || (selectedFloorCells[2] && selectedFloorCells[3]));
-        const bool validFloorPattern =
-            selectedCount == 1
-            || adjacentTwo
-            || selectedCount == 3;
+    // 選んだマスを形のビットにし、EditPatterns.txt の決まりで使える形なら何でも開ける
+    // (docs/編集の見直し_仕様書.md §2・§3。今までの「3つの形だけ」はやめた)。
+    const std::uint16_t mask = GetSelectedEditMask();
+    if (mask == 0) {
+        return false;
+    }
+    UpdateEditPatternBodyParams();
+    auto& catalog = EditPatterns::Get();
+    if (!catalog.IsAllowed(kind, mask)) {
+        m_lastEditMessage = "Edit Denied";
+        return false;
+    }
 
-        if (!validFloorPattern) {
-            return false;
-        }
-
+    if (isFloor) {
         for (std::size_t index = 0; index < editedPlacement.floorCells.size(); ++index) {
-            editedPlacement.floorCells[index] = !selectedFloorCells[index];
+            editedPlacement.floorCells[index] = ((mask >> index) & 1u) == 0;
         }
-
-        m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
-        m_buildingManager.CollapseUnsupportedPieces();
-        if (!m_buildingManager.FindRecordByComponent(editedComponent)) {
-            m_editTargetWallComponent = nullptr;
-        }
-        m_lastEditMessage = "Floor Edit Applied";
-        SoundManager::PlaySE(SeId::Edit);
-        return true;
-    }
-
-    const std::array<bool, 9> centerPattern = {
-        false, false, false,
-        false, true, false,
-        false, false, false
-    };
-    const std::array<bool, 9> leftLowerPattern = {
-        false, false, false,
-        true, true, false,
-        true, true, false
-    };
-    const std::array<bool, 9> rightLowerPattern = {
-        false, false, false,
-        false, true, true,
-        false, true, true
-    };
-
-    if (IsSelectedPattern(centerPattern)) {
-        editedPlacement.wallCells = {
-            true, true, true,
-            true, false, true,
-            true, true, true
-        };
-    }
-    else if (IsSelectedPattern(leftLowerPattern)) {
-        editedPlacement.wallCells = {
-            true, true, true,
-            false, false, true,
-            false, false, true
-        };
-    }
-    else if (IsSelectedPattern(rightLowerPattern)) {
-        editedPlacement.wallCells = {
-            true, true, true,
-            true, false, false,
-            true, false, false
-        };
     }
     else {
-        return false;
+        for (std::size_t index = 0; index < editedPlacement.wallCells.size(); ++index) {
+            editedPlacement.wallCells[index] = ((mask >> index) & 1u) == 0;
+        }
     }
 
     m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
@@ -430,8 +383,13 @@ bool GameScene::ApplySelectedEditPattern()
     if (!m_buildingManager.FindRecordByComponent(editedComponent)) {
         m_editTargetWallComponent = nullptr;
     }
-    m_lastEditMessage = "Edit Applied";
+    m_lastEditMessage = isFloor ? "Floor Edit Applied" : "Edit Applied";
     SoundManager::PlaySE(SeId::Edit);
+
+    // 通れない形(窓など)を開けた時は、開けた上で短く知らせる(§4.1・§9-4)。
+    if (!isFloor && !catalog.GetInfo(kind, mask).passable && m_gameState == GameState::Playing) {
+        ShowStageWarning(kEditWarningNotPassable);
+    }
     return true;
 }
 
@@ -502,4 +460,128 @@ std::string GameScene::BuildSelectedCellsText() const
     }
     stream << "}";
     return stream.str();
+}
+
+// =============================================================
+//  編集の見直し(docs/編集の見直し_仕様書.md)
+// =============================================================
+
+void GameScene::LoadEditPatterns()
+{
+    m_editPatternsLog.clear();
+    EditPatterns::Get().Load(kEditPatternsFileName, m_editPatternsLog);
+    UpdateEditPatternBodyParams();
+#if GAME_ENABLE_IMGUI
+    // リストの名前・編集リストの表示と操作の札の字を HUD の文字へ焼くよう頼む。
+    for (const char* text : { kHudTextEditListWall, kHudTextEditListFloor, kHudTextPassable, kHudTextNotPassable,
+                              kHudTextFallthrough, kHudTextChoose, kHudTextConfirm, kHudTextUseList, kHudTextUseCells,
+                              kHudTextEditListEmpty }) {
+        ImGuiSystem::RequestHudGlyphs(text);
+    }
+    for (int k = 0; k < 2; ++k) {
+        for (const EditPatterns::ListEntry& entry : EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(k))) {
+            ImGuiSystem::RequestHudGlyphs(entry.name.c_str());
+        }
+    }
+#endif
+}
+
+void GameScene::UpdateEditPatternBodyParams()
+{
+    // 通れるかは「体の直径」と「体の高さ(脚・胴の上端。壁は頭の段と当たらない)」を、
+    // マス(グリッドの大きさ / 3)で何マス分かで決める。実際の当たり判定と同じ大きさを使う。
+    const PlayerBodyShape& shape = m_buildingManager.GetPlayerBodyShape();
+    EditPatterns::Get().SetBodyParams(m_buildGridSpacing, GetPlayerBodyRadius() * 2.0f,
+        std::max(shape.legTop, shape.torsoTop));
+}
+
+int GameScene::GetEditTargetKindIndex() const
+{
+    return (m_editTargetWallComponent && m_editTargetWallComponent->GetPlacement().type == BuildingType::Floor) ? 1 : 0;
+}
+
+std::uint16_t GameScene::GetSelectedEditMask() const
+{
+    const int cells = (GetEditTargetKindIndex() == 1) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+    std::uint16_t mask = 0;
+    for (int i = 0; i < cells; ++i) {
+        if (m_selectedEditCells[static_cast<std::size_t>(i)]) {
+            mask |= static_cast<std::uint16_t>(1u << i);
+        }
+    }
+    return mask;
+}
+
+bool GameScene::IsEditListMode() const
+{
+    return GameSettings::GetInstance().GetEditMode() == EditInputMode::List;
+}
+
+// -----------------------------
+//  リストの形は「プレイヤーから見た形」(§4.3)。対象のマスの番号(壁・床の向き基準)へ当てはめて
+//  m_selectedEditCells に入れる(見せる・決定するのは今までの選択と同じ仕組み)。
+//   壁: 画面の右と壁の右が逆向きなら(裏から見ている)左右反転する。
+//   床: 各マスの中心が画面の右/左・奥/手前のどちらにあるかで、リストの 2x2 のどのマスかを決める。
+// -----------------------------
+void GameScene::ApplyEditListSelection()
+{
+    if (!m_editTargetWallComponent) {
+        return;
+    }
+    const BuildingPiecePlacement& placement = m_editTargetWallComponent->GetPlacement();
+    const int kind = GetEditTargetKindIndex();
+    const std::vector<EditPatterns::ListEntry> list = EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind));
+    ResetEditSelection();
+    if (list.empty()) {
+        return;
+    }
+    const int count = static_cast<int>(list.size());
+    m_editListIndex[kind] = ((m_editListIndex[kind] % count) + count) % count;
+    const std::uint16_t viewMask = list[static_cast<std::size_t>(m_editListIndex[kind])].mask;
+
+    Vector3 cameraForward = CalculateCameraForward();
+    cameraForward.y = 0.0f;
+    if (cameraForward.LengthSquared() < 1e-6f) {
+        cameraForward = Vector3(0.0f, 0.0f, 1.0f);
+    }
+    cameraForward.Normalize();
+    const Vector3 cameraRight = RightFromForward(cameraForward);
+
+    if (kind == 0) {
+        const Vector3 wallRight = BuildingManager::GetWallRight(placement.yawQuarterTurns);
+        const bool mirrored = cameraRight.Dot(wallRight) < 0.0f;
+        const std::uint16_t pieceMask = mirrored
+            ? EditPatterns::Catalog::Mirror(EditPatterns::Kind::Wall, viewMask) : viewMask;
+        for (int i = 0; i < EditPatterns::kWallCells; ++i) {
+            m_selectedEditCells[static_cast<std::size_t>(i)] = ((pieceMask >> i) & 1u) != 0;
+        }
+        return;
+    }
+
+    const Vector3 floorForward = DirectionFromYawQuarterTurns(placement.yawQuarterTurns);
+    const Vector3 floorRight = RightFromForward(floorForward);
+    for (int row = 0; row < 2; ++row) {
+        for (int column = 0; column < 2; ++column) {
+            // マスの中心(床の中心から)。行0 = 床の前、列0 = 床の左。
+            const Vector3 offset = floorRight * (static_cast<float>(column) - 0.5f)
+                + floorForward * (0.5f - static_cast<float>(row));
+            const int viewColumn = (offset.Dot(cameraRight) > 0.0f) ? 1 : 0;
+            const int viewRow = (offset.Dot(cameraForward) > 0.0f) ? 0 : 1;
+            m_selectedEditCells[static_cast<std::size_t>(row * 2 + column)]
+                = ((viewMask >> (viewRow * 2 + viewColumn)) & 1u) != 0;
+        }
+    }
+}
+
+void GameScene::NotifyEditPatternDenied()
+{
+    // 選んだマスを赤く点滅させ、画面上部に理由を出し、置けない時の音を鳴らす(§3.3)。
+    if (m_editTargetWallComponent) {
+        m_editTargetWallComponent->FlashDeniedEditCells(m_selectedEditCells);
+    }
+    if (m_gameState == GameState::Playing) {
+        ShowStageWarning(kEditWarningPatternDenied);
+    }
+    SoundManager::PlaySE(SeId::BuildDenied);
+    m_lastEditMessage = "Edit Denied";
 }

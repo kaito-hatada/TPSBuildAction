@@ -89,6 +89,9 @@ constexpr float kBuildBackFaceShade = 0.55f;
 // 編集モードのマス目印の大きさ(マスに対する割合)と、半透明度。
 constexpr float kEditMarkerScaleWall = 0.78f;
 constexpr float kEditMarkerAlpha = 0.55f;
+// 使えない形を選んだ時の点滅(赤)。0.6 秒の間に 3 回点く。
+constexpr float kDeniedFlashSeconds = 0.6f;
+const Color kDeniedCellColor(0.95f, 0.20f, 0.18f, 0.95f);
 
 Color WithAlpha(const Color& color, float alpha)
 {
@@ -268,6 +271,12 @@ void BuildingPieceComponent::SetSelectedEditCells(const std::array<bool, 9>& sel
     m_selectedEditCells = selectedCells;
 }
 
+void BuildingPieceComponent::FlashDeniedEditCells(const std::array<bool, 9>& cells)
+{
+    m_deniedEditCells = cells;
+    m_deniedFlashSeconds = kDeniedFlashSeconds;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -283,8 +292,10 @@ void BuildingPieceComponent::OnInitialize()
 // -----------------------------
 void BuildingPieceComponent::OnUpdate(uint64_t deltatime)
 {
-    // 壁・床の仮ピースは今の段階では自動更新しない。
-    (void)deltatime;
+    // 使えない形の点滅の残り時間だけ進める。
+    if (m_deniedFlashSeconds > 0.0f) {
+        m_deniedFlashSeconds = std::max(0.0f, m_deniedFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
+    }
 }
 
 // -----------------------------
@@ -523,7 +534,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                     constexpr float kEditOverlaySurfaceGap = 0.5f;
                     constexpr float kEditMarkerHeight = 2.0f;
 
-                    const Color baseColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                    const bool deniedOn = m_deniedFlashSeconds > 0.0f && m_deniedEditCells[cellIndex]
+                        && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
+                    const Color baseColor = deniedOn ? kDeniedCellColor
+                        : (m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor);
                     const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
                     const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                     const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScaleWall);
@@ -587,7 +601,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 // 厚みを少し足して、壁の表からも裏からも見えるようにする。
                 constexpr float kEditMarkerDepthBias = 2.0f;
 
-                const Color baseColor = m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor;
+                const bool deniedOn = m_deniedFlashSeconds > 0.0f && m_deniedEditCells[cellIndex]
+                    && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
+                const Color baseColor = deniedOn ? kDeniedCellColor
+                    : (m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor);
                 const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
                 const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                 const float markerHeight = std::max(1.0f, drawHeight * kEditMarkerScaleWall);

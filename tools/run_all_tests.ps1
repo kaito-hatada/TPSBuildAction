@@ -21,7 +21,9 @@ $suites = @(
     @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } },
     # 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)。
-    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } }
+    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
+    # 編集の見直し(docs/編集の見直し_仕様書.md)。
+    @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args
