@@ -1152,6 +1152,14 @@ private:
     // 編集リストで選んでいる行(壁・床ごとに覚えておく。次の編集もそこから始める)。
     int m_editListIndex[2] = { 0, 0 };
     std::vector<std::string> m_editPatternsLog;
+    // 直前に編集できなかった理由(知らせ方を分ける)。Floating の時は浮く塊のマスを m_editFloatingCells に持つ。
+    enum class EditDenyReason { None, Pattern, Floating };
+    EditDenyReason m_lastEditDenyReason = EditDenyReason::None;
+    std::array<bool, 9> m_editFloatingCells{};
+    // ホイールで建築を切り替える時の、1目盛りに満たない回し量の残り。
+    int m_buildWheelRemainder = 0;
+    // 自走検証の WHEEL で入れるホイールの量(本物のホイールの代わり。次の建築の更新で使って0に戻す)。
+    int m_debugInjectedWheel = 0;
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;

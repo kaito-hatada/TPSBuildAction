@@ -13,6 +13,9 @@ using namespace GameSceneInternal;
 void GameScene::UpdateBuildingSystem()
 {
     auto& settings = GameSettings::GetInstance();
+    // 自走検証の WHEEL の量は、このフレームで使わなければ捨てる(編集中などに入れた分が後で効かないように)。
+    const int injectedWheel = m_debugInjectedWheel;
+    m_debugInjectedWheel = 0;
 
     ApplyDebugSettings();
 
@@ -61,6 +64,46 @@ void GameScene::UpdateBuildingSystem()
     }
     if (settings.IsActionTriggered(InputAction::BuildStair)) {
         toggleBuildPiece(BuildPieceMode::PlainStairs);
+    }
+
+    // マウスホイールでも 壁 → 床 → 階段 → 壁 … と切り替える(建築中だけ。手前へ回すと次、奥へ回すと前)。
+    // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §2
+    {
+        // ImGui の窓(DebugUI・エディタの Hierarchy など)の上で回した時は使わない。エディタは GameView を操作中だけ。
+#if GAME_ENABLE_GAME_UI
+        const bool overImGuiWindow = ImGui::GetIO().WantCaptureMouse;
+#else
+        const bool overImGuiWindow = false;
+#endif
+        const bool wheelForGame = (m_isStageEditorEditor && m_editor)
+            ? (m_editor->IsPlaying() && m_editor->IsGameViewFocused())
+            : !overImGuiWindow;
+        int wheel = injectedWheel;
+        if (wheelForGame) {
+            wheel += CDirectInput::GetInstance().GetMouseWheelDelta();
+        }
+        const bool canSwitch = m_isBuildingMode && !m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay;
+        if (!canSwitch) {
+            m_buildWheelRemainder = 0;
+        }
+        else if (wheel != 0) {
+            constexpr int kWheelNotch = 120;   // DirectInput のホイール1目盛り
+            m_buildWheelRemainder += wheel;
+            const int notches = m_buildWheelRemainder / kWheelNotch;   // 正 = 奥へ、負 = 手前へ
+            m_buildWheelRemainder -= notches * kWheelNotch;
+            if (notches != 0) {
+                const BuildPieceMode order[] = { BuildPieceMode::EditableWall, BuildPieceMode::EditableFloor, BuildPieceMode::PlainStairs };
+                int index = 0;
+                if (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor) {
+                    index = 1;
+                }
+                else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
+                    index = 2;
+                }
+                index = (((index - notches) % 3) + 3) % 3;
+                ActivateBuildPieceMode(order[index]);
+            }
+        }
     }
 
     // [一時診断] プレビュー更新の所要時間を Play→Stop ログ(camera_probe_log)へ出す。

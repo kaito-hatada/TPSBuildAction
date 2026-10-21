@@ -1337,6 +1337,154 @@ std::vector<bool> BuildingManager::ComputeRootedFlags() const
     return m_rootedCache;
 }
 
+bool BuildingManager::FindFloatingEditCells(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const
+{
+    outFloating.fill(false);
+    const bool isWall = (edited.type == BuildingType::Wall);
+    const bool isFloor = (edited.type == BuildingType::Floor);
+    if (!isWall && !isFloor) {
+        return false;
+    }
+    const int rows = isWall ? 3 : 2;
+    const int cols = isWall ? 3 : 2;
+    const int cellCount = rows * cols;
+    const auto isOn = [&](int i) { return isWall ? edited.wallCells[i] : edited.floorCells[i]; };
+    const auto cellRect = [&](int i) { return isWall ? MakeCollisionRect(edited, i) : MakeFloorCellCollisionRect(edited, i); };
+
+    // ほかの物の残っている部分の箱(階段は支えの判定と同じく、マスの高さいっぱいの箱)。
+    std::vector<CollisionRect> others;
+    for (const BuildingPieceRecord& r : m_pieces) {
+        if (r.component == target || !r.gameObject || r.gameObject->IsDestroyRequested()
+            || r.placement.isMarker || r.placement.isRespawnZone) {
+            continue;
+        }
+        std::vector<CollisionRect> rects = MakeActiveCollisionRects(r.placement);
+        if (r.placement.type == BuildingType::Stairs) {
+            for (CollisionRect& rect : rects) {
+                rect.halfY = std::max(1.0f, r.placement.gridSize) * 0.5f;
+            }
+        }
+        others.insert(others.end(), rects.begin(), rects.end());
+    }
+    const auto touchesOthers = [&](const CollisionRect& probe) {
+        return std::any_of(others.begin(), others.end(), [&](const CollisionRect& o) { return IsOverlapping(probe, o); });
+    };
+    // 地面: 支えの判定と同じく1段目(ステージ作成のエディタではステージのピースだけが地面なので、ここでは数えない)。
+    const bool groundAvailable = (m_rootMode != RootMode::StageGeometryOnly) && edited.gridCoord.y <= 0;
+
+    const auto axisValue = [](const Vector3& v, int axis) { return axis == 0 ? v.x : (axis == 1 ? v.y : v.z); };
+    const auto setAxis = [](Vector3& v, int axis, float value) { if (axis == 0) v.x = value; else if (axis == 1) v.y = value; else v.z = value; };
+    const auto halfOf = [](const CollisionRect& r, int axis) { return axis == 0 ? r.halfX : (axis == 1 ? r.halfY : r.halfZ); };
+    const auto setHalf = [](CollisionRect& r, int axis, float value) { if (axis == 0) r.halfX = value; else if (axis == 1) r.halfY = value; else r.halfZ = value; };
+    // 厚みの向き(壁は面の向き、床は上下)。辺の先を調べる箱は、この向きだけ少し太らせる。
+    const Vector3 wallRight = GetWallRight(edited.yawQuarterTurns);
+    const int thicknessAxis = isFloor ? 1 : (std::abs(wallRight.x) > 0.5f ? 2 : 0);
+    constexpr float kProbe = 4.0f;    // 辺の外へ調べる幅
+    constexpr float kShrink = 2.0f;   // 角だけで触れている物は数えないよう、辺の長さは少し縮める
+
+    // 残るマスを上下左右のつながりで塊に分ける。
+    std::vector<int> group(static_cast<std::size_t>(cellCount), -1);
+    int groupCount = 0;
+    for (int start = 0; start < cellCount; ++start) {
+        if (!isOn(start) || group[start] >= 0) {
+            continue;
+        }
+        std::vector<int> stack{ start };
+        group[start] = groupCount;
+        while (!stack.empty()) {
+            const int cur = stack.back();
+            stack.pop_back();
+            const int r = cur / cols, c = cur % cols;
+            const int dr[4] = { -1, 1, 0, 0 }, dc[4] = { 0, 0, -1, 1 };
+            for (int k = 0; k < 4; ++k) {
+                const int nr = r + dr[k], nc = c + dc[k];
+                if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                const int ni = nr * cols + nc;
+                if (isOn(ni) && group[ni] < 0) {
+                    group[ni] = groupCount;
+                    stack.push_back(ni);
+                }
+            }
+        }
+        ++groupCount;
+    }
+
+    bool anyFloating = false;
+    for (int g = 0; g < groupCount; ++g) {
+        bool touching = false;
+        for (int cell = 0; cell < cellCount && !touching; ++cell) {
+            if (group[cell] != g) {
+                continue;
+            }
+            const CollisionRect rect = cellRect(cell);
+            if (isFloor) {
+                // 床: 1段目なら地面に載っている。下に物(階段・ステージの箱など)があっても接している。
+                if (groundAvailable) {
+                    touching = true;
+                    break;
+                }
+                CollisionRect below = rect;
+                below.center.y -= rect.halfY + kProbe * 0.5f;
+                below.halfY = kProbe;
+                below.halfX = std::max(0.5f, rect.halfX - kShrink);
+                below.halfZ = std::max(0.5f, rect.halfZ - kShrink);
+                if (touchesOthers(below)) {
+                    touching = true;
+                    break;
+                }
+            }
+            // ピースの外側の辺だけを調べる(内側の辺の先は同じピースのマス)。
+            const int r = cell / cols, c = cell % cols;
+            const int dr[4] = { -1, 1, 0, 0 }, dc[4] = { 0, 0, -1, 1 };
+            for (int k = 0; k < 4 && !touching; ++k) {
+                const int nr = r + dr[k], nc = c + dc[k];
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                    continue;
+                }
+                // 辺の向き = 反対側の隣のマスからこのマスへ向かう向き。
+                const CollisionRect opposite = cellRect((r - dr[k]) * cols + (c - dc[k]));
+                const Vector3 dir = rect.center - opposite.center;
+                int axis = 0;
+                for (int a = 1; a < 3; ++a) {
+                    if (std::abs(axisValue(dir, a)) > std::abs(axisValue(dir, axis))) axis = a;
+                }
+                const float sign = (axisValue(dir, axis) >= 0.0f) ? 1.0f : -1.0f;
+                if (isWall && axis == 1 && sign < 0.0f && groundAvailable) {
+                    touching = true;   // 1段目の壁の下の辺は地面に接している
+                    break;
+                }
+                CollisionRect probe = rect;
+                for (int a = 0; a < 3; ++a) {
+                    if (a == axis) {
+                        Vector3 center = probe.center;
+                        setAxis(center, a, axisValue(rect.center, a) + sign * halfOf(rect, a));
+                        probe.center = center;
+                        setHalf(probe, a, kProbe);
+                    }
+                    else if (a == thicknessAxis) {
+                        setHalf(probe, a, halfOf(rect, a) + kProbe);
+                    }
+                    else {
+                        setHalf(probe, a, std::max(0.5f, halfOf(rect, a) - kShrink));
+                    }
+                }
+                if (touchesOthers(probe)) {
+                    touching = true;
+                }
+            }
+        }
+        if (!touching) {
+            anyFloating = true;
+            for (int cell = 0; cell < cellCount; ++cell) {
+                if (group[cell] == g) {
+                    outFloating[static_cast<std::size_t>(cell)] = true;
+                }
+            }
+        }
+    }
+    return anyFloating;
+}
+
 bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
 {
     if (IsRootAnchor(placement)) {

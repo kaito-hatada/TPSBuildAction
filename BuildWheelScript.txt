@@ -1,0 +1,57 @@
+# ==== マウスホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md §2)の自走テスト ====
+# 実行: run_test.ps1 -Script BuildWheelScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# WHEEL n は本物のホイールの代わり(正 = 手前へ n 目盛り、負 = 奥へ)。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1200
+TELEPORT 135 90 1935
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+# 素手の時は何もしない
+ASSERT_BUILD_MODE none
+WHEEL 1
+WAIT 100
+ASSERT_BUILD_MODE none
+# 手前へ1目盛りずつ: 壁 → 床 → 階段 → 壁(ループ)
+SET_BUILD_MODE EditableWall
+WAIT 100
+ASSERT_BUILD_MODE Wall
+WAIT 200
+SCREENSHOT build_wheel_hint
+WHEEL 1
+WAIT 100
+ASSERT_BUILD_MODE Floor
+EXPECT_FAIL ASSERT_BUILD_MODE Wall
+WHEEL 1
+WAIT 100
+ASSERT_BUILD_MODE Stairs
+WHEEL 1
+WAIT 100
+ASSERT_BUILD_MODE Wall
+# 奥へ回すと逆順(壁の前は階段)
+WHEEL -1
+WAIT 100
+ASSERT_BUILD_MODE Stairs
+WHEEL -1
+WAIT 100
+ASSERT_BUILD_MODE Floor
+# 1度に2目盛り回すと2つ進む(床 → 階段 → 壁)
+WHEEL 2
+WAIT 100
+ASSERT_BUILD_MODE Wall
+# 建築キーは今までどおり(同じキーをもう一度押すと建築をやめる動きも残る)
+SET_BUILD_MODE EditableFloor
+WAIT 100
+ASSERT_BUILD_MODE Floor
+# 編集中に回しても建築は切り替わらない(ホイールは編集リストに使う)
+PLACE_GRID Wall 4 1 21 1 1 0 1
+BEGIN_EDIT_AT Wall 4 1 21 1
+WHEEL 1
+WAIT 100
+CANCEL_EDIT
+WAIT 100
+EXPECT_FAIL ASSERT_BUILD_MODE Stairs

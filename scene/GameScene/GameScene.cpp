@@ -633,6 +633,7 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kStageWarningNoBuild);
         ImGuiSystem::RequestHudGlyphs(kEditWarningPatternDenied);
         ImGuiSystem::RequestHudGlyphs(kEditWarningNotPassable);
+        ImGuiSystem::RequestHudGlyphs(kEditWarningFloating);
 #endif
 
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。

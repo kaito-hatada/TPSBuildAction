@@ -123,6 +123,9 @@ CONFIRM_EDIT
 # 東から -X を向くと左は -Z = 壁の列1・2(左右反転して当てはめる)
 ASSERT_PIECE_CELLS Wall 6 1 20 ###/#../#.. 1
 # ---- 8. リストから選ぶ: 床(浮かせた床)。+X を向いて「1マス」(手前の右)→ 床の行1・列0 ----
+# 床の両側(x = 180・270 の線)の下に壁を立てる。宙に浮く形は編集できないので(10/21)、床のマスがどちらかの壁に接するように。
+PLACE_GRID Wall 2 1 21 1 1 0 1
+PLACE_GRID Wall 3 1 21 1 1 0 1
 PLACE_GRID Floor 2 2 21 0 1 0 1
 TELEPORT 135 90 1935
 WAIT 300
@@ -142,3 +145,73 @@ SELECT_CELLS .#/#.
 CONFIRM_EDIT
 ASSERT_PIECE_CELLS Floor 2 2 21 .#/#.
 EDIT_MODE cells
+# ---- 10. 宙に浮く形にはできない(docs/宙に浮く編集とホイール切り替え_仕様書.md §1) ----
+# 周りに何も無い高い所(段5〜9)に、プレイヤーの壁・床を置いて確かめる。壁は向き1(x = 360 の線)。
+# 宙に置いた物は支えが無いので、編集を実際に開けると崩れる。ここでは形の判定と「開かない」ことだけを見て、開く方は 10-5 で確かめる。
+# 10-1. 壁の下に床がある時: 下の段につながる形は使え、下から離れた塊ができる形は使えない
+PLACE_GRID Floor 4 5 21 0 1 0 1
+PLACE_GRID Wall 4 5 21 1 1 0 1
+BEGIN_EDIT_AT Wall 4 5 21 1
+ASSERT_EDIT_FLOATING .../.../### 0
+ASSERT_EDIT_FLOATING #.#/#.#/#.# 0
+ASSERT_EDIT_FLOATING ###/..#/..# 0
+ASSERT_EDIT_FLOATING ###/.../... 1
+EXPECT_FAIL ASSERT_EDIT_FLOATING ###/.../... 0
+ASSERT_EDIT_FLOATING .../.#./... 1
+ASSERT_EDIT_FLOATING #.#/.../#.# 1
+# 実際に決めると、開かずに知らせる(浮く塊のマスだけ赤く点滅・「宙に浮く形にはできない」・音)
+EDIT_MODE cells
+SELECT_CELLS ###/.../...
+CONFIRM_EDIT
+WAIT 150
+SCREENSHOT edit_floating_denied
+ASSERT_EDIT_MESSAGE Edit Denied (Floating)
+ASSERT_EDIT_DENY_REASON floating
+EXPECT_FAIL ASSERT_EDIT_DENY_REASON pattern
+ASSERT_PIECE_CELLS Wall 4 5 21 ###/###/### 1
+# 使えない形(全部開ける)は今までどおり「この形は使えない」の方で止まる
+SELECT_CELLS .../.../...
+CONFIRM_EDIT
+ASSERT_EDIT_DENY_REASON pattern
+CANCEL_EDIT
+# 10-2. 上に床を足すと、上の段だけ残す形も上の床に接する
+PLACE_GRID Floor 4 6 21 0 1 0 1
+BEGIN_EDIT_AT Wall 4 5 21 1
+ASSERT_EDIT_FLOATING ###/.../... 0
+ASSERT_EDIT_FLOATING .../.#./... 1
+CANCEL_EDIT
+# 10-3. 横に並んだ壁(同じ線)の上の段が残っていれば、上の段だけ残す形も接している
+PLACE_GRID Wall 4 7 21 1 1 0 1
+PLACE_GRID Wall 4 7 22 1 1 0 1
+BEGIN_EDIT_AT Wall 4 7 21 1
+ASSERT_EDIT_FLOATING ###/.../... 0
+ASSERT_EDIT_FLOATING .../.#./... 1
+CANCEL_EDIT
+# 何にも接していない壁は、どの形も浮く(下の段だけ残しても下に何も無い)
+PLACE_GRID Wall 8 7 25 1 1 0 1
+BEGIN_EDIT_AT Wall 8 7 25 1
+ASSERT_EDIT_FLOATING .../.../### 1
+CANCEL_EDIT
+# 10-4. 床: 片側(x = 360 の線)の下にだけ壁がある時、その辺のマスにつながる塊だけが接している
+PLACE_GRID Wall 4 8 21 1 1 0 1
+PLACE_GRID Floor 4 9 21 0 1 0 1
+BEGIN_EDIT_AT Floor 4 9 21
+ASSERT_EDIT_FLOATING ##/.. 0
+ASSERT_EDIT_FLOATING #./#. 0
+ASSERT_EDIT_FLOATING .#/.# 1
+ASSERT_EDIT_FLOATING .#/#. 1
+CANCEL_EDIT
+# 1段目の床は地面に載っているので、どの形も接している(セクション 9 の斜め2マスは両側の壁に接している)
+EDIT_MODE cells
+# 10-5. ステージの床に立てた壁: 下の段につながる形は実際に開き、元に戻すはいつでもできる
+PLACE_GRID Wall 2 1 22 1 1 0 1
+BEGIN_EDIT_AT Wall 2 1 22 1
+SELECT_CELLS .../.../###
+CONFIRM_EDIT
+ASSERT_EDIT_MESSAGE Edit Applied
+ASSERT_EDIT_DENY_REASON none
+ASSERT_PIECE_CELLS Wall 2 1 22 .../.../### 1
+BEGIN_EDIT_AT Wall 2 1 22 1
+RESET_EDIT
+ASSERT_PIECE_CELLS Wall 2 1 22 ###/###/### 1
+CANCEL_EDIT

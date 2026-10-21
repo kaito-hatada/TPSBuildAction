@@ -6,6 +6,7 @@
 #pragma region インクルード
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -278,6 +279,10 @@ public:
     std::size_t GetPlayerPlacedCount() const;
     // プレイヤーと当たる箱の数(編集で開けたマスは数えない)。編集の全パターンの自走検証用。
     static std::size_t CountActiveCollisionRects(const BuildingPiecePlacement& placement) { return MakeActiveCollisionRects(placement).size(); }
+    // 壁・床を edited の形にした時、どこにも接していない(宙に浮く)塊があるか。outFloating に浮く塊のマス
+    // (壁は wallCells、床は floorCells と同じ番号)。target 自身は「ほかの物」に数えない。
+    // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §1
+    bool FindFloatingEditCells(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const;
     const std::vector<BuildingPieceRecord>& GetPieces() const { return m_pieces; }
     std::vector<BuildingPieceRecord>& GetMutablePieces() { return m_pieces; }
 

@@ -363,6 +363,7 @@ bool GameScene::ApplySelectedEditPattern()
     UpdateEditPatternBodyParams();
     auto& catalog = EditPatterns::Get();
     if (!catalog.IsAllowed(kind, mask)) {
+        m_lastEditDenyReason = EditDenyReason::Pattern;
         m_lastEditMessage = "Edit Denied";
         return false;
     }
@@ -377,6 +378,15 @@ bool GameScene::ApplySelectedEditPattern()
             editedPlacement.wallCells[index] = ((mask >> index) & 1u) == 0;
         }
     }
+
+    // 残る塊のどれかが何にも接していない(宙に浮く)形にはしない(docs/宙に浮く編集とホイール切り替え_仕様書.md §1)。
+    // 全部残す(元に戻す)は mask == 0 で上で抜けるので、ここには来ない。
+    if (m_buildingManager.FindFloatingEditCells(editedComponent, editedPlacement, m_editFloatingCells)) {
+        m_lastEditDenyReason = EditDenyReason::Floating;
+        m_lastEditMessage = "Edit Denied (Floating)";
+        return false;
+    }
+    m_lastEditDenyReason = EditDenyReason::None;
 
     m_buildingManager.UpdatePiecePlacement(editedComponent, editedPlacement);
     m_buildingManager.CollapseUnsupportedPieces();
@@ -475,7 +485,7 @@ void GameScene::LoadEditPatterns()
     // リストの名前・編集リストの表示と操作の札の字を HUD の文字へ焼くよう頼む。
     for (const char* text : { kHudTextEditListWall, kHudTextEditListFloor, kHudTextPassable, kHudTextNotPassable,
                               kHudTextFallthrough, kHudTextChoose, kHudTextConfirm, kHudTextUseList, kHudTextUseCells,
-                              kHudTextEditListEmpty }) {
+                              kHudTextEditListEmpty, kHudTextWheelSwitch, kEditWarningFloating }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
     for (int k = 0; k < 2; ++k) {
@@ -576,12 +586,14 @@ void GameScene::ApplyEditListSelection()
 void GameScene::NotifyEditPatternDenied()
 {
     // 選んだマスを赤く点滅させ、画面上部に理由を出し、置けない時の音を鳴らす(§3.3)。
+    // 宙に浮く形の時は、浮く塊のマスだけを点滅させる(docs/宙に浮く編集とホイール切り替え_仕様書.md §1.3)。
+    const bool floating = (m_lastEditDenyReason == EditDenyReason::Floating);
     if (m_editTargetWallComponent) {
-        m_editTargetWallComponent->FlashDeniedEditCells(m_selectedEditCells);
+        m_editTargetWallComponent->FlashDeniedEditCells(floating ? m_editFloatingCells : m_selectedEditCells);
     }
     if (m_gameState == GameState::Playing) {
-        ShowStageWarning(kEditWarningPatternDenied);
+        ShowStageWarning(floating ? kEditWarningFloating : kEditWarningPatternDenied);
     }
     SoundManager::PlaySE(SeId::BuildDenied);
-    m_lastEditMessage = "Edit Denied";
+    m_lastEditMessage = floating ? "Edit Denied (Floating)" : "Edit Denied";
 }

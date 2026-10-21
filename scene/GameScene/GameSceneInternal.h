@@ -168,6 +168,7 @@ constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\
 // 編集の見直し(docs/編集の見直し_仕様書.md §3.3・§4.1)。
 inline const char* const kEditWarningPatternDenied = reinterpret_cast<const char*>(u8"この形は使えない");
 inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"この形では通れない");
+inline const char* const kEditWarningFloating = reinterpret_cast<const char*>(u8"宙に浮く形にはできない");
 constexpr const char* kEditPatternsFileName = "EditPatterns.txt";
 // 編集リストの表示・操作の札(HUD の字は RequestHudGlyphs で焼く)。
 inline const char* const kHudTextEditListWall = reinterpret_cast<const char*>(u8"編集リスト（壁）");
@@ -180,6 +181,8 @@ inline const char* const kHudTextConfirm = reinterpret_cast<const char*>(u8"決�
 inline const char* const kHudTextUseList = reinterpret_cast<const char*>(u8"リストで選ぶ");
 inline const char* const kHudTextUseCells = reinterpret_cast<const char*>(u8"マスで選ぶ");
 inline const char* const kHudTextEditListEmpty = reinterpret_cast<const char*>(u8"使える形がありません");
+// 建築バーの上の案内(docs/宙に浮く編集とホイール切り替え_仕様書.md §2.1-6)。
+inline const char* const kHudTextWheelSwitch = reinterpret_cast<const char*>(u8"ホイール: 切り替え");
 constexpr const char* kStageWarningNoBuild ="\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです
 // リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
 constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)

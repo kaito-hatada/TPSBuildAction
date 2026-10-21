@@ -2478,6 +2478,67 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
     };
     auto& catalog = EditPatterns::Get();
 
+    // ---- 宙に浮く編集・ホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md)----
+    if (command == "ASSERT_EDIT_FLOATING") {
+        // ASSERT_EDIT_FLOATING <形> 0|1 … 編集中のピースをその形にした時、宙に浮く塊ができるか(形は変えない)
+        std::string shape;
+        int want = 0;
+        args >> shape >> want;
+        if (!m_editTargetWallComponent) {
+            fail("ASSERT_EDIT_FLOATING: not editing");
+            return true;
+        }
+        const EditPatterns::Kind kind = static_cast<EditPatterns::Kind>(GetEditTargetKindIndex());
+        std::uint16_t mask = 0;
+        if (!EditPatterns::Catalog::ParseShape(kind, shape, mask)) {
+            fail("ASSERT_EDIT_FLOATING: bad shape " + shape);
+            return true;
+        }
+        BuildingPiecePlacement placement = m_editTargetWallComponent->GetPlacement();
+        for (std::size_t i = 0; i < placement.wallCells.size(); ++i) {
+            placement.wallCells[i] = ((mask >> i) & 1u) == 0;
+        }
+        for (std::size_t i = 0; i < placement.floorCells.size(); ++i) {
+            placement.floorCells[i] = ((mask >> i) & 1u) == 0;
+        }
+        std::array<bool, 9> floating{};
+        const bool actual = m_buildingManager.FindFloatingEditCells(m_editTargetWallComponent, placement, floating);
+        if (actual != (want != 0)) fail("ASSERT_EDIT_FLOATING: " + shape + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_EDIT_FLOATING: OK";
+        return true;
+    }
+    if (command == "WHEEL") {
+        // WHEEL <目盛り> … 正 = 手前(下)へ回す(壁 → 床 → 階段)、負 = 奥(上)へ。本物のホイールの代わり。
+        int notches = 0;
+        args >> notches;
+        m_debugInjectedWheel += -notches * 120;
+        m_debugScriptStatus = "WHEEL: OK";
+        return true;
+    }
+    if (command == "ASSERT_BUILD_MODE") {
+        // ASSERT_BUILD_MODE Wall|Floor|Stairs|none … 今建築しようとしている物(none = 建築モードでない)
+        std::string want;
+        args >> want;
+        std::string actual = "none";
+        if (m_isBuildingMode) {
+            actual = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor) ? "Floor"
+                : (m_buildPieceMode == BuildPieceMode::PlainStairs) ? "Stairs" : "Wall";
+        }
+        if (actual != want) fail("ASSERT_BUILD_MODE: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_BUILD_MODE: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_DENY_REASON") {
+        // ASSERT_EDIT_DENY_REASON none|pattern|floating … 直前の編集が通らなかった理由
+        std::string want;
+        args >> want;
+        const std::string actual = (m_lastEditDenyReason == EditDenyReason::Floating) ? "floating"
+            : (m_lastEditDenyReason == EditDenyReason::Pattern) ? "pattern" : "none";
+        if (actual != want) fail("ASSERT_EDIT_DENY_REASON: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_EDIT_DENY_REASON: OK";
+        return true;
+    }
+
     if (command == "SELECT_CELLS") {
         std::string shape;
         args >> shape;

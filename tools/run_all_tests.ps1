@@ -25,7 +25,9 @@ $suites = @(
     # 編集の見直し(docs/編集の見直し_仕様書.md)。
     @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
     # エディタの Play でチュートリアルを続けて進む(1 → 2 → 3 → ステージ1)。
-    @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } }
+    @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } },
+    # ホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md §2)。宙に浮く編集は EditPattern の中。
+    @{ Name = "BuildWheel";           Args = @{ Mode = "debug";  Script = "BuildWheelScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args

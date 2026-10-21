@@ -1623,6 +1623,13 @@ float GameScene::DrawBuildBar()
         DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
             GetHudKeyLabel(settings.GetBinding(slot.action)));
     }
+    // 建築中は、ホイールでも切り替えられることを小さく出す(UpdateBuildingSystem の CanSwitchBuildPieceByWheel)。
+    if (m_isBuildingMode && !m_isWallEditMode && !m_isCreateStageMode) {
+        const ImVec2 hintSize = CalcHudTextSize(HudFont::Small, kHudTextWheelSwitch);
+        DrawHudText(drawList, HudFont::Small,
+            ImVec2(std::floor(left + (barWidth - hintSize.x) * 0.5f), std::floor(top - HudPx(14.0f) - hintSize.y)),
+            IM_COL32(255, 255, 255, 210), kHudTextWheelSwitch, true);
+    }
     drawList->PopClipRect();
     return left - HudPx(6.0f);
 }
