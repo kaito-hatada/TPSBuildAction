@@ -53,7 +53,7 @@ void gameinit()
 	SceneManager::Init();
 	// 起動直後は StageEditer(SceneView/GameView 同時表示エディタ)を立ち上げる。
 	// エディタUIは GameScene のサブモードとして実装しているため、遷移先は GameScene とし、
-	// StageSelection にエディタモードフラグを立てておく(既定編集対象は Tutorial)。
+	// StageSelection にエディタモードフラグを立てておく(既定編集対象はチュートリアル1)。
 	// ただし後段の DebugBootScene.txt(AI検証専用フック)が有効な場合は、
 	// DebugScript.txt をそのまま流したいのでエディタモードにはしない。
 #if GAME_ENABLE_DEBUG_UI
@@ -96,7 +96,19 @@ void gameinit()
 #endif
 
 	if (startInStageEditor) {
-		StageSelection::EnterStageEditorEditor(StageId::Tutorial);
+		// 手動で開いた時の最初の編集対象はチュートリアル1。エディタの自走検証(TPS_ENABLE_EDITOR_SCRIPT=1)は
+		// 通しのチュートリアルを前提にした台本があるので、今までどおり Tutorial で開く(別のステージは DebugStage.txt で選ぶ)。
+		StageId firstStage = StageId::Tutorial1;
+#if GAME_ENABLE_DEBUG_UI
+		char* editorScriptEnv = nullptr;
+		std::size_t editorScriptEnvLength = 0;
+		const errno_t editorErr = _dupenv_s(&editorScriptEnv, &editorScriptEnvLength, "TPS_ENABLE_EDITOR_SCRIPT");
+		if (editorErr == 0 && editorScriptEnv != nullptr && std::string(editorScriptEnv) == "1") {
+			firstStage = StageId::Tutorial;
+		}
+		std::free(editorScriptEnv);
+#endif
+		StageSelection::EnterStageEditorEditor(firstStage);
 	}
 
 	SceneManager::SetCurrentScene("LoadingScene");
