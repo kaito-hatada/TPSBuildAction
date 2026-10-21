@@ -1,0 +1,7 @@
+# ==== EditorChain_Tutorial3.txt の続き: チュートリアル3 の次はステージ1(本編と同じ)====
+ASSERT_STAGE_ID Stage1
+WAIT 1500
+ASSERT_EDITOR_PLAYING 1
+ASSERT_GAME_STATE playing
+# ステージ1 には次のステージが無いので、クリアしても今までどおり「やり直す」だけ
+ASSERT_NEXT_STAGE Stage1 none

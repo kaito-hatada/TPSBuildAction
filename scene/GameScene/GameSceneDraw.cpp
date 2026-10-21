@@ -422,7 +422,25 @@ void GameScene::DrawGameUI()
     ImGui::Text("%s", headline);
     ImGui::PopFont();
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
-    ImGui::Text("%s", subline);
+    StageId next = StageId::Tutorial;
+    if (TryGetEditorChainNextStage(next)) {
+        // エディタの Play でチュートリアル1〜3 をクリアした時は、本編のクリア画面と同じく次のステージへ進める。
+        const std::string nextLine = std::string(reinterpret_cast<const char*>(u8"ENTER / SPACE: 次のステージへ（"))
+            + GetStageDisplayName(next) + reinterpret_cast<const char*>(u8"）");
+        const char* const retryLine = reinterpret_cast<const char*>(u8"R: もう一度");
+        const char* const unappliedLine = reinterpret_cast<const char*>(u8"※ Apply To Stage していない編集は、次のステージへ進むと消えます");
+        ImGuiSystem::RequestHudGlyphs(nextLine.c_str());
+        ImGuiSystem::RequestHudGlyphs(retryLine);
+        ImGuiSystem::RequestHudGlyphs(unappliedLine);
+        ImGui::Text("%s", nextLine.c_str());
+        ImGui::Text("%s", retryLine);
+        if (m_editor->HadUnappliedChangesAtPlay()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s", unappliedLine);
+        }
+    }
+    else {
+        ImGui::Text("%s", subline);
+    }
     ImGui::PopFont();
     ImGui::End();
 }

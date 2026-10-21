@@ -15,6 +15,7 @@ StageEditorController::StageEditorController(GameScene& owner)
     AddLog("[StageEditer] Ready. SceneView / GameView are two windows onto the same scene.");
     AddLog("[StageEditer] W move / E rotate / R scale. Delete, Ctrl+D, Ctrl+C/V.");
     AddLog("[StageEditer] Edit Scene is protected until Apply To Stage is confirmed.");
+    m_chainPlayPending = StageSelection::ConsumeEditorChainPlay();
 
     // エディタ中はグローバルの "Debug Information" 浮遊ウィンドウを抑止し、
     // 自前レイアウト内の Debug Information パネルへ FPS を表示する。

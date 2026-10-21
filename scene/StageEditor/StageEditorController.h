@@ -46,6 +46,10 @@ public:
     void Draw(uint64_t deltatime);
 
     bool IsPlaying() const { return m_playing; }
+    // Play でチュートリアル1〜3 をクリアした時の「次のステージへ」。次のステージをエディタで開き直してすぐ Play する。
+    void RequestPlayNextStage(StageId stageId);
+    // Play を始めた時に、Apply To Stage していない編集があったか(次のステージへ進むと消える)。
+    bool HadUnappliedChangesAtPlay() const { return m_unappliedAtPlay; }
     bool IsGameInputSuppressed() const { return m_suppressGameInput; }
     bool IsGameViewFocused() const { return m_gameViewFocused; }
 
@@ -571,6 +575,9 @@ private:
     // 最後に読み込んだ / Apply した objects の内容(Apply ダイアログの「変更あり」判定)。
     StageObjectSet m_objectsBaseline;
     bool m_objectsBaselineCaptured = false;
+    // 前のステージのクリアから「次のステージへ」で開いた時、読み終えたら Play を始める。
+    bool m_chainPlayPending = false;
+    bool m_unappliedAtPlay = false;
     bool m_applyIncludeObjects = true;
     bool m_applyIncludeEditable = true;
     // 他の選択(ピース / Player / StageManager / グループ)に切り替わったら、オブジェクト選択を外すための控え。

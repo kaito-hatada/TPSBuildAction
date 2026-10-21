@@ -449,6 +449,10 @@ private:
     void EnterGameState(GameState newState);
     void RestartStage();
     void RestartFromResultScreen();
+    // エディタの Play でクリアした時に「次のステージへ」進めるか(チュートリアル1〜3)。
+    bool TryGetEditorChainNextStage(StageId& outNext) const;
+    // Clear/GameOver で Enter/Space を押した時の処理(エディタでチュートリアル1〜3 をクリアした時は次のステージへ)。
+    void ConfirmResultScreen();
     void RemovePlayerPlacedPieces();
 
     bool IsPlayerNearGoal() const;

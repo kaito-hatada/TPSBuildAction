@@ -25,7 +25,11 @@
 
 ## 1. 今回実装した内容
 
-### 迫る壁の止め方・ゴールのアピール演出・編集の見直し（10/21。取り込み前）
+### エディタの Play でチュートリアル 1 → 2 → 3 を続けて進む（10/21）
+- エディタを開いた時の最初のステージをチュートリアル1 に（game.cpp。エディタの自走検証は今までどおり通しの Tutorial）。
+- エディタの Play でチュートリアル1〜3 をクリアすると「ENTER / SPACE: 次のステージへ（…）」「R: もう一度」。次へ進むと次のステージをエディタで開き直してすぐ Play（StageSelection::BeginEditorChainPlay / StageEditorController::RequestPlayNextStage）。Apply していない編集があった時は「次へ進むと消えます」を出す。テストは EditorChain_%STAGE%.txt（回帰テスト16本目）。
+
+### 迫る壁の止め方・ゴールのアピール演出・編集の見直し（10/21。取り込み済み）
 - **迫る壁**: 板1枚につき向かい合うプレイヤーの壁1枚でだけ止まる（もう一方の板の受けの壁に当たると壊れる）。沿った壁・プレイヤーの床/階段は壊れる。ステージのピースは壊れない。1枚の迫る壁（`plates=1 side=A|B`、Inspector で切り替え）。`CrusherRuntime` に板ごとの受け（`stopperA/B`）。
 - **ゴールのアピール**: 演出カメラ `CueCamera`（`system/Camera/CueCamera.*`。キーの並びを曲線でつなぐ。CameraManager で演出の間だけ切り替え）。`CAMCUE style=flyover|overhead`（height/dist/rise/travel/marker/skip）。目印 `MARKER`（`Component/Renderer/StageMarkerRenderComponent.*`。下向きの矢印・光の柱・弾む/回る・ポンと出る）。`TEXTUI cue=`。チュートリアル1〜3 の開始を flyover に（ステージ1 は未変更。依頼者の objects が調整中のため）。エディタに目印（Palette / Hierarchy / Inspector / SceneView）と新しい設定、Play 中の「この演出を再生する」。
 - **編集の見直し**: `GameObject/Building/EditPatterns.*`（全パターン・決まり・リスト・通れるかの計算）と `EditPatterns.txt`。使えない形は赤い点滅＋「この形は使えない」＋音。通れない形は「この形では通れない」。リストから選ぶやり方（ホイール/↑↓/1〜9・左クリックで決定・F でやめる・裏からは左右反転）。設定の GAME タブと Tab（`InputAction::SwitchEditMode`）で切り替え、`GameSettings.txt` の `EditMode`。支えは編集で変わらない（`BuildingManager::MakeSupportRects`）。`CDirectInput::GetMouseWheelDelta()`（バイト単位で追加）。

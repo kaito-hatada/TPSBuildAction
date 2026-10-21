@@ -321,7 +321,8 @@ void GameScene::LoadEditorScriptIfPresent()
         return;
     }
 
-    const std::string overrideFile = GetEnvironmentString("TPS_EDITOR_SCRIPT_FILE");
+    // %STAGE% は今のステージ名に置き換える(エディタの Play から「次のステージへ」で開き直した時の台本用)。
+    const std::string overrideFile = ExpandStageNameInPath(GetEnvironmentString("TPS_EDITOR_SCRIPT_FILE"));
     std::ifstream file(overrideFile.empty() ? std::string(kEditorScriptFileName) : overrideFile);
     if (!file) {
         return;

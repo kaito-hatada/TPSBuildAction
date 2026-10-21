@@ -302,6 +302,10 @@ void StageEditorController::HandleShortcuts(bool sceneViewHovered)
 
 void StageEditorController::RequestPlay()
 {
+    // Apply To Stage していない編集があるか(クリア後に「次のステージへ」進むと消えるので、知らせる)。
+    BuildApplyRows();
+    m_unappliedAtPlay = !m_applyRows.empty()
+        || (m_objectsBaselineCaptured && m_owner.m_stageObjects != m_objectsBaseline);
     m_playStartSnapshot = CaptureSnapshot();   // F3: Revert Runtime Edit の復元先
     m_hasPlayStartSnapshot = true;
     PushMarkerOverridesToGame();               // PlayerSpawn / Goal マーカーをゲームへ反映
@@ -363,6 +367,12 @@ void StageEditorController::RequestStop()
 void StageEditorController::RequestReloadStage(StageId stageId)
 {
     StageSelection::EnterStageEditorEditor(stageId);
+    LoadingScene::RequestSceneChangeWithLoading("GameScene");
+}
+
+void StageEditorController::RequestPlayNextStage(StageId stageId)
+{
+    StageSelection::BeginEditorChainPlay(stageId);
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
 }
 
@@ -449,6 +459,14 @@ void StageEditorController::RunAutoHooks()
         m_autoDeleteDone = true;
         m_selected = firstStagePiece();
         if (m_selected) { DeleteSelected(); AddLog("[StageEditer] AUTO_DELETE done."); }
+    }
+    // 前のステージのクリアから「次のステージへ」で開いた時は、読み終えたらそのまま Play を始める。
+    if (m_chainPlayPending && m_frameCounter >= 30) {
+        m_chainPlayPending = false;
+        if (!m_playing) {
+            RequestPlay();
+            AddLog(U8(u8"[StageEditer] 前のステージのクリアから続けて Play を始めました。"));
+        }
     }
     if (m_frameCounter >= 60 && !m_autoPlayDone && EnvFlagEnabled("TPS_EDITOR_AUTO_PLAY")) {
         m_autoPlayDone = true;

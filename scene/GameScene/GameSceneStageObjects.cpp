@@ -2044,6 +2044,24 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         else ok(command);
         return true;
     }
+    if (command == "RESULT_CONFIRM") {
+        // Clear/GameOver で Enter/Space を押したのと同じ(エディタでチュートリアル1〜3 をクリアした時は次のステージへ)。
+        if (m_gameState != GameState::Clear && m_gameState != GameState::GameOver) {
+            fail(command + ": not on the result screen");
+            return true;
+        }
+        ConfirmResultScreen();
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_EDITOR_PLAYING") {
+        int want = 0;
+        args >> want;
+        const bool actual = m_isStageEditorEditor && m_editor && m_editor->IsPlaying();
+        if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
     if (command == "ASSERT_STAGE_ID") {
         std::string want;
         args >> want;

@@ -249,13 +249,37 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         break;
     }
     case GameState::Clear:
-    case GameState::GameOver:
+    case GameState::GameOver: {
+        StageId next = StageId::Tutorial;
         if (confirmPressed) {
+            SoundManager::PlaySE(SeId::UiSelect);
+            ConfirmResultScreen();
+        }
+        else if (TryGetEditorChainNextStage(next) && input.CheckKeyBufferTrigger(DIK_R)) {
+            // エディタで次のステージへ進める時は、Enter/Space が「次へ」になるので、やり直しは R。
             SoundManager::PlaySE(SeId::UiSelect);
             RestartFromResultScreen();
         }
         break;
     }
+    }
+}
+
+bool GameScene::TryGetEditorChainNextStage(StageId& outNext) const
+{
+    return m_isStageEditorEditor && m_editor && m_gameState == GameState::Clear
+        && TryGetNextStageId(m_currentStageId, outNext);
+}
+
+void GameScene::ConfirmResultScreen()
+{
+    StageId next = StageId::Tutorial;
+    if (TryGetEditorChainNextStage(next)) {
+        // 本編のクリア画面の「次のステージへ」と同じ流れを、エディタのまま試せるようにする。
+        m_editor->RequestPlayNextStage(next);
+        return;
+    }
+    RestartFromResultScreen();
 }
 
 // -----------------------------

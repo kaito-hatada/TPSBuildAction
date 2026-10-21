@@ -1,4 +1,4 @@
-﻿# 回帰テスト(既存6本 + ステージ1の3本 + 3つに分けたチュートリアルの4本)をまとめて流し、結果を1行ずつ出す(AI 用)。
+﻿# 回帰テスト(既存6本 + ステージ1の3本 + 3つに分けたチュートリアルの4本 + 迫る壁・編集・エディタの続けて進む流れ)をまとめて流し、結果を1行ずつ出す(AI 用)。
 # 例: powershell -File tools/run_all_tests.ps1 -Config Develop
 param([string]$Config = "Develop")
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -23,7 +23,9 @@ $suites = @(
     # 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)。
     @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
     # 編集の見直し(docs/編集の見直し_仕様書.md)。
-    @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } }
+    @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
+    # エディタの Play でチュートリアルを続けて進む(1 → 2 → 3 → ステージ1)。
+    @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args

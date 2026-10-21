@@ -153,6 +153,29 @@ public:
         s_stageEditorEditor = false;
     }
 
+    // エディタの Play でチュートリアル1〜3 をクリアし「次のステージへ」を選んだ時に呼ぶ。
+    // 次のステージをエディタで開き直し、読み終えたらすぐ Play を始める(本編の 1 → 2 → 3 の流れを試せるように)。
+    static void BeginEditorChainPlay(StageId stageId)
+    {
+        s_selectedStageId = stageId;
+        s_stageEditorEditor = true;
+        s_editorChainPlay = true;
+    }
+
+    // GameScene の初期化で、自走検証の DebugStage.txt で開くステージを上書きしないかを見る(消さない)。
+    static bool IsEditorChainPlayPending()
+    {
+        return s_editorChainPlay;
+    }
+
+    // 印を読んで消す(エディタの初期化で1回だけ呼ぶ)。
+    static bool ConsumeEditorChainPlay()
+    {
+        const bool pending = s_editorChainPlay;
+        s_editorChainPlay = false;
+        return pending;
+    }
+
     static bool IsStageEditorEditor()
     {
         return s_stageEditorEditor;
@@ -161,6 +184,7 @@ public:
 private:
     static inline StageId s_selectedStageId = StageId::Tutorial;
     static inline bool s_continuedFromClear = false;
+    static inline bool s_editorChainPlay = false;
     static inline bool s_stageEditerRuntime = false;
     static inline std::string s_runtimeStageLayoutFileName;
     static inline bool s_stageEditorEditor = false;

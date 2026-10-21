@@ -26,7 +26,8 @@ void GameScene::OnInit()
 #if GAME_ENABLE_DEBUG_UI
     // DebugStage.txt でのステージ上書き(自走検証)。読むレイアウトファイルも変わるので最初に決める。
     // クリア画面の「次のステージへ」で始まった時は上書きしない(続けて進む流れを確かめるため)。
-    if (!continuedFromClear) {
+    // エディタの Play から「次のステージへ」で開き直した時も同じ。
+    if (!continuedFromClear && !StageSelection::IsEditorChainPlayPending()) {
         ApplyDebugStageOverrideIfPresent();
     }
 #else

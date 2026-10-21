@@ -1,0 +1,18 @@
+# ==== エディタの Play でチュートリアルを続けて進む(1 → 2 → 3 → ステージ1)====
+# 実行: run_test.ps1 -Mode editor -Script "EditorChain_%STAGE%.txt" -Stage Tutorial1 -UseStageLayout -LayoutFile "tests/%STAGE%Layout.txt"
+# Play でクリアした時に Enter/Space(RESULT_CONFIRM)で、次のステージがエディタで開き直されて Play が始まる。
+# 次のステージの台本は EditorChain_<ステージ名>.txt(%STAGE% を今のステージ名に置き換える)。ASSERT_STAGE_ID Tutorial1
+ASSERT_EDITOR_PLAYING 0
+EDITOR_PLAY
+WAIT 300
+ASSERT_EDITOR_PLAYING 1
+SKIP_CUE
+WAIT 1200
+EDITOR_PLAYER_TELEPORT 135 90 1935
+WAIT_GAME_STATE clear 5000
+WAIT 300
+SCREENSHOT editor_chain_clear
+RESULT_CONFIRM
+# 次のステージが始まらずにこのステージのまま時間が過ぎたら FAIL にする。
+WAIT 60000
+ASSERT_STAGE_ID ChainDidNotContinue
