@@ -32,8 +32,8 @@ void GameScene::UpdateBuildingSystem()
         if (m_isWallEditMode) {
             CancelWallEdit();
         }
-        else {
-            TryBeginWallEdit();
+        else if (!TryBeginWallEdit()) {
+            NotifyEditBeginDenied();
         }
     }
 
@@ -139,7 +139,9 @@ void GameScene::UpdateBuildingSystem()
     }
 
     if (settings.IsActionTriggered(InputAction::Destroy)) {
-        TryDestroyPieceUnderCursor();
+        if (!TryDestroyPieceUnderCursor()) {
+            NotifyDestroyDenied();
+        }
     }
 }
 
@@ -1200,19 +1202,13 @@ bool GameScene::TryPlacePreviewWall()
     m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
     m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
     if (!m_isWallPreviewPlaceable) {
-        // 赤いプレビューの所へ置こうとした: 置けない SE を鳴らし、ステージの外・建築禁止なら理由を出す。
+        // 赤いプレビューの所へ置こうとした: 置けない SE を鳴らし、置けない理由を1つ出す
+        // (docs/できない理由とゴール矢印_仕様書.md §1.2。プレビューが無い時は何も出さない)。
         if (m_wallPreviewHasTarget && m_gameState == GameState::Playing) {
             SoundManager::PlaySE(SeId::BuildDenied);
             if (!m_isCreateStageMode) {
-                switch (GetStagePlacementBlock(m_wallPreviewPlacement)) {
-                case StagePlacementBlock::OutsideStage:
-                    ShowStageWarning(kStageWarningOutsideBuild);
-                    break;
-                case StagePlacementBlock::NoBuildZone:
-                    ShowStageWarning(kStageWarningNoBuild);
-                    break;
-                default:
-                    break;
+                if (const char* text = GetPlaceDenyText(GetPlacementDenyReason(m_wallPreviewPlacement))) {
+                    ShowStageWarning(text);
                 }
             }
         }
@@ -1396,32 +1392,45 @@ bool GameScene::QuickPlaceStagePiece(BuildPieceMode mode)
 // -----------------------------
 bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const
 {
+    return GetPlacementDenyReason(placement) == PlaceDenyReason::None;
+}
+
+// -----------------------------
+//  置けない理由を返す(判定の順番は IsWallPlacementAllowed が使っていた順のまま)。
+// -----------------------------
+GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiecePlacement& placement) const
+{
     if (!m_playerObject) {
-        return false;
+        return PlaceDenyReason::OutOfArea;
     }
 
     // 安い距離判定を先に行う(下の個数上限・スロット重複・根本判定はどれも全ピースを走査する)。
     Vector3 distance = placement.position - m_playerObject->GetTransform().GetPosition();
     distance.y = 0.0f;
     if (distance.LengthSquared() > m_buildMaxDistance * m_buildMaxDistance) {
-        return false;
+        return PlaceDenyReason::TooFar;
     }
 
     if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
-        return false;
+        return PlaceDenyReason::Limit;
     }
 
     if (!IsPlacementInPlayerForwardBuildArea(placement)) {
-        return false;
+        return PlaceDenyReason::OutOfArea;
     }
 
     if (!m_buildingManager.CanPlace(placement)) {
-        return false;
+        return PlaceDenyReason::Occupied;
     }
 
     // 迫る壁の板と重なる位置・建築禁止の範囲には置けない(ステージ作成モードは対象外)。
-    if (!m_isCreateStageMode && IsPlacementBlockedByStageObjects(placement)) {
-        return false;
+    if (!m_isCreateStageMode) {
+        switch (GetStagePlacementBlock(placement)) {
+        case StagePlacementBlock::OutsideStage: return PlaceDenyReason::OutsideStage;
+        case StagePlacementBlock::NoBuildZone:  return PlaceDenyReason::NoBuildZone;
+        case StagePlacementBlock::Crusher:      return PlaceDenyReason::Crusher;
+        default: break;
+        }
     }
 
     // 根本(Root/Support)判定: 空中への単独建築を禁止する。Create Stage Mode中
@@ -1431,10 +1440,42 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
     // (isFixedGeometryだけで免除すると、通常プレイ中でもStairs/Floorが
     // 常に空中配置できてしまっていたため)。
     if (!m_isCreateStageMode && !m_buildingManager.IsGroundOrSupportReachable(placement)) {
-        return false;
+        return PlaceDenyReason::NoSupport;
     }
 
-    return true;
+    return PlaceDenyReason::None;
+}
+
+const char* GameScene::GetPlaceDenyText(PlaceDenyReason reason)
+{
+    switch (reason) {
+    case PlaceDenyReason::TooFar:       return kPlaceDenyTooFar;
+    case PlaceDenyReason::Limit:        return kPlaceDenyLimit;
+    case PlaceDenyReason::OutOfArea:    return kPlaceDenyOutOfArea;
+    case PlaceDenyReason::Occupied:     return kPlaceDenyOccupied;
+    case PlaceDenyReason::OutsideStage: return kStageWarningOutsideBuild;
+    case PlaceDenyReason::NoBuildZone:  return kStageWarningNoBuild;
+    case PlaceDenyReason::Crusher:      return kPlaceDenyCrusher;
+    case PlaceDenyReason::NoSupport:    return kPlaceDenyNoSupport;
+    case PlaceDenyReason::None:
+    default:                            return nullptr;
+    }
+}
+
+const char* GameScene::GetPlaceDenyName(PlaceDenyReason reason)
+{
+    switch (reason) {
+    case PlaceDenyReason::TooFar:       return "TooFar";
+    case PlaceDenyReason::Limit:        return "Limit";
+    case PlaceDenyReason::OutOfArea:    return "OutOfArea";
+    case PlaceDenyReason::Occupied:     return "Occupied";
+    case PlaceDenyReason::OutsideStage: return "OutsideStage";
+    case PlaceDenyReason::NoBuildZone:  return "NoBuildZone";
+    case PlaceDenyReason::Crusher:      return "Crusher";
+    case PlaceDenyReason::NoSupport:    return "NoSupport";
+    case PlaceDenyReason::None:
+    default:                            return "None";
+    }
 }
 
 BuildingGridCoord GameScene::WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const

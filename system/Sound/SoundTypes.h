@@ -22,4 +22,5 @@ enum class SeId
     PlayerJump,
     BuildDenied,    // 置けない所へ建築しようとした(ブブッ)
     StageBoundary,  // ステージの外へ出ようとして見えない壁に当たった
+    GuideAppear,    // ゴールの方向の矢印が画面の端に出た(短い2音のチャイム。仮の音)
 };

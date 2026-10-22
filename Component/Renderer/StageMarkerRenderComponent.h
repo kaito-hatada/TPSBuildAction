@@ -43,6 +43,8 @@ public:
     bool IsShown() const { return m_shown; }
     // 今の大きさの倍率(0 = 見えていない)。自走検証の確認用。
     float GetVisibleScale() const { return m_scale; }
+    // 足元から矢印の一番上までの高さ(ゴールの方向の目印の文字を、この上に出すため)。
+    float GetTopHeight() const;
 
     // 光の柱を最後にまとめて描く(奥行きは比べるが書かない)。GameScene::OnDrawAfterGameObjects から呼ぶ。
     static void DrawDeferredBeams();

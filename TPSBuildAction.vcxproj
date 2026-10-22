@@ -209,6 +209,7 @@
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h" />
     <ClInclude Include="Component\Renderer\StageMarkerRenderComponent.h" />
+    <ClInclude Include="Component\Renderer\GuideGroundArrowRenderComponent.h" />
     <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h" />
     <ClInclude Include="GameObject\Stage\StageBounds.h" />
     <ClInclude Include="GameObject\Stage\StageObjects.h" />
@@ -348,6 +349,7 @@
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\StageMarkerRenderComponent.cpp" />
+    <ClCompile Include="Component\Renderer\GuideGroundArrowRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\StageBoundaryRenderComponent.cpp" />
     <ClCompile Include="GameObject\Stage\StageBounds.cpp" />
     <ClCompile Include="Component\Renderer\GoalFlagRenderComponent.cpp" />

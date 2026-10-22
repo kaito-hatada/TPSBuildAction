@@ -54,6 +54,11 @@ void StageMarkerRenderComponent::SetShown(bool shown)
     m_shown = shown;
 }
 
+float StageMarkerRenderComponent::GetTopHeight() const
+{
+    return m_height + (kHeadHeight + kShaftHeight) * m_size;
+}
+
 void StageMarkerRenderComponent::OnInitialize()
 {
     m_box = std::make_unique<Box>(1.0f, 1.0f, 1.0f);

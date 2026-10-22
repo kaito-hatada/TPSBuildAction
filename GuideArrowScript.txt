@@ -1,0 +1,72 @@
+# ==== ゴールの方向の矢印の強調(docs/できない理由とゴール矢印_仕様書.md §3)の自走テスト ====
+# 実行: run_test.ps1 -Script GuideArrowScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# チュートリアル1 はスタート(135,90,135)からゴール(135,90,1935)へまっすぐ(+Z)。
+SET_DIFFICULTY Beginner
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1800
+# ゴールの方を向く: 画面の中の目印(ゴールの目印が出ているので、文字だけを目印の上に出す)・足元の矢印
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -10
+CAMERA_SNAP
+WAIT 400
+ASSERT_GUIDE onscreen
+ASSERT_GROUND_ARROW 1
+ASSERT_GUIDE_SOUND_COUNT 0
+SCREENSHOT guide_onscreen
+# 後ろを向く: 画面の端の矢印に変わり、出始めた時に音が1回鳴る
+CAMERA_YAW 180
+CAMERA_SNAP
+WAIT 400
+ASSERT_GUIDE edge
+EXPECT_FAIL ASSERT_GUIDE onscreen
+ASSERT_GUIDE_SOUND_COUNT 1
+ASSERT_GROUND_ARROW 1
+SCREENSHOT guide_edge
+# すぐにもう一度振り返っても、5 秒は鳴らさない
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+ASSERT_GUIDE onscreen
+CAMERA_YAW 180
+CAMERA_SNAP
+WAIT 300
+ASSERT_GUIDE edge
+ASSERT_GUIDE_SOUND_COUNT 1
+# 5 秒たてば、また鳴る
+WAIT 5200
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+CAMERA_YAW 180
+CAMERA_SNAP
+WAIT 300
+ASSERT_GUIDE_SOUND_COUNT 2
+# 建築中は足元の矢印を出さない(建築のプレビューと重なるため)
+CAMERA_YAW 0
+CAMERA_SNAP
+SET_BUILD_MODE EditableWall
+WAIT 300
+ASSERT_GROUND_ARROW 0
+SET_BUILD_MODE Off
+WAIT 300
+ASSERT_GROUND_ARROW 1
+# 目的地のすぐそば(1.5マス以内)では、目印も足元の矢印も出さない
+TELEPORT 135 90 1850
+WAIT 400
+ASSERT_GUIDE none
+ASSERT_GROUND_ARROW 0
+# 中級では出さない(今と同じく初級だけ)
+TELEPORT 135 90 135
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+ASSERT_GUIDE onscreen
+SET_DIFFICULTY Intermediate
+WAIT 300
+ASSERT_GUIDE none
+ASSERT_GROUND_ARROW 0
+SET_DIFFICULTY Beginner

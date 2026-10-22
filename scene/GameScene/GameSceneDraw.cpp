@@ -83,6 +83,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     BuildingPieceComponent::DrawDeferredGlass();
     // 目印の光の柱(半透明)も最後にまとめて描く。
     StageMarkerRenderComponent::DrawDeferredBeams();
+    // ゴールの方向を指す足元の矢印(半透明)。
+    GuideGroundArrowRenderComponent::DrawDeferredArrows();
 }
 
 // -----------------------------
@@ -1641,18 +1643,18 @@ float GameScene::DrawBuildBar()
 //  ビュー空間(アフィン変換のみ)のXY符号を使うため、カメラの背後でも
 //  射影のw反転に振り回されず安定して矢印の向きを求められる。
 // -----------------------------
-void GameScene::DrawGoalArrow() const
+GameScene::GuideIndicator GameScene::ComputeGuideIndicator(Vector3& outTarget, Vector3& outScreen, Vector3& outView) const
 {
     // ゲームモード(難易度)で矢印を出さないことがある。
     if (!IsHintEnabled(HintKind::GuideArrow)) {
-        return;
+        return GuideIndicator::None;
     }
     if (!DoesCurrentStageUseGoal()) {
-        return;
+        return GuideIndicator::None;
     }
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugHideGuideArrow) {
-        return;
+        return GuideIndicator::None;
     }
 #endif
 
@@ -1660,36 +1662,176 @@ void GameScene::DrawGoalArrow() const
     Matrix4x4 view, projection;
     GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
     if (vpW <= 1.0f || vpH <= 1.0f) {
-        return;
+        return GuideIndicator::None;
     }
 
     const Vector3 target = GetGuideTargetPosition();
+    outTarget = target;
     // 目的地のすぐそば(足元に見えている)なら矢印は出さない。
     if (m_playerObject) {
         Vector3 toTarget = target - m_playerObject->GetTransform().GetPosition();
         toTarget.y = 0.0f;
         const float nearDistance = std::max(1.0f, m_buildGridSpacing) * 1.5f;
         if (toTarget.LengthSquared() <= nearDistance * nearDistance) {
-            return;
+            return GuideIndicator::None;
         }
     }
     const Vector3 goalTop(target.x, target.y + kStageMarkerHeight * 0.5f, target.z);
-    const Vector3 viewPos = Vector3::Transform(goalTop, view);
+    outView = Vector3::Transform(goalTop, view);
 
     const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
         DirectX::XMVectorSet(goalTop.x, goalTop.y, goalTop.z, 1.0f),
         0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity());
-    Vector3 screenPos{};
-    DirectX::XMStoreFloat3(&screenPos, projected);
+    DirectX::XMStoreFloat3(&outScreen, projected);
 
-    // 画面内に少しでも映っていれば出さない(端ぎりぎりで目印と矢印が同時に出ないように)。
-    constexpr float kOnScreenMargin = 0.0f;
-    if (viewPos.z > 0.0f
-        && screenPos.x >= kOnScreenMargin && screenPos.x <= vpW - kOnScreenMargin
-        && screenPos.y >= kOnScreenMargin && screenPos.y <= vpH - kOnScreenMargin) {
-        // ゴール目印自体が画面内に見えている。矢印は不要。
+    // 画面内に少しでも映っていれば、端の矢印ではなく目的地の上の目印にする(端ぎりぎりで両方出ないように)。
+    if (outView.z > 0.0f
+        && outScreen.x >= 0.0f && outScreen.x <= vpW
+        && outScreen.y >= 0.0f && outScreen.y <= vpH) {
+        return GuideIndicator::OnScreen;
+    }
+    return GuideIndicator::Edge;
+}
+
+// -----------------------------
+//  端の矢印が出た時の音と、足元の矢印(docs/できない理由とゴール矢印_仕様書.md §3.2・§3.3)。
+// -----------------------------
+void GameScene::UpdateGuideIndicators(float deltaSeconds)
+{
+    m_guideSoundCooldown = std::max(0.0f, m_guideSoundCooldown - deltaSeconds);
+    const bool cuePlaying = (m_stageCueActive >= 0);
+    const bool editorStopped = m_isStageEditorEditor && (!m_editor || !m_editor->IsPlaying());
+    const bool playing = (m_gameState == GameState::Playing) && !m_isDying && !editorStopped;
+
+    Vector3 target, screen, viewPos;
+    const GuideIndicator indicator = playing ? ComputeGuideIndicator(target, screen, viewPos) : GuideIndicator::None;
+    // 端の矢印が出始めた時に音を鳴らす。カメラを振るたびに鳴らないよう、間を空ける。演出の間は鳴らさない。
+    if (indicator == GuideIndicator::Edge && m_guideIndicator != GuideIndicator::Edge
+        && !cuePlaying && m_guideSoundCooldown <= 0.0f) {
+        SoundManager::PlaySE(SeId::GuideAppear);
+        m_guideSoundCooldown = kGuideSoundInterval;
+        ++m_guideSoundCount;
+    }
+    m_guideIndicator = indicator;
+
+    // 足元の矢印: 建築・編集中・演出の間は出さない(建築のプレビューと重なるため)。
+    if (m_guideGroundArrow && m_guideGroundArrowObject && m_playerObject) {
+        const bool show = (indicator != GuideIndicator::None) && !cuePlaying
+            && !m_isBuildingMode && !m_isWallEditMode;
+        Vector3 feet = m_playerObject->GetTransform().GetPosition();
+        if (m_playerGroundCollisionComponent) {
+            // ジャンプ中も地面に描く(最後に立っていた面の高さ)。
+            feet.y = std::min(feet.y, m_playerGroundCollisionComponent->GetLastGroundedY());
+        }
+        // 肩越しのカメラではキャラが画面の真ん中より左に立ち、キャラの真正面の地面はキャラに隠れる。
+        // 矢印の列はカメラの右側へ少しずらして、キャラの横に見えるようにする。
+        Vector3 cameraForward = CameraManager::GetActiveCameraLookat() - CameraManager::GetActiveCameraPosition();
+        cameraForward.y = 0.0f;
+        Vector3 arrowBase = feet;
+        if (cameraForward.LengthSquared() > 0.0001f) {
+            cameraForward.Normalize();
+            const Vector3 cameraRight(cameraForward.z, 0.0f, -cameraForward.x);
+            arrowBase = feet + cameraRight * (std::max(1.0f, m_buildGridSpacing) * kGuideGroundArrowSideCells);
+        }
+        m_guideGroundArrowObject->GetTransform().SetPosition(arrowBase);
+        if (indicator != GuideIndicator::None) {
+            m_guideGroundArrow->SetDirection(target - arrowBase);
+        }
+        m_guideGroundArrow->SetCellSize(m_buildGridSpacing);
+        m_guideGroundArrow->SetShown(show);
+    }
+}
+
+// -----------------------------
+//  目的地が画面に映っている時の目印: ひし形のピン＋「GOAL」/「ここへ」＋「あと12マス」(§3.1)。
+// -----------------------------
+void GameScene::DrawGuideOnScreenMarker(const Vector3& target, const Vector3& screen) const
+{
+    if (m_stageCueActive >= 0) {
         return;
     }
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+
+    // ゴールのアピールの目印(矢印と光の柱)が出ている間は、ひし形のピンは重ねず、
+    // 文字だけを目印の矢印の上に出す(チュートリアルは目印をずっと出しているので、文字が消えないように)。
+    const bool isGoal = IsGuideTargetGoal();
+    Vector3 anchor = screen;
+    bool overMarker = false;
+    if (isGoal) {
+        for (std::size_t i = 0; i < m_markerComponents.size() && i < m_markerObjects.size(); ++i) {
+            const StageMarkerRenderComponent* marker = m_markerComponents[i];
+            if (!marker || !m_markerObjects[i] || marker->GetVisibleScale() <= 0.01f) {
+                continue;
+            }
+            const Vector3 base = m_markerObjects[i]->GetTransform().GetPosition();
+            const Vector3 top(base.x, base.y + marker->GetTopHeight() + 20.0f, base.z);
+            if (Vector3::Transform(top, view).z <= 0.0f) {
+                continue;
+            }
+            const DirectX::XMVECTOR projected = DirectX::XMVector3Project(
+                DirectX::XMVectorSet(top.x, top.y, top.z, 1.0f),
+                0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity());
+            DirectX::XMStoreFloat3(&anchor, projected);
+            overMarker = true;
+            break;
+        }
+    }
+
+    const float scale = ImGuiSystem::GetHudScale();
+    const float bob = std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f) * 6.0f * scale;
+    const float x = std::floor(vpX + anchor.x);
+    // ピンの先が目的地の上の点。画面の上の端で切れないよう下げる。
+    const float tipY = std::floor(std::max(vpY + 96.0f * scale, vpY + anchor.y - 20.0f * scale) + bob);
+    const float halfW = 15.0f * scale;
+    const float height = overMarker ? 0.0f : 34.0f * scale;
+    const ImVec2 tip(x, tipY);
+    const ImVec2 left(x - halfW, tipY - height * 0.62f);
+    const ImVec2 top(x, tipY - height);
+    const ImVec2 right(x + halfW, tipY - height * 0.62f);
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
+    if (!overMarker) {
+        drawList->AddQuadFilled(tip, right, top, left, IM_COL32(242, 204, 38, 240));
+        drawList->AddQuad(tip, right, top, left, IM_COL32(40, 30, 0, 220), std::max(1.5f, 2.5f * scale));
+    }
+
+    // 文字: ピンの上に「GOAL」(または「ここへ」)、その上に残りのマス。
+    const char* label = isGoal ? kGuideLabelGoal : kGuideLabelWaypoint;
+    int cells = 0;
+    if (m_playerObject) {
+        Vector3 toTarget = target - m_playerObject->GetTransform().GetPosition();
+        toTarget.y = 0.0f;
+        cells = static_cast<int>(std::ceil(toTarget.Length() / std::max(1.0f, m_buildGridSpacing)));
+    }
+    char distance[64];
+    std::snprintf(distance, sizeof(distance), kGuideDistanceFormat, cells);
+    const ImVec2 labelSize = CalcHudTextSize(HudFont::Body, label);
+    const ImVec2 distanceSize = CalcHudTextSize(HudFont::Small, distance);
+    const float labelY = top.y - 4.0f * scale - labelSize.y;
+    DrawHudText(drawList, HudFont::Body, ImVec2(std::floor(x - labelSize.x * 0.5f), std::floor(labelY)),
+        IM_COL32(255, 226, 90, 255), label, true);
+    DrawHudText(drawList, HudFont::Small, ImVec2(std::floor(x - distanceSize.x * 0.5f), std::floor(labelY - distanceSize.y)),
+        IM_COL32(255, 255, 255, 235), distance, true);
+    drawList->PopClipRect();
+}
+
+void GameScene::DrawGoalArrow() const
+{
+    Vector3 target, screenPos, viewPos;
+    const GuideIndicator indicator = ComputeGuideIndicator(target, screenPos, viewPos);
+    if (indicator == GuideIndicator::OnScreen) {
+        DrawGuideOnScreenMarker(target, screenPos);
+        return;
+    }
+    if (indicator != GuideIndicator::Edge) {
+        return;
+    }
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
 
     // ビュー空間のXYを、射影行列のスケールとビューポートサイズで画面上の方向へ直す。
     // (x_px ∝ viewPos.x * P11 * vpW / y_px ∝ -viewPos.y * P22 * vpH。Yは画面が下向きなので反転)

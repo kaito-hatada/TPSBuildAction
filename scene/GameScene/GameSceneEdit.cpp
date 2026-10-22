@@ -81,6 +81,47 @@ bool GameScene::TryDestroyPieceUnderCursor()
     return true;
 }
 
+// -----------------------------
+//  X でこわせなかった時: 照準の先にステージのピースがあれば、こわせない理由を出す
+//  (docs/できない理由とゴール矢印_仕様書.md §2)。何も無い所なら何もしない。
+// -----------------------------
+void GameScene::NotifyDestroyDenied()
+{
+    if (m_gameState != GameState::Playing || m_isCreateStageMode) {
+        return;
+    }
+    const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+    const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(cameraPosition, CalculateCursorAimDirection(), m_buildMaxDistance, true);
+    // プレイヤーが建てた物(階段など)は対象外。ステージのピース(固定の形)の時だけ知らせる。
+    if (!hit || hit->placement.isRespawnZone || !hit->placement.isFixedGeometry
+        || (hit->component && hit->component->IsPlayerPlaced())) {
+        return;
+    }
+    // 木目の(編集できる)ステージの壁・床は、編集すればよいことも伝える。
+    ShowStageWarning(hit->placement.isEditable ? kDestroyDenyStageEditable : kDestroyDenyStage);
+    SoundManager::PlaySE(SeId::BuildDenied);
+}
+
+// -----------------------------
+//  F で編集を始められなかった時: 照準の先(編集距離の中)に編集できないピースがあれば、理由を出す(§1.3)。
+// -----------------------------
+void GameScene::NotifyEditBeginDenied()
+{
+    if (m_gameState != GameState::Playing || m_isCreateStageMode) {
+        return;
+    }
+    const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+    const float editReach = m_tpsCameraDistance + m_editDistance + m_buildGridSpacing * 0.5f;
+    const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(cameraPosition, CalculateCursorAimDirection(), editReach, true);
+    if (!hit || hit->placement.isRespawnZone || hit->placement.isEditable) {
+        return;
+    }
+    const char* text = (hit->placement.type == BuildingType::Stairs) ? kEditBeginDenyStairs
+        : (hit->placement.type == BuildingType::Floor) ? kEditBeginDenyFloor : kEditBeginDenyWall;
+    ShowStageWarning(text);
+    SoundManager::PlaySE(SeId::BuildDenied);
+}
+
 bool GameScene::TryBeginWallEdit()
 {
     if (!m_playerObject) {

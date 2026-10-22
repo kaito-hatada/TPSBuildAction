@@ -6,6 +6,7 @@
 
 #include "scene/StageEditor/StageEditorInternal.h"
 #include "Component/Renderer/StageMarkerRenderComponent.h"
+#include "Component/Renderer/GuideGroundArrowRenderComponent.h"
 
 using namespace StageEditorInternal;
 
@@ -305,6 +306,7 @@ void StageEditorController::RenderWorldInto(
     m_owner.DrawGameObjectsForEditor(deltatime);
     BuildingPieceComponent::DrawDeferredGlass();   // 半透明(ガラス)の壁は最後にまとめて
     StageMarkerRenderComponent::DrawDeferredBeams();   // 目印の光の柱も同じく最後に
+    GuideGroundArrowRenderComponent::DrawDeferredArrows();   // ゴールの方向を指す足元の矢印も
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 
     // 当たり判定の可視化(Inspector の Collision の Visible 系)。SceneView / GameView の

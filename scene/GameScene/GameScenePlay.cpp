@@ -656,6 +656,9 @@ void GameScene::RestartStage()
     m_cameraCuePlayed = false;
     ResetStageObjectState();
     ResetPlayerPosition();
+    // ゴールの方向の矢印の音: 始めてすぐは鳴らさない(docs/できない理由とゴール矢印_仕様書.md §3.3)。
+    m_guideSoundCooldown = 1.5f;
+    m_guideIndicator = GuideIndicator::None;
     CancelWallEdit();
     m_isBuildingMode = false;
     m_guideWaypointIndex = 0;
@@ -1072,6 +1075,15 @@ Vector3 GameScene::GetGuideTargetPosition() const
         return m_stageObjects.guides[m_guideWaypointIndex].pos;
     }
     return m_goalPosition;
+}
+
+bool GameScene::IsGuideTargetGoal() const
+{
+    if (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesPrototypeScript
+        && m_guideWaypointIndex < std::size(kPrototypeGuideWaypoints)) {
+        return false;
+    }
+    return !(m_stageObjectsActive && m_guideWaypointIndex < m_stageObjects.guides.size());
 }
 
 

@@ -617,6 +617,13 @@ void GameScene::CreateBuildingObjects()
             m_playerBuildingCollisionComponent->SetStageBounds(&m_stageBounds);
         }
 
+        // ゴールの方向を指す足元の矢印(docs/できない理由とゴール矢印_仕様書.md §3.2)。出す/出さないは UpdateGuideIndicators。
+        m_guideGroundArrowObject = CreateGameObject("GuideGroundArrow");
+        if (m_guideGroundArrowObject) {
+            m_guideGroundArrow = m_guideGroundArrowObject->AddComponent<GuideGroundArrowRenderComponent>();
+        }
+        m_guideSoundCooldown = 1.5f;   // 始めてすぐは鳴らさない
+
         // 見えない壁にぶつかった時だけ、近くの外周を赤い格子で見せる。
         m_stageBoundaryObject = CreateGameObject("StageBoundary");
         if (m_stageBoundaryObject) {
@@ -634,6 +641,11 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kEditWarningPatternDenied);
         ImGuiSystem::RequestHudGlyphs(kEditWarningNotPassable);
         ImGuiSystem::RequestHudGlyphs(kEditWarningFloating);
+        for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher,
+                                  kPlaceDenyNoSupport, kEditBeginDenyWall, kEditBeginDenyFloor, kEditBeginDenyStairs,
+                                  kDestroyDenyStageEditable, kDestroyDenyStage, kGuideLabelWaypoint, kGuideDistanceFormat }) {
+            ImGuiSystem::RequestHudGlyphs(text);
+        }
 #endif
 
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。
@@ -1042,6 +1054,10 @@ void GameScene::OnUpdate(uint64_t deltatime)
     UpdateStageCamCues(m_cameraFrameSeconds);
     // 目印(MARKER)の出し入れ・強調は、演出の進み具合を見て決める。
     UpdateStageMarkers();
+#if GAME_ENABLE_GAME_UI
+    // ゴールの方向の知らせ(端の矢印が出た時の音・足元の矢印)。
+    UpdateGuideIndicators(m_cameraFrameSeconds);
+#endif
 
     if (m_pendingStageEditerAutoStopForDebug) {
         ++m_stageEditerAutoStopFrameCount;

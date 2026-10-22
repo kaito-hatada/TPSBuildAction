@@ -2340,6 +2340,16 @@ void GameScene::ExecuteDebugScriptAssertPlacementAllowed(std::istringstream& arg
         m_debugScriptActive = false;
         return;
     }
+    // 7番目(省略可)に置けない理由の名前(TooFar / Occupied / NoSupport など。docs/できない理由とゴール矢印_仕様書.md §1.2)。
+    std::string wantReason;
+    if (args >> wantReason) {
+        const std::string actualReason = GetPlaceDenyName(GetPlacementDenyReason(placement));
+        if (actualReason != wantReason) {
+            m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: reason want " + wantReason + " got " + actualReason;
+            m_debugScriptActive = false;
+            return;
+        }
+    }
 
     m_debugScriptStatus = "ASSERT_PLACEMENT_ALLOWED: OK";
 }
@@ -2526,6 +2536,91 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         }
         if (actual != want) fail("ASSERT_BUILD_MODE: want " + want + " got " + actual);
         else m_debugScriptStatus = "ASSERT_BUILD_MODE: OK";
+        return true;
+    }
+    // ---- できない理由・ゴールの方向の矢印(docs/できない理由とゴール矢印_仕様書.md)----
+    if (command == "ASSERT_PLACE_DENY") {
+        // ASSERT_PLACE_DENY <理由> … 今の建築プレビューが置けない理由(None = 置ける)
+        std::string want;
+        args >> want;
+        RefreshWallPreview();
+        const std::string actual = m_wallPreviewHasTarget ? GetPlaceDenyName(GetPlacementDenyReason(m_wallPreviewPlacement)) : "NoTarget";
+        if (actual != want) fail("ASSERT_PLACE_DENY: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_PLACE_DENY: OK";
+        return true;
+    }
+    if (command == "ASSERT_WARNING") {
+        // ASSERT_WARNING <文>|none … 今出ている警告文(画面上の赤い帯)
+        std::string want;
+        std::getline(args >> std::ws, want);
+        const std::string actual = (m_stageWarningRemaining > 0.0f && m_stageWarningText) ? std::string(m_stageWarningText) : "none";
+        if (actual != want) fail("ASSERT_WARNING: want '" + want + "' got '" + actual + "'");
+        else m_debugScriptStatus = "ASSERT_WARNING: OK";
+        return true;
+    }
+    if (command == "CLEAR_WARNING") {
+        m_stageWarningRemaining = 0.0f;
+        m_debugScriptStatus = "CLEAR_WARNING: OK";
+        return true;
+    }
+    if (command == "DESTROY_AIM" || command == "EDIT_AIM") {
+        // X・F を押したのと同じ(照準の先をこわす・編集を始める。できない時は理由を出す)。
+        if (command == "DESTROY_AIM") {
+            if (!TryDestroyPieceUnderCursor()) NotifyDestroyDenied();
+        }
+        else if (!TryBeginWallEdit()) {
+            NotifyEditBeginDenied();
+        }
+        // 照準の先の物を status に残す(テストが落ちた時の手がかり)。
+        const Vector3 origin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+        const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(origin, CalculateCursorAimDirection(), 1000.0f, true);
+        m_debugScriptStatus = command + ": aim " + (hit
+            ? (std::to_string(static_cast<int>(hit->placement.type)) + " fixed=" + std::to_string(hit->placement.isFixedGeometry ? 1 : 0)
+               + " editable=" + std::to_string(hit->placement.isEditable ? 1 : 0)
+               + " at " + std::to_string(hit->placement.gridCoord.x) + "," + std::to_string(hit->placement.gridCoord.y) + "," + std::to_string(hit->placement.gridCoord.z))
+            : std::string("none"));
+        return true;
+    }
+    if (command == "ASSERT_AIM") {
+        // ASSERT_AIM <状態> … 照準の先の物("none" か "<種類番号> fixed=… editable=… at x,y,z")。DESTROY_AIM の status と同じ書き方
+        std::string want;
+        std::getline(args >> std::ws, want);
+        const Vector3 origin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
+        const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(origin, CalculateCursorAimDirection(), 1000.0f, true);
+        const std::string actual = hit
+            ? (std::to_string(static_cast<int>(hit->placement.type)) + " fixed=" + std::to_string(hit->placement.isFixedGeometry ? 1 : 0)
+               + " editable=" + std::to_string(hit->placement.isEditable ? 1 : 0)
+               + " at " + std::to_string(hit->placement.gridCoord.x) + "," + std::to_string(hit->placement.gridCoord.y) + "," + std::to_string(hit->placement.gridCoord.z))
+            : std::string("none");
+        if (actual != want) fail("ASSERT_AIM: want '" + want + "' got '" + actual + "'");
+        else m_debugScriptStatus = "ASSERT_AIM: OK";
+        return true;
+    }
+    if (command == "ASSERT_GUIDE") {
+        // ASSERT_GUIDE none|edge|onscreen … ゴールの方向の知らせ方
+        std::string want;
+        args >> want;
+        const std::string actual = (m_guideIndicator == GuideIndicator::Edge) ? "edge"
+            : (m_guideIndicator == GuideIndicator::OnScreen) ? "onscreen" : "none";
+        if (actual != want) fail("ASSERT_GUIDE: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_GUIDE: OK";
+        return true;
+    }
+    if (command == "ASSERT_GROUND_ARROW") {
+        // ASSERT_GROUND_ARROW 0|1 … 足元の矢印を出しているか
+        int want = 0;
+        args >> want;
+        const bool actual = m_guideGroundArrow && m_guideGroundArrow->IsShown();
+        if (actual != (want != 0)) fail("ASSERT_GROUND_ARROW: want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_GROUND_ARROW: OK";
+        return true;
+    }
+    if (command == "ASSERT_GUIDE_SOUND_COUNT") {
+        // ASSERT_GUIDE_SOUND_COUNT <回数> … 端の矢印が出た時の音を鳴らした回数
+        int want = 0;
+        args >> want;
+        if (m_guideSoundCount != want) fail("ASSERT_GUIDE_SOUND_COUNT: want " + std::to_string(want) + " got " + std::to_string(m_guideSoundCount));
+        else m_debugScriptStatus = "ASSERT_GUIDE_SOUND_COUNT: OK";
         return true;
     }
     if (command == "ASSERT_EDIT_DENY_REASON") {

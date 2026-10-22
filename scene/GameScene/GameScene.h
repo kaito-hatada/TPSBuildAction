@@ -48,6 +48,7 @@ class TransformDebugControlComponent;
 class StageEditorController;
 class StageBoundaryRenderComponent;
 class StageMarkerRenderComponent;
+class GuideGroundArrowRenderComponent;
 
 #pragma endregion
 
@@ -422,6 +423,15 @@ private:
     //  壁配置がゲーム用ルールを満たしているか確認する。
     // -----------------------------
     bool IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const;
+    // 置けない理由(判定の順番で最初に引っかかった物)。None なら置ける。
+    // 仕様: docs/できない理由とゴール矢印_仕様書.md §1
+    enum class PlaceDenyReason { None, TooFar, Limit, OutOfArea, Occupied, OutsideStage, NoBuildZone, Crusher, NoSupport };
+    PlaceDenyReason GetPlacementDenyReason(const BuildingPiecePlacement& placement) const;
+    static const char* GetPlaceDenyText(PlaceDenyReason reason);
+    static const char* GetPlaceDenyName(PlaceDenyReason reason);
+    // X・F で照準の先のピースをこわせない・編集できない時に、理由を知らせる(何も無い所なら何もしない)。
+    void NotifyDestroyDenied();
+    void NotifyEditBeginDenied();
     BuildingGridCoord WorldPositionToGridCoord(const Vector3& worldPosition, int gridY, int yawQuarterTurns) const;
     Vector3 GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
     void NormalizeBuildingGridSettings();
@@ -488,6 +498,14 @@ private:
     void StopTutorialCameraCue();
     // 矢印が今指している目的地(未通過の中継地点、無ければゴール)。
     Vector3 GetGuideTargetPosition() const;
+    // 目的地がゴールか(中継地点を全部通り過ぎた)。
+    bool IsGuideTargetGoal() const;
+    enum class GuideIndicator { None, Edge, OnScreen };
+    // 目的地を画面のどこに知らせるか(端の矢印 / 画面の中の目印 / 出さない)。
+    // outScreen は目的地の上の点の画面座標(ビューポート基準)、outView はビュー空間の座標。
+    GuideIndicator ComputeGuideIndicator(Vector3& outTarget, Vector3& outScreen, Vector3& outView) const;
+    // 端の矢印が出た時の音・足元の矢印を毎フレーム決める(§3.2・§3.3)。
+    void UpdateGuideIndicators(float deltaSeconds);
     bool DoesCurrentStageUseTimeLimit() const;
     const char* GetCurrentStageDebugName() const;
 
@@ -870,6 +888,7 @@ private:
     //  ゴール方向を示す矢印を描画する(ゴール目印自体が見えている間は出さない)。
     // -----------------------------
     void DrawGoalArrow() const;
+    void DrawGuideOnScreenMarker(const Vector3& target, const Vector3& screen) const;
     void DrawStageEditerRuntimeUI();
     void StopStageEditerRuntime();
     void DrawPauseAndSettingsUI();
@@ -1082,6 +1101,12 @@ private:
     // DrawGoalArrow は const のため mutable で持つ。
     mutable double m_guideArrowShownAt = -1.0;
     mutable double m_guideArrowLastDrawAt = -1.0;
+    // ゴールの方向の知らせ(docs/できない理由とゴール矢印_仕様書.md §3)。毎フレーム UpdateGuideIndicators で決める。
+    GuideIndicator m_guideIndicator = GuideIndicator::None;
+    float m_guideSoundCooldown = 0.0f;    // 矢印が出た時の音を鳴らし直せるまでの秒数
+    int m_guideSoundCount = 0;            // 鳴らした回数(自走検証の確認用)
+    GameObject* m_guideGroundArrowObject = nullptr;
+    GuideGroundArrowRenderComponent* m_guideGroundArrow = nullptr;
     float m_cameraProbeDebugClearFraction = 1.0f;
     Vector3 m_cameraProbeDebugPivot = Vector3(0.0f, 0.0f, 0.0f);
     float m_cameraProbeDebugSegmentLength = 0.0f;

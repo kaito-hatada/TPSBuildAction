@@ -43,6 +43,7 @@
 #include "system/Camera/CueCamera.h"
 #include "system/CameraManager.h"
 #include "Component/Renderer/StageMarkerRenderComponent.h"
+#include "Component/Renderer/GuideGroundArrowRenderComponent.h"
 #include "GameObject/Building/EditPatterns.h"
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
@@ -169,6 +170,24 @@ constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\
 inline const char* const kEditWarningPatternDenied = reinterpret_cast<const char*>(u8"この形は使えない");
 inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"この形では通れない");
 inline const char* const kEditWarningFloating = reinterpret_cast<const char*>(u8"宙に浮く形にはできない");
+// できない理由(docs/できない理由とゴール矢印_仕様書.md §1・§2)。
+inline const char* const kPlaceDenyTooFar = reinterpret_cast<const char*>(u8"遠すぎて置けない");
+inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"これ以上は建てられない（64個まで）");
+inline const char* const kPlaceDenyOutOfArea = reinterpret_cast<const char*>(u8"ここには置けない");
+inline const char* const kPlaceDenyOccupied = reinterpret_cast<const char*>(u8"もう置いてある");
+inline const char* const kPlaceDenyCrusher = reinterpret_cast<const char*>(u8"迫る壁と重なる所には置けない");
+inline const char* const kPlaceDenyNoSupport = reinterpret_cast<const char*>(u8"支えが無いと置けない");
+inline const char* const kEditBeginDenyWall = reinterpret_cast<const char*>(u8"この壁は編集できない");
+inline const char* const kEditBeginDenyFloor = reinterpret_cast<const char*>(u8"この床は編集できない");
+inline const char* const kEditBeginDenyStairs = reinterpret_cast<const char*>(u8"階段は編集できない");
+inline const char* const kDestroyDenyStageEditable = reinterpret_cast<const char*>(u8"ステージの壁はこわせない。F で編集しよう");
+inline const char* const kDestroyDenyStage = reinterpret_cast<const char*>(u8"ステージの物はこわせない");
+constexpr float kGuideSoundInterval = 5.0f;   // 端の矢印が出た時の音を鳴らし直せるまでの秒数(§3.3)
+constexpr float kGuideGroundArrowSideCells = 0.4f;   // 足元の矢印の列を、キャラに隠れないようカメラの右へずらす量(マス)
+// ゴールの方向の目印(§3.1)。
+inline const char* const kGuideLabelGoal = "GOAL";
+inline const char* const kGuideLabelWaypoint = reinterpret_cast<const char*>(u8"ここへ");
+inline const char* const kGuideDistanceFormat = reinterpret_cast<const char*>(u8"あと%dマス");
 constexpr const char* kEditPatternsFileName = "EditPatterns.txt";
 // 編集リストの表示・操作の札(HUD の字は RequestHudGlyphs で焼く)。
 inline const char* const kHudTextEditListWall = reinterpret_cast<const char*>(u8"編集リスト（壁）");
