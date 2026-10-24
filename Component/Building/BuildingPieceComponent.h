@@ -103,6 +103,10 @@ public:
     void SetSelectedEditCells(const std::array<bool, 9>& selectedCells);
     // 使えない形を選んだ時に、そのマスを赤く点滅させる(docs/編集の見直し_仕様書.md §3.3)。
     void FlashDeniedEditCells(const std::array<bool, 9>& cells);
+    // 迫る壁の板を止めた時に、ピース全体を黄色く2回点滅させる(docs/迫る壁の見本と1枚化_仕様書.md §2.3)。
+    void FlashStopHighlight();
+    // 黄色く光っている残り時間(秒)。自走検証の確認用。
+    float GetStopFlashSeconds() const { return m_stopFlashSeconds; }
     // リスポーンゾーンの目印(紫の枠・緑の復活地点)を描くか。StageEditer の SceneView を描く間だけ true
     // (GameView・通常のゲーム画面では描かない)。Release では目印自体を描かない。
     static void SetRespawnZoneOverlayVisible(bool visible);
@@ -181,6 +185,7 @@ private:
     // 使えない形の点滅(残り秒数と、点滅させるマス)。
     std::array<bool, 9> m_deniedEditCells{};
     float m_deniedFlashSeconds = 0.0f;
+    float m_stopFlashSeconds = 0.0f;
 
 #pragma endregion
 };

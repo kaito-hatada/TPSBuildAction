@@ -97,6 +97,9 @@ struct CamCueDef
     float rise = 0.8f;            // ① 上がる(秒)
     float travel = 1.6f;          // ② 注目先へ進む(秒)
     std::string marker;           // ③の間に演出を入れる目印(MARKER の名前)
+    // 演出に合わせる迫る壁(CRUSHER の名前)。演出が始まったら開いた状態に戻し、カメラが着いた瞬間に閉じ始める。
+    // docs/迫る壁の見本と1枚化_仕様書.md §2.2
+    std::string crusher;
     bool skip = true;             // Space / 左クリックで飛ばせるか
 };
 

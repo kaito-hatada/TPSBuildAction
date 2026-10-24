@@ -601,9 +601,16 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                     stopped = true;
                     // 止まった面に触れているプレイヤーの向かい合う壁を、全部この板の受けにする
                     // (同じ線に積んだ壁も、この1枚の板の受けになる)。
+                    // 止めた物(ステージの物もプレイヤーの物も)は黄色く光らせる(docs/迫る壁の見本と1枚化_仕様書.md §2.3)。
                     for (const Contact& c : blockers) {
-                        if (c.facingPlayerWall && std::abs(c.face - stopFace) <= 1.0f) {
+                        if (std::abs(c.face - stopFace) > 1.0f) {
+                            continue;
+                        }
+                        if (c.facingPlayerWall) {
                             myStoppers.push_back(c.comp);
+                        }
+                        if (c.comp) {
+                            c.comp->FlashStopHighlight();
                         }
                     }
                 }
@@ -1146,6 +1153,27 @@ void GameScene::StartStageCamCue(int index)
         m_stageCueHoldEnd = m_stageCueHoldStart + std::max(0.0f, q.hold);
         m_stageCueDuration = m_stageCueHoldEnd + std::max(0.01f, q.ret);
     }
+
+    // 演出に合わせる迫る壁: 開いた状態へ戻し、カメラが着いた瞬間(③の始め)に閉じ始める
+    // (docs/迫る壁の見本と1枚化_仕様書.md §2.2)。演出が始まった時はカメラがまだキャラの所なので、戻す瞬間は映らない。
+    if (!q.crusher.empty()) {
+        for (std::size_t i = 0; i < m_stageObjects.crushers.size() && i < m_crusherRuntime.size(); ++i) {
+            const CrusherDef& d = m_stageObjects.crushers[i];
+            if (d.name != q.crusher || d.mode != CrusherMode::Cycle) {
+                continue;
+            }
+            CrusherRuntime& r = m_crusherRuntime[i];
+            const CrusherFrame f = FrameOf(d);
+            r.offA = f.open;
+            r.offB = f.open;
+            r.stoppedA = r.stoppedB = false;
+            r.stopperA.clear();
+            r.stopperB.clear();
+            r.phase = CrusherPhase::OpenHold;
+            r.timer = std::max(0.0f, d.openHold - m_stageCueHoldStart);
+            UpdateCrusherSlabTransforms(i);
+        }
+    }
 }
 
 // -----------------------------
@@ -1335,6 +1363,11 @@ void GameScene::UpdateTextUi(float deltaSeconds)
     if (m_textUiRuntime.size() != m_stageObjects.texts.size()) {
         m_textUiRuntime.resize(m_stageObjects.texts.size());
     }
+    // 範囲に入った時に出す文は、範囲で始まった演出(見本を見せる演出など)の間は出し始めを待つ
+    // (演出の文と重ならないように。docs/迫る壁の見本と1枚化_仕様書.md §6-3)。ステージ開始の演出は今までどおり待たない。
+    const bool triggerCuePlaying = m_stageCueActive >= 0
+        && m_stageCueActive < static_cast<int>(m_stageObjects.camCues.size())
+        && !m_stageObjects.camCues[m_stageCueActive].startOnSpawn;
     for (std::size_t i = 0; i < m_stageObjects.texts.size(); ++i) {
         const TextUiDef& d = m_stageObjects.texts[i];
         TextUiRuntime& r = m_textUiRuntime[i];
@@ -1348,7 +1381,7 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         }
         switch (r.state) {
         case 0:   // 待ち
-            if (inArea && r.armed && !(d.once && r.shown)) {
+            if (inArea && r.armed && !(d.once && r.shown) && !(d.cue.empty() && triggerCuePlaying)) {
                 r.state = 1;
                 r.sinceEnter = 0.0f;
                 r.shown = true;
@@ -1738,6 +1771,21 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         }
         const bool visible = m_markerComponents[index]->GetVisibleScale() > 0.001f;
         if (visible != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (visible ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_STOP_FLASH") {
+        // ASSERT_STOP_FLASH <Wall|Floor|Stairs> x y z 0|1 … 迫る壁の板を止めて黄色く光っているか(docs/迫る壁の見本と1枚化_仕様書.md §2.3)
+        std::string typeName;
+        BuildingGridCoord g;
+        int want = 0;
+        args >> typeName >> g.x >> g.y >> g.z >> want;
+        const BuildingType type = (typeName == "Floor") ? BuildingType::Floor
+            : (typeName == "Stairs") ? BuildingType::Stairs : BuildingType::Wall;
+        const BuildingPieceRecord* rec = m_buildingManager.FindPieceAtGrid(type, g);
+        if (!rec || !rec->component) { fail(command + ": no piece"); return true; }
+        const bool actual = rec->component->GetStopFlashSeconds() > 0.0f;
+        if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
         else ok(command);
         return true;
     }

@@ -92,6 +92,9 @@ constexpr float kEditMarkerAlpha = 0.55f;
 // 使えない形を選んだ時の点滅(赤)。0.6 秒の間に 3 回点く。
 constexpr float kDeniedFlashSeconds = 0.6f;
 const Color kDeniedCellColor(0.95f, 0.20f, 0.18f, 0.95f);
+// 迫る壁の板を止めた壁の点滅(黄色。0.8 秒で2回)。
+constexpr float kStopFlashSeconds = 0.8f;
+const Color kStopFlashTintColor(1.0f, 0.86f, 0.15f, 0.65f);
 
 Color WithAlpha(const Color& color, float alpha)
 {
@@ -277,6 +280,11 @@ void BuildingPieceComponent::FlashDeniedEditCells(const std::array<bool, 9>& cel
     m_deniedFlashSeconds = kDeniedFlashSeconds;
 }
 
+void BuildingPieceComponent::FlashStopHighlight()
+{
+    m_stopFlashSeconds = kStopFlashSeconds;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -295,6 +303,9 @@ void BuildingPieceComponent::OnUpdate(uint64_t deltatime)
     // 使えない形の点滅の残り時間だけ進める。
     if (m_deniedFlashSeconds > 0.0f) {
         m_deniedFlashSeconds = std::max(0.0f, m_deniedFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
+    }
+    if (m_stopFlashSeconds > 0.0f) {
+        m_stopFlashSeconds = std::max(0.0f, m_stopFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
     }
 }
 
@@ -409,6 +420,8 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     CTexture* pieceTexture = isBlockedPreview ? nullptr : material.texture;
     const float pieceAlpha = m_isPreview ? kPreviewAlpha : 1.0f;
 
+    // 迫る壁の板を止めた時の黄色い点滅(0.4 秒ごとに前半だけ光る = 2回)。
+    const bool stopFlashOn = m_stopFlashSeconds > 0.0f && std::fmod(m_stopFlashSeconds, 0.4f) > 0.2f;
     const auto makeDrawParams = [&](const Vector2& uvOffset, const Vector2& uvScale) {
         TexturedBoxDrawParams params;
         params.uvOffset = uvOffset;
@@ -417,6 +430,9 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         params.backFaceShade = kBuildBackFaceShade;
         if (m_isPreview) {
             params.tint = kPreviewTintColor;
+        }
+        else if (stopFlashOn) {
+            params.tint = kStopFlashTintColor;
         }
         else if (m_isAimed) {
             params.tint = kAimedTintColor;

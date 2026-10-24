@@ -11,6 +11,8 @@ SKIP_CUE
 WAIT 1200
 # キャラはレーンの外(西)へ
 TELEPORT 135 90 1935
+# チュートリアル2 の迫る壁B は板1枚になった(docs/迫る壁の見本と1枚化_仕様書.md §3)。このテストは板2枚の決まりを見るので2枚に戻す。
+OBJ_SET CR_B plates 2
 OBJ_SET CR_B openHold 100
 WAIT_CRUSHER CR_B OpenHold 15000
 # ---- 1. 2枚・間に向かい合う壁1枚 → 片方の板の受けになるが、もう一方の板で壊れて閉じ切る ----

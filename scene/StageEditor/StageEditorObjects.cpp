@@ -854,6 +854,24 @@ void StageEditorController::DrawObjectInspector()
             }
             ImGui::SetItemTooltip("%s", U8(u8"③(注目先で止まっている間)にポンと出して弾ませる目印"));
         }
+        {
+            // 演出に合わせる迫る壁(CRUSHER)。docs/迫る壁の見本と1枚化_仕様書.md §2.2
+            std::vector<std::string> names{ "" };
+            for (const CrusherDef& c : s.crushers) names.push_back(c.name);
+            int current = 0;
+            for (int k = 1; k < static_cast<int>(names.size()); ++k) if (names[k] == d.crusher) current = k;
+            if (ImGui::BeginCombo("Crusher", current == 0 ? U8(u8"(なし)") : names[current].c_str())) {
+                for (int k = 0; k < static_cast<int>(names.size()); ++k) {
+                    if (ImGui::Selectable(k == 0 ? U8(u8"(なし)") : names[k].c_str(), k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.crusher = names[k];
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"演出に合わせる迫る壁。演出が始まったら開いた状態に戻し、カメラが着いた瞬間に閉じ始める"));
+        }
         if (m_playing && i < static_cast<int>(s.camCues.size())) {
             if (ImGui::Button(U8(u8"この演出を再生する"), ImVec2(-1, 0))) {
                 m_owner.StopStageCamCue();

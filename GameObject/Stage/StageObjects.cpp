@@ -219,7 +219,7 @@ bool Eq(const CamCueDef& a, const CamCueDef& b)
         && Eq(a.look, b.look) && a.turn == b.turn && a.hold == b.hold && a.ret == b.ret && a.zoomFov == b.zoomFov
         && a.zoomIn == b.zoomIn && a.lock == b.lock && a.once == b.once
         && a.style == b.style && a.height == b.height && a.dist == b.dist && a.rise == b.rise
-        && a.travel == b.travel && a.marker == b.marker && a.skip == b.skip;
+        && a.travel == b.travel && a.marker == b.marker && a.crusher == b.crusher && a.skip == b.skip;
 }
 bool Eq(const MarkerDef& a, const MarkerDef& b)
 {
@@ -352,6 +352,7 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         d.style = (style == "flyover") ? CamCueStyle::Flyover
             : (style == "overhead") ? CamCueStyle::Overhead : CamCueStyle::Turn;
         d.marker = GetS(kv, "marker", "");
+        d.crusher = GetS(kv, "crusher", "");
         if (ok) set.camCues.push_back(d);
     }
     else if (type == "TEXTUI") {
@@ -475,6 +476,9 @@ std::string FormatCamCue(const CamCueDef& d)
     }
     if (!d.marker.empty()) {
         s += " marker=" + d.marker;
+    }
+    if (!d.crusher.empty()) {
+        s += " crusher=" + d.crusher;
     }
     if (!d.skip) {
         s += " skip=0";

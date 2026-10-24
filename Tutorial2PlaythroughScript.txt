@@ -7,7 +7,7 @@ ASSERT_OBJ_COUNT spikes 2
 ASSERT_OBJ_COUNT nobuild 1
 ASSERT_OBJ_COUNT guide 1
 ASSERT_OBJ_COUNT camcue 2
-ASSERT_OBJ_COUNT textui 3
+ASSERT_OBJ_COUNT textui 6
 # 編集できるピースは CR_EX(迫る壁B のヒント)の両脇の4枚だけ。着地点の西の端の編集壁は普通の壁にしてある。
 ASSERT_EDITABLE_LINES 4
 ASSERT_NEXT_STAGE Tutorial2 Tutorial3
@@ -55,7 +55,8 @@ WAIT 300
 ASSERT_CAMCUE_ACTIVE CAM_BRACE
 WAIT 3000
 ASSERT_CAMCUE_ACTIVE none
-# ② 迫る壁B(周期): 手前(迫る壁の外)で動きを見て、開き切ったら入り、左右に突っかい棒の壁を建てる
+# ② 迫る壁B(周期・板1枚。北から来る): 手前(迫る壁の外)で動きを見て、開き切ったら入り、北側に壁を1枚建てて止める
+#   (docs/迫る壁の見本と1枚化_仕様書.md §3。以前は板2枚で、南北に1枚ずつ建てていた)
 WALK 1 0 20
 WAIT_POS x >= 560 6000
 WALK 0 0 0
@@ -66,22 +67,17 @@ WALK 1 0 20
 WAIT_POS x >= 672 3000
 WALK 0 0 0
 WAIT 300
-FACE_YAW 2
-CAMERA_YAW 180
 CAMERA_PITCH 0
-CAMERA_SNAP
-SET_BUILD_MODE EditableWall
-WAIT 300
-PLACE
-WAIT 200
 FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_SNAP
 WAIT 300
+SET_BUILD_MODE EditableWall
+WAIT 300
 PLACE
 WAIT 200
-ASSERT_PIECE_EXISTS Wall 7 1 21
 ASSERT_PIECE_EXISTS Wall 7 1 22
+ASSERT_NO_PIECE Wall 7 1 21
 SET_BUILD_MODE Off
 FACE_YAW 1
 CAMERA_YAW 90
