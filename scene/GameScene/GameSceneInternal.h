@@ -182,6 +182,8 @@ inline const char* const kEditBeginDenyFloor = reinterpret_cast<const char*>(u8"
 inline const char* const kEditBeginDenyStairs = reinterpret_cast<const char*>(u8"階段は編集できない");
 inline const char* const kDestroyDenyStageEditable = reinterpret_cast<const char*>(u8"ステージの壁はこわせない。F で編集しよう");
 inline const char* const kDestroyDenyStage = reinterpret_cast<const char*>(u8"ステージの物はこわせない");
+// 自分の物を壊して、上に載っていた自分の物も崩れた時(docs/応用ステージ_仕様書.md §3)。
+inline const char* const kDestroyCollapseWarning = reinterpret_cast<const char*>(u8"支えを壊したので、上に載っていた物も崩れた");
 constexpr float kGuideSoundInterval = 5.0f;   // 端の矢印が出た時の音を鳴らし直せるまでの秒数(§3.3)
 constexpr float kGuideGroundArrowSideCells = 0.4f;   // 足元の矢印の列を、キャラに隠れないようカメラの右へずらす量(マス)
 // ゴールの方向の目印(§3.1)。

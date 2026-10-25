@@ -542,6 +542,8 @@ private:
     //  カーソルが指す破壊可能ピースを1つ破壊する(根本判定による連鎖崩壊込み)。
     // -----------------------------
     bool TryDestroyPieceUnderCursor();
+    // 指定したピースを壊す(X と台本の DESTROY_AT の共通)。支えが無くなって一緒に崩れた物があれば知らせる。
+    bool DestroyPieceWithFeedback(BuildingType type, const BuildingGridCoord& gridCoord);
     bool TryBeginWallEdit();
     // 編集開始時、実際のマウスカーソルを対象壁の中心の画面座標へ移動させ、
     // どの壁を編集する場合も初期カーソル位置が必ず3x3マスの真ん中になるようにする。

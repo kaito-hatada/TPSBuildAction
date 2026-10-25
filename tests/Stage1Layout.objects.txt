@@ -1,11 +1,24 @@
 # TPSBuildAction stage objects v1
 SPAWN pos=135,90,135 yaw=0
-SPIKES name=SP_S1 min=0,720 max=270,990 baseY=0 killY=45 radius=18 height=70 spacing=50
-CRUSHER name=CR_S1 mode=Cycle axis=X center=135,90,810 lane=270 length=540 height=180 thickness=60 closeSpeed=140 openSpeed=90 closedHold=1.5 openHold=4 startDelay=0 kill=1 respawn=135,90,495 trigger=0,60,720..270,270,1080
-GUIDE order=1 pos=135,90,1395 radius=135
-GUIDE order=2 pos=1035,180,1395 radius=135
-CRUSHER name=CR_S3 mode=Cycle axis=X center=1395,180,1035 lane=270 length=450 height=180 thickness=60 closeSpeed=32 openSpeed=90 closedHold=1.5 openHold=3 startDelay=0 kill=1 respawn=1395,180,1395 trigger=1260,150,810..1530,360,1170
-GUIDE order=3 pos=1395,180,1395 radius=135
-CRUSHER name=CR_FIN mode=Cycle axis=Z center=945,90,135 lane=270 length=450 height=180 thickness=60 closeSpeed=120 openSpeed=90 closedHold=1.5 openHold=2 startDelay=0 kill=1 respawn=1215,90,135
-GUIDE order=4 pos=1395,90,135 radius=135
-GOAL pos=495,90,135 radius=42 pole=240 clothYaw=0
+GOAL pos=2475,90,855 radius=42 pole=240 clothYaw=0
+CRUSHER name=CR_S1 mode=Cycle axis=X center=135,90,585 lane=270 length=270 height=180 thickness=90 closeSpeed=60 openSpeed=90 closedHold=1.5 openHold=2.5 startDelay=0 kill=1 respawn=135,90,360 plates=2
+NOBUILD name=NB_S1 box=0,185,450..270,600,720
+CRUSHER name=CR_S2 mode=Cycle axis=Z center=765,0,855 lane=270 length=450 height=270 thickness=90 closeSpeed=70 openSpeed=90 closedHold=1.5 openHold=2.5 startDelay=0 kill=1 respawn=135,90,855 plates=1 side=B
+SPIKES name=SP_S2 min=540,720 max=990,990 baseY=0 killY=45 radius=18 height=70 spacing=50
+NOBUILD name=NB_S2 box=540,95,720..630,600,990
+NOBUILD name=NB_S2_HIGH box=630,185,720..990,600,990
+CRUSHER name=CR_S3 mode=Cycle axis=Z center=1485,90,855 lane=270 length=90 height=180 thickness=90 closeSpeed=80 openSpeed=90 closedHold=2 openHold=1 startDelay=0 kill=1 respawn=1350,180,855 plates=1 side=B
+NOBUILD name=NB_S3 box=1440,60,720..1530,175,990
+CRUSHER name=CR_FIN mode=Cycle axis=Z center=2025,90,855 lane=270 length=630 height=80 thickness=90 closeSpeed=250 openSpeed=400 closedHold=1.5 openHold=0.3 startDelay=0 kill=1 respawn=1575,90,855 plates=1 side=B
+GUIDE order=1 pos=135,90,855 radius=135
+GUIDE order=2 pos=1080,90,855 radius=135
+GUIDE order=3 pos=1575,90,855 radius=135
+CAMCUE name=CAM_INTRO start=spawn look=2475,90,855 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
+MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
+TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
+TEXTUI name=TX_TITLE text="ステージ1　応用" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,60,0..270,360,270 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="覚えた建築と編集を組み合わせて進め！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,0..270,360,270 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_S1 text="板が2枚なら、壁も2枚" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,270..270,360,450 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_S2 text="とげの上の迫る壁を止めて、渡ろう" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=270,60,720..540,360,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_S3 text="壁で止めたまま、下へ降りよう" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=1260,150,720..1440,450,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_FIN text="止めるか、越えるか" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=1530,60,720..1710,360,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1

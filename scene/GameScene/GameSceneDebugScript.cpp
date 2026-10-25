@@ -1825,12 +1825,10 @@ void GameScene::ExecuteDebugScriptDestroyAt(std::istringstream& args)
         return;
     }
 
-    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+    if (!DestroyPieceWithFeedback(type, gridCoord)) {
         m_debugScriptStatus = "DESTROY_AT: not found";
         return;
     }
-
-    RefreshWallPreview();
 }
 
 void GameScene::ExecuteDebugScriptSelectPattern(std::istringstream& args)

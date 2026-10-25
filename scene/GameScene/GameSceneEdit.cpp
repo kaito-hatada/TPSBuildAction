@@ -72,12 +72,25 @@ bool GameScene::TryDestroyPieceUnderCursor()
     const BuildingType type = target->placement.type;
     const BuildingGridCoord gridCoord = target->placement.gridCoord;
 
-    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+    if (!DestroyPieceWithFeedback(type, gridCoord)) {
         return false;
     }
 
-    RefreshWallPreview();
     SoundManager::PlaySE(SeId::Destroy);
+    return true;
+}
+
+bool GameScene::DestroyPieceWithFeedback(BuildingType type, const BuildingGridCoord& gridCoord)
+{
+    const std::size_t before = m_buildingManager.GetPieces().size();
+    if (!m_buildingManager.DestroyPieceAtGrid(type, gridCoord)) {
+        return false;
+    }
+    // 壊した1つより多く減った = 上に載っていた物も支えが無くなって崩れた(編集なら崩れないことの気づき)。
+    if (m_buildingManager.GetPieces().size() + 1 < before && m_gameState == GameState::Playing && !m_isCreateStageMode) {
+        ShowStageWarning(kDestroyCollapseWarning);
+    }
+    RefreshWallPreview();
     return true;
 }
 

@@ -2,36 +2,22 @@
 # Stage1EditorScript.txt の直後に流す(その Apply が書いた debug_output/Stage1Layout.work*.txt を読む)。
 # 実行: powershell -File tools/run_test.ps1 -Mode debug -Script Stage1ReloadScript.txt -Stage Stage1 -UseStageLayout -LayoutFile debug_output/Stage1Layout.work.txt
 ASSERT_STAGE_ID Stage1
-# 元の267行 + 足した床1枚 + 編集できる壁1枚
-ASSERT_LAYOUT_LINES 269
-EXPECT_FAIL ASSERT_LAYOUT_LINES 267
-# エディタで保存しても半透明(ガラス)の印が残る
-ASSERT_GLASS_PIECES 6
-ASSERT_EDITABLE_LINES 7
-ASSERT_EDITABLE_PIECES 7
-# 足した床(列1・高さ1・行10)が読めている。足していない行9(とげの穴)には無い。
-ASSERT_PIECE_EXISTS Floor 1 1 10
-ASSERT_NO_PIECE Floor 1 1 9
-EXPECT_FAIL ASSERT_NO_PIECE Floor 1 1 10
+# 元の 449 行 + 足した床1枚 + 編集できる壁1枚
+ASSERT_LAYOUT_LINES 451
+EXPECT_FAIL ASSERT_LAYOUT_LINES 449
+ASSERT_EDITABLE_LINES 2
+ASSERT_EDITABLE_PIECES 2
+# 足した床(列6・高さ1・行9 = 区間2 のとげの穴)が読めている。足していない列7 には無い。
+ASSERT_PIECE_EXISTS Floor 6 1 9
+ASSERT_NO_PIECE Floor 7 1 9
+EXPECT_FAIL ASSERT_NO_PIECE Floor 6 1 9
 # 足したギミックが objects ファイルから読めている
 ASSERT_OBJ_COUNT spikes 2
-ASSERT_OBJ_COUNT nobuild 1
+ASSERT_OBJ_COUNT nobuild 5
 EXPECT_FAIL ASSERT_OBJ_COUNT spikes 1
 # スタート地点は変えていない
 START_PLAYING
 WAIT 300
 ASSERT_POS 135 90 135 5
 # 足した床のマスもステージの範囲に入る
-ASSERT_STAGE_BOUNDS 135 945 1
-# 区間3 の橋の下へ入れない(10/4 依頼者の報告: 段1 の O11〜Q11 から奥へ歩くと橋の下の地面へ落ち、ステージの下を歩けた)。
-# 奥の線(z=990)にステージの壁を3枚立てた。走って奥へ向かっても段1 の上で止まる
-TELEPORT 1395 92 945
-FACE_YAW 0
-CAMERA_YAW 0
-CAMERA_SNAP
-WAIT 300
-WALK 0 1 1.5 1
-WAIT 500
-ASSERT_POS_RANGE y 85 96
-EXPECT_FAIL ASSERT_POS_RANGE y -20 20
-ASSERT_POS_RANGE z 900 990
+ASSERT_STAGE_BOUNDS 585 855 1

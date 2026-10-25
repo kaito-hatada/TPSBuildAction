@@ -643,7 +643,7 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kEditWarningFloating);
         for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher,
                                   kPlaceDenyNoSupport, kEditBeginDenyWall, kEditBeginDenyFloor, kEditBeginDenyStairs,
-                                  kDestroyDenyStageEditable, kDestroyDenyStage, kGuideLabelWaypoint, kGuideDistanceFormat }) {
+                                  kDestroyDenyStageEditable, kDestroyDenyStage, kDestroyCollapseWarning, kGuideLabelWaypoint, kGuideDistanceFormat }) {
             ImGuiSystem::RequestHudGlyphs(text);
         }
 #endif

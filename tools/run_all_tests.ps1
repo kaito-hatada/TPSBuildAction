@@ -11,7 +11,9 @@ $suites = @(
     @{ Name = "PrototypeScript";      Args = @{ Mode = "debug";  Script = "PrototypeScript.txt"; Stage = "Prototype"; UseStageLayout = $true; TimeoutSec = 200 } },
     @{ Name = "TutorialEditorScript"; Args = @{ Mode = "editor"; Script = "TutorialEditorScript.txt"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 500 } },
     @{ Name = "EditorScript";         Args = @{ Mode = "editor"; TimeoutSec = 900 } },
-    @{ Name = "Stage1Playthrough";    Args = @{ Mode = "debug";  Script = "Stage1PlaythroughScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 200 } },
+    @{ Name = "Stage1Playthrough";    Args = @{ Mode = "debug";  Script = "Stage1PlaythroughScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
+    # ステージ1 の区間ごとの答えと抜け穴(docs/応用ステージ_仕様書.md)。
+    @{ Name = "Stage1Answers";        Args = @{ Mode = "debug";  Script = "Stage1AnswersScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
     # エディタで保存(写しへ) → その写しをゲームとして読み直す。この2本は続けて流す。
     @{ Name = "Stage1EditorScript";   Args = @{ Mode = "editor"; Script = "Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
     @{ Name = "Stage1SavedReload";    Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "debug_output/Stage1Layout.work.txt"; TimeoutSec = 200 } },

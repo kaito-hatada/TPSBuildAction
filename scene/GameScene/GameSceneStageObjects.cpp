@@ -599,9 +599,10 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                     }
                 }
 
-                // 止まる所までに当たった壊れる物を壊す。
+                // 止まる所までに当たった壊れる物を壊す。板の面がその物の端を越えた時だけ当たる
+                // (止めた壁のすぐ隣の床など、止まった面と端が 1 だけ離れている物は壊さない。フレームの進み方で壊れたり残ったりしないように)。
                 for (const Contact& c : breaks) {
-                    const bool reached = sideA ? (c.face <= stopFace + 0.5f) : (c.face >= stopFace - 0.5f);
+                    const bool reached = sideA ? (c.face <= stopFace - 0.25f) : (c.face >= stopFace + 0.25f);
                     if (reached) {
                         toBreak.push_back(c.comp);
                     }
