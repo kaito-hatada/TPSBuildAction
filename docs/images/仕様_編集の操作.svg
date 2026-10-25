@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="860" viewBox="0 0 1180 860" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs>
+    <pattern id="hole" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#2b2f3a"/><line x1="0" y1="0" x2="0" y2="10" stroke="#555c6e" stroke-width="3"/></pattern>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+  </defs>
+  <rect width="1180" height="860" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">編集の操作（新しい1つのやり方: マスをなぞる＋形のお手本）</text>
+  <g transform="translate(20,50)" font-size="13" fill="#333">
+    <rect x="0" y="0" width="20" height="20" fill="#c9a46b" stroke="#7a5a2b"/><text x="28" y="15">残っているマス</text>
+    <rect x="150" y="0" width="20" height="20" fill="url(#hole)" stroke="#222"/><text x="178" y="15">開いているマス（今の形）</text>
+    <rect x="340" y="0" width="20" height="20" fill="#4a90e2" stroke="#1d5fae"/><text x="368" y="15">選んでいるマス（決めると穴になる）</text>
+    <rect x="610" y="0" width="20" height="20" fill="#f7dc6f" stroke="#d4ac0d"/><text x="638" y="15">練習場の「ここを開けよう」の目印</text>
+  </g>
+
+  <!-- 状態の流れ -->
+  <g font-size="14">
+    <!-- 1 始める -->
+    <rect x="20" y="100" width="250" height="230" rx="10" fill="#f4f7fb" stroke="#99a"/>
+    <text x="145" y="126" text-anchor="middle" font-weight="bold">① F で編集を始める</text>
+    <g transform="translate(70,140)">
+      <rect x="0" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="50" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="50" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="50" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="50" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="100" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="100" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="100" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+    </g>
+    <text x="145" y="312" text-anchor="middle" font-size="12">前に開けた穴は「選んである」で始まる</text>
+
+    <!-- 2a なぞる -->
+    <rect x="320" y="100" width="260" height="230" rx="10" fill="#eaf2f8" stroke="#1f618d"/>
+    <text x="450" y="126" text-anchor="middle" font-weight="bold">②-a マスをなぞる</text>
+    <text x="450" y="148" text-anchor="middle" font-size="12">左ボタンを押したまま動かす</text>
+    <text x="340" y="180" font-size="13">・選んでいないマスから始めると</text>
+    <text x="352" y="200" font-size="13">→ なぞったマスを<tspan font-weight="bold">足す</tspan></text>
+    <text x="340" y="228" font-size="13">・選んであるマスから始めると</text>
+    <text x="352" y="248" font-size="13">→ なぞったマスを<tspan font-weight="bold">外す</tspan>（閉じる）</text>
+    <text x="340" y="282" font-size="13" fill="#1f618d" font-weight="bold">・ボタンを離すと決定</text>
+    <text x="340" y="304" font-size="12" fill="#555">（今と同じ。慣れた人はこれだけで使える）</text>
+
+    <!-- 2b お手本 -->
+    <rect x="320" y="350" width="260" height="230" rx="10" fill="#e9f7ef" stroke="#1e8449"/>
+    <text x="450" y="376" text-anchor="middle" font-weight="bold">②-b 形のお手本を選ぶ</text>
+    <text x="450" y="398" text-anchor="middle" font-size="12">ホイール ／ ↑↓ ／ 1〜9</text>
+    <text x="340" y="430" font-size="13">・選んだお手本の形が、選んでいる</text>
+    <text x="352" y="450" font-size="13">マスに<tspan font-weight="bold">置き換わる</tspan>（まだ決まらない）</text>
+    <text x="340" y="478" font-size="13">・そこから②-a でなぞって</text>
+    <text x="352" y="498" font-size="13">足す・外すもできる</text>
+    <text x="340" y="530" font-size="13" fill="#1e8449" font-weight="bold">・F（または Enter）で決定</text>
+    <text x="340" y="552" font-size="12" fill="#555">（何も変えていない時の F は、やめる）</text>
+
+    <!-- 3 決定 -->
+    <rect x="630" y="100" width="250" height="230" rx="10" fill="#f4f7fb" stroke="#99a"/>
+    <text x="755" y="126" text-anchor="middle" font-weight="bold">③ 決定</text>
+    <g transform="translate(680,140)">
+      <rect x="0" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="50" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="50" width="50" height="50" fill="url(#hole)" stroke="#222"/><rect x="50" y="50" width="50" height="50" fill="url(#hole)" stroke="#222"/><rect x="100" y="50" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="100" width="50" height="50" fill="url(#hole)" stroke="#222"/><rect x="50" y="100" width="50" height="50" fill="url(#hole)" stroke="#222"/><rect x="100" y="100" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+    </g>
+    <text x="755" y="312" text-anchor="middle" font-size="12">選んでいるマスが全部穴になる</text>
+
+    <!-- 4 できない -->
+    <rect x="930" y="100" width="230" height="230" rx="10" fill="#fdecea" stroke="#c0392b"/>
+    <text x="1045" y="126" text-anchor="middle" font-weight="bold" fill="#c0392b">決められない時</text>
+    <text x="945" y="156" font-size="12">・全部のマス →</text>
+    <text x="955" y="174" font-size="12" font-weight="bold">「全部は開けられない。</text>
+    <text x="955" y="192" font-size="12" font-weight="bold">通る所だけ選ぼう</text>
+    <text x="955" y="210" font-size="12" font-weight="bold">（壊すなら X）」</text>
+    <text x="945" y="238" font-size="12">・宙に浮く形 →「宙に浮く形</text>
+    <text x="955" y="256" font-size="12">にはできない」（今と同じ）</text>
+    <text x="945" y="284" font-size="12">・決まりで使えない形 →</text>
+    <text x="955" y="302" font-size="12">「この形は使えない」（今と同じ）</text>
+
+    <!-- 選ばれているマスが無い -->
+    <rect x="630" y="350" width="530" height="110" rx="10" fill="#fef9e7" stroke="#d4ac0d"/>
+    <text x="645" y="376" font-weight="bold">選んでいるマスを全部外して決めた時</text>
+    <text x="645" y="402" font-size="13">→ 穴が全部閉じる（元の形に戻る。右クリックの「元に戻す」と同じ）</text>
+    <text x="645" y="428" font-size="13">右クリック「元に戻す」は今までどおり（すぐに全部閉じる）</text>
+    <text x="645" y="450" font-size="12" fill="#555">何も開いていない壁で何も選ばずに離した時は、今までどおり何も起きない</text>
+
+    <rect x="630" y="480" width="530" height="100" rx="10" fill="#f4f7fb" stroke="#99a"/>
+    <text x="645" y="506" font-weight="bold">無くすもの</text>
+    <text x="645" y="532" font-size="13">「マスを選ぶ ⇔ リストから選ぶ」の切り替え（Tab・設定の GAME タブ）</text>
+    <text x="645" y="556" font-size="13">→ 1つのやり方になるので要らない。GameSettings.txt の EditMode は読んでも使わない</text>
+
+    <g stroke="#333" stroke-width="2" marker-end="url(#arr)">
+      <line x1="270" y1="215" x2="318" y2="215"/>
+      <path d="M270,240 C295,300 290,420 318,460" fill="none"/>
+      <line x1="580" y1="215" x2="628" y2="215"/>
+      <path d="M580,500 C610,460 600,280 628,250" fill="none"/>
+      <line x1="880" y1="215" x2="928" y2="215"/>
+    </g>
+  </g>
+
+  <!-- 画面の操作の札 -->
+  <g transform="translate(20,610)">
+    <text x="0" y="0" font-size="16" font-weight="bold">編集中の画面</text>
+    <rect x="0" y="12" width="1140" height="230" fill="#9fb4cc"/>
+    <rect x="0" y="150" width="1140" height="92" fill="#c9cfd8"/>
+    <g transform="translate(420,24)">
+      <rect x="0" y="0" width="40" height="40" fill="#c9a46b" stroke="#7a5a2b"/><rect x="40" y="0" width="40" height="40" fill="#c9a46b" stroke="#7a5a2b"/><rect x="80" y="0" width="40" height="40" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="40" width="40" height="40" fill="#f7dc6f" stroke="#d4ac0d"/><rect x="40" y="40" width="40" height="40" fill="#f7dc6f" stroke="#d4ac0d"/><rect x="80" y="40" width="40" height="40" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="80" width="40" height="40" fill="#f7dc6f" stroke="#d4ac0d"/><rect x="40" y="80" width="40" height="40" fill="#f7dc6f" stroke="#d4ac0d"/><rect x="80" y="80" width="40" height="40" fill="#c9a46b" stroke="#7a5a2b"/>
+      <text x="60" y="140" font-size="11" text-anchor="middle" fill="#7d6608">練習場では開ける所が黄色く光る</text>
+    </g>
+    <g transform="translate(900,24)">
+      <rect x="0" y="0" width="220" height="150" rx="6" fill="#141a24" fill-opacity="0.85"/>
+      <text x="10" y="20" font-size="12" fill="#fff">形のお手本（ホイール）</text>
+      <text x="14" y="46" font-size="12" fill="#ccc">　（お手本なし）</text>
+      <rect x="6" y="56" width="208" height="24" fill="#2e86de"/><text x="14" y="73" font-size="12" fill="#fff">1 左のドア</text>
+      <text x="14" y="99" font-size="12" fill="#ccc">2 右のドア</text><text x="14" y="121" font-size="12" fill="#ccc">3 アーチ</text><text x="14" y="143" font-size="12" fill="#ccc">4 窓 …</text>
+    </g>
+    <g font-size="13" fill="#fff">
+      <rect x="170" y="196" width="190" height="34" rx="6" fill="#141a24"/><text x="182" y="218"><tspan font-weight="bold">左ドラッグ</tspan>  なぞる（離すと決定）</text>
+      <rect x="370" y="196" width="160" height="34" rx="6" fill="#141a24"/><text x="382" y="218"><tspan font-weight="bold">ホイール</tspan>  お手本</text>
+      <rect x="540" y="196" width="170" height="34" rx="6" fill="#141a24"/><text x="552" y="218"><tspan font-weight="bold">F</tspan>  決定 ／ やめる</text>
+      <rect x="720" y="196" width="190" height="34" rx="6" fill="#141a24"/><text x="732" y="218"><tspan font-weight="bold">右クリック</tspan>  元に戻す</text>
+    </g>
+  </g>
+</svg>
