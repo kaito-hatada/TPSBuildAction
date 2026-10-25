@@ -95,11 +95,17 @@ const Color kDeniedCellColor(0.95f, 0.20f, 0.18f, 0.95f);
 // 迫る壁の板を止めた壁の点滅(黄色。0.8 秒で2回)。
 constexpr float kStopFlashSeconds = 0.8f;
 const Color kStopFlashTintColor(1.0f, 0.86f, 0.15f, 0.65f);
-// 練習場の「ここを開けよう」のマス(黄色。ゆっくり明るさが変わる)。
-Color HintCellColor(float pulse)
+// 練習場の目印の黄色(ゆっくり明るさが変わる)。濃さは使う所で分ける(docs/練習場と編集の直し_仕様書.md §3.3)。
+//   置く所の目印(ピース全体) … 中くらい
+//   開けるマス・編集していない時 … 薄く(壁の木目が見えるように)
+//   開けるマス・編集中 … はっきり
+constexpr float kHintGhostAlphaMin = 0.45f, kHintGhostAlphaMax = 0.80f;
+constexpr float kHintCellFaintAlphaMin = 0.18f, kHintCellFaintAlphaMax = 0.40f;
+constexpr float kHintCellStrongAlphaMin = 0.65f, kHintCellStrongAlphaMax = 0.95f;
+Color HintCellColor(float pulse, float alphaMin, float alphaMax)
 {
     const float wave = 0.5f + 0.5f * std::sin(pulse * 3.0f);
-    return Color(1.0f, 0.86f, 0.15f, 0.45f + 0.35f * wave);
+    return Color(1.0f, 0.86f, 0.15f, alphaMin + (alphaMax - alphaMin) * wave);
 }
 
 Color WithAlpha(const Color& color, float alpha)
@@ -443,7 +449,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         params.shadeBackFace = material.isBuildMaterial;
         params.backFaceShade = kBuildBackFaceShade;
         if (m_isPreview && m_previewStyle == BuildingPreviewStyle::Hint) {
-            params.tint = HintCellColor(m_hintPulse);
+            params.tint = HintCellColor(m_hintPulse, kHintGhostAlphaMin, kHintGhostAlphaMax);
         }
         else if (m_isPreview) {
             params.tint = kPreviewTintColor;
@@ -578,7 +584,8 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                     const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                     const Color baseColor = deniedOn ? kDeniedCellColor
                         : selectedOn ? m_selectedCellColor
-                        : hintOn ? HintCellColor(m_hintPulse)
+                        : hintOn ? (m_showEditOverlay ? HintCellColor(m_hintPulse, kHintCellStrongAlphaMin, kHintCellStrongAlphaMax)
+                                         : HintCellColor(m_hintPulse, kHintCellFaintAlphaMin, kHintCellFaintAlphaMax))
                         : m_editCellColor;
                     const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                     const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
@@ -654,7 +661,8 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                 const Color baseColor = deniedOn ? kDeniedCellColor
                     : selectedOn ? m_selectedCellColor
-                    : hintOn ? HintCellColor(m_hintPulse)
+                    : hintOn ? (m_showEditOverlay ? HintCellColor(m_hintPulse, kHintCellStrongAlphaMin, kHintCellStrongAlphaMax)
+                                         : HintCellColor(m_hintPulse, kHintCellFaintAlphaMin, kHintCellFaintAlphaMax))
                     : m_editCellColor;
                 const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                 const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);

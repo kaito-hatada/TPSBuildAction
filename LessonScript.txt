@@ -88,6 +88,14 @@ ASSERT_GHOST GE_W 1
 EXPECT_FAIL ASSERT_GHOST GE_W 0
 ASSERT_GHOST_DONE GE_W 0
 SCREENSHOT lesson_ghost_edit
+# 編集をやめても目印は出たまま(編集していない時は薄く。docs/練習場と編集の直し_仕様書.md §3.3)
+CANCEL_EDIT
+WAIT 200
+ASSERT_EDITING 0
+ASSERT_GHOST GE_W 1
+SCREENSHOT lesson_ghost_edit_faint
+BEGIN_EDIT_AT Wall 1 1 3
+WAIT 200
 # ---- 7. 黄色いマスを開けると ✓・目印は消える ----
 DRAG_CELLS 5 8
 WAIT 700
