@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="900" viewBox="0 0 1180 900" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs>
+    <pattern id="hole" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#2b2f3a"/><line x1="0" y1="0" x2="0" y2="10" stroke="#555c6e" stroke-width="3"/></pattern>
+  </defs>
+  <rect width="1180" height="900" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">編集のやり方: 「マスを選ぶ」と「リストから選ぶ」の見せ方（壁を正面から見た図）</text>
+
+  <!-- 3列: 今 / 案A / 案B -->
+  <g font-size="17" font-weight="bold">
+    <text x="40" y="80" fill="#c0392b">今（10/21 の仕組み）</text>
+    <text x="420" y="80" fill="#1f618d">案A: 2つのやり方をはっきり分ける</text>
+    <text x="800" y="80" fill="#1e8449">案B: ハイブリッド（リスト＋マス）</text>
+  </g>
+
+  <!-- 今 -->
+  <g transform="translate(40,100)">
+    <text x="0" y="16" font-size="13" fill="#555">リストのやり方の時の画面</text>
+    <!-- 壁3x3: 形のプレビュー -->
+    <g transform="translate(0,30)">
+      <rect x="0" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="50" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="50" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="50" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="100" y="50" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="100" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="100" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="100" y="100" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <text x="75" y="172" font-size="12" text-anchor="middle" fill="#555">選んだ形が水色で写る</text>
+    </g>
+    <!-- リスト -->
+    <g transform="translate(190,30)">
+      <rect x="0" y="0" width="150" height="150" rx="6" fill="#1c2230"/>
+      <text x="10" y="20" font-size="12" fill="#fff">編集リスト（壁）</text>
+      <rect x="6" y="30" width="138" height="24" fill="#2e86de"/><text x="12" y="47" font-size="12" fill="#fff">1 左のドア</text>
+      <text x="12" y="73" font-size="12" fill="#ccc">2 右のドア</text><text x="12" y="97" font-size="12" fill="#ccc">3 アーチ</text><text x="12" y="121" font-size="12" fill="#ccc">4 窓 …</text>
+    </g>
+    <rect x="0" y="230" width="340" height="96" rx="6" fill="#fdecea" stroke="#c0392b"/>
+    <text x="10" y="252" font-size="13" fill="#c0392b">・マスの格子が出ているので、なぞれそうに見える</text>
+    <text x="10" y="274" font-size="13" fill="#c0392b">　（実際はなぞれない。左クリックは「決定」）</text>
+    <text x="10" y="296" font-size="13" fill="#c0392b">・どちらのやり方か、画面から分かりにくい</text>
+    <text x="10" y="318" font-size="13" fill="#c0392b">・Tab で切り替えられることが伝わっていない</text>
+  </g>
+
+  <!-- 案A -->
+  <g transform="translate(420,100)">
+    <text x="0" y="16" font-size="13" fill="#555">練習場で最初に選ぶ（Tab でいつでも切り替え）</text>
+    <rect x="0" y="30" width="340" height="150" rx="8" fill="#eaf2f8" stroke="#1f618d"/>
+    <text x="170" y="58" font-size="15" text-anchor="middle" font-weight="bold">編集のやり方を選ぼう</text>
+    <rect x="20" y="74" width="140" height="90" rx="6" fill="#fff" stroke="#1f618d"/>
+    <text x="90" y="100" font-size="14" text-anchor="middle" font-weight="bold">1 マスを選ぶ</text>
+    <text x="90" y="122" font-size="11" text-anchor="middle">開けたいマスを</text><text x="90" y="138" font-size="11" text-anchor="middle">なぞって決める</text>
+    <rect x="180" y="74" width="140" height="90" rx="6" fill="#fff" stroke="#1f618d"/>
+    <text x="250" y="100" font-size="14" text-anchor="middle" font-weight="bold">2 リストから</text>
+    <text x="250" y="122" font-size="11" text-anchor="middle">形の一覧から</text><text x="250" y="138" font-size="11" text-anchor="middle">選んで決める</text>
+    <text x="0" y="210" font-size="13">・マスのやり方: リストは出さない。マスをなぞる。</text>
+    <text x="0" y="232" font-size="13">・リストのやり方: マスの格子を薄くして「なぞれない」と</text>
+    <text x="0" y="252" font-size="13">　分かる見た目にする。左上に「リスト」の札。</text>
+    <text x="0" y="274" font-size="13">・画面の下に「Tab: やり方を切り替え」を大きく出す。</text>
+    <rect x="0" y="290" width="340" height="40" rx="6" fill="#eaf2f8"/>
+    <text x="10" y="315" font-size="13" fill="#1f618d">分かりやすい／ただ、リストは「作業」になりがち</text>
+  </g>
+
+  <!-- 案B -->
+  <g transform="translate(800,100)">
+    <text x="0" y="16" font-size="13" fill="#555">マスをなぞるのが基本。リストは「形のお手本」</text>
+    <g transform="translate(0,30)">
+      <rect x="0" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="50" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/><rect x="100" y="0" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="50" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="50" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="100" y="50" width="50" height="50" fill="#c9a46b" stroke="#7a5a2b"/>
+      <rect x="0" y="100" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="50" y="100" width="50" height="50" fill="#4a90e2" stroke="#1d5fae"/><rect x="100" y="100" width="50" height="50" fill="#9ec5f0" stroke="#1d5fae" stroke-dasharray="4,3"/>
+      <text x="75" y="172" font-size="12" text-anchor="middle" fill="#555">リストで写した形に、</text>
+      <text x="75" y="188" font-size="12" text-anchor="middle" fill="#555">なぞって足し引きできる</text>
+    </g>
+    <g transform="translate(190,30)">
+      <rect x="0" y="0" width="150" height="150" rx="6" fill="#1c2230" opacity="0.85"/>
+      <text x="10" y="20" font-size="12" fill="#fff">形のお手本（ホイール）</text>
+      <rect x="6" y="30" width="138" height="24" fill="#2e86de"/><text x="12" y="47" font-size="12" fill="#fff">1 左のドア</text>
+      <text x="12" y="73" font-size="12" fill="#ccc">2 右のドア</text><text x="12" y="97" font-size="12" fill="#ccc">3 アーチ</text><text x="12" y="121" font-size="12" fill="#ccc">4 窓 …</text>
+    </g>
+    <text x="0" y="250" font-size="13">・ホイール／数字でお手本を選ぶと、その形がマスに写る</text>
+    <text x="0" y="272" font-size="13">　（まだ決まっていない。何も選ばなければ白紙）。</text>
+    <text x="0" y="294" font-size="13">・そのままマスをなぞって足す・外すができる。</text>
+    <text x="0" y="316" font-size="13">・ボタンを離す（または Enter）で決定。切り替えは要らない。</text>
+    <rect x="0" y="330" width="340" height="40" rx="6" fill="#e9f7ef"/>
+    <text x="10" y="355" font-size="13" fill="#1e8449">形を覚えながら、自分で選ぶ面白さも残る</text>
+  </g>
+
+  <line x1="20" y1="490" x2="1160" y2="490" stroke="#ddd" stroke-width="2"/>
+
+  <!-- 全部のマスを選んだ時 -->
+  <g transform="translate(40,520)">
+    <text x="0" y="0" font-size="18" font-weight="bold" fill="#222">壁のマスを全部選んだ時（遊んだ人が多くやったこと）</text>
+    <g transform="translate(0,20)">
+      <rect x="0" y="0" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="40" y="0" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="80" y="0" width="40" height="40" fill="#e74c3c" stroke="#922b21"/>
+      <rect x="0" y="40" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="40" y="40" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="80" y="40" width="40" height="40" fill="#e74c3c" stroke="#922b21"/>
+      <rect x="0" y="80" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="40" y="80" width="40" height="40" fill="#e74c3c" stroke="#922b21"/><rect x="80" y="80" width="40" height="40" fill="#e74c3c" stroke="#922b21"/>
+    </g>
+    <g font-size="14">
+      <text x="150" y="40">今（10/21〜）: 赤く点滅＋「<tspan font-weight="bold">この形は使えない</tspan>」＋音。開かない。</text>
+      <text x="150" y="66" fill="#c0392b">→ 「なぜ使えないのか」「どうすればよいか」が分からない、という意見が多かった（と理解）。</text>
+      <text x="150" y="98" fill="#1e8449">案: 全部のマスの時だけ文を変える「<tspan font-weight="bold">全部は開けられない。通る所だけ選ぼう（壊すなら X）</tspan>」</text>
+      <text x="150" y="122" fill="#1e8449">　 ＋ 練習場の最初の編集では、開ける所（扉の2×2 など）を黄色く光らせる（案2 の目印）。</text>
+    </g>
+  </g>
+
+  <!-- 練習場の流れ -->
+  <g transform="translate(40,700)">
+    <text x="0" y="0" font-size="18" font-weight="bold" fill="#222">編集の練習場（チュートリアル3 の最初に足す）のやることリスト（案A の場合）</text>
+    <g font-size="14">
+      <rect x="0" y="14" width="1100" height="30" fill="#f4f7fb"/><text x="10" y="35">1　木目の壁を見て <tspan font-weight="bold">F</tspan> を押そう（灰色の壁は編集できない）</text>
+      <rect x="0" y="46" width="1100" height="30" fill="#fff"/><text x="10" y="67">2　編集のやり方を選ぼう（<tspan font-weight="bold">1</tspan> マスを選ぶ ／ <tspan font-weight="bold">2</tspan> リストから）。あとから <tspan font-weight="bold">Tab</tspan> で切り替えられる</text>
+      <rect x="0" y="78" width="1100" height="30" fill="#f4f7fb"/><text x="10" y="99">3　光っている下の2×2 を開けて、扉を作ろう（マス: なぞって離す ／ リスト: 「左のドア」を選んで左クリック）</text>
+      <rect x="0" y="110" width="1100" height="30" fill="#fff"/><text x="10" y="131">4　開けた扉を通ろう　→　5　床を編集して、下の段へ降りよう（床も同じやり方）</text>
+      <rect x="0" y="142" width="1100" height="30" fill="#f4f7fb"/><text x="10" y="163">6　（もう1つのやり方も試そう: Tab で切り替えて、次の壁を開けよう）　→　終わり</text>
+    </g>
+  </g>
+</svg>

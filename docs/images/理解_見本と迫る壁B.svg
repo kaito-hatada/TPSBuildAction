@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="760" viewBox="0 0 1180 760" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+    <marker id="arrR" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <pattern id="spk" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#e9edf3"/><path d="M6,1 L11,11 L1,11 z" fill="#aab3c2"/></pattern>
+  </defs>
+  <rect width="1180" height="760" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">チュートリアル2 の最初（今）で起きていること（上から見た図。→ が進む向き）</text>
+
+  <!-- 今の配置 -->
+  <g transform="translate(40,70)">
+    <!-- 通路 -->
+    <rect x="0" y="120" width="1060" height="150" fill="#eceff3" stroke="#999"/>
+    <!-- CR_EX の場所 -->
+    <rect x="180" y="20" width="150" height="100" fill="#f6f1e6" stroke="#999"/>
+    <rect x="186" y="26" width="26" height="88" fill="#d98c7a" stroke="#a5503d"/>
+    <rect x="298" y="26" width="26" height="88" fill="#d98c7a" stroke="#a5503d"/>
+    <rect x="225" y="26" width="10" height="88" fill="#c9a46b" stroke="#7a5a2b"/>
+    <rect x="275" y="26" width="10" height="88" fill="#c9a46b" stroke="#7a5a2b"/>
+    <text x="255" y="14" font-size="14" text-anchor="middle" fill="#333">見本 CR_EX（板2枚・木目の壁2枚）</text>
+    <!-- CR_B -->
+    <rect x="420" y="120" width="360" height="150" fill="#fbecec" stroke="#c0392b" stroke-dasharray="6,4"/>
+    <rect x="420" y="122" width="360" height="22" fill="#d98c7a" stroke="#a5503d"/>
+    <text x="600" y="138" font-size="13" text-anchor="middle" fill="#fff">迫る壁B の板（北から来る）</text>
+    <text x="600" y="290" font-size="14" text-anchor="middle" fill="#c0392b">迫る壁B（長さ 540 ＝ 6マス）</text>
+    <!-- 溝 -->
+    <rect x="860" y="120" width="120" height="150" fill="url(#spk)" stroke="#999"/>
+    <text x="920" y="290" font-size="14" text-anchor="middle" fill="#333">溝（床で渡る）</text>
+    <!-- スタート -->
+    <circle cx="40" cy="195" r="14" fill="#2e86de"/><text x="40" y="232" font-size="13" text-anchor="middle">スタート</text>
+    <!-- 誤解 -->
+    <path d="M120,185 C160,150 190,140 215,118" stroke="#c0392b" stroke-width="2.5" fill="none" marker-end="url(#arrR)"/>
+    <rect x="20" y="40" width="130" height="44" rx="6" fill="#fdecea" stroke="#c0392b"/>
+    <text x="85" y="58" font-size="12" text-anchor="middle" fill="#c0392b">「この木目の壁で</text>
+    <text x="85" y="75" font-size="12" text-anchor="middle" fill="#c0392b">何かするのかな？」</text>
+    <!-- ダッシュで抜ける -->
+    <path d="M330,215 L850,215" stroke="#c0392b" stroke-width="3" fill="none" marker-end="url(#arrR)"/>
+    <text x="600" y="240" font-size="14" text-anchor="middle" fill="#c0392b" font-weight="bold">開いている間にダッシュで走り抜けられる → 壁を建てずに通れてしまう</text>
+    <!-- 初めての建築 -->
+    <path d="M920,105 L920,118" stroke="#c0392b" stroke-width="2.5" marker-end="url(#arrR)"/>
+    <rect x="830" y="40" width="210" height="62" rx="6" fill="#fdecea" stroke="#c0392b"/>
+    <text x="935" y="62" font-size="12" text-anchor="middle" fill="#c0392b">ここで初めて建築に触れる</text>
+    <text x="935" y="80" font-size="12" text-anchor="middle" fill="#c0392b">→ 建築の出し方（T・クリック）</text>
+    <text x="935" y="96" font-size="12" text-anchor="middle" fill="#c0392b">から分からない</text>
+  </g>
+
+  <!-- 時間の図 -->
+  <g transform="translate(40,420)">
+    <text x="0" y="0" font-size="18" font-weight="bold" fill="#222">迫る壁B を通り抜けるのにかかる時間（今の設定）</text>
+    <line x1="120" y1="40" x2="1060" y2="40" stroke="#999"/>
+    <g font-size="12" fill="#666" text-anchor="middle">
+      <text x="120" y="30">0秒</text><text x="270" y="30">1</text><text x="420" y="30">2</text><text x="570" y="30">3</text><text x="720" y="30">4</text><text x="870" y="30">5</text><text x="1020" y="30">6</text>
+    </g>
+    <text x="0" y="74" font-size="14">板が開いている</text>
+    <rect x="120" y="58" width="600" height="24" fill="#d5f5e3" stroke="#1e8449"/>
+    <text x="420" y="75" font-size="13" text-anchor="middle" fill="#1e8449">開いて待つ 4秒（openHold）</text>
+    <rect x="720" y="58" width="290" height="24" fill="#fbecec" stroke="#c0392b"/>
+    <text x="865" y="75" font-size="13" text-anchor="middle" fill="#c0392b">閉じる 約1.9秒</text>
+    <text x="0" y="118" font-size="14">ダッシュ（324）</text>
+    <rect x="120" y="102" width="250" height="24" fill="#2e86de"/>
+    <text x="380" y="119" font-size="13" fill="#2e86de">約1.7秒で6マスを抜ける（余裕あり）</text>
+    <text x="0" y="160" font-size="14">歩き（121）</text>
+    <rect x="120" y="144" width="667" height="24" fill="#85c1e9"/>
+    <text x="795" y="161" font-size="13" fill="#2e86de">約4.5秒（閉じ始めの所で抜けられる）</text>
+    <text x="0" y="210" font-size="14" fill="#333">→ 開くのを待って走れば、壁を建てなくても通れる。「壁で止める」を使わないまま先へ進めてしまう。</text>
+  </g>
+</svg>

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="820" viewBox="0 0 1180 820" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+    <pattern id="spk" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#e9edf3"/><path d="M6,1 L11,11 L1,11 z" fill="#aab3c2"/></pattern>
+  </defs>
+  <rect width="1180" height="820" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">建築の練習場（チュートリアル2 の最初に足す）: 壁 → 床 → 階段 の順に1つずつ試す</text>
+  <text x="20" y="58" font-size="14" fill="#555">危険なし（落ちても・挟まれても、やられない）。黄色い半透明の「ここに置こう」の目印に置くと、やることリストに ✓ が付いて次へ進む。</text>
+
+  <!-- 区画の流れ（横から見た図） -->
+  <g transform="translate(30,90)">
+    <text x="0" y="0" font-size="16" font-weight="bold" fill="#222">横から見た流れ</text>
+    <!-- 地面 -->
+    <rect x="0" y="210" width="1120" height="16" fill="#cfd6df"/>
+    <!-- 区画1 壁 -->
+    <rect x="20" y="40" width="250" height="170" fill="#f4f7fb" stroke="#bbb"/>
+    <text x="145" y="62" font-size="15" text-anchor="middle" font-weight="bold">① 壁</text>
+    <rect x="40" y="120" width="70" height="90" fill="#d98c7a" stroke="#a5503d"/>
+    <text x="75" y="98" font-size="11" text-anchor="middle">ゆっくりの</text><text x="75" y="112" font-size="11" text-anchor="middle">迫る壁(1枚)</text>
+    <rect x="150" y="120" width="10" height="90" fill="#f7dc6f" fill-opacity="0.6" stroke="#d4ac0d" stroke-dasharray="4,3"/>
+    <text x="190" y="140" font-size="11" fill="#9a7d0a">ここに置こう</text>
+    <circle cx="225" cy="185" r="12" fill="#2e86de"/>
+    <!-- 区画2 床 -->
+    <rect x="290" y="40" width="270" height="170" fill="#f4f7fb" stroke="#bbb"/>
+    <text x="425" y="62" font-size="15" text-anchor="middle" font-weight="bold">② 床</text>
+    <rect x="300" y="196" width="80" height="14" fill="#cfd6df"/>
+    <rect x="380" y="196" width="90" height="14" fill="#f7dc6f" fill-opacity="0.6" stroke="#d4ac0d" stroke-dasharray="4,3"/>
+    <rect x="380" y="210" width="90" height="16" fill="#fff"/>
+    <rect x="380" y="226" width="90" height="22" fill="#eef2f6" stroke="#bbb"/>
+    <text x="425" y="242" font-size="11" text-anchor="middle" fill="#555">浅い穴（落ちても戻れる）</text>
+    <text x="425" y="186" font-size="11" text-anchor="middle" fill="#9a7d0a">ここに床を置こう</text>
+    <rect x="470" y="196" width="80" height="14" fill="#cfd6df"/>
+    <!-- 区画3 階段 -->
+    <rect x="580" y="40" width="270" height="170" fill="#f4f7fb" stroke="#bbb"/>
+    <text x="715" y="62" font-size="15" text-anchor="middle" font-weight="bold">③ 階段</text>
+    <rect x="760" y="120" width="80" height="90" fill="#cfd6df" stroke="#999"/>
+    <text x="800" y="112" font-size="11" text-anchor="middle">1段上</text>
+    <polygon points="670,210 760,120 760,210" fill="#f7dc6f" fill-opacity="0.6" stroke="#d4ac0d" stroke-dasharray="4,3"/>
+    <text x="690" y="150" font-size="11" fill="#9a7d0a" text-anchor="middle">ここに階段</text>
+    <!-- 本番へ -->
+    <rect x="870" y="40" width="250" height="170" fill="#fbecec" stroke="#c0392b" stroke-dasharray="6,4"/>
+    <text x="995" y="62" font-size="15" text-anchor="middle" font-weight="bold" fill="#c0392b">本番へ</text>
+    <text x="995" y="100" font-size="12" text-anchor="middle">迫る壁B（壁）</text>
+    <text x="995" y="122" font-size="12" text-anchor="middle">→ 溝（床）</text>
+    <text x="995" y="144" font-size="12" text-anchor="middle">→ 階段 → ゴール</text>
+    <text x="995" y="176" font-size="11" text-anchor="middle" fill="#555">目印は出さない</text>
+    <text x="995" y="192" font-size="11" text-anchor="middle" fill="#555">（自分で考える）</text>
+    <g stroke="#333" stroke-width="2" marker-end="url(#arr)"><line x1="270" y1="30" x2="290" y2="30"/><line x1="560" y1="30" x2="580" y2="30"/><line x1="850" y1="30" x2="870" y2="30"/></g>
+  </g>
+
+  <!-- やることリスト -->
+  <g transform="translate(30,380)">
+    <text x="0" y="0" font-size="16" font-weight="bold" fill="#222">やることリスト（この順に1行ずつ。できたら ✓ ＋「OK！」＋音で次の行）</text>
+    <g font-size="14">
+      <rect x="0" y="16" width="1120" height="34" fill="#f4f7fb"/><text x="12" y="39"><tspan font-weight="bold">①-1</tspan>　<tspan font-weight="bold">T</tspan> を押して、壁の建築モードにしよう</text><text x="800" y="39" fill="#555">… 建築モード（壁）になったら ✓</text>
+      <rect x="0" y="54" width="1120" height="34" fill="#fff"/><text x="12" y="77"><tspan font-weight="bold">①-2</tspan>　黄色い所を見て、<tspan font-weight="bold">左クリック</tspan>で壁を置こう（迫る壁が止まる）</text><text x="800" y="77" fill="#555">… 目印の所に壁が建ったら ✓</text>
+      <rect x="0" y="92" width="1120" height="34" fill="#f4f7fb"/><text x="12" y="115"><tspan font-weight="bold">②-1</tspan>　<tspan font-weight="bold">マウスホイール</tspan>を回して、床に切り替えよう（<tspan font-weight="bold">V</tspan> でも切り替えられる）</text><text x="800" y="115" fill="#555">… 床の建築モードになったら ✓</text>
+      <rect x="0" y="130" width="1120" height="34" fill="#fff"/><text x="12" y="153"><tspan font-weight="bold">②-2</tspan>　黄色い所に床を置いて、穴を渡ろう</text><text x="800" y="153" fill="#555">… 床を置いて、向こう側に着いたら ✓</text>
+      <rect x="0" y="168" width="1120" height="34" fill="#f4f7fb"/><text x="12" y="191"><tspan font-weight="bold">③-1</tspan>　ホイールで階段に切り替えよう（<tspan font-weight="bold">R</tspan> でも）</text><text x="800" y="191" fill="#555">… 階段の建築モードになったら ✓</text>
+      <rect x="0" y="206" width="1120" height="34" fill="#fff"/><text x="12" y="229"><tspan font-weight="bold">③-2</tspan>　黄色い所に階段を置いて、1段上に登ろう</text><text x="800" y="229" fill="#555">… 段の上に着いたら ✓</text>
+      <rect x="0" y="244" width="1120" height="34" fill="#f4f7fb"/><text x="12" y="267"><tspan font-weight="bold">終わり</tspan>　練習はおしまい！ この先は自分で建てて進もう</text><text x="800" y="267" fill="#555">… リストを閉じて本番へ</text>
+    </g>
+  </g>
+
+  <!-- 見本(CR_EX)との関係 -->
+  <g transform="translate(30,700)">
+    <rect x="0" y="0" width="1120" height="96" rx="8" fill="#fef9e7" stroke="#d4ac0d"/>
+    <text x="16" y="28" font-size="15" font-weight="bold" fill="#7d6608">見本（CR_EX）について（§2 の案）</text>
+    <text x="16" y="54" font-size="14">①で「ゆっくりの迫る壁を、自分で置いた壁で止める」を実際にやる。見るだけの見本（CR_EX）は、この①に置き換える（見本は消す）。</text>
+    <text x="16" y="78" font-size="14">→ 「見本の木目の壁で何かする」という誤解が起きない。止める所を自分の手で体験してから、本番の迫る壁B へ進む。</text>
+  </g>
+</svg>

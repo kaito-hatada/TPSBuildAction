@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="560" viewBox="0 0 1180 560" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs><marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+  <rect width="1180" height="560" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">迫る壁B を「壁を置かないと通れない」形にする案（上から見た図）</text>
+
+  <!-- 今 -->
+  <g transform="translate(40,70)">
+    <text x="0" y="0" font-size="16" font-weight="bold" fill="#c0392b">今: 長さ 6マス・開いて待つ 4秒</text>
+    <rect x="0" y="16" width="360" height="90" fill="#fbecec" stroke="#c0392b"/>
+    <rect x="0" y="16" width="360" height="16" fill="#d98c7a"/>
+    <line x1="10" y1="80" x2="350" y2="80" stroke="#2e86de" stroke-width="3" marker-end="url(#arr)"/>
+    <text x="180" y="130" font-size="13" text-anchor="middle">ダッシュで約1.7秒 ＜ 開いている時間（4秒）→ 走り抜けられる</text>
+  </g>
+
+  <!-- 案A -->
+  <g transform="translate(40,240)">
+    <text x="0" y="0" font-size="16" font-weight="bold" fill="#1e8449">案A: 長くする＋開いている時間を短くする（例: 12マス・開いて待つ 1秒）</text>
+    <rect x="0" y="16" width="720" height="90" fill="#fbecec" stroke="#c0392b"/>
+    <rect x="0" y="16" width="720" height="16" fill="#d98c7a"/>
+    <line x1="10" y1="80" x2="470" y2="80" stroke="#2e86de" stroke-width="3" marker-end="url(#arr)"/>
+    <text x="480" y="85" font-size="13" fill="#c0392b">ここで板が来る（挟まれる）</text>
+    <rect x="60" y="48" width="60" height="7" fill="#c9a46b" stroke="#7a5a2b"/><text x="125" y="56" font-size="11" fill="#7a5a2b">← 板と向かい合う向き（板と平行）に1枚</text>
+    <text x="90" y="128" font-size="12" text-anchor="middle" fill="#7a5a2b">壁を1枚置けば、板全体がそこで止まる</text>
+    <text x="0" y="150" font-size="13">開いている時間（約2.7秒）でダッシュしても約9.6マスしか進めない（南の端に寄って逃げても） → 12マスは抜けられない。壁で止めれば、ゆっくり歩いて通れる。</text>
+  </g>
+
+  <!-- 案B -->
+  <g transform="translate(40,430)">
+    <text x="0" y="0" font-size="16" font-weight="bold" fill="#1f618d">案B: 長さはそのまま、ほとんど閉じている（例: 閉じて待つ 4秒・開いて待つ 0.5秒）</text>
+    <text x="0" y="28" font-size="13">開いている時間が短く、6マスでも走り抜けにくい。ただし「閉じて待つ」間は通路がふさがって見えるので、止める前の様子を見せにくい。</text>
+    <text x="0" y="56" font-size="13" fill="#555">どちらも「初見殺しにしない」（危険の外で動きを見てから入れる）は守る。数値は仕様書で決め、テストで「ダッシュでは抜けられない」を確かめる。</text>
+  </g>
+</svg>
