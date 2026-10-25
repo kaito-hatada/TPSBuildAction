@@ -140,6 +140,39 @@ struct TextUiDef
     std::string cue;
 };
 
+// ---- 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3)----
+// やることリスト。範囲に入ったら出し始める。
+struct LessonDef
+{
+    std::string name;
+    std::string title;            // 欄の見出し(UTF-8)
+    Vector3 areaMin = Vector3(0.0f, 0.0f, 0.0f);
+    Vector3 areaMax = Vector3(0.0f, 0.0f, 0.0f);
+    std::string doneText;         // 全部終わった時に出す文
+};
+
+// やることリストの1行。
+struct StepDef
+{
+    std::string lesson;           // LESSON の名前
+    int order = 1;                // 何行目か(小さい順)
+    std::string text;             // 出す文(UTF-8)
+    std::string done;             // ✓ が付く条件(build:wall / ghost:名前 / area:箱 / edit:start|pattern|applied。| でどちらか)
+    std::string key;              // この行の間、点滅させる札(wall / floor / stairs / wheel / place / edit / confirm。空なら無し)
+};
+
+// 置く場所・開けるマスの目印(黄色の半透明)。
+enum class GhostKind { Wall, Floor, Stairs, EditWall, EditFloor };
+struct GhostDef
+{
+    std::string name;
+    GhostKind kind = GhostKind::Wall;
+    int gridX = 0, gridY = 0, gridZ = 0;  // 建築のマスの番号
+    int yaw = 0;                  // 向き(0〜3)
+    std::string cells;            // EditWall / EditFloor の時、開けるマス(# 残す・. 開ける。EditPatterns.txt と同じ書き方)
+    std::string step;             // どの行の間だけ出すか("LESSON名:行の番号")
+};
+
 struct StageObjectSet
 {
     bool hasSpawn = false;
@@ -160,6 +193,9 @@ struct StageObjectSet
     std::vector<CamCueDef> camCues;
     std::vector<TextUiDef> texts;
     std::vector<MarkerDef> markers;
+    std::vector<LessonDef> lessons;
+    std::vector<StepDef> steps;
+    std::vector<GhostDef> ghosts;
 
     bool operator==(const StageObjectSet& other) const;
     bool operator!=(const StageObjectSet& other) const { return !(*this == other); }
@@ -186,6 +222,10 @@ namespace StageObjectsIO
     std::string FormatCamCue(const CamCueDef& d);
     std::string FormatText(const TextUiDef& d);
     std::string FormatMarker(const MarkerDef& d);
+    std::string FormatLesson(const LessonDef& d);
+    std::string FormatStep(const StepDef& d);
+    std::string FormatGhost(const GhostDef& d);
+    const char* GhostKindName(GhostKind kind);
 
     // name の重複を _2, _3 … で解消する(読み込み時・追加時に使う)。変えた数を返す。
     int MakeNamesUnique(StageObjectSet& set);

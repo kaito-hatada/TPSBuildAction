@@ -16,6 +16,7 @@
 #include "Component/Building/BuildingPieceComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Building/BuildingManager.h"
+#include "GameObject/Building/EditPatterns.h"
 #include "GameObject/Core/GameObject.h"
 #include "scene/GameScene/GameScene.h"
 #include "system/C3DShape.h"
@@ -41,6 +42,9 @@ Color KindColor(int kind, bool selected)
     case 6: c = Color(0.75f, 0.45f, 1.00f, 1.0f); break;   // カメラ演出 = 紫
     case 7: c = Color(1.00f, 0.45f, 0.80f, 1.0f); break;   // テキストUI = 桃
     case 8: c = Color(1.00f, 0.86f, 0.20f, 1.0f); break;   // 目印 = 金
+    case 9:
+    case 10: c = Color(0.35f, 0.95f, 0.55f, 1.0f); break;  // やることリスト・その行 = 緑
+    case 11: c = Color(1.00f, 0.95f, 0.30f, 1.0f); break;  // 練習の目印 = 黄
     default: c = Color(1.0f, 1.0f, 1.0f, 1.0f); break;
     }
     if (!selected) {
@@ -104,6 +108,42 @@ bool InsideBoxXZ(const Vector3& p, const Vector3& lo, const Vector3& hi, float m
 }
 
 int KindIndex(int kind) { return kind; }
+
+// やることリストの名前を変えた時、そのリストを指している行・目印も付け替える。
+void RenameLessonRefs(StageObjectSet& s, const std::string& from, const std::string& to)
+{
+    if (from == to) return;
+    for (StepDef& step : s.steps) {
+        if (step.lesson == from) step.lesson = to;
+    }
+    for (GhostDef& ghost : s.ghosts) {
+        if (ghost.step.rfind(from + ":", 0) == 0) ghost.step = to + ghost.step.substr(from.size());
+    }
+}
+
+// 目印の名前を変えた時、行の条件の「ghost:名前」も付け替える。
+void RenameGhostRefs(StageObjectSet& s, const std::string& from, const std::string& to)
+{
+    if (from == to) return;
+    for (StepDef& step : s.steps) {
+        std::string out;
+        std::stringstream parts(step.done);
+        std::string part;
+        bool first = true;
+        while (std::getline(parts, part, '|')) {
+            if (part == "ghost:" + from) part = "ghost:" + to;
+            out += (first ? "" : "|") + part;
+            first = false;
+        }
+        step.done = out;
+    }
+}
+
+// 行の表示名("リスト名:行の番号")。目印の step= と同じ書き方。
+std::string StepKey(const StepDef& step)
+{
+    return step.lesson + ":" + std::to_string(step.order);
+}
 }
 
 // =============================================================
@@ -163,6 +203,9 @@ void StageEditorController::SyncObjectSelection()
     case ObjKind::CamCue: count = s.camCues.size(); break;
     case ObjKind::Text: count = s.texts.size(); break;
     case ObjKind::Marker: count = s.markers.size(); break;
+    case ObjKind::Lesson: count = s.lessons.size(); break;
+    case ObjKind::Step: count = s.steps.size(); break;
+    case ObjKind::Ghost: count = s.ghosts.size(); break;
     default: break;
     }
     if (IsObjectSelected() && m_objIndex >= static_cast<int>(count)) {
@@ -182,6 +225,9 @@ std::string StageEditorController::ObjectDisplayName(ObjKind kind, int index) co
     case ObjKind::CamCue:   return (index >= 0 && index < static_cast<int>(s.camCues.size())) ? s.camCues[index].name : "?";
     case ObjKind::Text:     return (index >= 0 && index < static_cast<int>(s.texts.size())) ? s.texts[index].name : "?";
     case ObjKind::Marker:   return (index >= 0 && index < static_cast<int>(s.markers.size())) ? s.markers[index].name : "?";
+    case ObjKind::Lesson:   return (index >= 0 && index < static_cast<int>(s.lessons.size())) ? s.lessons[index].name : "?";
+    case ObjKind::Step:     return (index >= 0 && index < static_cast<int>(s.steps.size())) ? StepKey(s.steps[index]) : "?";
+    case ObjKind::Ghost:    return (index >= 0 && index < static_cast<int>(s.ghosts.size())) ? s.ghosts[index].name : "?";
     default: return "";
     }
 }
@@ -233,7 +279,16 @@ bool StageEditorController::GetObjectAnchor(ObjKind kind, int index, Vector3& ou
         if (index < 0 || index >= static_cast<int>(s.markers.size())) return false;
         out = MarkerBase(m_owner, s.markers[index]);
         return true;
+    case ObjKind::Lesson:
+        if (index < 0 || index >= static_cast<int>(s.lessons.size())) return false;
+        out = boxBottom(s.lessons[index].areaMin, s.lessons[index].areaMax);
+        return true;
+    case ObjKind::Ghost:
+        if (index < 0 || index >= static_cast<int>(s.ghosts.size())) return false;
+        out = m_owner.MakeLessonGhostPlacement(s.ghosts[index]).position;
+        return true;
     default:
+        // 行(Step)は場所を持たない(Hierarchy / Inspector で選ぶ)。
         return false;
     }
 }
@@ -284,6 +339,28 @@ bool StageEditorController::GetObjectFocusBounds(ObjKind kind, int index, Vector
         lo = MarkerBase(m_owner, s.markers[index]);
         hi = lo + Vector3(0.0f, s.markers[index].height, 0.0f);
         break;
+    case ObjKind::Lesson:
+        if (index < 0 || index >= static_cast<int>(s.lessons.size())) return false;
+        lo = s.lessons[index].areaMin;
+        hi = s.lessons[index].areaMax;
+        break;
+    case ObjKind::Step: {
+        // 行はそのリストの範囲を見せる。
+        if (index < 0 || index >= static_cast<int>(s.steps.size())) return false;
+        const auto it = std::find_if(s.lessons.begin(), s.lessons.end(), [&](const LessonDef& l) { return l.name == s.steps[index].lesson; });
+        if (it == s.lessons.end()) return false;
+        lo = it->areaMin;
+        hi = it->areaMax;
+        break;
+    }
+    case ObjKind::Ghost: {
+        if (index < 0 || index >= static_cast<int>(s.ghosts.size())) return false;
+        const BuildingPiecePlacement p = m_owner.MakeLessonGhostPlacement(s.ghosts[index]);
+        const float r = std::max({ p.size.x, p.size.y, p.size.z }) * 0.5f;
+        lo = p.position - Vector3(r, r, r);
+        hi = p.position + Vector3(r, r, r);
+        break;
+    }
     default:
         return false;
     }
@@ -333,6 +410,16 @@ void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Ve
         // ゴールに付いていく目印は動かさない(動かすとゴールから外れる)。Target を Pos にすると動かせる。
         if (!s.markers[index].targetGoal) s.markers[index].pos += d;
         break;
+    case ObjKind::Lesson: s.lessons[index].areaMin += d; s.lessons[index].areaMax += d; break;
+    case ObjKind::Ghost: {
+        // 目印は建築のマスの番号で持つので、1マス単位で動かす(半マスちょうどで行き来しないよう floor で丸める)。
+        const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        GhostDef& ghost = s.ghosts[index];
+        ghost.gridX += static_cast<int>(std::floor(d.x / g + 0.5f));
+        ghost.gridY += static_cast<int>(std::floor(d.y / g + 0.5f));
+        ghost.gridZ += static_cast<int>(std::floor(d.z / g + 0.5f));
+        break;
+    }
     default: break;
     }
 }
@@ -473,6 +560,41 @@ void StageEditorController::PaletteAddObject(ObjKind kind)
         selectIndex = static_cast<int>(s.markers.size()) - 1;
         break;
     }
+    case ObjKind::Lesson: {
+        // やることリストと、その1行目(条件は Inspector で変える)。
+        LessonDef d;
+        d.name = "Lesson";
+        d.title = reinterpret_cast<const char*>(u8"練習");
+        d.areaMin = Vector3(pos.x - g * 1.5f, floorY - 30.0f, pos.z - g * 1.5f);
+        d.areaMax = Vector3(pos.x + g * 1.5f, floorY + g * 3.0f, pos.z + g * 1.5f);
+        d.doneText = reinterpret_cast<const char*>(u8"練習おしまい！");
+        s.lessons.push_back(d);
+        StageObjectsIO::MakeNamesUnique(s);
+        StepDef step;
+        step.lesson = s.lessons.back().name;
+        step.order = 1;
+        step.text = reinterpret_cast<const char*>(u8"T を押して、壁の建築モードにしよう");
+        step.done = "build:wall";
+        step.key = "wall";
+        s.steps.push_back(step);
+        selectIndex = static_cast<int>(s.lessons.size()) - 1;
+        break;
+    }
+    case ObjKind::Ghost: {
+        // 置いた所のマスに壁の目印。今あるリストの最初の行に出す(Inspector で変える)。
+        GhostDef d;
+        d.name = "Ghost";
+        d.kind = GhostKind::Wall;
+        d.gridX = static_cast<int>(std::floor(pos.x / g));
+        d.gridY = static_cast<int>(std::lround(floorY / g));
+        d.gridZ = static_cast<int>(std::floor(pos.z / g));
+        if (!s.steps.empty()) {
+            d.step = StepKey(s.steps.front());
+        }
+        s.ghosts.push_back(d);
+        selectIndex = static_cast<int>(s.ghosts.size()) - 1;
+        break;
+    }
     default:
         return;
     }
@@ -501,6 +623,15 @@ void StageEditorController::DeleteSelectedObject()
     case ObjKind::CamCue:  s.camCues.erase(s.camCues.begin() + i); break;
     case ObjKind::Text:    s.texts.erase(s.texts.begin() + i); break;
     case ObjKind::Marker:  s.markers.erase(s.markers.begin() + i); break;
+    case ObjKind::Lesson: {
+        // リストを消したら、その行も消す(目印は残す。別の行へ付け替えられるように)。
+        const std::string name = s.lessons[i].name;
+        s.lessons.erase(s.lessons.begin() + i);
+        s.steps.erase(std::remove_if(s.steps.begin(), s.steps.end(), [&](const StepDef& step) { return step.lesson == name; }), s.steps.end());
+        break;
+    }
+    case ObjKind::Step:    s.steps.erase(s.steps.begin() + i); break;
+    case ObjKind::Ghost:   s.ghosts.erase(s.ghosts.begin() + i); break;
     default: break;
     }
     ClearObjectSelection();
@@ -526,6 +657,35 @@ void StageEditorController::DuplicateSelectedObject()
     case ObjKind::CamCue:  s.camCues.push_back(s.camCues[i]); newIndex = static_cast<int>(s.camCues.size()) - 1; break;
     case ObjKind::Text:    s.texts.push_back(s.texts[i]); newIndex = static_cast<int>(s.texts.size()) - 1; break;
     case ObjKind::Marker:  s.markers.push_back(s.markers[i]); s.markers.back().targetGoal = false; newIndex = static_cast<int>(s.markers.size()) - 1; break;
+    case ObjKind::Lesson: {
+        // リストは行ごと複製する(新しい名前は MakeNamesUnique で決まる)。
+        const std::string from = s.lessons[i].name;
+        s.lessons.push_back(s.lessons[i]);
+        StageObjectsIO::MakeNamesUnique(s);
+        const std::string to = s.lessons.back().name;
+        const std::size_t stepCount = s.steps.size();
+        for (std::size_t k = 0; k < stepCount; ++k) {
+            if (s.steps[k].lesson == from) {
+                StepDef copy = s.steps[k];
+                copy.lesson = to;
+                s.steps.push_back(copy);
+            }
+        }
+        newIndex = static_cast<int>(s.lessons.size()) - 1;
+        break;
+    }
+    case ObjKind::Step: {
+        // 行はすぐ後ろの番号にする(場所は持たないので動かさない)。
+        StepDef copy = s.steps[i];
+        int maxOrder = 0;
+        for (const StepDef& step : s.steps) if (step.lesson == copy.lesson) maxOrder = std::max(maxOrder, step.order);
+        copy.order = maxOrder + 1;
+        s.steps.push_back(copy);
+        OnObjectsEdited();
+        SelectObject(ObjKind::Step, static_cast<int>(s.steps.size()) - 1);
+        return;
+    }
+    case ObjKind::Ghost:   s.ghosts.push_back(s.ghosts[i]); newIndex = static_cast<int>(s.ghosts.size()) - 1; break;
     default: return;
     }
     StageObjectsIO::MakeNamesUnique(s);
@@ -560,6 +720,11 @@ void StageEditorController::DrawObjectPalette()
     ImGui::SetItemTooltip("%s", U8(u8"範囲に入るとカメラを向けて戻す演出(ズーム付き)"));
     if (ImGui::Button("Marker", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Marker); }
     ImGui::SetItemTooltip("%s", U8(u8"「ここを見て！」の矢印と光の柱。ゴールなどの上に浮かべ、カメラ演出の間に弾ませる"));
+    ImGui::SeparatorText("Lesson");
+    if (ImGui::Button(U8(u8"Lesson (やることリスト)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Lesson); }
+    ImGui::SetItemTooltip("%s", U8(u8"練習のやることリスト。範囲に入ると左上に出て、行の条件を満たすと順に ✓ が付く"));
+    if (ImGui::Button(U8(u8"Lesson Ghost (置く所・開ける所の目印)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Ghost); }
+    ImGui::SetItemTooltip("%s", U8(u8"黄色の半透明の目印。決めた行の間だけ出る。壁・床・階段を置く所、または壁・床の開けるマス"));
 }
 
 // =============================================================
@@ -579,7 +744,7 @@ void StageEditorController::DrawObjectHierarchy()
             if (!IsObjectSelected() || m_objKind != kind || m_objIndex != index) {
                 SelectObject(kind, index);
             }
-            if (kind != ObjKind::Guide && ImGui::MenuItem(U8(u8"名前を変える"))) {
+            if (kind != ObjKind::Guide && kind != ObjKind::Step && ImGui::MenuItem(U8(u8"名前を変える"))) {
                 std::snprintf(m_objRenameBuffer, sizeof(m_objRenameBuffer), "%s", ObjectDisplayName(kind, index).c_str());
                 m_objRenameOpen = true;
             }
@@ -612,6 +777,29 @@ void StageEditorController::DrawObjectHierarchy()
         if (s.guides.empty() && s.camCues.empty() && s.markers.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
         ImGui::TreePop();
     }
+    if (ImGui::TreeNodeEx("Lesson##hObjLesson", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        // リストの下に、その行を番号の順に並べる。
+        const auto stepRows = [&](const std::string& lessonName) {
+            std::vector<int> order;
+            for (int k = 0; k < static_cast<int>(s.steps.size()); ++k) if (s.steps[k].lesson == lessonName) order.push_back(k);
+            std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return s.steps[a].order < s.steps[b].order; });
+            for (int k : order) {
+                row(ObjKind::Step, k, "    " + std::to_string(s.steps[k].order) + ". " + s.steps[k].text);
+            }
+        };
+        for (int i = 0; i < static_cast<int>(s.lessons.size()); ++i) {
+            row(ObjKind::Lesson, i, s.lessons[i].name + U8(u8"  (やることリスト)"));
+            stepRows(s.lessons[i].name);
+        }
+        // リストが見つからない行(名前を書き間違えた時など)。
+        for (int k = 0; k < static_cast<int>(s.steps.size()); ++k) {
+            const bool known = std::any_of(s.lessons.begin(), s.lessons.end(), [&](const LessonDef& l) { return l.name == s.steps[k].lesson; });
+            if (!known) row(ObjKind::Step, k, StepKey(s.steps[k]) + U8(u8"  (リストが無い行)"));
+        }
+        for (int i = 0; i < static_cast<int>(s.ghosts.size()); ++i) row(ObjKind::Ghost, i, s.ghosts[i].name + U8(u8"  (練習の目印)"));
+        if (s.lessons.empty() && s.steps.empty() && s.ghosts.empty()) ImGui::TextDisabled("%s", U8(u8"(なし)"));
+        ImGui::TreePop();
+    }
 
     // 名前の変更(右クリック → 名前を変える)。
     if (m_objRenameOpen) {
@@ -631,6 +819,20 @@ void StageEditorController::DrawObjectHierarchy()
             case ObjKind::CamCue:  s.camCues[m_objIndex].name = name; break;
             case ObjKind::Text:    s.texts[m_objIndex].name = name; break;
             case ObjKind::Marker:  s.markers[m_objIndex].name = name; break;
+            case ObjKind::Lesson: {
+                const std::string from = s.lessons[m_objIndex].name;
+                s.lessons[m_objIndex].name = name;
+                StageObjectsIO::MakeNamesUnique(s);
+                RenameLessonRefs(s, from, s.lessons[m_objIndex].name);
+                break;
+            }
+            case ObjKind::Ghost: {
+                const std::string from = s.ghosts[m_objIndex].name;
+                s.ghosts[m_objIndex].name = name;
+                StageObjectsIO::MakeNamesUnique(s);
+                RenameGhostRefs(s, from, s.ghosts[m_objIndex].name);
+                break;
+            }
             default: break;
             }
             StageObjectsIO::MakeNamesUnique(s);
@@ -698,6 +900,27 @@ void StageEditorController::DrawObjectInspector()
             StageObjectsIO::MakeNamesUnique(s);
         }
         ImGui::SetItemTooltip("%s", U8(u8"名前(Enter で確定)。objects ファイルでこの名前を使う"));
+    };
+    // 見出し(「##」より前)を上の行に出し、入力欄は幅いっぱいにする(ほかの欄と同じ並び)。
+    const auto labelAbove = [](const char* label) {
+        const std::string s(label);
+        const std::size_t p = s.find("##");
+        ImGui::TextUnformatted((p == std::string::npos ? s : s.substr(0, p)).c_str());
+        return std::string("##") + s;
+    };
+    const auto textField = [&](const char* label, const char8_t* tip, std::string& v) {
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), "%s", v.c_str());
+        const std::string id = labelAbove(label);
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        ImGui::SetNextItemWidth(-1.0f);
+        const bool edited = ImGui::InputText(id.c_str(), buf, sizeof(buf));
+        if (ImGui::IsItemActivated()) PushObjectEditUndo();
+        if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        if (edited && v != buf) {
+            v = buf;
+            changed = true;
+        }
     };
 
     ImGui::Checkbox(U8(u8"Keep changes on Stop"), &m_keepObjectChangesOnStop);
@@ -984,6 +1207,196 @@ void StageEditorController::DrawObjectInspector()
         boolField("Hide Near", u8"キャラが近く(2マス以内)に来たら消す", d.hideNear);
         break;
     }
+    case ObjKind::Lesson: {
+        LessonDef& d = s.lessons[i];
+        ImGui::Text("%s", U8(u8"種類 : やることリスト(練習)"));
+        const std::string oldName = d.name;
+        nameField(d.name);
+        RenameLessonRefs(s, oldName, d.name);
+        textField("Title##lessontitle", u8"欄の見出し(例: 建築の練習)", d.title);
+        textField("Done Text##lessondone", u8"全部終わった時に 3 秒出す文", d.doneText);
+        ImGui::SeparatorText(U8(u8"出し始める範囲"));
+        vecField("Area Min", u8"キャラがこの箱に入るとリストを出し始める(最小の角)。大きさ0ならいつも", d.areaMin, -1000.0f, 5000.0f);
+        vecField("Area Max", u8"キャラがこの箱に入るとリストを出し始める(最大の角)", d.areaMax, -1000.0f, 5000.0f);
+        ImGui::SeparatorText(U8(u8"行(番号の順に ✓ が付く)"));
+        std::vector<int> rows;
+        for (int k = 0; k < static_cast<int>(s.steps.size()); ++k) if (s.steps[k].lesson == d.name) rows.push_back(k);
+        std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return s.steps[a].order < s.steps[b].order; });
+        for (int k : rows) {
+            ImGui::PushID(k);
+            if (ImGui::Selectable((std::to_string(s.steps[k].order) + ". " + s.steps[k].text).c_str(), false)) {
+                SelectObject(ObjKind::Step, k);
+            }
+            ImGui::SetItemTooltip("%s", (std::string(U8(u8"条件: ")) + s.steps[k].done + (s.steps[k].key.empty() ? "" : std::string(U8(u8"  札: ")) + s.steps[k].key)).c_str());
+            ImGui::PopID();
+        }
+        if (ImGui::Button(U8(u8"行を足す"), ImVec2(-1, 0))) {
+            PushObjectEditUndo();
+            StepDef step;
+            step.lesson = d.name;
+            int maxOrder = 0;
+            for (int k : rows) maxOrder = std::max(maxOrder, s.steps[k].order);
+            step.order = maxOrder + 1;
+            step.text = U8(u8"やること");
+            step.done = "build:wall";
+            s.steps.push_back(step);
+            changed = true;
+        }
+        if (m_playing && i < static_cast<int>(m_owner.m_lessonRuntime.size())) {
+            const auto& r = m_owner.m_lessonRuntime[i];
+            ImGui::TextDisabled("%s", (std::string(U8(u8"Play 中: ✓ ")) + std::to_string(r.doneCount) + " / " + std::to_string(rows.size())
+                + (r.finished ? U8(u8"(終わり)") : "")).c_str());
+        }
+        break;
+    }
+    case ObjKind::Step: {
+        StepDef& d = s.steps[i];
+        ImGui::Text("%s", U8(u8"種類 : やることリストの行"));
+        {
+            // どのリストの行か。
+            int current = -1;
+            for (int k = 0; k < static_cast<int>(s.lessons.size()); ++k) if (s.lessons[k].name == d.lesson) current = k;
+            if (ImGui::BeginCombo("Lesson", current < 0 ? (d.lesson + U8(u8"(無い)")).c_str() : d.lesson.c_str())) {
+                for (int k = 0; k < static_cast<int>(s.lessons.size()); ++k) {
+                    if (ImGui::Selectable(s.lessons[k].name.c_str(), k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.lesson = s.lessons[k].name;
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"どのやることリストの行か"));
+        }
+        int order = d.order;
+        const std::string orderId = labelAbove("Order##steporder");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputInt(orderId.c_str(), &order)) {
+            PushObjectEditUndo();
+            // この行を指している目印も一緒に付け替える。
+            const std::string from = StepKey(d);
+            d.order = std::clamp(order, 1, 99);
+            for (GhostDef& ghost : s.ghosts) if (ghost.step == from) ghost.step = StepKey(d);
+            changed = true;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"何行目か(小さい順に ✓ が付く)。目印の step も一緒に付け替える"));
+        textField("Text##steptext", u8"出す文(例: T を押して、壁の建築モードにしよう)", d.text);
+        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / area:x,y,z..x,y,z / edit:start|pattern|applied。「A|B」でどちらか", d.done);
+        {
+            // よく使う条件をそのまま入れる。
+            std::vector<std::string> presets = { "build:wall", "build:floor", "build:stairs", "edit:start", "edit:pattern|edit:applied", "edit:applied" };
+            for (const GhostDef& ghost : s.ghosts) presets.push_back("ghost:" + ghost.name);
+            if (ImGui::BeginCombo(U8(u8"条件を選ぶ"), U8(u8"(選ぶと上へ入る)"))) {
+                for (const std::string& p : presets) {
+                    if (ImGui::Selectable(p.c_str(), p == d.done) && p != d.done) {
+                        PushObjectEditUndo();
+                        d.done = p;
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"area: は範囲の数を Done へ直接書く(例 area:0,0,300..270,400,450)"));
+        }
+        {
+            static const char* const kKeys[] = { "", "wall", "floor", "stairs", "wheel", "place", "edit", "confirm" };
+            int current = 0;
+            for (int k = 0; k < 8; ++k) if (d.key == kKeys[k]) current = k;
+            if (ImGui::BeginCombo("Key", current == 0 ? U8(u8"(なし)") : kKeys[current])) {
+                for (int k = 0; k < 8; ++k) {
+                    if (ImGui::Selectable(k == 0 ? U8(u8"(なし)") : kKeys[k], k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.key = kKeys[k];
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"この行の間、黄色い枠で点滅させる札。wall/floor/stairs=建築バー / wheel=ホイール / place=置く / edit=F 編集 / confirm=F 決定・やめる"));
+        }
+        break;
+    }
+    case ObjKind::Ghost: {
+        GhostDef& d = s.ghosts[i];
+        ImGui::Text("%s", U8(u8"種類 : 練習の目印(黄色の半透明)"));
+        const std::string oldName = d.name;
+        nameField(d.name);
+        RenameGhostRefs(s, oldName, d.name);
+        {
+            static const char* const kKinds[] = { "wall", "floor", "stairs", "editwall", "editfloor" };
+            int kind = static_cast<int>(d.kind);
+            if (ImGui::Combo("Kind", &kind, kKinds, 5)) { PushObjectEditUndo(); d.kind = static_cast<GhostKind>(kind); changed = true; }
+            ImGui::SetItemTooltip("%s", U8(u8"wall/floor/stairs = そこに置く物の目印 / editwall/editfloor = その壁・床の開けるマスを黄色くする"));
+        }
+        const auto intField = [&](const char* label, const char8_t* tip, int& v, int lo, int hi) {
+            int value = v;
+            const std::string id = labelAbove(label);
+            if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::InputInt(id.c_str(), &value)) {
+                PushObjectEditUndo();
+                v = std::clamp(value, lo, hi);
+                changed = true;
+            }
+            if (tip) ImGui::SetItemTooltip("%s", U8(tip));
+        };
+        intField("Grid X##ghostx", u8"建築のマスの番号(X)。SceneView の丸をドラッグでも1マスずつ動く", d.gridX, -200, 200);
+        intField("Grid Y##ghosty", u8"段(0 = 地面の高さ)", d.gridY, -20, 40);
+        intField("Grid Z##ghostz", u8"建築のマスの番号(Z)", d.gridZ, -200, 200);
+        {
+            const char* yaws[] = { "0", "1 (90)", "2 (180)", "3 (270)" };
+            int yaw = d.yaw;
+            if (ImGui::Combo("Yaw", &yaw, yaws, 4)) { PushObjectEditUndo(); d.yaw = yaw; changed = true; }
+            ImGui::SetItemTooltip("%s", U8(u8"向き。壁は 0/2 = 面が Z 向き、1/3 = 面が X 向き。階段は登る向き"));
+        }
+        if (d.kind == GhostKind::EditWall || d.kind == GhostKind::EditFloor) {
+            // 開けるマス(押すと 残す ⇔ 開ける)。壁は上の段から、ピースの向きのまま。
+            const bool isFloor = (d.kind == GhostKind::EditFloor);
+            const EditPatterns::Kind kind = isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall;
+            std::uint16_t mask = 0;
+            if (!EditPatterns::Catalog::ParseShape(kind, d.cells, mask)) mask = 0;
+            const int columns = isFloor ? 2 : 3;
+            const int rows = isFloor ? 2 : 3;
+            ImGui::TextUnformatted(U8(u8"開けるマス(黄 = 開ける)"));
+            for (int r = 0; r < rows; ++r) {
+                for (int c = 0; c < columns; ++c) {
+                    const int bit = r * columns + c;
+                    const bool open = ((mask >> bit) & 1u) != 0;
+                    ImGui::PushID(bit);
+                    ImGui::PushStyleColor(ImGuiCol_Button, open ? ImVec4(0.95f, 0.80f, 0.15f, 1.0f) : ImVec4(0.35f, 0.35f, 0.38f, 1.0f));
+                    if (ImGui::Button(open ? "." : "#", ImVec2(32.0f, 32.0f))) {
+                        PushObjectEditUndo();
+                        mask = static_cast<std::uint16_t>(mask ^ (1u << bit));
+                        d.cells = EditPatterns::Catalog::FormatShape(kind, mask);
+                        changed = true;
+                    }
+                    ImGui::PopStyleColor();
+                    ImGui::PopID();
+                    if (c + 1 < columns) ImGui::SameLine();
+                }
+            }
+            ImGui::TextDisabled("%s", (std::string("cells=") + (d.cells.empty() ? "-" : d.cells)).c_str());
+        }
+        {
+            // どの行の間だけ出すか。
+            std::vector<std::string> keys{ "" };
+            for (const StepDef& step : s.steps) keys.push_back(StepKey(step));
+            int current = 0;
+            for (int k = 1; k < static_cast<int>(keys.size()); ++k) if (keys[k] == d.step) current = k;
+            if (ImGui::BeginCombo("Step", current == 0 ? U8(u8"(なし: 出さない)") : keys[current].c_str())) {
+                for (int k = 0; k < static_cast<int>(keys.size()); ++k) {
+                    if (ImGui::Selectable(k == 0 ? U8(u8"(なし: 出さない)") : keys[k].c_str(), k == current) && k != current) {
+                        PushObjectEditUndo();
+                        d.step = keys[k];
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"この行が今の行の間だけ出す(リスト名:行の番号)。エディタで止まっている間は全部見える"));
+        }
+        break;
+    }
     default:
         break;
     }
@@ -1082,6 +1495,25 @@ void StageEditorController::DrawSceneViewObjects() const
         const float r = 20.0f * std::max(0.2f, d.size);
         DrawWireBox3D(tip - Vector3(r, 0.0f, r), tip + Vector3(r, r * 2.0f, r), c, on ? 3.0f : 1.5f);
     }
+    for (int i = 0; i < static_cast<int>(s.lessons.size()); ++i) {
+        // やることリストを出し始める範囲。
+        const LessonDef& d = s.lessons[i];
+        bool on = sel(ObjKind::Lesson, i);
+        // 行を選んでいる時も、そのリストの範囲を明るくする。
+        if (m_objKind == ObjKind::Step && m_objIndex >= 0 && m_objIndex < static_cast<int>(s.steps.size())) {
+            on = on || s.steps[m_objIndex].lesson == d.name;
+        }
+        DrawWireBox3D(d.areaMin, d.areaMax, KindColor(9, on), on ? 3.0f : 1.2f);
+    }
+    for (int i = 0; i < static_cast<int>(s.ghosts.size()); ++i) {
+        // 目印の箱(見た目の黄色の半透明はゲーム側で描く)。
+        const bool on = sel(ObjKind::Ghost, i);
+        const BuildingPiecePlacement p = m_owner.MakeLessonGhostPlacement(s.ghosts[i]);
+        Vector3 half = p.size * 0.5f;
+        if ((p.yawQuarterTurns % 2) != 0) std::swap(half.x, half.z);
+        if (p.type == BuildingType::Stairs) half.y = p.size.x * 0.5f;
+        DrawWireBox3D(p.position - half, p.position + half, KindColor(11, on), on ? 3.0f : 1.2f);
+    }
 }
 
 // =============================================================
@@ -1107,6 +1539,11 @@ bool StageEditorController::GetObjectBox(ObjKind kind, int index, Vector3& lo, V
         lo = s.camCues[index].triggerMin;
         hi = s.camCues[index].triggerMax;
         return true;
+    case ObjKind::Lesson:
+        if (index < 0 || index >= static_cast<int>(s.lessons.size())) return false;
+        lo = s.lessons[index].areaMin;
+        hi = s.lessons[index].areaMax;
+        return true;
     default:
         return false;
     }
@@ -1129,6 +1566,10 @@ void StageEditorController::SetObjectBoxFace(ObjKind kind, int index, int face, 
     case ObjKind::CamCue:
         if (index < 0 || index >= static_cast<int>(s.camCues.size())) return;
         lo = &s.camCues[index].triggerMin; hi = &s.camCues[index].triggerMax;
+        break;
+    case ObjKind::Lesson:
+        if (index < 0 || index >= static_cast<int>(s.lessons.size())) return;
+        lo = &s.lessons[index].areaMin; hi = &s.lessons[index].areaMax;
         break;
     default:
         return;
@@ -1254,6 +1695,8 @@ bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, co
     add(ObjKind::CamCue, s.camCues.size());
     add(ObjKind::Text, s.texts.size());
     add(ObjKind::Marker, s.markers.size());
+    add(ObjKind::Lesson, s.lessons.size());
+    add(ObjKind::Ghost, s.ghosts.size());
 
     const ImVec2 mouse(imageMin.x + localX, imageMin.y + localY);
     int hoverIndex = -1;
@@ -1620,6 +2063,29 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
             issue(StageIssue::Level::Error, "OBJ_TEXT_EMPTY", t.name + U8(u8" の文字が空です"), (t.areaMin + t.areaMax) * 0.5f);
         }
     }
+    // 練習のやることリスト: 行・目印の指す先が無い時(名前の書き間違いなど)。
+    for (const StepDef& step : s.steps) {
+        const auto lesson = std::find_if(s.lessons.begin(), s.lessons.end(), [&](const LessonDef& l) { return l.name == step.lesson; });
+        const Vector3 focus = (lesson != s.lessons.end()) ? (lesson->areaMin + lesson->areaMax) * 0.5f : m_owner.m_stageSpawnPosition;
+        if (lesson == s.lessons.end()) {
+            issue(StageIssue::Level::Error, "OBJ_STEP_NO_LESSON", StepKey(step) + U8(u8" のやることリストがありません"), focus);
+        }
+        std::stringstream parts(step.done);
+        std::string part;
+        while (std::getline(parts, part, '|')) {
+            if (part.rfind("ghost:", 0) != 0) continue;
+            const std::string name = part.substr(6);
+            if (std::none_of(s.ghosts.begin(), s.ghosts.end(), [&](const GhostDef& g) { return g.name == name; })) {
+                issue(StageIssue::Level::Error, "OBJ_STEP_NO_GHOST", StepKey(step) + U8(u8" の条件の目印 ") + name + U8(u8" がありません"), focus);
+            }
+        }
+    }
+    for (const GhostDef& ghost : s.ghosts) {
+        if (std::none_of(s.steps.begin(), s.steps.end(), [&](const StepDef& step) { return StepKey(step) == ghost.step; })) {
+            issue(StageIssue::Level::Warning, "OBJ_GHOST_NO_STEP", ghost.name + U8(u8" を出す行(") + ghost.step + U8(u8")がありません(出ません)"),
+                m_owner.MakeLessonGhostPlacement(ghost).position);
+        }
+    }
     if (m_owner.UsesStageObjects() && s.guides.empty()) {
         issue(StageIssue::Level::Warning, "OBJ_NO_GUIDE", U8(u8"矢印の中継地点がありません(矢印はゴールだけを指します)"), m_owner.m_stageSpawnPosition);
     }
@@ -1646,6 +2112,8 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         if (n == "GuidePoint" || n == "Guide") return ObjKind::Guide;
         if (n == "CameraCue" || n == "CamCue") return ObjKind::CamCue;
         if (n == "Marker") return ObjKind::Marker;
+        if (n == "Lesson") return ObjKind::Lesson;
+        if (n == "LessonGhost" || n == "Ghost") return ObjKind::Ghost;
         return ObjKind::None;
     };
     const auto findByName = [this](const std::string& name, ObjKind& kind, int& index) {
@@ -1657,6 +2125,10 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) if (s.texts[i].name == name) { kind = ObjKind::Text; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.guides.size()); ++i) if ("G" + std::to_string(s.guides[i].order) == name) { kind = ObjKind::Guide; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.markers.size()); ++i) if (s.markers[i].name == name) { kind = ObjKind::Marker; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.lessons.size()); ++i) if (s.lessons[i].name == name) { kind = ObjKind::Lesson; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.ghosts.size()); ++i) if (s.ghosts[i].name == name) { kind = ObjKind::Ghost; index = i; return true; }
+        // 行は「リスト名:行の番号」。
+        for (int i = 0; i < static_cast<int>(s.steps.size()); ++i) if (StepKey(s.steps[i]) == name) { kind = ObjKind::Step; index = i; return true; }
         return false;
     };
 
@@ -1713,6 +2185,9 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         case ObjKind::CamCue:  line = StageObjectsIO::FormatCamCue(s.camCues[i]); break;
         case ObjKind::Text:    line = StageObjectsIO::FormatText(s.texts[i]); break;
         case ObjKind::Marker:  line = StageObjectsIO::FormatMarker(s.markers[i]); break;
+        case ObjKind::Lesson:  line = StageObjectsIO::FormatLesson(s.lessons[i]); break;
+        case ObjKind::Step:    line = StageObjectsIO::FormatStep(s.steps[i]); break;
+        case ObjKind::Ghost:   line = StageObjectsIO::FormatGhost(s.ghosts[i]); break;
         default: break;
         }
         StageObjectSet temp;
@@ -1727,6 +2202,19 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         case ObjKind::CamCue:  s.camCues[i] = temp.camCues.front(); break;
         case ObjKind::Text:    s.texts[i] = temp.texts.front(); break;
         case ObjKind::Marker:  s.markers[i] = temp.markers.front(); break;
+        case ObjKind::Lesson: {
+            const std::string from = s.lessons[i].name;
+            s.lessons[i] = temp.lessons.front();
+            RenameLessonRefs(s, from, s.lessons[i].name);
+            break;
+        }
+        case ObjKind::Step:    s.steps[i] = temp.steps.front(); break;
+        case ObjKind::Ghost: {
+            const std::string from = s.ghosts[i].name;
+            s.ghosts[i] = temp.ghosts.front();
+            RenameGhostRefs(s, from, s.ghosts[i].name);
+            break;
+        }
         default: break;
         }
         OnObjectsEdited();

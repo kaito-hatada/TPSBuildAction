@@ -348,6 +348,7 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::BuildDenied:   return "assets/sound/se/se_build_denied.wav";
     case SeId::StageBoundary: return "assets/sound/se/se_stage_boundary.wav";
     case SeId::GuideAppear:   return "assets/sound/se/se_guide_appear.wav";
+    case SeId::LessonStep:    return "assets/sound/se/se_lesson_step.wav";
     }
     return "";
 }

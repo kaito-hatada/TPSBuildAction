@@ -6,6 +6,7 @@
 #include "GameObject/Stage/StageObjects.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -234,6 +235,19 @@ bool Eq(const TextUiDef& a, const TextUiDef& b)
         && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.seconds == b.seconds
         && a.fadeIn == b.fadeIn && a.fadeOut == b.fadeOut && a.once == b.once && a.cue == b.cue;
 }
+bool Eq(const LessonDef& a, const LessonDef& b)
+{
+    return a.name == b.name && a.title == b.title && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.doneText == b.doneText;
+}
+bool Eq(const StepDef& a, const StepDef& b)
+{
+    return a.lesson == b.lesson && a.order == b.order && a.text == b.text && a.done == b.done && a.key == b.key;
+}
+bool Eq(const GhostDef& a, const GhostDef& b)
+{
+    return a.name == b.name && a.kind == b.kind && a.gridX == b.gridX && a.gridY == b.gridY && a.gridZ == b.gridZ
+        && a.yaw == b.yaw && a.cells == b.cells && a.step == b.step;
+}
 template <typename T>
 bool EqList(const std::vector<T>& a, const std::vector<T>& b)
 {
@@ -251,7 +265,7 @@ bool StageObjectSet::operator==(const StageObjectSet& o) const
         && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY
         && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(noBuilds, o.noBuilds)
         && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts)
-        && EqList(markers, o.markers);
+        && EqList(markers, o.markers) && EqList(lessons, o.lessons) && EqList(steps, o.steps) && EqList(ghosts, o.ghosts);
 }
 
 namespace StageObjectsIO
@@ -387,6 +401,40 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         }
         if (ok) set.markers.push_back(d);
     }
+    // ---- 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3.1)----
+    else if (type == "LESSON") {
+        LessonDef d;
+        d.name = GetS(kv, "name", "Lesson");
+        d.title = GetS(kv, "title", "");
+        d.doneText = GetS(kv, "doneText", "");
+        ok = GetBox(kv, "area", d.areaMin, d.areaMax);
+        if (ok) set.lessons.push_back(d);
+    }
+    else if (type == "STEP") {
+        StepDef d;
+        d.lesson = GetS(kv, "lesson", "");
+        d.text = GetS(kv, "text", "");
+        d.done = GetS(kv, "done", "");
+        d.key = GetS(kv, "key", "");
+        ok = GetF(kv, "order", d.order);
+        if (ok) set.steps.push_back(d);
+    }
+    else if (type == "GHOST") {
+        GhostDef d;
+        d.name = GetS(kv, "name", "Ghost");
+        const std::string kind = GetS(kv, "kind", "wall");
+        d.kind = (kind == "floor") ? GhostKind::Floor : (kind == "stairs") ? GhostKind::Stairs
+            : (kind == "editwall") ? GhostKind::EditWall : (kind == "editfloor") ? GhostKind::EditFloor : GhostKind::Wall;
+        Vector3 grid(0.0f, 0.0f, 0.0f);
+        ok = GetV3(kv, "grid", grid) && GetF(kv, "yaw", d.yaw);
+        d.gridX = static_cast<int>(std::lround(grid.x));
+        d.gridY = static_cast<int>(std::lround(grid.y));
+        d.gridZ = static_cast<int>(std::lround(grid.z));
+        d.yaw = ((d.yaw % 4) + 4) % 4;
+        d.cells = GetS(kv, "cells", "");
+        d.step = GetS(kv, "step", "");
+        if (ok) set.ghosts.push_back(d);
+    }
     else {
         error = "unknown type " + type;
         return false;
@@ -501,6 +549,40 @@ std::string FormatMarker(const MarkerDef& d)
         + " show=" + show;
 }
 
+const char* GhostKindName(GhostKind kind)
+{
+    switch (kind) {
+    case GhostKind::Floor:     return "floor";
+    case GhostKind::Stairs:    return "stairs";
+    case GhostKind::EditWall:  return "editwall";
+    case GhostKind::EditFloor: return "editfloor";
+    case GhostKind::Wall:
+    default:                   return "wall";
+    }
+}
+
+std::string FormatLesson(const LessonDef& d)
+{
+    return "LESSON name=" + d.name + " title=" + Quote(d.title) + " area=" + Box(d.areaMin, d.areaMax)
+        + " doneText=" + Quote(d.doneText);
+}
+
+std::string FormatStep(const StepDef& d)
+{
+    return "STEP lesson=" + d.lesson + " order=" + std::to_string(d.order) + " text=" + Quote(d.text)
+        + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key);
+}
+
+std::string FormatGhost(const GhostDef& d)
+{
+    std::string s = std::string("GHOST name=") + d.name + " kind=" + GhostKindName(d.kind)
+        + " grid=" + std::to_string(d.gridX) + "," + std::to_string(d.gridY) + "," + std::to_string(d.gridZ)
+        + " yaw=" + std::to_string(d.yaw);
+    if (!d.cells.empty()) s += " cells=" + d.cells;
+    if (!d.step.empty()) s += " step=" + d.step;
+    return s;
+}
+
 std::string FormatText(const TextUiDef& d)
 {
     // 改行は \x01 の印にして書く(読み込み側で戻す)。
@@ -539,6 +621,9 @@ bool Save(const std::string& path, const StageObjectSet& set)
     for (const auto& d : set.camCues) file << FormatCamCue(d) << '\n';
     for (const auto& d : set.texts) file << FormatText(d) << '\n';
     for (const auto& d : set.markers) file << FormatMarker(d) << '\n';
+    for (const auto& d : set.lessons) file << FormatLesson(d) << '\n';
+    for (const auto& d : set.steps) file << FormatStep(d) << '\n';
+    for (const auto& d : set.ghosts) file << FormatGhost(d) << '\n';
     return static_cast<bool>(file);
 }
 
@@ -566,7 +651,7 @@ int Uniq(std::vector<T>& list)
 int MakeNamesUnique(StageObjectSet& set)
 {
     return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts)
-        + Uniq(set.markers);
+        + Uniq(set.markers) + Uniq(set.lessons) + Uniq(set.ghosts);
 }
 
 std::size_t Utf8Length(const std::string& text)

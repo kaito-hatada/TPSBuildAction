@@ -42,11 +42,13 @@ enum class BuildingMaterialKind
 //  配置プレビューの見た目。
 //   Placeable … 置いた時のテクスチャ + 半透明の水色
 //   Blocked   … テクスチャ無しの赤い板(カーソルの先に同じ種類のピースが無い時)
+//   Hint      … 練習場の「ここに置こう」の目印(テクスチャ + 半透明の黄色。ゆっくり明るさが変わる)
 // -----------------------------
 enum class BuildingPreviewStyle
 {
     Placeable,
     Blocked,
+    Hint,
 };
 
 class BuildingPieceComponent final : public Component
@@ -105,6 +107,9 @@ public:
     void FlashDeniedEditCells(const std::array<bool, 9>& cells);
     // 迫る壁の板を止めた時に、ピース全体を黄色く2回点滅させる(docs/迫る壁の見本と1枚化_仕様書.md §2.3)。
     void FlashStopHighlight();
+    // 練習場の「ここを開けよう」のマスを黄色く見せる(編集していない時も。docs/練習場と編集の直し_仕様書.md §3)。
+    void SetHintCells(const std::array<bool, 9>& cells, bool active);
+    bool IsHintActive() const { return m_hintActive; }
     // 黄色く光っている残り時間(秒)。自走検証の確認用。
     float GetStopFlashSeconds() const { return m_stopFlashSeconds; }
     // リスポーンゾーンの目印(紫の枠・緑の復活地点)を描くか。StageEditer の SceneView を描く間だけ true
@@ -186,6 +191,10 @@ private:
     std::array<bool, 9> m_deniedEditCells{};
     float m_deniedFlashSeconds = 0.0f;
     float m_stopFlashSeconds = 0.0f;
+    // 練習場の目印(開けるマス)と、明るさの揺れの時間。
+    std::array<bool, 9> m_hintCells{};
+    bool m_hintActive = false;
+    float m_hintPulse = 0.0f;
 
 #pragma endregion
 };

@@ -95,6 +95,12 @@ const Color kDeniedCellColor(0.95f, 0.20f, 0.18f, 0.95f);
 // 迫る壁の板を止めた壁の点滅(黄色。0.8 秒で2回)。
 constexpr float kStopFlashSeconds = 0.8f;
 const Color kStopFlashTintColor(1.0f, 0.86f, 0.15f, 0.65f);
+// 練習場の「ここを開けよう」のマス(黄色。ゆっくり明るさが変わる)。
+Color HintCellColor(float pulse)
+{
+    const float wave = 0.5f + 0.5f * std::sin(pulse * 3.0f);
+    return Color(1.0f, 0.86f, 0.15f, 0.45f + 0.35f * wave);
+}
 
 Color WithAlpha(const Color& color, float alpha)
 {
@@ -280,6 +286,12 @@ void BuildingPieceComponent::FlashDeniedEditCells(const std::array<bool, 9>& cel
     m_deniedFlashSeconds = kDeniedFlashSeconds;
 }
 
+void BuildingPieceComponent::SetHintCells(const std::array<bool, 9>& cells, bool active)
+{
+    m_hintCells = cells;
+    m_hintActive = active;
+}
+
 void BuildingPieceComponent::FlashStopHighlight()
 {
     m_stopFlashSeconds = kStopFlashSeconds;
@@ -307,6 +319,8 @@ void BuildingPieceComponent::OnUpdate(uint64_t deltatime)
     if (m_stopFlashSeconds > 0.0f) {
         m_stopFlashSeconds = std::max(0.0f, m_stopFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
     }
+    // 目印・ホログラムの明るさの揺れ。
+    m_hintPulse += static_cast<float>(deltatime) / 1000000.0f;
 }
 
 // -----------------------------
@@ -428,7 +442,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         params.uvScale = uvScale;
         params.shadeBackFace = material.isBuildMaterial;
         params.backFaceShade = kBuildBackFaceShade;
-        if (m_isPreview) {
+        if (m_isPreview && m_previewStyle == BuildingPreviewStyle::Hint) {
+            params.tint = HintCellColor(m_hintPulse);
+        }
+        else if (m_isPreview) {
             params.tint = kPreviewTintColor;
         }
         else if (stopFlashOn) {
@@ -489,7 +506,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     // まだ1マスも抜いていないピースは、マスに分けず継ぎ目のない1つの箱として描く
     // (テクスチャが1枚の板に見え、描画回数も9回/4回→1回になる)。
     // 編集モード中はマスごとの目印を出すので、この短縮は使わない。
-    if (cellTexture && !m_showEditOverlay) {
+    if (cellTexture && !m_showEditOverlay && !m_hintActive) {
         const bool isWall = (m_placement.type != BuildingType::Floor);
         const bool isIntact = isWall
             ? std::all_of(m_placement.wallCells.begin(), m_placement.wallCells.end(), [](bool on) { return on; })
@@ -518,7 +535,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         for (int row = 0; row < 2; ++row) {
             for (int column = 0; column < 2; ++column) {
                 const int cellIndex = row * 2 + column;
-                if (!m_placement.floorCells[cellIndex]) {
+                // 穴のマスは形を描かない。ただし編集中(選んである穴が見えるように)と目印の時は、印だけ描く。
+                const bool cellOn = m_placement.floorCells[cellIndex];
+                const bool hintOn = m_hintActive && m_hintCells[cellIndex] && cellOn;   // 開け終わったマスは目印を消す
+                if (!cellOn && !m_showEditOverlay && !hintOn) {
                     continue;
                 }
 
@@ -527,7 +547,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 const Matrix4x4 cellWorld =
                     Matrix4x4::CreateTranslation(localX, 0.0f, localZ) * ownerWorld;
 
-                if (cellTexture) {
+                if (!cellOn) {
+                    // 穴: 形は描かない(下の印だけ)。
+                }
+                else if (cellTexture) {
                     // テクスチャの左右半分・手前奥半分をマスへ割り当てる(2x2)。
                     const Matrix4x4 cellScale = Matrix4x4::CreateScale(drawWidth, drawHeight, drawDepth);
                     TexturedBoxDrawerDraw(
@@ -543,18 +566,21 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                     m_box->Draw(cellWorld, m_color);
                 }
 
-                if (m_showEditOverlay && !ShadowMap::IsInPass()) {
+                if ((m_showEditOverlay || hintOn) && !ShadowMap::IsInPass()) {
                     // 編集モードの目印。マスの素材(テクスチャ)は残したまま、その上へ
                     // 半透明の水色(選択したマスはうすい灰色)をマスいっぱい近くまで重ねる。
-                    // 上下どちらから見ても分かるよう両面に出す。
+                    // 上下どちらから見ても分かるよう両面に出す。練習場の「ここを開けよう」は黄色。
                     constexpr float kEditOverlaySurfaceGap = 0.5f;
                     constexpr float kEditMarkerHeight = 2.0f;
 
                     const bool deniedOn = m_deniedFlashSeconds > 0.0f && m_deniedEditCells[cellIndex]
                         && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
+                    const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                     const Color baseColor = deniedOn ? kDeniedCellColor
-                        : (m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor);
-                    const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
+                        : selectedOn ? m_selectedCellColor
+                        : hintOn ? HintCellColor(m_hintPulse)
+                        : m_editCellColor;
+                    const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                     const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                     const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScaleWall);
 
@@ -585,7 +611,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
             const int cellIndex = row * 3 + column;
-            if (!m_placement.wallCells[cellIndex]) {
+            // 穴のマスは形を描かない。ただし編集中(選んである穴が見えるように)と目印の時は、印だけ描く。
+            const bool cellOn = m_placement.wallCells[cellIndex];
+            const bool hintOn = m_hintActive && m_hintCells[cellIndex] && cellOn;   // 開け終わったマスは目印を消す
+            if (!cellOn && !m_showEditOverlay && !hintOn) {
                 continue;
             }
 
@@ -594,7 +623,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             const Matrix4x4 cellWorld =
                 Matrix4x4::CreateTranslation(localX, localY, 0.0f) * ownerWorld;
 
-            if (cellTexture) {
+            if (!cellOn) {
+                // 穴: 形は描かない(下の印だけ)。
+            }
+            else if (cellTexture) {
                 // 1枚のテクスチャを3x3のマスへ割り当て、編集で抜いたマスだけが欠けて見えるようにする。
                 constexpr float kCellUV = 1.0f / 3.0f;
                 const Matrix4x4 cellScale = Matrix4x4::CreateScale(drawWidth, drawHeight, drawDepth);
@@ -611,7 +643,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 m_box->Draw(cellWorld, m_color);
             }
 
-            if (m_showEditOverlay && !ShadowMap::IsInPass()) {
+            if ((m_showEditOverlay || hintOn) && !ShadowMap::IsInPass()) {
                 // 編集モードの目印。マスの素材(テクスチャ)はそのまま見せて、その上へ
                 // 半透明の水色(なぞって選んだマスはうすい灰色)をマスの約8割の大きさで重ねる。
                 // 厚みを少し足して、壁の表からも裏からも見えるようにする。
@@ -619,9 +651,12 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 
                 const bool deniedOn = m_deniedFlashSeconds > 0.0f && m_deniedEditCells[cellIndex]
                     && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
+                const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                 const Color baseColor = deniedOn ? kDeniedCellColor
-                    : (m_selectedEditCells[cellIndex] ? m_selectedCellColor : m_editCellColor);
-                const Color drawColor = WithAlpha(baseColor, kEditMarkerAlpha);
+                    : selectedOn ? m_selectedCellColor
+                    : hintOn ? HintCellColor(m_hintPulse)
+                    : m_editCellColor;
+                const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                 const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                 const float markerHeight = std::max(1.0f, drawHeight * kEditMarkerScaleWall);
 

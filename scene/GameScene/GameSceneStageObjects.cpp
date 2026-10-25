@@ -226,6 +226,14 @@ void GameScene::DestroyStageObjectRuntime()
     m_crusherRuntime.clear();
     m_markerComponents.clear();
     m_markerObjects.clear();
+    // 練習の目印(見た目は上で消した)。開ける目印の黄色いマスも外す。
+    m_lessonGhostObjects.clear();
+    for (BuildingPieceComponent* target : m_lessonHintTargets) {
+        if (m_buildingManager.FindRecordByComponent(target)) {
+            target->SetHintCells({}, false);
+        }
+    }
+    m_lessonHintTargets.clear();
 }
 
 void GameScene::RebuildStageObjectRuntime()
@@ -329,6 +337,9 @@ void GameScene::RebuildStageObjectRuntime()
     }
     m_markerRevealed.resize(m_stageObjects.markers.size(), false);
 
+    // ---- 練習の目印(GHOST)。出し入れは UpdateLessons が毎フレーム決める ----
+    RebuildLessonGhosts();
+
     // ---- テキストUI・カメラ演出の状態の数を合わせる ----
     m_textUiRuntime.resize(m_stageObjects.texts.size());
     m_stageCuePlayed.resize(m_stageObjects.camCues.size(), false);
@@ -409,6 +420,7 @@ void GameScene::ResetStageObjectState()
     m_stageCueSpawnPending = true;
     m_hasDiedSinceRestart = false;
     m_markerRevealed.assign(m_stageObjects.markers.size(), false);
+    ResetLessonState();
     for (StageMarkerRenderComponent* comp : m_markerComponents) {
         if (comp) {
             comp->SetShown(false);
@@ -1424,6 +1436,14 @@ void GameScene::RequestTextUiGlyphs() const
     for (const TextUiDef& d : m_stageObjects.texts) {
         ImGuiSystem::RequestHudGlyphs(d.text.c_str());
     }
+    // 練習のやることリストの文(欄の見出し・行・全部終わった時の文)。
+    for (const LessonDef& d : m_stageObjects.lessons) {
+        ImGuiSystem::RequestHudGlyphs(d.title.c_str());
+        ImGuiSystem::RequestHudGlyphs(d.doneText.c_str());
+    }
+    for (const StepDef& d : m_stageObjects.steps) {
+        ImGuiSystem::RequestHudGlyphs(d.text.c_str());
+    }
 #endif
 }
 
@@ -1693,6 +1713,9 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         else if (type == "camcue") actual = m_stageObjects.camCues.size();
         else if (type == "textui") actual = m_stageObjects.texts.size();
         else if (type == "marker") actual = m_stageObjects.markers.size();
+        else if (type == "lesson") actual = m_stageObjects.lessons.size();
+        else if (type == "step") actual = m_stageObjects.steps.size();
+        else if (type == "ghost") actual = m_stageObjects.ghosts.size();
         else { fail("ASSERT_OBJ_COUNT: unknown type " + type); return true; }
         if (actual != expected) {
             fail("ASSERT_OBJ_COUNT: " + type + " want " + std::to_string(expected) + " got " + std::to_string(actual));
@@ -1785,6 +1808,100 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         const BuildingPieceRecord* rec = m_buildingManager.FindPieceAtGrid(type, g);
         if (!rec || !rec->component) { fail(command + ": no piece"); return true; }
         const bool actual = rec->component->GetStopFlashSeconds() > 0.0f;
+        if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    // ---- 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3) ----
+    if (command == "ASSERT_LESSON") {
+        // ASSERT_LESSON <名前> <✓ の数> … 今出しているリストと、✓ が付いた行の数 / ASSERT_LESSON none … 出していない
+        std::string name;
+        int want = 0;
+        args >> name;
+        const bool active = m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_stageObjects.lessons.size())
+            && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size());
+        const std::string actualName = active ? m_stageObjects.lessons[static_cast<std::size_t>(m_activeLessonIndex)].name : "none";
+        if (name == "none") {
+            if (active) fail(command + ": want none got " + actualName);
+            else ok(command);
+            return true;
+        }
+        args >> want;
+        const int actual = active ? m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].doneCount : -1;
+        if (actualName != name || actual != want) {
+            fail(command + ": want " + name + " " + std::to_string(want) + " got " + actualName + " " + std::to_string(actual));
+        }
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_LESSON_FINISHED") {
+        // ASSERT_LESSON_FINISHED <名前> 0|1 … 全部終わったか
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(m_stageObjects.lessons.size()); ++i) {
+            if (m_stageObjects.lessons[static_cast<std::size_t>(i)].name == name) index = i;
+        }
+        if (index < 0 || index >= static_cast<int>(m_lessonRuntime.size())) { fail(command + ": no lesson " + name); return true; }
+        const bool actual = m_lessonRuntime[static_cast<std::size_t>(index)].finished;
+        if (actual != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_GHOST") {
+        // ASSERT_GHOST <名前> 0|1 … 目印が出ているか(置く目印 = 黄色のピース / 開ける目印 = 対象のマスが黄色)
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(m_stageObjects.ghosts.size()); ++i) {
+            if (m_stageObjects.ghosts[static_cast<std::size_t>(i)].name == name) index = i;
+        }
+        if (index < 0) { fail(command + ": no ghost " + name); return true; }
+        const GhostDef& ghost = m_stageObjects.ghosts[static_cast<std::size_t>(index)];
+        bool actual = false;
+        if (ghost.kind == GhostKind::EditWall || ghost.kind == GhostKind::EditFloor) {
+            const BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
+            actual = target && target->IsHintActive();
+        }
+        else {
+            const GameObject* obj = (static_cast<std::size_t>(index) < m_lessonGhostObjects.size()) ? m_lessonGhostObjects[static_cast<std::size_t>(index)] : nullptr;
+            actual = obj && obj->IsActive();
+        }
+        if (actual != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_GHOST_DONE") {
+        // ASSERT_GHOST_DONE <名前> 0|1 … 目印の所に条件どおりの物があるか
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        const GhostDef* found = nullptr;
+        for (const GhostDef& ghost : m_stageObjects.ghosts) {
+            if (ghost.name == name) found = &ghost;
+        }
+        if (!found) { fail(command + ": no ghost " + name); return true; }
+        const bool actual = IsLessonGhostDone(*found);
+        if (actual != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_LESSON_FLASH") {
+        // ASSERT_LESSON_FLASH <札|none> … 今の行で点滅させている札
+        std::string want;
+        args >> want;
+        const std::string actual = m_lessonFlashKey.empty() ? "none" : m_lessonFlashKey;
+        if (actual != want) fail(command + ": want " + want + " got " + actual);
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_LESSON_OK") {
+        // ASSERT_LESSON_OK 0|1 … 「OK！」を出しているか
+        int want = 0;
+        args >> want;
+        const bool actual = m_lessonOkRemaining > 0.0f;
         if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
         else ok(command);
         return true;
@@ -2020,6 +2137,11 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         for (const auto& d : m_stageObjects.noBuilds) if (d.name == name) line = StageObjectsIO::FormatNoBuild(d);
         for (const auto& d : m_stageObjects.camCues) if (d.name == name) line = StageObjectsIO::FormatCamCue(d);
         for (const auto& d : m_stageObjects.texts) if (d.name == name) line = StageObjectsIO::FormatText(d);
+        for (const auto& d : m_stageObjects.markers) if (d.name == name) line = StageObjectsIO::FormatMarker(d);
+        for (const auto& d : m_stageObjects.lessons) if (d.name == name) line = StageObjectsIO::FormatLesson(d);
+        for (const auto& d : m_stageObjects.ghosts) if (d.name == name) line = StageObjectsIO::FormatGhost(d);
+        // 行は「リスト名:行の番号」で指す。
+        for (const auto& d : m_stageObjects.steps) if (d.lesson + ":" + std::to_string(d.order) == name) line = StageObjectsIO::FormatStep(d);
         if (line.empty()) fail(command + ": no object " + name);
         else if (line.find(want) == std::string::npos) fail(command + ": '" + want + "' not in " + line);
         else ok(command);

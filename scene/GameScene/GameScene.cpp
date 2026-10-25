@@ -996,6 +996,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
             }
             CameraManager::Update(deltatime);
             UpdateCursorCaptureState();
+            // 止まっている間は、練習の目印を全部見せる(置いた場所を確かめられるように)。
+            UpdateLessonGhostVisibility(true);
             return;
         }
         // F3: Play 中 Pause / 1 Step。フリーズ中はゲーム進行を止め、SceneView 編集だけ生かす。
@@ -1054,6 +1056,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
     UpdateStageCamCues(m_cameraFrameSeconds);
     // 目印(MARKER)の出し入れ・強調は、演出の進み具合を見て決める。
     UpdateStageMarkers();
+    // 練習のやることリスト(✓ を付ける・目印の出し入れ・札の点滅)。
+    UpdateLessons(m_cameraFrameSeconds);
 #if GAME_ENABLE_GAME_UI
     // ゴールの方向の知らせ(端の矢印が出た時の音・足元の矢印)。
     UpdateGuideIndicators(m_cameraFrameSeconds);

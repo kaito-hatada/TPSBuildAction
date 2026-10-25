@@ -205,6 +205,9 @@ inline const char* const kHudTextLeftDrag = reinterpret_cast<const char*>(u8"左
 inline const char* const kEditWarningAllCells = reinterpret_cast<const char*>(u8"全部は開けられない。通る所だけ選ぼう（壊すなら X）");
 // 建築バーの上の案内(docs/宙に浮く編集とホイール切り替え_仕様書.md §2.1-6)。
 inline const char* const kHudTextWheelSwitch = reinterpret_cast<const char*>(u8"ホイール: 切り替え");
+// 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3.2)。
+inline const char* const kHudTextLessonHeading = reinterpret_cast<const char*>(u8"やること");
+inline const char* const kHudTextLessonOk = reinterpret_cast<const char*>(u8"OK！");
 constexpr const char* kStageWarningNoBuild ="\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです
 // リスポーン演出(B3 の After = Death Feedback ON の時だけ)。
 constexpr float kRespawnInvincibleSeconds = 2.0f;  // 復活してから、とげで死なない時間(落下は対象外)

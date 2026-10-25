@@ -1,0 +1,439 @@
+﻿// -----------------------------
+//  GameScene のうち、練習のやることリスト(LESSON / STEP)と目印(GHOST)の進み方をまとめたファイル。
+//  欄の描画は GameSceneDraw.cpp の DrawLessonUI。
+//  仕様: docs/練習場と編集の直し_仕様書.md §3
+// -----------------------------
+#include "GameSceneInternal.h"
+
+#include "GameObject/Building/EditPatterns.h"
+#include "scene/StageEditor/StageEditorController.h"
+#include "system/Sound/SoundManager.h"
+
+#if GAME_ENABLE_IMGUI
+#include "system/ImGuiSystem.h"
+#endif
+
+namespace
+{
+
+// 「OK！」を出す秒数・全部終わった時の文を出す秒数・続けて ✓ が付く時の間。
+constexpr float kLessonOkSeconds = 1.0f;
+constexpr float kLessonDoneTextSeconds = 3.0f;
+constexpr float kLessonStepGapSeconds = 0.45f;
+
+bool IsInsideLessonBox(const Vector3& p, const Vector3& lo, const Vector3& hi)
+{
+    return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z;
+}
+
+// "x,y,z..x,y,z" を読む(StageObjects の area と同じ書き方)。
+bool ParseLessonBox(const std::string& text, Vector3& lo, Vector3& hi)
+{
+    // "300..270" を %f で読むと "300." まで数に取られるので、".." で先に分ける。
+    const std::size_t dots = text.find("..");
+    if (dots == std::string::npos) {
+        return false;
+    }
+    float v[6] = {};
+    if (sscanf_s(text.substr(0, dots).c_str(), "%f,%f,%f", &v[0], &v[1], &v[2]) != 3
+        || sscanf_s(text.substr(dots + 2).c_str(), "%f,%f,%f", &v[3], &v[4], &v[5]) != 3) {
+        return false;
+    }
+    lo = Vector3(std::min(v[0], v[3]), std::min(v[1], v[4]), std::min(v[2], v[5]));
+    hi = Vector3(std::max(v[0], v[3]), std::max(v[1], v[4]), std::max(v[2], v[5]));
+    return true;
+}
+
+std::string TrimLesson(const std::string& text)
+{
+    const std::size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return std::string();
+    }
+    const std::size_t last = text.find_last_not_of(" \t");
+    return text.substr(first, last - first + 1);
+}
+
+bool IsEditGhost(GhostKind kind)
+{
+    return kind == GhostKind::EditWall || kind == GhostKind::EditFloor;
+}
+
+BuildingType GhostPieceType(GhostKind kind)
+{
+    switch (kind) {
+    case GhostKind::Floor:
+    case GhostKind::EditFloor:
+        return BuildingType::Floor;
+    case GhostKind::Stairs:
+        return BuildingType::Stairs;
+    default:
+        return BuildingType::Wall;
+    }
+}
+
+}
+
+// -----------------------------
+//  目印の場所のピースの置き方。建築と同じ変換(CreateWallPlacementAtGrid など)で作る。
+// -----------------------------
+BuildingPiecePlacement GameScene::MakeLessonGhostPlacement(const GhostDef& ghost) const
+{
+    const BuildingGridCoord coord{ ghost.gridX, ghost.gridY, ghost.gridZ };
+    const BuildingType type = GhostPieceType(ghost.kind);
+    BuildingPiecePlacement placement = (type == BuildingType::Wall)
+        ? CreateWallPlacementAtGrid(coord, ghost.yaw)
+        : CreateFloorOrStairsPlacementAtGrid(type, coord, ghost.yaw);
+    // 見た目はプレイヤーが置いた時と同じ(壁・床は編集できる木、階段はただの1枚)。
+    placement.isEditable = (type != BuildingType::Stairs);
+    placement.isFixedGeometry = false;
+    return placement;
+}
+
+// -----------------------------
+//  開ける目印の対象。その場所にある同じ種類の壁・床(ステージの物でもプレイヤーの物でもよい)。
+//  向き 0/2・1/3 は同じ線に乗るので、位置と向きの偶奇で比べる。
+// -----------------------------
+BuildingPieceComponent* GameScene::FindLessonGhostTarget(const GhostDef& ghost) const
+{
+    const BuildingPiecePlacement want = MakeLessonGhostPlacement(ghost);
+    const float tolerance = std::max(1.0f, m_buildGridSpacing) * 0.3f;
+    for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
+        if (!rec.component || !rec.gameObject || rec.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        const BuildingPiecePlacement& p = rec.component->GetPlacement();
+        if (p.type != want.type || p.isMarker || p.isRespawnZone) {
+            continue;
+        }
+        if (p.type == BuildingType::Wall && (p.yawQuarterTurns % 2) != (want.yawQuarterTurns % 2)) {
+            continue;
+        }
+        const Vector3 d = p.position - want.position;
+        if (std::abs(d.x) <= tolerance && std::abs(d.y) <= tolerance && std::abs(d.z) <= tolerance) {
+            return rec.component;
+        }
+    }
+    return nullptr;
+}
+
+bool GameScene::IsLessonGhostDone(const GhostDef& ghost) const
+{
+    if (IsEditGhost(ghost.kind)) {
+        // 開ける目印: そのマスが全部開いている。
+        const BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
+        if (!target) {
+            return false;
+        }
+        const bool isFloor = (ghost.kind == GhostKind::EditFloor);
+        std::uint16_t mask = 0;
+        if (!EditPatterns::Catalog::ParseShape(isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall, ghost.cells, mask)
+            || mask == 0) {
+            return false;
+        }
+        const BuildingPiecePlacement& p = target->GetPlacement();
+        const int cells = isFloor ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+        for (int i = 0; i < cells; ++i) {
+            if (((mask >> i) & 1u) == 0) {
+                continue;
+            }
+            const bool on = isFloor ? p.floorCells[static_cast<std::size_t>(i)] : p.wallCells[static_cast<std::size_t>(i)];
+            if (on) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // 置く目印: プレイヤーが置いた同じ種類のピースが、その場所にある(階段・床は向きを問わない)。
+    const BuildingPiecePlacement want = MakeLessonGhostPlacement(ghost);
+    const float tolerance = std::max(1.0f, m_buildGridSpacing) * 0.3f;
+    for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
+        if (!rec.component || !rec.gameObject || rec.gameObject->IsDestroyRequested() || !rec.component->IsPlayerPlaced()) {
+            continue;
+        }
+        const BuildingPiecePlacement& p = rec.component->GetPlacement();
+        if (p.type != want.type) {
+            continue;
+        }
+        if (p.type == BuildingType::Wall && (p.yawQuarterTurns % 2) != (want.yawQuarterTurns % 2)) {
+            continue;
+        }
+        const Vector3 d = p.position - want.position;
+        if (std::abs(d.x) <= tolerance && std::abs(d.y) <= tolerance && std::abs(d.z) <= tolerance) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// -----------------------------
+//  行の条件。「A|B」はどちらか一方を満たせばよい。
+// -----------------------------
+bool GameScene::IsLessonConditionMet(const std::string& condition) const
+{
+    std::stringstream alternatives(condition);
+    std::string part;
+    while (std::getline(alternatives, part, '|')) {
+        part = TrimLesson(part);
+        const std::size_t colon = part.find(':');
+        if (colon == std::string::npos) {
+            continue;
+        }
+        const std::string type = part.substr(0, colon);
+        const std::string arg = TrimLesson(part.substr(colon + 1));
+        bool met = false;
+        if (type == "build") {
+            const bool building = m_isBuildingMode && !m_isWallEditMode;
+            if (arg == "wall") {
+                met = building && (m_buildPieceMode == BuildPieceMode::EditableWall || m_buildPieceMode == BuildPieceMode::PlainWall);
+            }
+            else if (arg == "floor") {
+                met = building && (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor);
+            }
+            else if (arg == "stairs") {
+                met = building && m_buildPieceMode == BuildPieceMode::PlainStairs;
+            }
+        }
+        else if (type == "ghost") {
+            for (const GhostDef& ghost : m_stageObjects.ghosts) {
+                if (ghost.name == arg) {
+                    met = IsLessonGhostDone(ghost);
+                    break;
+                }
+            }
+        }
+        else if (type == "area") {
+            Vector3 lo, hi;
+            if (m_playerObject && ParseLessonBox(arg, lo, hi)) {
+                met = IsInsideLessonBox(m_playerObject->GetTransform().GetPosition(), lo, hi);
+            }
+        }
+        else if (type == "edit") {
+            // 「一度やったか」で見る(その行より前にやっていても数える。§3.5)。
+            if (arg == "start") {
+                met = m_lessonEditStarted;
+            }
+            else if (arg == "pattern") {
+                met = m_editPatternChosen;
+            }
+            else if (arg == "applied") {
+                met = m_lessonEditApplied;
+            }
+        }
+        if (met) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<const StepDef*> GameScene::GetLessonSteps(int lessonIndex) const
+{
+    std::vector<const StepDef*> steps;
+    if (lessonIndex < 0 || lessonIndex >= static_cast<int>(m_stageObjects.lessons.size())) {
+        return steps;
+    }
+    const std::string& name = m_stageObjects.lessons[static_cast<std::size_t>(lessonIndex)].name;
+    for (const StepDef& step : m_stageObjects.steps) {
+        if (step.lesson == name) {
+            steps.push_back(&step);
+        }
+    }
+    std::stable_sort(steps.begin(), steps.end(), [](const StepDef* a, const StepDef* b) { return a->order < b->order; });
+    return steps;
+}
+
+bool GameScene::IsLessonKeyFlashing(const char* key) const
+{
+    return key && !m_lessonFlashKey.empty() && m_lessonFlashKey == key;
+}
+
+void GameScene::ResetLessonState()
+{
+    m_lessonRuntime.assign(m_stageObjects.lessons.size(), LessonRuntime());
+    m_activeLessonIndex = -1;
+    m_lessonOkRemaining = 0.0f;
+    m_lessonDoneTextRemaining = 0.0f;
+    m_lessonStepCooldown = 0.0f;
+    m_lessonEditStarted = false;
+    m_lessonEditApplied = false;
+    m_editPatternChosen = false;
+    m_lessonFlashKey.clear();
+    UpdateLessonGhostVisibility(false);
+}
+
+// -----------------------------
+//  目印(置く目印)の見た目を作る。開ける目印は対象のピースへ黄色いマスを付けるだけなので作らない。
+// -----------------------------
+void GameScene::RebuildLessonGhosts()
+{
+    // 前に付けた黄色いマスを外す(作り直しで別のピースが対象になることがある)。
+    for (BuildingPieceComponent* target : m_lessonHintTargets) {
+        if (m_buildingManager.FindRecordByComponent(target)) {
+            target->SetHintCells({}, false);
+        }
+    }
+    m_lessonHintTargets.clear();
+    m_lessonGhostObjects.assign(m_stageObjects.ghosts.size(), nullptr);
+    for (std::size_t i = 0; i < m_stageObjects.ghosts.size(); ++i) {
+        const GhostDef& ghost = m_stageObjects.ghosts[i];
+        if (IsEditGhost(ghost.kind)) {
+            continue;
+        }
+        GameObject* obj = CreateGameObject("LessonGhost");
+        auto* comp = obj ? obj->AddComponent<BuildingPieceComponent>() : nullptr;
+        if (!comp) {
+            if (obj) {
+                obj->Destroy();
+            }
+            continue;
+        }
+        comp->SetPreview(true);
+        comp->SetPreviewStyle(BuildingPreviewStyle::Hint);
+        comp->SetMaterialKind(BuildingMaterialKind::Build);
+        comp->SetPlacement(MakeLessonGhostPlacement(ghost));
+        obj->SetActive(false);
+        m_stageObjectGameObjects.push_back(obj);
+        m_lessonGhostObjects[i] = obj;
+    }
+    if (m_lessonRuntime.size() != m_stageObjects.lessons.size()) {
+        m_lessonRuntime.assign(m_stageObjects.lessons.size(), LessonRuntime());
+        m_activeLessonIndex = -1;
+    }
+    if (m_activeLessonIndex >= static_cast<int>(m_stageObjects.lessons.size())) {
+        m_activeLessonIndex = -1;
+    }
+}
+
+// -----------------------------
+//  目印を出す/消す。出すのは「今の行」の目印だけ(エディタで止まっている間は全部)。
+// -----------------------------
+void GameScene::UpdateLessonGhostVisibility(bool showAll)
+{
+    // 今の行("LESSON名:行の番号")。
+    std::string currentStep;
+    if (!showAll && m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())
+        && !m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].finished) {
+        const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
+        const int done = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].doneCount;
+        if (done >= 0 && done < static_cast<int>(steps.size())) {
+            currentStep = steps[static_cast<std::size_t>(done)]->lesson + ":" + std::to_string(steps[static_cast<std::size_t>(done)]->order);
+        }
+    }
+
+    // 黄色いマスは毎回付け直す(対象のピースが消えたり変わったりするため)。
+    for (BuildingPieceComponent* target : m_lessonHintTargets) {
+        if (m_buildingManager.FindRecordByComponent(target)) {
+            target->SetHintCells({}, false);
+        }
+    }
+    m_lessonHintTargets.clear();
+
+    for (std::size_t i = 0; i < m_stageObjects.ghosts.size(); ++i) {
+        const GhostDef& ghost = m_stageObjects.ghosts[i];
+        const bool shown = showAll || (!currentStep.empty() && ghost.step == currentStep);
+        if (IsEditGhost(ghost.kind)) {
+            if (!shown) {
+                continue;
+            }
+            BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
+            std::uint16_t mask = 0;
+            const bool isFloor = (ghost.kind == GhostKind::EditFloor);
+            if (!target || !EditPatterns::Catalog::ParseShape(isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall, ghost.cells, mask)) {
+                continue;
+            }
+            std::array<bool, 9> cells{};
+            for (std::size_t c = 0; c < cells.size(); ++c) {
+                cells[c] = ((mask >> c) & 1u) != 0;
+            }
+            target->SetHintCells(cells, true);
+            m_lessonHintTargets.push_back(target);
+            continue;
+        }
+        GameObject* obj = (i < m_lessonGhostObjects.size()) ? m_lessonGhostObjects[i] : nullptr;
+        if (!obj) {
+            continue;
+        }
+        bool visible = shown && (showAll || !IsLessonGhostDone(ghost));
+        // 建築のプレビューがちょうど目印の所に出ている間は、面が重なってちらつくので目印を隠す(水色のプレビューだけ見せる)。
+        if (visible && !showAll && m_isBuildingMode && m_wallPreviewHasTarget) {
+            const BuildingPiecePlacement want = MakeLessonGhostPlacement(ghost);
+            const Vector3 d = m_wallPreviewPlacement.position - want.position;
+            if (m_wallPreviewPlacement.type == want.type && d.LengthSquared() < 1.0f) {
+                visible = false;
+            }
+        }
+        obj->SetActive(visible);
+    }
+}
+
+// -----------------------------
+//  やることリストの進み方(§3.2・§3.5)。
+//  範囲に入ったリストを出し始め、今の行の条件を満たしたら ✓ を付けて次の行へ(1行ずつ順番に)。
+// -----------------------------
+void GameScene::UpdateLessons(float deltaSeconds)
+{
+    const float dt = std::max(0.0f, deltaSeconds);
+    m_lessonOkRemaining = std::max(0.0f, m_lessonOkRemaining - dt);
+    m_lessonStepCooldown = std::max(0.0f, m_lessonStepCooldown - dt);
+    if (m_lessonDoneTextRemaining > 0.0f) {
+        m_lessonDoneTextRemaining = std::max(0.0f, m_lessonDoneTextRemaining - dt);
+        if (m_lessonDoneTextRemaining <= 0.0f) {
+            m_activeLessonIndex = -1;   // 文を出し終えたら欄を閉じる
+        }
+    }
+    m_lessonFlashKey.clear();
+
+    if (!m_stageObjectsActive || m_stageObjects.lessons.empty()) {
+        m_activeLessonIndex = -1;
+        UpdateLessonGhostVisibility(false);
+        return;
+    }
+    if (m_lessonRuntime.size() != m_stageObjects.lessons.size()) {
+        m_lessonRuntime.assign(m_stageObjects.lessons.size(), LessonRuntime());
+        m_activeLessonIndex = -1;
+    }
+
+    // 演出の間・やられている間・クリア後は進めない(欄はそのまま)。
+    const bool playing = (m_gameState == GameState::Playing) && !m_isDying && m_stageCueActive < 0 && m_playerObject;
+    if (playing && m_lessonDoneTextRemaining <= 0.0f) {
+        // 範囲に入った、まだ終わっていないリストを出す(大きさ0の範囲は、いつも範囲内)。
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        for (std::size_t i = 0; i < m_stageObjects.lessons.size(); ++i) {
+            const LessonDef& lesson = m_stageObjects.lessons[i];
+            LessonRuntime& runtime = m_lessonRuntime[i];
+            if (runtime.finished || static_cast<int>(i) == m_activeLessonIndex) {
+                continue;
+            }
+            const Vector3 size = lesson.areaMax - lesson.areaMin;
+            const bool always = size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f;
+            if (always || IsInsideLessonBox(p, lesson.areaMin, lesson.areaMax)) {
+                runtime.started = true;
+                m_activeLessonIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+
+    if (m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())) {
+        LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
+        const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
+        if (!runtime.finished && playing && m_lessonStepCooldown <= 0.0f
+            && runtime.doneCount < static_cast<int>(steps.size())
+            && IsLessonConditionMet(steps[static_cast<std::size_t>(runtime.doneCount)]->done)) {
+            ++runtime.doneCount;
+            m_lessonOkRemaining = kLessonOkSeconds;
+            m_lessonStepCooldown = kLessonStepGapSeconds;
+            SoundManager::PlaySE(SeId::LessonStep);
+            if (runtime.doneCount >= static_cast<int>(steps.size())) {
+                runtime.finished = true;
+                m_lessonDoneTextRemaining = kLessonDoneTextSeconds;
+            }
+        }
+        if (!runtime.finished && runtime.doneCount < static_cast<int>(steps.size())) {
+            m_lessonFlashKey = steps[static_cast<std::size_t>(runtime.doneCount)]->key;
+        }
+    }
+    UpdateLessonGhostVisibility(false);
+}

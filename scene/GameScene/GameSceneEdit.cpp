@@ -237,6 +237,8 @@ void GameScene::SetupEditSelectionFromTarget()
     m_editPatternIndex[0] = m_editPatternIndex[1] = -1;
     m_editDragRemoves = false;
     ResetEditSelection();
+    // 練習のやることリストの edit:start。
+    m_lessonEditStarted = true;
 }
 
 void GameScene::ResetEditSelection()
@@ -527,6 +529,8 @@ bool GameScene::ApplySelectedEditPattern()
     }
     m_lastEditMessage = isFloor ? "Floor Edit Applied" : "Edit Applied";
     SoundManager::PlaySE(SeId::Edit);
+    // 練習のやることリストの edit:applied。
+    m_lessonEditApplied = true;
 
     // 通れない形(窓など)を開けた時は、開けた上で短く知らせる(§4.1・§9-4)。
     if (!isFloor && !catalog.GetInfo(kind, mask).passable && m_gameState == GameState::Playing) {

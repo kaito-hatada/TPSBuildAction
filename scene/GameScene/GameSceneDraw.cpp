@@ -299,7 +299,26 @@ struct HudKeyChip
     std::string key;
     const char* label = "";
     ImU32 labelColor = IM_COL32(255, 255, 255, 255);
+    // 練習のやることリストの「今使う札」(黄色い枠で点滅させる。docs/練習場と編集の直し_仕様書.md §3.4)。
+    bool flash = false;
 };
+
+// 今使う札の点滅(0.8 秒ごとに前の 0.5 秒だけ光る)。
+bool IsHudFlashOn()
+{
+    return std::fmod(ImGui::GetTime(), 0.8) < 0.5;
+}
+
+// 今使う札を囲む黄色い枠。
+void DrawHudFlashFrame(ImDrawList* drawList, const ImVec2& p0, const ImVec2& p1)
+{
+    if (!IsHudFlashOn()) {
+        return;
+    }
+    const float grow = HudPx(4.0f);
+    drawList->AddRect(ImVec2(p0.x - grow, p0.y - grow), ImVec2(p1.x + grow, p1.y + grow),
+        IM_COL32(255, 214, 40, 255), HudPx(10.0f), 0, HudPx(3.0f));
+}
 
 float CalcHudKeyCapWidth(const std::string& key)
 {
@@ -353,6 +372,9 @@ float DrawHudKeyChip(ImDrawList* drawList, const ImVec2& topLeft, const HudKeyCh
     DrawHudText(drawList, HudFont::Body,
         ImVec2(capPos.x + CalcHudKeyCapWidth(chip.key) + HudPx(8.0f), p0.y + (height - labelSize.y) * 0.5f),
         chip.labelColor, chip.label, false);
+    if (chip.flash) {
+        DrawHudFlashFrame(drawList, p0, ImVec2(p0.x + width, p0.y + height));
+    }
     return width;
 }
 }
@@ -384,6 +406,7 @@ void GameScene::DrawGameUI()
             DrawTimerUI();
         }
         DrawLifeUI();
+        DrawLessonUI();
         DrawStageProgressBar();
         DrawDeathMessageUI();
         DrawStageWarningUI();
@@ -1029,6 +1052,128 @@ void GameScene::DrawLifeUI()
     }
 }
 
+// -----------------------------
+//  練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3.2)。左上(ハートの下)に
+//  「見出し やること 2/6」と行を並べる。今の行は大きく、終わった行は ✓ で薄く、まだの行は □。
+//  1行できたら「OK！」を画面の中央より右上に大きく出す。全部終わったら終わりの文を出す。
+// -----------------------------
+void GameScene::DrawLessonUI()
+{
+    if (m_activeLessonIndex < 0 || m_activeLessonIndex >= static_cast<int>(m_stageObjects.lessons.size())
+        || m_activeLessonIndex >= static_cast<int>(m_lessonRuntime.size()) || m_stageCueActive >= 0) {
+        return;
+    }
+    const LessonDef& lesson = m_stageObjects.lessons[static_cast<std::size_t>(m_activeLessonIndex)];
+    const LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
+    const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
+    ImGuiSystem::RequestHudGlyphs(kHudTextLessonHeading);
+    ImGuiSystem::RequestHudGlyphs(kHudTextLessonOk);
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+
+    // 見出し(リストの名前)と、何行目か。
+    char countText[32]{};
+    std::snprintf(countText, sizeof(countText), "%s %d/%d", kHudTextLessonHeading,
+        std::min(runtime.doneCount + (runtime.finished ? 0 : 1), static_cast<int>(steps.size())), static_cast<int>(steps.size()));
+    const ImVec2 titleSize = CalcHudTextSize(HudFont::Body, lesson.title.c_str());
+    const ImVec2 countSize = CalcHudTextSize(HudFont::Small, countText);
+
+    const float pad = HudPx(10.0f);
+    const float markSize = HudPx(14.0f);
+    const float markGap = HudPx(8.0f);
+    const float rowGap = HudPx(5.0f);
+    const bool showDoneText = runtime.finished && m_lessonDoneTextRemaining > 0.0f && !lesson.doneText.empty();
+    // 欄の幅は、一番長い行に合わせる。
+    float contentWidth = titleSize.x + HudPx(14.0f) + countSize.x;
+    for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        const bool current = !runtime.finished && i == runtime.doneCount;
+        const ImVec2 size = CalcHudTextSize(current ? HudFont::Body : HudFont::Small, steps[static_cast<std::size_t>(i)]->text.c_str());
+        contentWidth = std::max(contentWidth, markSize + markGap + size.x);
+    }
+    if (showDoneText) {
+        contentWidth = std::max(contentWidth, CalcHudTextSize(HudFont::Body, lesson.doneText.c_str()).x);
+    }
+
+    const float left = vpX + HudPx(kHudMargin);
+    const float top = vpY + (UsesLives() ? HudPx(18.0f + 30.0f + 8.0f + 14.0f) : HudPx(18.0f));
+    float y = top + pad;
+    // 先に高さを数える(背景を先に敷くため)。
+    float height = pad + std::max(titleSize.y, countSize.y) + HudPx(8.0f);
+    for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        const bool current = !runtime.finished && i == runtime.doneCount;
+        height += CalcHudTextSize(current ? HudFont::Body : HudFont::Small, steps[static_cast<std::size_t>(i)]->text.c_str()).y
+            + (current ? HudPx(8.0f) : 0.0f) + rowGap;
+    }
+    if (showDoneText) {
+        height += CalcHudTextSize(HudFont::Body, lesson.doneText.c_str()).y + HudPx(10.0f);
+    }
+    height += pad - rowGap;
+    const float width = contentWidth + pad * 2.0f;
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + width, top + height), IM_COL32(10, 12, 18, 190), HudPx(8.0f));
+    drawList->AddRect(ImVec2(left, top), ImVec2(left + width, top + height), IM_COL32(255, 255, 255, 60), HudPx(8.0f));
+
+    DrawHudText(drawList, HudFont::Body, ImVec2(left + pad, y), IM_COL32(255, 220, 90, 255), lesson.title.c_str(), true);
+    DrawHudText(drawList, HudFont::Small, ImVec2(left + width - pad - countSize.x, y + (titleSize.y - countSize.y) * 0.5f),
+        IM_COL32(220, 225, 235, 255), countText, true);
+    y += std::max(titleSize.y, countSize.y) + HudPx(8.0f);
+
+    const float lineWidth = std::max(1.5f, HudPx(2.0f));
+    for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        const StepDef& step = *steps[static_cast<std::size_t>(i)];
+        const bool done = i < runtime.doneCount;
+        const bool current = !runtime.finished && i == runtime.doneCount;
+        const HudFont font = current ? HudFont::Body : HudFont::Small;
+        const ImVec2 textSize = CalcHudTextSize(font, step.text.c_str());
+        const float rowHeight = textSize.y + (current ? HudPx(8.0f) : 0.0f);
+        if (current) {
+            // 今の行は青い帯で目立たせる。
+            drawList->AddRectFilled(ImVec2(left + HudPx(4.0f), y - HudPx(2.0f)), ImVec2(left + width - HudPx(4.0f), y + rowHeight - HudPx(2.0f)),
+                IM_COL32(28, 104, 210, 200), HudPx(6.0f));
+        }
+        const float textY = y + (current ? HudPx(2.0f) : 0.0f);
+        // 印(✓ / □)。フォントに無い字を避けて線で描く。
+        const ImVec2 m0(left + pad, textY + (textSize.y - markSize) * 0.5f);
+        const ImVec2 m1(m0.x + markSize, m0.y + markSize);
+        if (done) {
+            drawList->AddLine(ImVec2(m0.x + markSize * 0.10f, m0.y + markSize * 0.55f), ImVec2(m0.x + markSize * 0.40f, m0.y + markSize * 0.85f),
+                IM_COL32(120, 230, 140, 255), lineWidth + 1.0f);
+            drawList->AddLine(ImVec2(m0.x + markSize * 0.40f, m0.y + markSize * 0.85f), ImVec2(m0.x + markSize * 0.95f, m0.y + markSize * 0.12f),
+                IM_COL32(120, 230, 140, 255), lineWidth + 1.0f);
+        }
+        else {
+            drawList->AddRect(m0, m1, current ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 200, 150), HudPx(2.0f), 0, lineWidth);
+        }
+        const ImU32 textColor = current ? IM_COL32(255, 255, 255, 255) : done ? IM_COL32(200, 205, 215, 150) : IM_COL32(220, 220, 220, 170);
+        DrawHudText(drawList, font, ImVec2(m1.x + markGap, textY), textColor, step.text.c_str(), true);
+        y += rowHeight + rowGap;
+    }
+    if (showDoneText) {
+        y += HudPx(4.0f);
+        DrawHudText(drawList, HudFont::Body, ImVec2(left + pad, y), IM_COL32(255, 220, 90, 255), lesson.doneText.c_str(), true);
+    }
+
+    // 1行できた時の「OK！」。出始めは大きく、少しずつ元の大きさへ。最後は薄くして消す。
+    if (m_lessonOkRemaining > 0.0f) {
+        ImFont* font = ImGuiSystem::GetHudFont(HudFont::Display);
+        if (!font) {
+            font = GetHudFontOrDefault(HudFont::Large);
+        }
+        const float shown = 1.0f - m_lessonOkRemaining;
+        const float pop = 1.0f + 0.35f * std::max(0.0f, 1.0f - shown / 0.15f);
+        const float alpha = std::clamp(m_lessonOkRemaining / 0.3f, 0.0f, 1.0f);
+        const float fontPx = HudPx(64.0f) * pop;
+        const ImVec2 size = font->CalcTextSizeA(fontPx, FLT_MAX, 0.0f, kHudTextLessonOk);
+        const ImVec2 pos(std::floor(vpX + screenWidth * 0.64f - size.x * 0.5f), std::floor(vpY + screenHeight * 0.30f - size.y * 0.5f));
+        const int a = static_cast<int>(255.0f * alpha);
+        drawList->AddText(font, fontPx, ImVec2(pos.x + HudPx(3.0f), pos.y + HudPx(3.0f)), IM_COL32(0, 0, 0, a * 2 / 3), kHudTextLessonOk);
+        drawList->AddText(font, fontPx, pos, IM_COL32(140, 240, 120, a), kHudTextLessonOk);
+    }
+    drawList->PopClipRect();
+}
+
 
 // -----------------------------
 //  ステージ進捗バー。スタート→中継地点→ゴールの道のりの、どこまで来たかを
@@ -1293,7 +1438,8 @@ void GameScene::DrawEditPrompt()
     float vpX, vpY, screenWidth, screenHeight;
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
 
-    const HudKeyChip chip{ GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Edit)), kHudTextEdit };
+    HudKeyChip chip{ GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Edit)), kHudTextEdit };
+    chip.flash = IsLessonKeyFlashing("edit");
     const float width = CalcHudKeyChipWidth(chip);
     // カーソル本体(半径18px)と重ならないよう、照準の上へ表示する。
     constexpr float kCursorHalfSize = 18.0f;
@@ -1362,12 +1508,12 @@ void GameScene::DrawControlGuide(float buildBarLeft)
         const InputBinding drag = settings.GetBinding(InputAction::ConfirmEdit);
         const bool leftMouse = drag.device == InputBindingDevice::MouseButton && drag.code == 0;
         chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag });
-        chips.push_back({ kHudTextMouseWheel, kHudTextEditPattern });
-        chips.push_back({ keyOf(InputAction::Edit), kHudTextEditConfirmExit });
+        chips.push_back({ kHudTextMouseWheel, kHudTextEditPattern, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("wheel") });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextEditConfirmExit, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("confirm") });
         chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
     }
     else if (m_isBuildingMode) {
-        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextPlace });
+        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextPlace, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("place") });
         if (!m_isCreateStageMode) {
             // 建築中と同じ種類の建築キーをもう一度押すと建築をやめる(UpdateBuildingSystem の toggleBuildPiece)。
             InputAction pieceAction = InputAction::BuildWall;
@@ -1595,13 +1741,23 @@ float GameScene::DrawBuildBar()
         // キーキャップ(左上の角に重ねる)
         DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
             GetHudKeyLabel(settings.GetBinding(slot.action)));
+        // 練習のやることリストで今使う種類(§3.4)。
+        static const char* const kSlotKeys[] = { "wall", "floor", "stairs" };
+        if (IsLessonKeyFlashing(kSlotKeys[i])) {
+            DrawHudFlashFrame(drawList, p0, p1);
+        }
     }
     // 建築中は、ホイールでも切り替えられることを小さく出す(UpdateBuildingSystem の CanSwitchBuildPieceByWheel)。
     if (m_isBuildingMode && !m_isWallEditMode && !m_isCreateStageMode) {
         const ImVec2 hintSize = CalcHudTextSize(HudFont::Small, kHudTextWheelSwitch);
-        DrawHudText(drawList, HudFont::Small,
-            ImVec2(std::floor(left + (barWidth - hintSize.x) * 0.5f), std::floor(top - HudPx(14.0f) - hintSize.y)),
-            IM_COL32(255, 255, 255, 210), kHudTextWheelSwitch, true);
+        const ImVec2 hintPos(std::floor(left + (barWidth - hintSize.x) * 0.5f), std::floor(top - HudPx(14.0f) - hintSize.y));
+        const bool hintFlash = IsLessonKeyFlashing("wheel");
+        DrawHudText(drawList, HudFont::Small, hintPos,
+            hintFlash ? IM_COL32(255, 224, 80, 255) : IM_COL32(255, 255, 255, 210), kHudTextWheelSwitch, true);
+        if (hintFlash) {
+            DrawHudFlashFrame(drawList, ImVec2(hintPos.x - HudPx(4.0f), hintPos.y - HudPx(2.0f)),
+                ImVec2(hintPos.x + hintSize.x + HudPx(4.0f), hintPos.y + hintSize.y + HudPx(2.0f)));
+        }
     }
     drawList->PopClipRect();
     return left - HudPx(6.0f);

@@ -328,6 +328,7 @@
     <ClCompile Include="scene\GameScene\GameSceneDebugUI.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneRemoteControl.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneStageObjects.cpp" />
+    <ClCompile Include="scene\GameScene\GameSceneLesson.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorPlacement.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorGizmo.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorApply.cpp" />

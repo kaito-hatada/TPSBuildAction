@@ -647,6 +647,32 @@ private:
     void SkipStageCamCue();
     // 目印(MARKER)の位置・出し入れ・強調。
     void UpdateStageMarkers();
+    // ---- 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3) ----
+    // 今の行の条件を見て ✓ を付け、目印(GHOST)の出し入れ・札の点滅を決める。
+    void UpdateLessons(float deltaSeconds);
+    // やることリストを最初からにする(やり直し・作り直しの時)。
+    void ResetLessonState();
+    // 目印(GHOST)の見た目を作る/消す。RebuildStageObjectRuntime から呼ぶ。
+    void RebuildLessonGhosts();
+    // 目印を出す/消す(エディタで止まっている間は全部出す)。
+    void UpdateLessonGhostVisibility(bool showAll);
+    // 行の条件(build:wall / ghost:名前 / area:箱 / edit:start|pattern|applied。| でどちらか)を満たしているか。
+    bool IsLessonConditionMet(const std::string& condition) const;
+    // 目印の所に条件どおりの物があるか(置く目印 = プレイヤーが置いた同じ種類 / 開ける目印 = そのマスが全部開いている)。
+    bool IsLessonGhostDone(const GhostDef& ghost) const;
+    // 目印の場所のピースの置き方(形・向き・大きさ)。
+    BuildingPiecePlacement MakeLessonGhostPlacement(const GhostDef& ghost) const;
+    // 開ける目印の対象(その場所にある同じ種類の壁・床)。無ければ nullptr。
+    BuildingPieceComponent* FindLessonGhostTarget(const GhostDef& ghost) const;
+    // 今のやることリストの、その札を点滅させるか(wall / floor / stairs / wheel / place / edit / confirm)。
+    bool IsLessonKeyFlashing(const char* key) const;
+    // 今出しているやることリスト(m_stageObjects.lessons の番号。-1 = なし)と、その行(order の小さい順)。
+    int GetActiveLessonIndex() const { return m_activeLessonIndex; }
+    std::vector<const StepDef*> GetLessonSteps(int lessonIndex) const;
+#if GAME_ENABLE_GAME_UI
+    // 左上(ハートの下)のやることリストの欄と「OK！」。
+    void DrawLessonUI();
+#endif
     void UpdateTextUi(float deltaSeconds);
     void UpdateCrusherSlabTransforms(std::size_t index);
     // 迫る壁の板と重なる・建築禁止の範囲に入る位置には置けない。
@@ -1295,7 +1321,27 @@ private:
     std::vector<GameObject*> m_markerObjects;
     // 「いつも見せる」目印を見せてよいか(この目印を使う演出の③が来たら true。やり直しで戻す)。
     std::vector<bool> m_markerRevealed;
-    // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
+    // ---- 練習のやることリスト ----
+    // リストごとの進み(m_stageObjects.lessons と同じ順)。
+    struct LessonRuntime
+    {
+        bool started = false;     // 範囲に入って出し始めた
+        bool finished = false;    // 全部終わった(その挑戦の間はもう出さない)
+        int doneCount = 0;        // ✓ が付いた行の数
+    };
+    std::vector<LessonRuntime> m_lessonRuntime;
+    int m_activeLessonIndex = -1;
+    float m_lessonOkRemaining = 0.0f;       // 「OK！」を出している残り秒数
+    float m_lessonDoneTextRemaining = 0.0f; // 全部終わった時の文を出している残り秒数
+    float m_lessonStepCooldown = 0.0f;      // 続けて ✓ が付く時の間(1行ずつ見えるように)
+    bool m_lessonEditStarted = false;       // この挑戦の間に編集を始めたか(edit:start)
+    bool m_lessonEditApplied = false;       // この挑戦の間に編集を決めたか(edit:applied)
+    // 目印(GHOST)の見た目(m_stageObjects.ghosts と同じ順。開ける目印は nullptr)。
+    std::vector<GameObject*> m_lessonGhostObjects;
+    // 開ける目印を付けているピース(消す時に戻す)。
+    std::vector<BuildingPieceComponent*> m_lessonHintTargets;
+    // 今の行で点滅させる札(空 = 無し)。
+    std::string m_lessonFlashKey;    // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
     bool m_hasDiedSinceRestart = false;
     // StageEditer: Pause 中の GameView で選んでいるテキストUI(-1=なし)。
     int m_textUiGizmoSelected = -1;

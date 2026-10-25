@@ -659,6 +659,9 @@
     <ClCompile Include="scene\GameScene\GameSceneStageObjects.cpp">
       <Filter>ソース ファイル\scene\GameScene</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene\GameSceneLesson.cpp">
+      <Filter>ソース ファイル\scene\GameScene</Filter>
+    </ClCompile>
     <ClCompile Include="scene\StageEditor\StageEditorPlacement.cpp">
       <Filter>ソース ファイル\scene\StageEditor</Filter>
     </ClCompile>
