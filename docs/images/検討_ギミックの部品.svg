@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="860" viewBox="0 0 1200 860" font-family="Yu Gothic UI, Meiryo, sans-serif">
+  <defs>
+    <pattern id="spk" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#f3e3e3"/><path d="M6,2 L10,10 L2,10 z" fill="#c0392b" fill-opacity="0.55"/></pattern>
+    <pattern id="nb" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#ece6f5"/><path d="M0,10 L10,0" stroke="#8e7cc3" stroke-width="1.5"/></pattern>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <marker id="ab" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e86de"/></marker>
+  </defs>
+  <rect width="1200" height="860" fill="#fff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#222">ギミックの部品（今あるギミック × 建築・編集）</text>
+  <text x="20" y="58" font-size="13" fill="#555">赤 = 迫る壁の板・危ない所　木色 = プレイヤーが置く物　灰色 = ステージの物　紫の斜線 = 建築禁止　とげ = とげ床。上から見た図は上が奥。</text>
+
+  <!-- ===== P1 ===== -->
+  <g transform="translate(20,80)">
+    <rect width="370" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P1 止めてから渡る（床 → 壁の順）</text>
+    <text x="14" y="46" font-size="11" fill="#555">上から見た図。とげの穴の上を迫る壁が横切る</text>
+    <rect x="40" y="70" width="290" height="40" fill="#d98c7a"/><text x="185" y="95" font-size="11" text-anchor="middle" fill="#fff">迫る壁の板（奥から来る）</text>
+    <path d="M185,112 L185,135" stroke="#c0392b" stroke-width="3" marker-end="url(#ar)"/>
+    <rect x="40" y="140" width="290" height="150" fill="url(#spk)" stroke="#c0392b"/>
+    <rect x="40" y="290" width="290" height="40" fill="#e5e8ec" stroke="#999"/><text x="185" y="315" font-size="11" text-anchor="middle">手前の床</text>
+    <rect x="145" y="240" width="50" height="50" fill="#e8c99a" stroke="#8a6a3a" stroke-width="2"/><text x="170" y="270" font-size="11" text-anchor="middle">①床</text>
+    <rect x="145" y="232" width="50" height="8" fill="#a8763a"/><text x="232" y="238" font-size="11">②その床の上に壁</text>
+    <text x="14" y="352" font-size="11" fill="#1e8449">できる: 床の上なら壁が置ける　できない: とげの上に直接は壁を置けない（支えが要る）</text>
+  </g>
+
+  <!-- ===== P2 ===== -->
+  <g transform="translate(410,80)">
+    <rect width="370" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P2 2枚の迫る壁（1枚 → 2枚）</text>
+    <text x="14" y="46" font-size="11" fill="#555">上から見た図。左右から板が来る</text>
+    <rect x="40" y="70" width="290" height="36" fill="#d98c7a"/>
+    <rect x="40" y="294" width="290" height="36" fill="#d98c7a"/>
+    <path d="M185,108 L185,130" stroke="#c0392b" stroke-width="3" marker-end="url(#ar)"/>
+    <path d="M185,292 L185,270" stroke="#c0392b" stroke-width="3" marker-end="url(#ar)"/>
+    <rect x="40" y="106" width="290" height="188" fill="#eef1f4"/>
+    <rect x="80" y="140" width="60" height="8" fill="#a8763a"/><text x="110" y="134" font-size="11" text-anchor="middle">壁A</text>
+    <rect x="230" y="252" width="60" height="8" fill="#a8763a"/><text x="260" y="276" font-size="11" text-anchor="middle">壁B</text>
+    <rect x="180" y="170" width="8" height="60" fill="#a8763a"/>
+    <line x1="170" y1="185" x2="198" y2="215" stroke="#c0392b" stroke-width="3"/><line x1="198" y1="185" x2="170" y2="215" stroke="#c0392b" stroke-width="3"/>
+    <text x="215" y="205" font-size="11" fill="#c0392b">向きが違う壁は壊れる</text>
+    <text x="14" y="352" font-size="11" fill="#1e8449">板1枚に壁1枚。2枚なら「別々の所に2枚」。1枚では片方しか止まらない</text>
+  </g>
+
+  <!-- ===== P3 ===== -->
+  <g transform="translate(800,80)">
+    <rect width="380" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P3 降りる時は、壊さず開ける</text>
+    <text x="14" y="46" font-size="11" fill="#555">横から見た図。自分の床の上の壁で、迫る壁を止めている</text>
+    <!-- 左: こわす -->
+    <text x="95" y="72" font-size="12" text-anchor="middle" fill="#c0392b" font-weight="bold">X でこわす</text>
+    <rect x="30" y="160" width="130" height="10" fill="#e8c99a" stroke="#8a6a3a" stroke-dasharray="4,3"/>
+    <rect x="120" y="100" width="10" height="60" fill="#a8763a" fill-opacity="0.35" stroke="#a8763a" stroke-dasharray="3,3"/>
+    <rect x="135" y="95" width="30" height="70" fill="#d98c7a"/>
+    <path d="M150,130 L105,130" stroke="#c0392b" stroke-width="3" marker-end="url(#ar)"/>
+    <text x="95" y="195" font-size="10" text-anchor="middle">床が消える → 床の上の壁も</text>
+    <text x="95" y="209" font-size="10" text-anchor="middle">支えが無くなって消える</text>
+    <text x="95" y="223" font-size="10" text-anchor="middle" fill="#c0392b">→ 板がまた動き出す</text>
+    <!-- 右: 編集 -->
+    <text x="285" y="72" font-size="12" text-anchor="middle" fill="#1e8449" font-weight="bold">F で穴を開ける</text>
+    <rect x="215" y="160" width="40" height="10" fill="#e8c99a" stroke="#8a6a3a"/>
+    <rect x="295" y="160" width="60" height="10" fill="#e8c99a" stroke="#8a6a3a"/>
+    <rect x="310" y="100" width="10" height="60" fill="#a8763a"/>
+    <rect x="325" y="95" width="30" height="70" fill="#d98c7a"/>
+    <path d="M275,150 L275,215" stroke="#2e86de" stroke-width="2.5" marker-end="url(#ab)"/>
+    <text x="285" y="240" font-size="10" text-anchor="middle">穴から下へ降りる</text>
+    <text x="285" y="254" font-size="10" text-anchor="middle">壁は残る（支えは形の全体）</text>
+    <text x="285" y="268" font-size="10" text-anchor="middle" fill="#1e8449">→ 板は止まったまま</text>
+    <rect x="20" y="280" width="350" height="12" fill="#e5e8ec" stroke="#999"/><text x="195" y="308" font-size="10" text-anchor="middle">下の段（この先の道）</text>
+    <text x="14" y="352" font-size="11" fill="#1e8449">「壊す」と「編集」で結果が分かれる（審査会の「差別化ができていない」への答え）</text>
+  </g>
+
+  <!-- ===== P4 ===== -->
+  <g transform="translate(20,470)">
+    <rect width="370" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P4 建築禁止の外から止める</text>
+    <text x="14" y="46" font-size="11" fill="#555">上から見た図。長い板の通り道の一部が建築禁止</text>
+    <rect x="30" y="70" width="310" height="36" fill="#d98c7a"/>
+    <path d="M185,108 L185,128" stroke="#c0392b" stroke-width="3" marker-end="url(#ar)"/>
+    <rect x="30" y="106" width="310" height="180" fill="#eef1f4"/>
+    <rect x="30" y="106" width="210" height="180" fill="url(#nb)" stroke="#8e7cc3"/>
+    <text x="135" y="200" font-size="12" text-anchor="middle" fill="#5b4a8a">建築禁止</text>
+    <rect x="262" y="160" width="60" height="8" fill="#a8763a"/><text x="292" y="186" font-size="11" text-anchor="middle">ここなら置ける</text>
+    <text x="14" y="312" font-size="11" fill="#555">板は1枚の固い板なので、端の1マスで止めれば全部止まる</text>
+    <text x="14" y="352" font-size="11" fill="#1e8449">できない: 建築禁止の中には置けない → 「どこで止めるか」を考える</text>
+  </g>
+
+  <!-- ===== P5 ===== -->
+  <g transform="translate(410,470)">
+    <rect width="370" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P5 止めるか、越えるか（答えが2つ）</text>
+    <text x="14" y="46" font-size="11" fill="#555">横から見た図。低い迫る壁（1段の高さ）</text>
+    <rect x="20" y="250" width="330" height="12" fill="#e5e8ec" stroke="#999"/>
+    <rect x="160" y="190" width="70" height="60" fill="#d98c7a"/><text x="195" y="225" font-size="10" text-anchor="middle" fill="#fff">低い板</text>
+    <polygon points="70,250 130,190 130,250" fill="#e8c99a" stroke="#8a6a3a"/>
+    <rect x="130" y="186" width="140" height="8" fill="#e8c99a" stroke="#8a6a3a"/>
+    <polygon points="270,190 330,250 270,250" fill="#e8c99a" stroke="#8a6a3a" fill-opacity="0.5"/>
+    <text x="200" y="176" font-size="11" text-anchor="middle">答え1: 階段と床で上を越える</text>
+    <rect x="148" y="150" width="8" height="40" fill="#a8763a" fill-opacity="0"/>
+    <text x="200" y="290" font-size="11" text-anchor="middle">答え2: 壁で止めて下を歩く</text>
+    <text x="14" y="352" font-size="11" fill="#1e8449">建築で「潰せる」所を、わざと答えの1つにする（ゲームバランス）</text>
+  </g>
+
+  <!-- ===== P6 ===== -->
+  <g transform="translate(800,470)">
+    <rect width="380" height="370" rx="10" fill="#fafbfc" stroke="#ccd3dc"/>
+    <text x="14" y="26" font-size="16" font-weight="bold">P6 ステージの壁は壊せない、開けられる</text>
+    <text x="14" y="46" font-size="11" fill="#555">上から見た図。迫る壁の間から、横の木目の壁を開けて逃げる</text>
+    <rect x="40" y="70" width="290" height="34" fill="#d98c7a"/>
+    <rect x="40" y="276" width="290" height="34" fill="#d98c7a"/>
+    <rect x="40" y="104" width="290" height="172" fill="#eef1f4"/>
+    <rect x="330" y="140" width="10" height="100" fill="#c9a46b" stroke="#7a5a2b"/>
+    <text x="300" y="132" font-size="11" text-anchor="end">木目の壁</text>
+    <text x="210" y="200" font-size="11" text-anchor="middle" fill="#c0392b">X → 「ステージの物はこわせない」</text>
+    <text x="210" y="220" font-size="11" text-anchor="middle" fill="#1e8449">F → 扉を開けて出る</text>
+    <path d="M300,190 L360,190" stroke="#2e86de" stroke-width="2.5" marker-end="url(#ab)"/>
+    <text x="14" y="352" font-size="11" fill="#1e8449">「壊す = 自分の物」「編集 = 木目の物と自分の物」の違いを使う</text>
+  </g>
+</svg>
