@@ -500,19 +500,7 @@ void GameScene::DrawBuildingDebugWindow()
 
     ImGui::Checkbox("\xE3\x82\xB0\xE3\x83\xAA\xE3\x83\x83\xE3\x83\x89\xE8\xA1\xA8\xE7\xA4\xBA", &m_isBuildGridVisible);
 
-    // 編集のやり方(docs/編集の見直し_仕様書.md §4.4)。確かめる時用。設定にも残す。
-    bool editList = IsEditListMode();
-    if (ImGui::Checkbox(reinterpret_cast<const char*>(u8"編集リストから選ぶ (Tab)"), &editList)) {
-        GameSettings::GetInstance().SetEditMode(editList ? EditInputMode::List : EditInputMode::Cells);
-        GameSettings::GetInstance().Save();
-        if (m_isWallEditMode) {
-            ResetEditSelection();
-            if (editList) {
-                ApplyEditListSelection();
-            }
-            RefreshEditOverlay();
-        }
-    }
+    // 編集の形の決まりと形のお手本(EditPatterns.txt)。
     if (ImGui::Button(reinterpret_cast<const char*>(u8"EditPatterns.txt を読み直す"))) {
         LoadEditPatterns();
     }

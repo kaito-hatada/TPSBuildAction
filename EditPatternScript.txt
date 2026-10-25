@@ -66,7 +66,7 @@ SELECT_CELLS .../.../...
 CONFIRM_EDIT
 WAIT 150
 SCREENSHOT edit_denied
-ASSERT_EDIT_MESSAGE Edit Denied
+ASSERT_EDIT_MESSAGE Edit Denied (All Cells)
 ASSERT_PIECE_CELLS Wall 4 1 20 ###/###/### 1
 CANCEL_EDIT
 # ---- 5. アーチ(下2段を全部開ける) → 通り抜けられる ----
@@ -169,10 +169,10 @@ ASSERT_EDIT_MESSAGE Edit Denied (Floating)
 ASSERT_EDIT_DENY_REASON floating
 EXPECT_FAIL ASSERT_EDIT_DENY_REASON pattern
 ASSERT_PIECE_CELLS Wall 4 5 21 ###/###/### 1
-# 使えない形(全部開ける)は今までどおり「この形は使えない」の方で止まる
+# 全部のマスは「全部は開けられない。通る所だけ選ぼう（壊すなら X）」の方で止まる(10/25。理由は allcells)
 SELECT_CELLS .../.../...
 CONFIRM_EDIT
-ASSERT_EDIT_DENY_REASON pattern
+ASSERT_EDIT_DENY_REASON allcells
 CANCEL_EDIT
 # 10-2. 上に床を足すと、上の段だけ残す形も上の床に接する
 PLACE_GRID Floor 4 6 21 0 1 0 1

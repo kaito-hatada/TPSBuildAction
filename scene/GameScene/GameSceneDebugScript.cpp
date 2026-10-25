@@ -1631,7 +1631,7 @@ void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
     if (m_tpsCamera) {
         m_tpsCamera->SetMouseLookEnabled(false);
     }
-    ResetEditSelection();
+    SetupEditSelectionFromTarget();
     RefreshEditOverlay();
     m_debugScriptStatus = "BEGIN_EDIT_AT: OK";
 }
@@ -2628,6 +2628,7 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         std::string want;
         args >> want;
         const std::string actual = (m_lastEditDenyReason == EditDenyReason::Floating) ? "floating"
+            : (m_lastEditDenyReason == EditDenyReason::AllCells) ? "allcells"
             : (m_lastEditDenyReason == EditDenyReason::Pattern) ? "pattern" : "none";
         if (actual != want) fail("ASSERT_EDIT_DENY_REASON: want " + want + " got " + actual);
         else m_debugScriptStatus = "ASSERT_EDIT_DENY_REASON: OK";
@@ -2643,7 +2644,8 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
             fail("SELECT_CELLS: bad shape " + shape);
             return true;
         }
-        ResetEditSelection();
+        // その形ちょうどを選ぶ(前の穴の選び方は使わない)。
+        ClearEditSelection();
         const int cells = (kind == EditPatterns::Kind::Floor) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
         for (int i = 0; i < cells; ++i) {
             m_selectedEditCells[static_cast<std::size_t>(i)] = ((mask >> i) & 1u) != 0;
@@ -2653,53 +2655,76 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         return true;
     }
     if (command == "EDIT_MODE") {
-        std::string mode;
-        args >> mode;
-        if (mode != "cells" && mode != "list") {
-            fail("EDIT_MODE: cells or list");
-            return true;
-        }
-        GameSettings::GetInstance().SetEditMode(mode == "list" ? EditInputMode::List : EditInputMode::Cells);
-        if (m_isWallEditMode) {
-            ResetEditSelection();
-            if (IsEditListMode()) {
-                ApplyEditListSelection();
-            }
-            RefreshEditOverlay();
-        }
-        m_debugScriptStatus = "EDIT_MODE: OK";
+        // 編集のやり方は1つになった(docs/練習場と編集の直し_仕様書.md §2.6)。古い台本のために受け付けて何もしない。
+        m_debugScriptStatus = "EDIT_MODE: ignored";
         return true;
     }
     if (command == "LIST_SELECT") {
+        // LIST_SELECT <名前|番号|none> … 形のお手本を選ぶ(ホイール・1〜9 と同じ)
         std::string value;
         args >> value;
         const int kind = GetEditTargetKindIndex();
         const std::vector<EditPatterns::ListEntry> list = catalog.GetList(static_cast<EditPatterns::Kind>(kind));
-        int index = -1;
+        int index = -2;
+        if (value == "none") index = -1;
         for (int i = 0; i < static_cast<int>(list.size()); ++i) {
             if (list[static_cast<std::size_t>(i)].name == value) index = i;
         }
-        if (index < 0 && !value.empty() && std::isdigit(static_cast<unsigned char>(value[0]))) {
+        if (index == -2 && !value.empty() && std::isdigit(static_cast<unsigned char>(value[0]))) {
             index = std::atoi(value.c_str()) - 1;
         }
-        if (index < 0 || index >= static_cast<int>(list.size())) {
+        if (index < -1 || index >= static_cast<int>(list.size())) {
             fail("LIST_SELECT: no entry " + value);
             return true;
         }
-        m_editListIndex[kind] = index;
+        m_editPatternIndex[kind] = index;
+        if (index >= 0) {
+            m_editPatternChosen = true;
+        }
         ApplyEditListSelection();
         RefreshEditOverlay();
         m_debugScriptStatus = "LIST_SELECT: OK";
         return true;
     }
     if (command == "CONFIRM_EDIT") {
-        if (ApplySelectedEditPattern()) {
-            CancelWallEdit();
-        }
-        else if (GetSelectedEditMask() != 0) {
-            NotifyEditPatternDenied();
-        }
+        // F / Enter と同じ(形が変わっていれば決定、変わっていなければやめる)。
+        ConfirmOrExitWallEdit();
         m_debugScriptStatus = "CONFIRM_EDIT: " + m_lastEditMessage;
+        return true;
+    }
+    if (command == "DRAG_CELLS") {
+        // DRAG_CELLS <マス番号(1〜9、床は1〜4)> … 左ボタンでその順になぞって離したのと同じ
+        // (最初のマスが選んであれば外すなぞり。docs/練習場と編集の直し_仕様書.md §2.2)
+        std::vector<int> cells;
+        int n = 0;
+        while (args >> n) cells.push_back(n - 1);
+        if (cells.empty() || !m_isWallEditMode) {
+            fail("DRAG_CELLS: need cells while editing");
+            return true;
+        }
+        BeginEditDrag(cells.front());
+        for (int c : cells) ApplyEditDragCell(c);
+        RefreshEditOverlay();
+        FinishEditDrag();
+        m_debugScriptStatus = "DRAG_CELLS: " + m_lastEditMessage;
+        return true;
+    }
+    if (command == "ASSERT_EDITING") {
+        // ASSERT_EDITING 0|1 … 編集中か
+        int want = 0;
+        args >> want;
+        if (m_isWallEditMode != (want != 0)) fail("ASSERT_EDITING: want " + std::to_string(want) + " got " + (m_isWallEditMode ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_EDITING: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_SELECTION") {
+        // ASSERT_EDIT_SELECTION <形> … 今選んでいるマス(# = 選んでいない、. = 選んでいる。形の書き方と同じ)
+        std::string want;
+        args >> want;
+        const EditPatterns::Kind kind = static_cast<EditPatterns::Kind>(GetEditTargetKindIndex());
+        const std::string actual = EditPatterns::Catalog::FormatShape(kind, GetSelectedEditMask());
+        if (actual != want) fail("ASSERT_EDIT_SELECTION: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_EDIT_SELECTION: OK";
         return true;
     }
     if (command == "ASSERT_EDIT_ALLOWED") {

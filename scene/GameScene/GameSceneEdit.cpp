@@ -145,7 +145,7 @@ bool GameScene::TryBeginWallEdit()
     if (m_tpsCamera) {
         m_tpsCamera->SetMouseLookEnabled(false);
     }
-    ResetEditSelection();
+    SetupEditSelectionFromTarget();
 
     // 編集開始時のカーソルは、どの壁を編集する場合も必ず3x3マスの真ん中
     // (index 4)になるようにする。実際のマウスカーソルを対象壁の中心の
@@ -154,11 +154,7 @@ bool GameScene::TryBeginWallEdit()
     m_hoveredEditCell = (targetRecord->placement.type == BuildingType::Floor) ? 0 : 4;
     CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
 
-    // リストのやり方では、前に選んだ形をすぐに穴の形で見せる。
     UpdateEditPatternBodyParams();
-    if (IsEditListMode()) {
-        ApplyEditListSelection();
-    }
     RefreshEditOverlay();
     return true;
 }
@@ -210,21 +206,75 @@ void GameScene::CancelWallEdit()
 
     m_isWallEditMode = false;
     m_isSelectingEditCells = false;
+    m_editDragRemoves = false;
     m_editTargetWallComponent = nullptr;
     m_hoveredEditCell = -1;
     if (m_tpsCamera) {
         m_tpsCamera->SetMouseLookEnabled(true);
     }
+    m_editStartCells.fill(false);
+    ResetEditSelection();
+}
+
+void GameScene::SetupEditSelectionFromTarget()
+{
+    // 今開いている穴を「選んである」状態で始める。なぞったマスはここに足される
+    // (もう一度編集しても前の穴が戻らないように。docs/練習場と編集の直し_仕様書.md §2.1)。
+    m_editStartCells.fill(false);
+    if (m_editTargetWallComponent) {
+        const BuildingPiecePlacement& placement = m_editTargetWallComponent->GetPlacement();
+        if (placement.type == BuildingType::Floor) {
+            for (std::size_t i = 0; i < placement.floorCells.size(); ++i) {
+                m_editStartCells[i] = !placement.floorCells[i];
+            }
+        }
+        else {
+            for (std::size_t i = 0; i < placement.wallCells.size(); ++i) {
+                m_editStartCells[i] = !placement.wallCells[i];
+            }
+        }
+    }
+    m_editPatternIndex[0] = m_editPatternIndex[1] = -1;
+    m_editDragRemoves = false;
     ResetEditSelection();
 }
 
 void GameScene::ResetEditSelection()
 {
-    m_selectedEditCells = {
-        false, false, false,
-        false, false, false,
-        false, false, false
-    };
+    m_selectedEditCells = m_editStartCells;
+}
+
+void GameScene::ClearEditSelection()
+{
+    m_selectedEditCells.fill(false);
+}
+
+bool GameScene::IsEditSelectionChanged() const
+{
+    const int cells = (GetEditTargetKindIndex() == 1) ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+    for (int i = 0; i < cells; ++i) {
+        if (m_selectedEditCells[static_cast<std::size_t>(i)] != m_editStartCells[static_cast<std::size_t>(i)]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GameScene::ConfirmOrExitWallEdit()
+{
+    if (!m_isWallEditMode) {
+        return;
+    }
+    if (!IsEditSelectionChanged()) {
+        CancelWallEdit();
+        return;
+    }
+    if (ApplySelectedEditPattern()) {
+        CancelWallEdit();
+        return;
+    }
+    // 決められない形: 理由を知らせて、編集は続ける(選び方はそのまま。直してもう一度決められる)。
+    NotifyEditPatternDenied();
 }
 
 void GameScene::RefreshEditOverlay()
@@ -246,13 +296,49 @@ void GameScene::SelectCurrentEditCell()
     }
 
     m_hoveredEditCell = cellIndex;
-    if (cellIndex >= 0 && cellIndex < static_cast<int>(m_selectedEditCells.size())) {
-        // 新しく選んだマスごとに、鉛筆で突く動きを重ねる（参考: Fortnite）
-        if (!m_selectedEditCells[cellIndex] && m_playerAnimationComponent) {
-            m_playerAnimationComponent->PlayOverlayClip(kEditTapClipName);
-        }
-        m_selectedEditCells[cellIndex] = true;
+    ApplyEditDragCell(cellIndex);
+}
+
+void GameScene::BeginEditDrag(int startCell)
+{
+    // 押し始めたマスで、足すなぞりか外すなぞりかを決める(選んであるマスから始めたら外す。
+    // docs/練習場と編集の直し_仕様書.md §2.2)。
+    m_isSelectingEditCells = true;
+    m_editDragRemoves = startCell >= 0 && startCell < static_cast<int>(m_selectedEditCells.size())
+        && m_selectedEditCells[static_cast<std::size_t>(startCell)];
+}
+
+void GameScene::ApplyEditDragCell(int cellIndex)
+{
+    if (cellIndex < 0 || cellIndex >= static_cast<int>(m_selectedEditCells.size())) {
+        return;
     }
+    // 「外す」なぞりなら外し、そうでなければ足す。
+    const bool wantSelected = !m_editDragRemoves;
+    // 選び方が変わったマスごとに、鉛筆で突く動きを重ねる（参考: Fortnite）
+    if (m_selectedEditCells[cellIndex] != wantSelected && m_playerAnimationComponent) {
+        m_playerAnimationComponent->PlayOverlayClip(kEditTapClipName);
+    }
+    m_selectedEditCells[cellIndex] = wantSelected;
+}
+
+void GameScene::FinishEditDrag()
+{
+    // 離した: 形が変わっていれば決定(今と同じ)。変わっていなければ何もしない。
+    m_isSelectingEditCells = false;
+    m_editDragRemoves = false;
+    if (!IsEditSelectionChanged()) {
+        return;
+    }
+    if (ApplySelectedEditPattern()) {
+        CancelWallEdit();
+        return;
+    }
+    // 決められない形: 理由を知らせ、選び方を始めた時(今の形)へ戻す。
+    NotifyEditPatternDenied();
+    m_editPatternIndex[GetEditTargetKindIndex()] = -1;
+    ResetEditSelection();
+    RefreshEditOverlay();
 }
 
 bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
@@ -399,13 +485,18 @@ bool GameScene::ApplySelectedEditPattern()
     // (docs/編集の見直し_仕様書.md §2・§3。今までの「3つの形だけ」はやめた)。
     const std::uint16_t mask = GetSelectedEditMask();
     if (mask == 0) {
-        return false;
+        // 選んでいるマスを全部外して決めた: 穴が開いていれば全部閉じる(右クリックの「元に戻す」と同じ)。
+        // 何も開いていない物で何も選ばなかった時は、今までどおり何もしない(docs/練習場と編集の直し_仕様書.md §2.4)。
+        const bool hadHoles = std::any_of(m_editStartCells.begin(), m_editStartCells.end(), [](bool on) { return on; });
+        return hadHoles && ResetCurrentEditTarget();
     }
     UpdateEditPatternBodyParams();
     auto& catalog = EditPatterns::Get();
     if (!catalog.IsAllowed(kind, mask)) {
-        m_lastEditDenyReason = EditDenyReason::Pattern;
-        m_lastEditMessage = "Edit Denied";
+        // 全部のマスを選んだ時は、どうすればよいかも言う文にする(§2.5)。
+        const std::uint16_t allMask = static_cast<std::uint16_t>((1u << (isFloor ? EditPatterns::kFloorCells : EditPatterns::kWallCells)) - 1u);
+        m_lastEditDenyReason = (mask == allMask) ? EditDenyReason::AllCells : EditDenyReason::Pattern;
+        m_lastEditMessage = (mask == allMask) ? "Edit Denied (All Cells)" : "Edit Denied";
         return false;
     }
 
@@ -525,8 +616,9 @@ void GameScene::LoadEditPatterns()
 #if GAME_ENABLE_IMGUI
     // リストの名前・編集リストの表示と操作の札の字を HUD の文字へ焼くよう頼む。
     for (const char* text : { kHudTextEditListWall, kHudTextEditListFloor, kHudTextPassable, kHudTextNotPassable,
-                              kHudTextFallthrough, kHudTextChoose, kHudTextConfirm, kHudTextUseList, kHudTextUseCells,
-                              kHudTextEditListEmpty, kHudTextWheelSwitch, kEditWarningFloating }) {
+                              kHudTextFallthrough, kHudTextEditDrag, kHudTextEditPattern, kHudTextEditConfirmExit,
+                              kHudTextEditPatternNone, kHudTextEditListEmpty, kHudTextWheelSwitch, kEditWarningFloating,
+                              kEditWarningAllCells }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
     for (int k = 0; k < 2; ++k) {
@@ -563,11 +655,6 @@ std::uint16_t GameScene::GetSelectedEditMask() const
     return mask;
 }
 
-bool GameScene::IsEditListMode() const
-{
-    return GameSettings::GetInstance().GetEditMode() == EditInputMode::List;
-}
-
 // -----------------------------
 //  リストの形は「プレイヤーから見た形」(§4.3)。対象のマスの番号(壁・床の向き基準)へ当てはめて
 //  m_selectedEditCells に入れる(見せる・決定するのは今までの選択と同じ仕組み)。
@@ -582,13 +669,16 @@ void GameScene::ApplyEditListSelection()
     const BuildingPiecePlacement& placement = m_editTargetWallComponent->GetPlacement();
     const int kind = GetEditTargetKindIndex();
     const std::vector<EditPatterns::ListEntry> list = EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind));
-    ResetEditSelection();
-    if (list.empty()) {
+    const int count = static_cast<int>(list.size());
+    m_editPatternIndex[kind] = std::clamp(m_editPatternIndex[kind], -1, count - 1);
+    if (m_editPatternIndex[kind] < 0) {
+        // お手本なし: 編集を始めた時の選び方(今開いている穴)へ戻す。
+        ResetEditSelection();
         return;
     }
-    const int count = static_cast<int>(list.size());
-    m_editListIndex[kind] = ((m_editListIndex[kind] % count) + count) % count;
-    const std::uint16_t viewMask = list[static_cast<std::size_t>(m_editListIndex[kind])].mask;
+    // お手本を選んだ時は、選んでいるマスをその形に置き換える(前の穴は足さない。§2.3)。
+    ClearEditSelection();
+    const std::uint16_t viewMask = list[static_cast<std::size_t>(m_editPatternIndex[kind])].mask;
 
     Vector3 cameraForward = CalculateCameraForward();
     cameraForward.y = 0.0f;
@@ -629,12 +719,13 @@ void GameScene::NotifyEditPatternDenied()
     // 選んだマスを赤く点滅させ、画面上部に理由を出し、置けない時の音を鳴らす(§3.3)。
     // 宙に浮く形の時は、浮く塊のマスだけを点滅させる(docs/宙に浮く編集とホイール切り替え_仕様書.md §1.3)。
     const bool floating = (m_lastEditDenyReason == EditDenyReason::Floating);
+    const bool allCells = (m_lastEditDenyReason == EditDenyReason::AllCells);
     if (m_editTargetWallComponent) {
         m_editTargetWallComponent->FlashDeniedEditCells(floating ? m_editFloatingCells : m_selectedEditCells);
     }
     if (m_gameState == GameState::Playing) {
-        ShowStageWarning(floating ? kEditWarningFloating : kEditWarningPatternDenied);
+        ShowStageWarning(floating ? kEditWarningFloating : allCells ? kEditWarningAllCells : kEditWarningPatternDenied);
     }
     SoundManager::PlaySE(SeId::BuildDenied);
-    m_lastEditMessage = floating ? "Edit Denied (Floating)" : "Edit Denied";
+    m_lastEditMessage = floating ? "Edit Denied (Floating)" : allCells ? "Edit Denied (All Cells)" : "Edit Denied";
 }

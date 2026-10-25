@@ -1,0 +1,104 @@
+# ==== 編集の直し(docs/練習場と編集の直し_仕様書.md §2)の自走テスト ====
+# 実行: run_test.ps1 -Script EditReEditScript.txt (自動テスト用の旧レイアウト。1段目は地面に載るので宙に浮かない)
+# マスの番号は 1 から。床は 1=奥の左 2=奥の右 3=手前の左 4=手前の右(形の書き方の行と同じ並び)、壁は上の段から 1〜9。
+CAMERA_DISTANCE 92
+CAMERA_TARGET_HEIGHT 36.879
+START_PLAYING
+WAIT 300
+# 床(マス 30,30)の南西の斜め隣から、北を向いて見る(編集中の見た目を撮るため。お手本の当てはめはカメラの向きで決まるので北向きのまま)。
+# 立つ所に床を置く(このあたりは地面が無い)
+PLACE_GRID Floor 29 0 29 0 0 1
+TELEPORT 2655 0 2655
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -30
+CAMERA_SNAP
+WAIT 200
+# ---- 1. 床: 1回目に1マス開け、2回目に別のマスを足すと、前の穴が残る(動画の不具合) ----
+PLACE_GRID Floor 30 0 30 0 1 0 1
+BEGIN_EDIT_AT Floor 30 0 30
+ASSERT_EDIT_SELECTION ##/##
+DRAG_CELLS 3
+ASSERT_EDITING 0
+EXPECT_FAIL ASSERT_EDITING 1
+ASSERT_PIECE_CELLS Floor 30 0 30 ##/.#
+BEGIN_EDIT_AT Floor 30 0 30
+# 2回目は、開いている穴が「選んである」で始まる
+ASSERT_EDIT_SELECTION ##/.#
+WAIT 200
+SCREENSHOT edit_reedit_start
+EXPECT_FAIL ASSERT_EDIT_SELECTION ##/##
+DRAG_CELLS 1
+ASSERT_PIECE_CELLS Floor 30 0 30 .#/.#
+WAIT 200
+SCREENSHOT edit_reedit_after
+EXPECT_FAIL ASSERT_PIECE_CELLS Floor 30 0 30 .#/##
+# ---- 2. 選んであるマスからなぞると外れる(その穴だけ閉じる) ----
+BEGIN_EDIT_AT Floor 30 0 30
+ASSERT_EDIT_SELECTION .#/.#
+DRAG_CELLS 1
+ASSERT_PIECE_CELLS Floor 30 0 30 ##/.#
+# ---- 3. 全部外して決めると、元の形に戻る ----
+BEGIN_EDIT_AT Floor 30 0 30
+DRAG_CELLS 3
+ASSERT_EDITING 0
+ASSERT_PIECE_CELLS Floor 30 0 30 ##/##
+BEGIN_EDIT_AT Floor 30 0 30
+ASSERT_EDITING 1
+# ---- 4. F(CONFIRM_EDIT): 何も変えていなければやめる ----
+CONFIRM_EDIT
+ASSERT_EDITING 0
+ASSERT_PIECE_CELLS Floor 30 0 30 ##/##
+# ---- 5. 形のお手本: 選ぶと形が写り、なぞって足せ、F で決まる ----
+BEGIN_EDIT_AT Floor 30 0 30
+LIST_SELECT 半分
+ASSERT_EDIT_SELECTION ##/..
+WAIT 200
+SCREENSHOT edit_pattern_hybrid
+EXPECT_FAIL ASSERT_EDIT_SELECTION ##/##
+# お手本なしに戻すと、始めた時の選び方へ戻る
+LIST_SELECT none
+ASSERT_EDIT_SELECTION ##/##
+LIST_SELECT 半分
+CONFIRM_EDIT
+ASSERT_EDITING 0
+ASSERT_PIECE_CELLS Floor 30 0 30 ##/..
+# お手本を選んだ時は、前の穴を足さずに置き換える
+BEGIN_EDIT_AT Floor 30 0 30
+ASSERT_EDIT_SELECTION ##/..
+LIST_SELECT 3マス
+ASSERT_EDIT_SELECTION #./..
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Floor 30 0 30 #./..
+# ---- 6. 壁も同じ: 2回目は前の穴が残る ----
+PLACE_GRID Wall 32 0 30 0 1 0 1
+BEGIN_EDIT_AT Wall 32 0 30 0
+DRAG_CELLS 7 8
+ASSERT_PIECE_CELLS Wall 32 0 30 ###/###/..# 0
+BEGIN_EDIT_AT Wall 32 0 30 0
+ASSERT_EDIT_SELECTION ###/###/..#
+DRAG_CELLS 4 5
+ASSERT_PIECE_CELLS Wall 32 0 30 ###/..#/..# 0
+EXPECT_FAIL ASSERT_PIECE_CELLS Wall 32 0 30 ###/..#/### 0
+# お手本なしは、始めた時の選び方(今の穴)のまま
+BEGIN_EDIT_AT Wall 32 0 30 0
+LIST_SELECT none
+ASSERT_EDIT_SELECTION ###/..#/..#
+# ---- 7. 全部のマス: 開かず「全部は開けられない。通る所だけ選ぼう（壊すなら X）」 ----
+SELECT_CELLS .../.../...
+CLEAR_WARNING
+CONFIRM_EDIT
+ASSERT_EDIT_DENY_REASON allcells
+EXPECT_FAIL ASSERT_EDIT_DENY_REASON pattern
+ASSERT_EDIT_MESSAGE Edit Denied (All Cells)
+ASSERT_WARNING 全部は開けられない。通る所だけ選ぼう（壊すなら X）
+ASSERT_EDITING 1
+ASSERT_PIECE_CELLS Wall 32 0 30 ###/..#/..# 0
+WAIT 150
+SCREENSHOT edit_all_cells_denied
+CANCEL_EDIT
+# ---- 8. 編集のやり方の切り替えは無くなった(古い台本の EDIT_MODE は何もしない) ----
+EDIT_MODE list
+BEGIN_EDIT_AT Wall 32 0 30 0
+ASSERT_EDIT_SELECTION ###/..#/..#
+CANCEL_EDIT

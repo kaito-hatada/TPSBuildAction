@@ -30,7 +30,8 @@ void GameScene::UpdateBuildingSystem()
 
     if (settings.IsActionTriggered(InputAction::Edit)) {
         if (m_isWallEditMode) {
-            CancelWallEdit();
+            // 編集中の F: 形が変わっていれば決定、変わっていなければやめる(docs/練習場と編集の直し_仕様書.md §2.4)。
+            ConfirmOrExitWallEdit();
         }
         else if (!TryBeginWallEdit()) {
             NotifyEditBeginDenied();
@@ -38,7 +39,7 @@ void GameScene::UpdateBuildingSystem()
     }
 
     if (m_isWallEditMode) {
-        UpdateWallEditSystem();
+        UpdateWallEditSystem(injectedWheel);
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
         }
@@ -145,24 +146,12 @@ void GameScene::UpdateBuildingSystem()
     }
 }
 
-void GameScene::UpdateWallEditSystem()
+void GameScene::UpdateWallEditSystem(int injectedWheel)
 {
     auto& settings = GameSettings::GetInstance();
     auto& input = CDirectInput::GetInstance();
 
-    // Tab: 編集のやり方(マスを選ぶ ⇔ リストから選ぶ)をその場で切り替える(設定にも残す)。
-    if (settings.IsActionTriggered(InputAction::SwitchEditMode)) {
-        settings.SetEditMode(IsEditListMode() ? EditInputMode::Cells : EditInputMode::List);
-        settings.Save();
-        m_isSelectingEditCells = false;
-        ResetEditSelection();
-        if (IsEditListMode()) {
-            ApplyEditListSelection();
-        }
-        RefreshEditOverlay();
-        SoundManager::PlaySE(SeId::UiSelect);
-        return;
-    }
+    // 編集のやり方は1つ: マスをなぞる＋形のお手本(docs/練習場と編集の直し_仕様書.md §2)。
 
     if (settings.IsActionTriggered(InputAction::ResetEdit)) {
         if (ResetCurrentEditTarget()) {
@@ -171,44 +160,42 @@ void GameScene::UpdateWallEditSystem()
         return;
     }
 
-    if (IsEditListMode()) {
-        // ---- リストから選ぶ(docs/編集の見直し_仕様書.md §4.2)----
-        // ホイール / ↑↓ で選び、1〜9 で直接選ぶ。左ボタンで決定。F でやめる(UpdateBuildingSystem)。
+    // Enter: F と同じ(形が変わっていれば決定、変わっていなければやめる)。
+    if (!m_isSelectingEditCells && input.CheckKeyBufferTrigger(DIK_RETURN)) {
+        ConfirmOrExitWallEdit();
+        return;
+    }
+
+    // ---- 形のお手本: ホイール / ↑↓ で選び、1〜9 で直接選ぶ(なぞっている間は変えない)----
+    if (!m_isSelectingEditCells) {
         const int kind = GetEditTargetKindIndex();
         const int count = static_cast<int>(EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind)).size());
-        if (count > 0) {
-            int index = m_editListIndex[kind];
-            const int wheel = input.GetMouseWheelDelta();
-            if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP)) {
-                index -= 1;
-            }
-            else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN)) {
-                index += 1;
-            }
-            const int numberKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9 };
-            for (int k = 0; k < 9; ++k) {
-                if (input.CheckKeyBufferTrigger(numberKeys[k]) && k < count) {
-                    index = k;
-                }
-            }
-            index = ((index % count) + count) % count;
-            if (index != m_editListIndex[kind]) {
-                m_editListIndex[kind] = index;
-                SoundManager::PlaySE(SeId::UiSelect);
+        int index = m_editPatternIndex[kind];
+        const int wheel = input.GetMouseWheelDelta() + injectedWheel;
+        if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP)) {
+            index -= 1;
+        }
+        else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN)) {
+            index += 1;
+        }
+        const int numberKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9 };
+        for (int k = 0; k < 9; ++k) {
+            if (input.CheckKeyBufferTrigger(numberKeys[k]) && k < count) {
+                index = k;
             }
         }
-        // 見る向きが変わったら左右の当てはめも変わるので、毎フレーム当て直す。
-        ApplyEditListSelection();
-        RefreshEditOverlay();
-        if (count > 0 && settings.IsActionTriggered(InputAction::ConfirmEdit)) {
-            if (ApplySelectedEditPattern()) {
-                CancelWallEdit();
+        // 一番上は「お手本なし」(-1)。端はつながらない。
+        index = std::clamp(index, -1, count - 1);
+        if (index != m_editPatternIndex[kind]) {
+            m_editPatternIndex[kind] = index;
+            if (index >= 0) {
+                m_editPatternChosen = true;
             }
-            else {
-                NotifyEditPatternDenied();
-            }
+            // お手本を選ぶと、選んでいるマスがその形に置き換わる(お手本なしなら、始めた時の選び方へ戻る)。
+            ApplyEditListSelection();
+            RefreshEditOverlay();
+            SoundManager::PlaySE(SeId::UiSelect);
         }
-        return;
     }
 
     const bool selectingEditCell =
@@ -216,25 +203,18 @@ void GameScene::UpdateWallEditSystem()
         || input.GetMouseLButtonCheck();
 
     if (selectingEditCell) {
-        m_isSelectingEditCells = true;
+        if (!m_isSelectingEditCells) {
+            int startCell = -1;
+            TryGetEditCellFromAim(startCell);
+            BeginEditDrag(startCell);
+        }
         SelectCurrentEditCell();
         RefreshEditOverlay();
         return;
     }
 
     if (m_isSelectingEditCells) {
-        m_isSelectingEditCells = false;
-        if (ApplySelectedEditPattern()) {
-            CancelWallEdit();
-        }
-        else {
-            // 何も選ばずに離した時は何も言わない。形が使えない時だけ知らせる。
-            if (GetSelectedEditMask() != 0) {
-                NotifyEditPatternDenied();
-            }
-            ResetEditSelection();
-            RefreshEditOverlay();
-        }
+        FinishEditDrag();
     }
     else {
         TryGetEditCellFromAim(m_hoveredEditCell);

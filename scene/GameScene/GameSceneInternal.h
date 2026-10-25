@@ -190,16 +190,19 @@ inline const char* const kGuideLabelWaypoint = reinterpret_cast<const char*>(u8"
 inline const char* const kGuideDistanceFormat = reinterpret_cast<const char*>(u8"あと%dマス");
 constexpr const char* kEditPatternsFileName = "EditPatterns.txt";
 // 編集リストの表示・操作の札(HUD の字は RequestHudGlyphs で焼く)。
-inline const char* const kHudTextEditListWall = reinterpret_cast<const char*>(u8"編集リスト（壁）");
-inline const char* const kHudTextEditListFloor = reinterpret_cast<const char*>(u8"編集リスト（床）");
+inline const char* const kHudTextEditListWall = reinterpret_cast<const char*>(u8"形のお手本（壁）");
+inline const char* const kHudTextEditListFloor = reinterpret_cast<const char*>(u8"形のお手本（床）");
 inline const char* const kHudTextPassable = reinterpret_cast<const char*>(u8"通れる");
 inline const char* const kHudTextNotPassable = reinterpret_cast<const char*>(u8"通れない");
 inline const char* const kHudTextFallthrough = reinterpret_cast<const char*>(u8"落ちられる");
-inline const char* const kHudTextChoose = reinterpret_cast<const char*>(u8"選ぶ");
-inline const char* const kHudTextConfirm = reinterpret_cast<const char*>(u8"決定");
-inline const char* const kHudTextUseList = reinterpret_cast<const char*>(u8"リストで選ぶ");
-inline const char* const kHudTextUseCells = reinterpret_cast<const char*>(u8"マスで選ぶ");
 inline const char* const kHudTextEditListEmpty = reinterpret_cast<const char*>(u8"使える形がありません");
+// 編集のやり方(docs/練習場と編集の直し_仕様書.md §2.7)。
+inline const char* const kHudTextEditDrag = reinterpret_cast<const char*>(u8"なぞる（離すと決定）");
+inline const char* const kHudTextEditPattern = reinterpret_cast<const char*>(u8"お手本");
+inline const char* const kHudTextEditConfirmExit = reinterpret_cast<const char*>(u8"決定・やめる");
+inline const char* const kHudTextEditPatternNone = reinterpret_cast<const char*>(u8"（お手本なし）");
+inline const char* const kHudTextLeftDrag = reinterpret_cast<const char*>(u8"左ドラッグ");
+inline const char* const kEditWarningAllCells = reinterpret_cast<const char*>(u8"全部は開けられない。通る所だけ選ぼう（壊すなら X）");
 // 建築バーの上の案内(docs/宙に浮く編集とホイール切り替え_仕様書.md §2.1-6)。
 inline const char* const kHudTextWheelSwitch = reinterpret_cast<const char*>(u8"ホイール: 切り替え");
 constexpr const char* kStageWarningNoBuild ="\xE3\x81\x93\xE3\x81\x93\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE7\xA6\x81\xE6\xAD\xA2\xE3\x82\xA8\xE3\x83\xAA\xE3\x82\xA2\xE3\x81\xA7\xE3\x81\x99";   // ここは建築禁止エリアです

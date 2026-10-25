@@ -32,7 +32,9 @@ $suites = @(
     @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "DenyReasonScript.txt"; TimeoutSec = 200 } },
     @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     # 迫る壁の見本の伝え方・迫る壁B を1枚に(docs/迫る壁の見本と1枚化_仕様書.md)。
-    @{ Name = "CrusherHint";          Args = @{ Mode = "debug";  Script = "CrusherHintScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } }
+    @{ Name = "CrusherHint";          Args = @{ Mode = "debug";  Script = "CrusherHintScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    # 編集の直し(docs/練習場と編集の直し_仕様書.md §2)。
+    @{ Name = "EditReEdit";           Args = @{ Mode = "debug";  Script = "EditReEditScript.txt"; TimeoutSec = 200 } }
 )
 foreach ($s in $suites) {
     $a = $s.Args

@@ -204,7 +204,6 @@ using HudFont = ImGuiSystem::HudFont;
 // HUDの文言(UTF-8)。漢字を足した時は ImGuiSystem.cpp の kHudKanjiUtf8 にも足す。
 constexpr const char* kHudTextPlace = "\xE7\xBD\xAE\xE3\x81\x8F";                                                     // 置く
 constexpr const char* kHudTextQuit = "\xE3\x82\x84\xE3\x82\x81\xE3\x82\x8B";                                            // やめる
-constexpr const char* kHudTextSelectCells = "\xE3\x81\xAA\xE3\x81\x9E\xE3\x81\xA3\xE3\x81\xA6\xE9\x81\xB8\xE3\x81\xB6"; // なぞって選ぶ
 constexpr const char* kHudTextResetEdit = "\xE5\x85\x83\xE3\x81\xAB\xE6\x88\xBB\xE3\x81\x99";                          // 元に戻す
 constexpr const char* kHudTextEdit = "\xE7\xB7\xA8\xE9\x9B\x86";                                                       // 編集
 constexpr const char* kHudTextDestroy = "\xE3\x81\x93\xE3\x82\x8F\xE3\x81\x99";                                         // こわす
@@ -772,37 +771,6 @@ void GameScene::DrawGameSettingsUI()
     ImGui::Spacing();
     ImGui::TextDisabled("%s", kUiDifficultyHelp);
 
-    // 編集のやり方(docs/編集の見直し_仕様書.md §4.4)。編集中は Tab でも切り替えられる。
-    ImGui::Spacing();
-    ImGui::Spacing();
-    ImGui::Text("%s", reinterpret_cast<const char*>(u8"編集のやり方"));
-    ImGui::Spacing();
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(18.0f, 12.0f));
-    const struct { EditInputMode mode; const char8_t* label; } editModes[] = {
-        { EditInputMode::Cells, u8"マスを選ぶ" },
-        { EditInputMode::List, u8"リストから選ぶ" },
-    };
-    for (int index = 0; index < 2; ++index) {
-        const bool selected = (m_editingSettings.editMode == editModes[index].mode);
-        if (index > 0) {
-            ImGui::SameLine();
-        }
-        if (selected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
-        }
-        if (ImGui::Button(reinterpret_cast<const char*>(editModes[index].label), ImVec2(200.0f, 52.0f))) {
-            m_editingSettings.editMode = editModes[index].mode;
-        }
-        if (selected) {
-            ImGui::PopStyleColor(2);
-        }
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::Spacing();
-    ImGui::TextDisabled("%s", reinterpret_cast<const char*>(
-        u8"マスを選ぶ: 左クリックでマスをなぞって開ける / リストから選ぶ: ホイールで形を選んで左クリックで開ける(編集中は Tab で切り替え)"));
 
     ImGui::EndChild();
 }
@@ -875,7 +843,6 @@ void GameScene::DrawKeyboardControlsUI()
         InputAction::ResetEdit,
         InputAction::Destroy,
         InputAction::UndoBuild,
-        InputAction::SwitchEditMode,
         InputAction::Pause,
     };
 
@@ -1389,20 +1356,15 @@ void GameScene::DrawControlGuide(float buildBarLeft)
     };
 
     std::vector<HudKeyChip> chips;
-    if (m_isWallEditMode && IsEditListMode()) {
-        // 編集中(リストから選ぶ): ホイールで形を選び、左クリックで決定する。Tab でマスを選ぶやり方へ。
-        chips.push_back({ kHudTextMouseWheel, kHudTextChoose });
-        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextConfirm });
-        chips.push_back({ keyOf(InputAction::SwitchEditMode), kHudTextUseCells });
+    if (m_isWallEditMode) {
+        // 編集中: なぞって離すと決定。ホイールで形のお手本。F で決定(何も変えていなければやめる)。
+        // (docs/練習場と編集の直し_仕様書.md §2.7)
+        const InputBinding drag = settings.GetBinding(InputAction::ConfirmEdit);
+        const bool leftMouse = drag.device == InputBindingDevice::MouseButton && drag.code == 0;
+        chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag });
+        chips.push_back({ kHudTextMouseWheel, kHudTextEditPattern });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextEditConfirmExit });
         chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
-        chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
-    }
-    else if (m_isWallEditMode) {
-        // 編集中: 押したままマスをなぞって選び、離すと確定する(UpdateWallEditSystem)。
-        chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextSelectCells });
-        chips.push_back({ keyOf(InputAction::SwitchEditMode), kHudTextUseList });
-        chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
-        chips.push_back({ keyOf(InputAction::Edit), kHudTextQuit });
     }
     else if (m_isBuildingMode) {
         chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextPlace });
@@ -1449,7 +1411,8 @@ void GameScene::DrawControlGuide(float buildBarLeft)
 // -----------------------------
 void GameScene::DrawEditListUI()
 {
-    if (!m_isWallEditMode || !IsEditListMode() || !m_editTargetWallComponent) {
+    // 形のお手本の欄。編集中はいつも出す(docs/練習場と編集の直し_仕様書.md §2.3)。
+    if (!m_isWallEditMode || !m_editTargetWallComponent) {
         return;
     }
     const int kind = GetEditTargetKindIndex();
@@ -1464,7 +1427,9 @@ void GameScene::DrawEditListUI()
     const float padding = HudPx(10.0f);
     constexpr int kMaxRows = 8;
     const int count = static_cast<int>(list.size());
-    const int shown = std::max(1, std::min(count, kMaxRows));
+    // 一番上の行は「お手本なし」。
+    const int totalRows = count + 1;
+    const int shown = std::max(1, std::min(totalRows, kMaxRows));
     const float titleHeight = HudPx(34.0f);
     const float panelHeight = titleHeight + rowHeight * static_cast<float>(shown) + padding;
     const float left = std::floor(vpX + screenWidth - HudPx(kHudMargin) - panelWidth);
@@ -1484,19 +1449,25 @@ void GameScene::DrawEditListUI()
         return;
     }
 
-    // 選んでいる行が見えるよう、8行を超える時はずらして見せる。
-    const int selected = ((m_editListIndex[kind] % count) + count) % count;
-    const int first = std::clamp(selected - kMaxRows / 2, 0, std::max(0, count - kMaxRows));
+    // 選んでいる行が見えるよう、8行を超える時はずらして見せる。行0 = お手本なし、行 i+1 = お手本 i。
+    const int selectedRow = std::clamp(m_editPatternIndex[kind], -1, count - 1) + 1;
+    const int first = std::clamp(selectedRow - kMaxRows / 2, 0, std::max(0, totalRows - kMaxRows));
     const int columns = (kind == 1) ? 2 : 3;
     const int rows = (kind == 1) ? 2 : 3;
     for (int r = 0; r < shown; ++r) {
-        const int index = first + r;
-        const EditPatterns::ListEntry& entry = list[static_cast<std::size_t>(index)];
+        const int row = first + r;
         const float rowTop = top + titleHeight + rowHeight * static_cast<float>(r);
-        if (index == selected) {
+        if (row == selectedRow) {
             drawList->AddRectFilled(ImVec2(left + HudPx(4.0f), rowTop), ImVec2(left + panelWidth - HudPx(4.0f), rowTop + rowHeight - HudPx(4.0f)),
                 IM_COL32(28, 104, 210, 215), HudPx(6.0f));
         }
+        if (row == 0) {
+            DrawHudText(drawList, HudFont::Body, ImVec2(left + padding + HudPx(20.0f), rowTop + HudPx(8.0f)), IM_COL32(220, 220, 220, 255),
+                kHudTextEditPatternNone, true);
+            continue;
+        }
+        const int index = row - 1;
+        const EditPatterns::ListEntry& entry = list[static_cast<std::size_t>(index)];
         // 番号(1〜9 キーで直接選べる)。
         char number[8];
         std::snprintf(number, sizeof(number), "%d", index + 1);

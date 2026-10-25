@@ -325,7 +325,8 @@ private:
     //  壁建築の入力・プレビュー・配置を更新する。
     // -----------------------------
     void UpdateBuildingSystem();
-    void UpdateWallEditSystem();
+    // injectedWheel = 自走検証の WHEEL の量(形のお手本を選ぶのに使う)。
+    void UpdateWallEditSystem(int injectedWheel);
 
     // -----------------------------
     //  プレイ中はマウスカーソルを非表示+ウィンドウ内固定にし、
@@ -546,9 +547,22 @@ private:
     // どの壁を編集する場合も初期カーソル位置が必ず3x3マスの真ん中になるようにする。
     void CenterMouseCursorOnWall(const BuildingPiecePlacement& placement) const;
     void CancelWallEdit();
+    // 編集を始めた時: 対象の今開いている穴を「選んである」状態にして始める。
+    void SetupEditSelectionFromTarget();
+    // 選んでいるマスを、編集を始めた時の選び方(今開いている穴)へ戻す。
     void ResetEditSelection();
+    // 選んでいるマスを全部外す。
+    void ClearEditSelection();
+    // 選んでいるマスが、編集を始めた時(今の形)と違うか。
+    bool IsEditSelectionChanged() const;
+    // F / Enter: 形が変わっていれば決定、変わっていなければやめる(docs/練習場と編集の直し_仕様書.md §2.4)。
+    void ConfirmOrExitWallEdit();
     void RefreshEditOverlay();
     void SelectCurrentEditCell();
+    // なぞり: 押し始め(足す/外すを決める)・1マス・離した時(形が変わっていれば決定)。
+    void BeginEditDrag(int startCell);
+    void ApplyEditDragCell(int cellIndex);
+    void FinishEditDrag();
     bool TryGetEditCellFromAim(int& cellIndex) const;
     bool ApplySelectedEditPattern();
     bool ResetCurrentEditTarget();
@@ -562,10 +576,10 @@ private:
     int GetEditTargetKindIndex() const;
     // 今選んでいるマス(m_selectedEditCells)を形のビットにする。
     std::uint16_t GetSelectedEditMask() const;
-    bool IsEditListMode() const;
-    // リストのやり方: 選んでいる形を、プレイヤーから見た向きに合わせて対象のマスへ当てはめる。
+    // 形のお手本: 選んでいるお手本(m_editPatternIndex)を、プレイヤーから見た向きに合わせて対象のマスへ当てはめる。
+    // お手本なし(-1)なら、編集を始めた時の選び方へ戻す。
     void ApplyEditListSelection();
-    // 編集リストの表示(HUD)。
+    // 形のお手本の欄(HUD)。編集中はいつも出す。
     void DrawEditListUI();
     // 使えない形を選んだ時の知らせ(赤い点滅・警告文・音)。
     void NotifyEditPatternDenied();
@@ -1175,10 +1189,17 @@ private:
     };
     std::string m_lastEditMessage;
     // 編集リストで選んでいる行(壁・床ごとに覚えておく。次の編集もそこから始める)。
-    int m_editListIndex[2] = { 0, 0 };
+    // 形のお手本で選んでいる行(壁・床ごと。-1 = お手本なし)。編集を始めるたびに -1 へ戻す。
+    int m_editPatternIndex[2] = { -1, -1 };
+    // 編集を始めた時の選び方(= 今開いている穴)。もう一度編集しても前の穴が残るように、ここから始める。
+    std::array<bool, 9> m_editStartCells{};
+    // 今のなぞりが「外す」なぞりか(選んであるマスから始めた時)。
+    bool m_editDragRemoves = false;
+    // この挑戦の間に形のお手本を選んだことがあるか(練習のやることリストの条件に使う)。
+    bool m_editPatternChosen = false;
     std::vector<std::string> m_editPatternsLog;
     // 直前に編集できなかった理由(知らせ方を分ける)。Floating の時は浮く塊のマスを m_editFloatingCells に持つ。
-    enum class EditDenyReason { None, Pattern, Floating };
+    enum class EditDenyReason { None, Pattern, Floating, AllCells };
     EditDenyReason m_lastEditDenyReason = EditDenyReason::None;
     std::array<bool, 9> m_editFloatingCells{};
     // ホイールで建築を切り替える時の、1目盛りに満たない回し量の残り。
