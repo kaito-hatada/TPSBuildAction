@@ -138,7 +138,7 @@ function PX([float]$x) { return $left + ($x - $col0 * $Grid) * $scale }
 function PY([float]$z) { return $top + (($row1 + 1) * $Grid - $z) * $scale }
 function Brush($r, $gg, $b, $a = 255) { return New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($a, $r, $gg, $b)) }
 function PenOf($r, $gg, $b, $width = 1, $a = 255) { return New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb($a, $r, $gg, $b)), $width }
-function ColName([int]$c) { if ($c -lt 0) { return "-" + (ColName (-$c - 1)) }; $n = $c; $s = ""; do { $s = [string][char](65 + ($n % 26)) + $s; $n = [Math]::Floor($n / 26) - 1 } while ($n -ge 0); return $s }
+function ColName([int]$c) { if ($c -lt 0) { return "-" + (ColName (-$c - 1)) }; $n = $c; $s = ""; do { $s = [string][char][int](65 + ($n % 26)) + $s; $n = [int][Math]::Floor($n / 26) - 1 } while ($n -ge 0); return $s }
 function RectOf([float]$x0, [float]$z0, [float]$x1, [float]$z1) {
     return New-Object System.Drawing.RectangleF (PX $x0), (PY $z1), (($x1 - $x0) * $scale), (($z1 - $z0) * $scale)
 }
