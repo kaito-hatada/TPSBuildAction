@@ -27,9 +27,10 @@
 
 ### 練習場・やることリスト・編集の直し（10/25〜。順1 編集の直しまで実装）
 - 依頼者の返答（遊んでもらった人の反応）と理解: [docs/建築と編集の伝え方_理解の確認.md](docs/建築と編集の伝え方_理解の確認.md)。仕様: [docs/練習場と編集の直し_仕様書.md](docs/練習場と編集の直し_仕様書.md)（図: docs/images/仕様_*.svg・理解_*.svg）。
-- 4つに分けて実装し、それぞれ実機確認: **順1 編集の直し（済）** → **順2 練習の仕組み（LESSON/STEP/GHOST。済・実機確認待ち）** → 順3 チュートリアル2（建築の練習場・CR_EX を消す・迫る壁B を11マス）→ 順4 チュートリアル3（編集の練習場）。
+- 4つに分けて実装し、それぞれ実機確認: **順1 編集の直し（済）** → **順2 練習の仕組み（LESSON/STEP/GHOST。済）** → **順3 チュートリアル2（済・実機確認待ち）** → 順3 チュートリアル2（建築の練習場・CR_EX を消す・迫る壁B を11マス）→ 順4 チュートリアル3（編集の練習場）。
 - 順1: もう一度編集すると前の穴が残る（動画の不具合）／選んであるマスからなぞると外れる／形のお手本を編集中いつも出す（選ぶと形が写る。F・Enter で決定）／全部のマスの文／Tab の切り替えを無くした。テストは EditReEditScript.txt（回帰テスト21本）。
-- 順2: objects の LESSON / STEP / GHOST（scene/GameScene/GameSceneLesson.cpp）。左上（ハートの下）のやることリスト・「OK！」＋音（se_lesson_step.wav）・黄色の目印（置く所＝プレビューの Hint の見た目／開けるマス＝SetHintCells）・札の点滅。エディタの Palette / Hierarchy / Inspector / SceneView / ステージチェック。テストは LessonScript.txt・LessonEditorScript.txt（回帰テスト23本）。まだどのステージにも置いていない（順3・4 でチュートリアル2・3 に置く）。
+- 順2: objects の LESSON / STEP / GHOST（scene/GameScene/GameSceneLesson.cpp）。左上（ハートの下）のやることリスト・「OK！」＋音（se_lesson_step.wav）・黄色の目印（置く所＝プレビューの Hint の見た目／開けるマス＝SetHintCells）・札の点滅。エディタの Palette / Hierarchy / Inspector / SceneView / ステージチェック。テストは LessonScript.txt・LessonEditorScript.txt（回帰テスト23本）。
+- 順3: チュートリアル2 に建築の練習場（x -1260〜0。迫る壁で壁→穴に床→階段で段2、やることリスト6行）。見本（CR_EX）を消し、迫る壁B を 11マス（x 270〜1260）に。**迫る壁B の開く速さ 300・開いて待つ 0.4 秒は仕様書から変えた**（仕様書の値では開き始めにダッシュで抜けられた。仕様書の実装メモ参照）。配置は tools/build_t2_practice.ps1 で作った。
 
 ### 迫る壁の見本（CR_EX）の伝え方・迫る壁B を1枚に（10/24。取り込み済み）
 - 仕様: [docs/迫る壁の見本と1枚化_仕様書.md](docs/迫る壁の見本と1枚化_仕様書.md)。見本の演出（CAM_BRACE crusher=CR_EX hold=2.4）でカメラが着いた瞬間に閉じ始め、「迫る壁は、壁を置くと止まる！」「板1枚に、向かい合う壁1枚」。板が止まると止めた物が黄色く光る（全部の迫る壁）。CR_B は plates=1 side=B、手前で「壁を1枚置いて、迫る壁を止めろ！」。

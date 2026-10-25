@@ -9,6 +9,8 @@ SKIP_CUE
 WAIT 1200
 TELEPORT 135 90 1935
 OBJ_SET CR_B openHold 100
+# 迫る壁B は x 270〜 に伸ばしたので、このテストの壁(x 360 の線)はレーンの中。開き切ったまま止めておく
+WAIT_CRUSHER CR_B OpenHold 15000
 # ---- 1. 全パターンと決まり ----
 SELFTEST_EDIT_ALL
 ASSERT_EDIT_LIST_COUNT wall 6
