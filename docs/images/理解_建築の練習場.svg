@@ -65,7 +65,7 @@
   <!-- 見本(CR_EX)との関係 -->
   <g transform="translate(30,700)">
     <rect x="0" y="0" width="1120" height="96" rx="8" fill="#fef9e7" stroke="#d4ac0d"/>
-    <text x="16" y="28" font-size="15" font-weight="bold" fill="#7d6608">見本（CR_EX）について（§2 の案）</text>
+    <text x="16" y="28" font-size="15" font-weight="bold" fill="#7d6608">見本（CR_EX）について（理解の確認 §1 の案）</text>
     <text x="16" y="54" font-size="14">①で「ゆっくりの迫る壁を、自分で置いた壁で止める」を実際にやる。見るだけの見本（CR_EX）は、この①に置き換える（見本は消す）。</text>
     <text x="16" y="78" font-size="14">→ 「見本の木目の壁で何かする」という誤解が起きない。止める所を自分の手で体験してから、本番の迫る壁B へ進む。</text>
   </g>
