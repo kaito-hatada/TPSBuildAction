@@ -39,6 +39,8 @@ $suites = @(
     @{ Name = "EditReEdit";           Args = @{ Mode = "debug";  Script = "EditReEditScript.txt"; TimeoutSec = 200 } },
     # 練習のやることリスト・目印・札の点滅(docs/練習場と編集の直し_仕様書.md §3)。
     @{ Name = "Lesson";               Args = @{ Mode = "debug";  Script = "LessonScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
+    # 迫る壁が最後まで伸びても板の後ろに入れない(板の奥の面は動かない。ステージ1・チュートリアル1 は通しの台本の頭で同じ確かめ)。
+    @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } }
 )
 foreach ($s in $suites) {

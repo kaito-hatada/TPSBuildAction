@@ -91,6 +91,13 @@ CrusherFrame FrameOf(const CrusherDef& d)
     return f;
 }
 
+// 板の奥行き。板の奥の面は開いた時の位置のまま動かず、閉じるほど今の面まで伸びる(ピストンのように)。
+// 最後まで閉じても板の後ろに空間ができず、そこへ入り込めないように(どのステージの迫る壁も同じ)。
+float PlateDepth(const CrusherDef& d, const CrusherFrame& f, float off)
+{
+    return std::max(1.0f, d.thickness) + std::max(0.0f, f.open - off);
+}
+
 // その側の板があるか。2枚なら両方、1枚なら side で決めた方だけ。
 bool IsCrusherPlateActive(const CrusherDef& d, bool sideA)
 {
@@ -359,7 +366,6 @@ void GameScene::UpdateCrusherSlabTransforms(std::size_t index)
     const CrusherDef& d = m_stageObjects.crushers[index];
     const CrusherRuntime& r = m_crusherRuntime[index];
     const CrusherFrame f = FrameOf(d);
-    const float t = std::max(1.0f, d.thickness);
     const float h = f.y1 - f.y0;
     const float length = f.halfLen * 2.0f;
 
@@ -379,8 +385,10 @@ void GameScene::UpdateCrusherSlabTransforms(std::size_t index)
     };
     const float faceA = f.c - r.offA;
     const float faceB = f.c + r.offB;
-    place(r.slabA, faceA - t * 0.5f, f.y0 + h * 0.5f, h, t);
-    place(r.slabB, faceB + t * 0.5f, f.y0 + h * 0.5f, h, t);
+    const float tA = PlateDepth(d, f, r.offA);
+    const float tB = PlateDepth(d, f, r.offB);
+    place(r.slabA, faceA - tA * 0.5f, f.y0 + h * 0.5f, h, tA);
+    place(r.slabB, faceB + tB * 0.5f, f.y0 + h * 0.5f, h, tB);
     const float stripeY = f.y1 - kCrusherStripeHeight * 0.5f - 2.0f;
     place(r.stripeA, faceA + kCrusherStripeDepth * 0.5f - 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth);
     place(r.stripeB, faceB - kCrusherStripeDepth * 0.5f + 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth);
@@ -512,7 +520,6 @@ void GameScene::UpdateCrushers(float deltaSeconds)
             }
 
             const float step = std::max(0.0f, d.closeSpeed) * dt;
-            const float t = std::max(1.0f, d.thickness);
             std::vector<BuildingPieceComponent*> toBreak;
 
             // 片側の板を今回の分だけ進め、止まった・壊した物を決める。
@@ -576,6 +583,7 @@ void GameScene::UpdateCrushers(float deltaSeconds)
 
                     if (breakable) {
                         // 板(厚みを含む)が今回通る範囲に掛かったら壊す。当たる面の位置も控える。
+                        const float t = PlateDepth(d, f, off);
                         const bool overlapsSweep = sideA
                             ? (aLo < wantFace + 0.5f && aHi > curFace - t)
                             : (aHi > wantFace - 0.5f && aLo < curFace + t);
@@ -744,7 +752,8 @@ bool GameScene::FindNearestCrusherHitDistance(const Vector3& origin, const Vecto
     for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
         const CrusherDef& d = m_stageObjects.crushers[i];
         const CrusherFrame f = FrameOf(d);
-        const float t = std::max(1.0f, d.thickness);
+        const float tA = PlateDepth(d, f, m_crusherRuntime[i].offA);
+        const float tB = PlateDepth(d, f, m_crusherRuntime[i].offB);
         float faceA = 0.0f;
         float faceB = 0.0f;
         GetCrusherFaces(i, faceA, faceB);
@@ -758,8 +767,8 @@ bool GameScene::FindNearestCrusherHitDistance(const Vector3& origin, const Vecto
             testBox(lo, hi);
         };
         // 1枚の迫る壁は、動く側の板だけ(反対の端の受けは見えない面なので、カメラを止めない)。
-        if (IsCrusherPlateActive(d, true)) slab(faceA - t, faceA);
-        if (IsCrusherPlateActive(d, false)) slab(faceB, faceB + t);
+        if (IsCrusherPlateActive(d, true)) slab(faceA - tA, faceA);
+        if (IsCrusherPlateActive(d, false)) slab(faceB, faceB + tB);
     }
 
     if (hit) {
@@ -792,7 +801,8 @@ void GameScene::ResolvePlayerVsCrushers()
         if (pos.y >= f.y1 || pos.y + height <= f.y0) {
             continue;   // 高さが重ならない
         }
-        const float t = std::max(1.0f, d.thickness);
+        const float tA = PlateDepth(d, f, r.offA);
+        const float tB = PlateDepth(d, f, r.offB);
         const float faceA = f.c - r.offA;
         const float faceB = f.c + r.offB;
         const float latMin = f.lat - f.halfLen;
@@ -835,14 +845,14 @@ void GameScene::ResolvePlayerVsCrushers()
         // 1枚の迫る壁は動く側の板だけ押す。反対の端(板の無い側)は見えない受けの面としてやられる判定にだけ使う。
         const bool activeA = IsCrusherPlateActive(d, true);
         const bool activeB = IsCrusherPlateActive(d, false);
-        if (activeA) pushOut(faceA - t, faceA);
-        if (activeB) pushOut(faceB, faceB + t);
+        if (activeA) pushOut(faceA - tA, faceA);
+        if (activeB) pushOut(faceB, faceB + tB);
 
         // やられる判定: レーンの長さの内側で、左右の面の間隔が体の直径より狭い。
         const float a = AxisOf(pos, f.axisX);
         const float l = LatOf(pos, f.axisX);
         const bool inLane = l >= latMin && l <= latMax
-            && a >= faceA - (activeA ? t : 0.0f) && a <= faceB + (activeB ? t : 0.0f);
+            && a >= faceA - (activeA ? tA : 0.0f) && a <= faceB + (activeB ? tB : 0.0f);
         if (d.kill && inLane && (faceB - faceA) < radius * 2.0f + kCrushMargin) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
@@ -919,10 +929,11 @@ GameScene::StagePlacementBlock GameScene::GetStagePlacementBlock(const BuildingP
     for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
         const CrusherDef& d = m_stageObjects.crushers[i];
         const CrusherFrame f = FrameOf(d);
-        const float t = std::max(1.0f, d.thickness);
+        const float tA = PlateDepth(d, f, m_crusherRuntime[i].offA);
+        const float tB = PlateDepth(d, f, m_crusherRuntime[i].offB);
         float faceA = 0.0f, faceB = 0.0f;
         GetCrusherFaces(i, faceA, faceB);
-        const float slabs[2][2] = { { faceA - t, faceA }, { faceB, faceB + t } };
+        const float slabs[2][2] = { { faceA - tA, faceA }, { faceB, faceB + tB } };
         for (const auto& s : slabs) {
             const Vector3 sLo = MakePoint(f.axisX, s[0], f.y0, f.lat - f.halfLen);
             const Vector3 sHi = MakePoint(f.axisX, s[1], f.y1, f.lat + f.halfLen);
@@ -2066,6 +2077,66 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         if (gap < lo || gap > hi) {
             fail(command + ": " + name + " gap " + std::to_string(gap) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
         }
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CRUSHER_BACKS_SEALED") {
+        // ASSERT_CRUSHER_BACKS_SEALED … どの迫る壁も、板の後ろ(開いた時の板の奥の面より外)へ入れないか。
+        // 板の奥の面のすぐ外の点(板の長さに沿って並べる)が、ステージの範囲の外か、
+        // 板の前の面(開いた時)からその点までの間にステージのピース(板の高さに掛かる物)があれば ふさがっている。
+        // 最後まで伸びた時も板の奥の面は動かない(PlateDepth)ので、開いた時の後ろを見ればよい。
+        // 結果は debug_output/crusher_backs.txt に書く(ふさがっていない点・以前の隙間の大きさ)。
+        RebuildStageBoundsIfNeeded();
+        const float radius = std::max(1.0f, GetPlayerBodyRadius());
+        int openCount = 0;
+        std::ostringstream report;
+        for (std::size_t i = 0; i < m_stageObjects.crushers.size(); ++i) {
+            const CrusherDef& d = m_stageObjects.crushers[i];
+            const CrusherFrame f = FrameOf(d);
+            const float t = std::max(1.0f, d.thickness);
+            // 最後まで伸びた時に板が進む量(2枚は真ん中まで、1枚は反対の端まで)。以前の隙間 = 進む量 - 厚み。
+            const float travel = (d.plates >= 2) ? f.open : f.open * 2.0f;
+            for (int s = 0; s < 2; ++s) {
+                const bool sideA = (s == 0);
+                if (!IsCrusherPlateActive(d, sideA)) continue;
+                const float dir = sideA ? -1.0f : 1.0f;   // 板の後ろの向き
+                const float front = f.c + dir * f.open;
+                const float back = f.c + dir * (f.open + t);
+                const float probe = back + dir * (radius + 5.0f);
+                int sideOpen = 0;
+                for (float l = f.lat - f.halfLen + radius; l <= f.lat + f.halfLen - radius + 0.01f; l += 15.0f) {
+                    const Vector3 pt = MakePoint(f.axisX, probe, f.y0, l);
+                    bool sealed = m_stageBounds.IsEmpty() || !m_stageBounds.ContainsPoint(pt.x, pt.z);
+                    for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
+                        if (sealed) break;
+                        const BuildingPiecePlacement& p = rec.placement;
+                        if (p.isMarker || p.isRespawnZone || !rec.component || rec.component->IsPlayerPlaced()) continue;
+                        if (p.type == BuildingType::Floor) continue;
+                        Vector3 lo, hi;
+                        PieceAabb(p, lo, hi);
+                        if (std::min(hi.y, f.y1) - std::max(lo.y, f.y0) < kCrusherMinVerticalOverlap) continue;
+                        const float latLo = f.axisX ? lo.z : lo.x;
+                        const float latHi = f.axisX ? hi.z : hi.x;
+                        if (l < latLo - radius || l > latHi + radius) continue;
+                        const float aLo = f.axisX ? lo.x : lo.z;
+                        const float aHi = f.axisX ? hi.x : hi.z;
+                        const float segLo = std::min(front, probe);
+                        const float segHi = std::max(front, probe);
+                        if (aHi > segLo && aLo < segHi) sealed = true;
+                    }
+                    if (!sealed) {
+                        ++sideOpen;
+                        report << "  OPEN " << d.name << ' ' << (sideA ? 'A' : 'B') << " at (" << pt.x << ", " << pt.z << ")\n";
+                    }
+                }
+                report << d.name << ' ' << (sideA ? 'A' : 'B') << ": thickness " << t << " travel " << travel
+                       << " oldGap " << std::max(0.0f, travel - t) << " back " << back << " open points " << sideOpen << '\n';
+                openCount += sideOpen;
+            }
+        }
+        std::filesystem::create_directories("debug_output");
+        std::ofstream("debug_output/crusher_backs.txt") << report.str();
+        if (openCount > 0) fail(command + ": " + std::to_string(openCount) + " open points (debug_output/crusher_backs.txt)");
         else ok(command);
         return true;
     }

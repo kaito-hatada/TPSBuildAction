@@ -959,7 +959,7 @@ void StageEditorController::DrawObjectInspector()
         floatField("Lane", u8"開いた時の左右の面の間隔", d.lane, 90.0f, 900.0f, "%.0f");
         floatField("Length", u8"レーンの長さ(板の長さ)", d.length, 90.0f, 1800.0f, "%.0f");
         floatField("Height", u8"板の高さ", d.height, 45.0f, 360.0f, "%.0f");
-        floatField("Thickness", u8"板の厚み(開いた時は壁の外側へこの厚みの分だけ引っ込む。外側の隙間をふさぎたい時は大きくする)", d.thickness, 10.0f, 360.0f, "%.0f");
+        floatField("Thickness", u8"板の厚み(開いた時は壁の外側へこの厚みの分だけ引っ込む。閉じる時は奥の面は動かず前へ伸びるので、最後まで閉じても板の後ろに隙間はできない)", d.thickness, 10.0f, 360.0f, "%.0f");
         ImGui::SeparatorText(U8(u8"動き(左右共通)"));
         floatField("Close Speed", u8"閉じる速さ(1秒あたり)", d.closeSpeed, 10.0f, 600.0f, "%.0f");
         floatField("Open Speed", u8"開く速さ(1秒あたり)", d.openSpeed, 10.0f, 600.0f, "%.0f");

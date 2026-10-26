@@ -6,6 +6,8 @@ ASSERT_OBJ_COUNT crusher 1
 ASSERT_OBJ_COUNT spikes 2
 ASSERT_OBJ_COUNT guide 0
 ASSERT_OBJ_COUNT textui 3
+# 迫る壁が最後まで伸びても、板の後ろに入れない(CrusherBacksScript.txt と同じ確かめ)
+ASSERT_CRUSHER_BACKS_SEALED
 # クリアした後の行き先(チュートリアル1 → 2)。逆なら FAIL すること。
 ASSERT_NEXT_STAGE Tutorial1 Tutorial2
 EXPECT_FAIL ASSERT_NEXT_STAGE Tutorial1 Tutorial1

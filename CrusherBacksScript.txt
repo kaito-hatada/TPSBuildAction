@@ -1,0 +1,33 @@
+# ==== 迫る壁の後ろに入れないか ====
+# 実行: powershell -File tools/run_test.ps1 -Script CrusherBacksScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 板の奥の面は開いた時の位置のまま動かず、閉じるほど前の面まで伸びる(ピストンのように)。
+# 最後まで伸びた時も、板の後ろ(以前は 厚み < 進む量 の時に隙間が開いて入れた)に入れないことを確かめる。
+# 1. 全部の迫る壁の後ろ(開いた時の奥の面の外)が、ステージの壁か範囲の外でふさがっている
+#    (他のステージは run_all_tests.ps1 で、通しの台本の頭に置いた同じ行で見る)
+# 2. チュートリアル2 の迫る壁B で、最後まで伸びた時に以前の隙間へ入れない
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 800
+ASSERT_CRUSHER_BACKS_SEALED
+
+# 2. チュートリアル2 の迫る壁B(板1枚・北から。中心 z 1935、レーン 270、厚み 135)。
+#    最後まで伸びると面は z 1800。以前は板の後ろ z 1935〜2205 に隙間ができ、z 2000 に立てた(10/26 の動画)。
+TELEPORT 135 90 1935
+WAIT_CRUSHER CR_B OpenHold 15000
+CRUSHER_FORCE_PHASE CR_B Closing
+WAIT_CRUSHER CR_B ClosedHold 10000
+ASSERT_CRUSHER_OFFSET CR_B B -136 -134
+TELEPORT 200 90 1935
+FACE_YAW 1
+CAMERA_PITCH -15
+WAIT 300
+SCREENSHOT crusher_back_closed
+# 以前の隙間の真ん中へ動かしても、そこには居られない(板の前の面より南へ押し出される)
+TELEPORT 765 90 2000
+WAIT_POS z <= 1800 1000
+EXPECT_FAIL ASSERT_PLAYER_NEAR 765 2000 30
+TELEPORT 135 90 1935
+WAIT 600
