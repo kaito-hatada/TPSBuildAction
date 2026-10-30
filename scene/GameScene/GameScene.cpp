@@ -491,6 +491,12 @@ void GameScene::CreateGroundObject()
     m_groundRenderComponent->SetSize(IsFreeBuildStage() ? kFreeBuildGroundSize
         : (!useStageGround ? kGroundInitialSize : (prototypeGround ? kPrototypeGroundSize : kTutorialGroundSize)));
     m_groundRenderComponent->SetColor(kGroundInitialColor);
+
+    // チュートリアルとステージ1 は雲の上に浮かぶステージなので、地面を描かず雲海を見せる
+    // (地面は当たり判定の範囲として残す。フリービルドなどは今までどおり)。
+    const bool floatingStage = GetStageProfile(m_currentStageId).usesObjectsFile;
+    m_groundRenderComponent->SetVisible(!floatingStage);
+    SkyRenderer::SetCloudsEnabled(floatingStage);
 }
 
 // -----------------------------

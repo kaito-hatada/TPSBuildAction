@@ -71,7 +71,7 @@ void GroundRenderComponent::OnDraw(uint64_t deltatime)
     // Component規約に合わせて受け取るが、地面描画ではdelta timeを使わない。
     (void)deltatime;
 
-    if (!m_groundBox) {
+    if (!m_groundBox || !m_visible) {
         // 初期化前や終了後に呼ばれても安全に抜ける。
         return;
     }

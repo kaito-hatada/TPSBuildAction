@@ -59,6 +59,11 @@ public:
     // -----------------------------
     void SetColor(const Color& color);
 
+    // -----------------------------
+    //  地面を描くか(当たり判定の範囲としては使い続ける)。
+    // -----------------------------
+    void SetVisible(bool visible) { m_visible = visible; }
+
 #pragma endregion
 
 // -----------------------------
@@ -107,6 +112,8 @@ private:
 
     // 地面の色。モデルが見やすいよう暗めの緑灰色にする。
     Color m_color{ 0.25f, 0.32f, 0.26f, 1.0f };
+
+    bool m_visible = true;
 
 #pragma endregion
 };

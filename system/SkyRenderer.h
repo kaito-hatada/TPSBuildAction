@@ -10,4 +10,6 @@ public:
     static bool Init();
     static void Dispose();
     static void Draw(const Matrix4x4& view, const Matrix4x4& projection);
+    // 地平線より下に雲海を描くか(雲の上に浮かぶステージ用)。
+    static void SetCloudsEnabled(bool enabled);
 };

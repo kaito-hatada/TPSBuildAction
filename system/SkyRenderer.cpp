@@ -2,8 +2,12 @@
 #include "renderer.h"
 #include "dx11helper.h"
 
+#include <chrono>
+
 namespace
 {
+    bool s_cloudsEnabled = false;
+
     // HLSL(skyPS.hlsl の SkyBuffer)と同じ並び。
     struct SkyConstants
     {
@@ -66,6 +70,11 @@ void SkyRenderer::Dispose()
     s_vertexShader.Reset();
 }
 
+void SkyRenderer::SetCloudsEnabled(bool enabled)
+{
+    s_cloudsEnabled = enabled;
+}
+
 void SkyRenderer::Draw(const Matrix4x4& view, const Matrix4x4& projection)
 {
     if (!s_ready) {
@@ -79,7 +88,10 @@ void SkyRenderer::Draw(const Matrix4x4& view, const Matrix4x4& projection)
     const LIGHT light = Renderer::GetLight();
     Vector3 towardSun(-light.Direction.x, -light.Direction.y, -light.Direction.z);
     towardSun.Normalize();
-    constants.sunDirection = Vector4(towardSun.x, towardSun.y, towardSun.z, 0.0f);
+    // w = 雲を流す時間(秒)。マイナスなら雲を描かない。
+    static const auto s_startTime = std::chrono::steady_clock::now();
+    const float cloudTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_startTime).count();
+    constants.sunDirection = Vector4(towardSun.x, towardSun.y, towardSun.z, s_cloudsEnabled ? cloudTime : -1.0f);
     context->UpdateSubresource(s_constantBuffer.Get(), 0, nullptr, &constants, 0, 0);
     context->PSSetConstantBuffers(8, 1, s_constantBuffer.GetAddressOf());
 
