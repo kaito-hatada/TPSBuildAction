@@ -1,6 +1,11 @@
 ﻿#include "system/Scene/SceneManager.h"
 #include "system/Scene/SceneClassFactory.h"
 
+#include <algorithm>
+
+#include "Application.h"
+#include "system/imgui/imgui.h"
+
 bool SceneManager::ChangeSceneNow(const std::string& sceneName)
 {
     if (sceneName.empty()) {
@@ -13,6 +18,9 @@ bool SceneManager::ChangeSceneNow(const std::string& sceneName)
         // 未登録Scene名や生成失敗時は、現在Sceneを維持する。
         return false;
     }
+
+    // 切り替わったらフェードアウトは終わり。
+    m_fadeOutSceneName.clear();
 
     if (m_currentScene) {
         // unique_ptrのresetだけに頼らず、Scene固有の終了処理を先に呼ぶ。
@@ -49,6 +57,7 @@ void SceneManager::Init()
     m_currentScene.reset();
     m_currentSceneName.clear();
     m_pendingSceneName.clear();
+    m_fadeOutSceneName.clear();
 }
 
 void SceneManager::Dispose()
@@ -78,6 +87,15 @@ void SceneManager::RequestSceneChange(const std::string& sceneName)
     m_pendingSceneName = sceneName;
 }
 
+void SceneManager::RequestSceneChangeWithFade(const std::string& sceneName)
+{
+    if (!m_fadeOutSceneName.empty()) {
+        return;
+    }
+    m_fadeOutSceneName = sceneName;
+    m_fadeOutElapsed = 0.0f;
+}
+
 void SceneManager::Update(uint64_t deltatime)
 {
     // 前フレームまでに予約された切り替えを、現在SceneのUpdate前に適用する。
@@ -85,6 +103,14 @@ void SceneManager::Update(uint64_t deltatime)
 
     if (m_currentScene) {
         m_currentScene->update(deltatime);
+    }
+
+    if (!m_fadeOutSceneName.empty()) {
+        // 重い1フレームでフェードを飛ばさないよう、1フレームで進める時間に上限を付ける。
+        m_fadeOutElapsed += std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 1.0f / 30.0f);
+        if (m_fadeOutElapsed >= kFadeOutSeconds) {
+            RequestSceneChange(m_fadeOutSceneName);
+        }
     }
 
     // Sceneのupdate中にRequestSceneChangeされた場合は、update後に切り替える。
@@ -96,5 +122,14 @@ void SceneManager::Draw(uint64_t deltatime)
     // Scene未設定でもクラッシュしないよう、存在確認してから描画する。
     if (m_currentScene) {
         m_currentScene->draw(deltatime);
+    }
+
+    if (!m_fadeOutSceneName.empty()) {
+        // ゆっくり始まりゆっくり終わる(smoothstep)。
+        const float x = std::clamp(m_fadeOutElapsed / kFadeOutSeconds, 0.0f, 1.0f);
+        const float alpha = x * x * (3.0f - 2.0f * x);
+        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f),
+            ImVec2(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight())),
+            IM_COL32(0, 0, 0, static_cast<int>(alpha * 255.0f)));
     }
 }

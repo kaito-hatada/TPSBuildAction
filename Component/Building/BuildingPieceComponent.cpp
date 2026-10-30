@@ -12,6 +12,7 @@
 #include "GameObject/Core/GameObject.h"
 #include "system/BuildConfig.h"
 #include "system/C3DShape.h"
+#include "system/BoxDrawer.h"
 #include "system/CTexture.h"
 #include "system/ShadowMap.h"
 #include "system/TexturedBoxDrawer.h"
@@ -108,6 +109,18 @@ Color HintCellColor(float pulse, float alphaMin, float alphaMax)
     return Color(1.0f, 0.86f, 0.15f, alphaMin + (alphaMax - alphaMin) * wave);
 }
 
+// 開けるマスは自分で光らせる(日陰の壁だと空の青い光で黄緑に見えて、黄色と分からないため)。
+const Color kHintCellEmission(0.85f, 0.70f, 0.12f, 0.0f);
+
+// 開けるマスの黄色。編集中に選んだマスも黄色のまま(選択の色で消さない): まだ = 点滅、選んだ = はっきり光ったまま。
+Color EditHintCellColor(float pulse, bool editing, bool selected)
+{
+    if (!editing) {
+        return HintCellColor(pulse, kHintCellFaintAlphaMin, kHintCellFaintAlphaMax);
+    }
+    return selected ? HintCellColor(pulse, kHintCellStrongAlphaMax, kHintCellStrongAlphaMax)
+                    : HintCellColor(pulse, kHintCellFaintAlphaMax, kHintCellStrongAlphaMax);
+}
 Color WithAlpha(const Color& color, float alpha)
 {
     return Color(color.x, color.y, color.z, alpha);
@@ -583,11 +596,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                         && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
                     const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                     const Color baseColor = deniedOn ? kDeniedCellColor
+                        : hintOn ? EditHintCellColor(m_hintPulse, m_showEditOverlay, selectedOn)
                         : selectedOn ? m_selectedCellColor
-                        : hintOn ? (m_showEditOverlay ? HintCellColor(m_hintPulse, kHintCellStrongAlphaMin, kHintCellStrongAlphaMax)
-                                         : HintCellColor(m_hintPulse, kHintCellFaintAlphaMin, kHintCellFaintAlphaMax))
                         : m_editCellColor;
-                    const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
+                    const Color drawColor = WithAlpha(baseColor, hintOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                     const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                     const float markerDepth = std::max(1.0f, drawDepth * kEditMarkerScaleWall);
 
@@ -597,6 +609,10 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                         const Matrix4x4 markerWorld =
                             Matrix4x4::CreateTranslation(localX, centerY, localZ) * ownerWorld;
 
+                        if (hintOn && !deniedOn) {
+                            BoxDrawerDrawEmissive(Matrix4x4::CreateScale(markerWidth, kEditMarkerHeight, markerDepth) * markerWorld, drawColor, kHintCellEmission);
+                            return;
+                        }
                         m_box->SetSize(markerWidth, kEditMarkerHeight, markerDepth);
                         m_box->Draw(markerWorld, drawColor);
                     };
@@ -660,16 +676,20 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                     && std::fmod(m_deniedFlashSeconds, 0.2f) > 0.1f;
                 const bool selectedOn = m_showEditOverlay && m_selectedEditCells[cellIndex];
                 const Color baseColor = deniedOn ? kDeniedCellColor
+                    : hintOn ? EditHintCellColor(m_hintPulse, m_showEditOverlay, selectedOn)
                     : selectedOn ? m_selectedCellColor
-                    : hintOn ? (m_showEditOverlay ? HintCellColor(m_hintPulse, kHintCellStrongAlphaMin, kHintCellStrongAlphaMax)
-                                         : HintCellColor(m_hintPulse, kHintCellFaintAlphaMin, kHintCellFaintAlphaMax))
                     : m_editCellColor;
-                const Color drawColor = WithAlpha(baseColor, hintOn && !selectedOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
+                const Color drawColor = WithAlpha(baseColor, hintOn && !deniedOn ? baseColor.w : kEditMarkerAlpha);
                 const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                 const float markerHeight = std::max(1.0f, drawHeight * kEditMarkerScaleWall);
 
-                m_box->SetSize(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias);
-                m_box->Draw(cellWorld, drawColor);
+                if (hintOn && !deniedOn) {
+                    BoxDrawerDrawEmissive(Matrix4x4::CreateScale(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias) * cellWorld, drawColor, kHintCellEmission);
+                }
+                else {
+                    m_box->SetSize(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias);
+                    m_box->Draw(cellWorld, drawColor);
+                }
             }
         }
     }

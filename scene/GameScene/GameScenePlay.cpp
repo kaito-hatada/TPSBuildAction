@@ -404,7 +404,9 @@ void GameScene::RunClearMenuItem(ClearMenuItem item)
         StageSelection::BeginNextStageFromClear(m_clearNextStageId);
         StageSelection::ClearStageEditorEditor();
         StageSelection::ClearStageEditerRuntime();
-        LoadingScene::RequestSceneChangeWithLoading("GameScene");
+        // 画面はもう暗くしてあるので、もう一度暗くせずロード画面へ。
+        LoadingScene::SetNextScene("GameScene");
+        SceneManager::RequestSceneChange("LoadingScene");
         break;
     case ClearMenuItem::Retry:
         RestartFromResultScreen();

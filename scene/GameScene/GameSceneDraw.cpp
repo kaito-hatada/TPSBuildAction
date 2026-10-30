@@ -48,6 +48,8 @@ void GameScene::OnDraw(uint64_t deltatime)
         if (m_editor->IsPlaying()) {
             DrawGameUI();
         }
+        // ステージを開いた時のフェードイン(エディタの画面全体に掛ける)。
+        DrawScreenFade();
 #endif
 #if GAME_ENABLE_DEBUG_UI
         // ステージエディタでも自作アニメーションの編集ウィンドウを出す(9/24 依頼者指定)。
@@ -1182,11 +1184,10 @@ void GameScene::DrawScreenFade()
     if (m_screenFadeAlpha <= 0.0f) {
         return;
     }
-    float vpX, vpY, vpW, vpH;
-    GetGameUiViewport(vpX, vpY, vpW, vpH);
-    // ゆっくり始まりゆっくり終わる(smoothstep)。
+    // ゆっくり始まりゆっくり終わる(smoothstep)。ロード画面と同じく、ウィンドウ全体に掛ける。
     const float a = m_screenFadeAlpha * m_screenFadeAlpha * (3.0f - 2.0f * m_screenFadeAlpha);
-    ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH),
+    ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f),
+        ImVec2(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight())),
         IM_COL32(0, 0, 0, static_cast<int>(std::clamp(a, 0.0f, 1.0f) * 255.0f)));
 }
 // -----------------------------

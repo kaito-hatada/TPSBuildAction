@@ -7,4 +7,5 @@ void BoxDrawerDraw(
 	Color col, float posx, float posy, float posz);
 void BoxDrawerDraw(SRT rts, Color col);
 void BoxDrawerDraw(Matrix4x4 mtx, Color col);
+void BoxDrawerDrawEmissive(Matrix4x4 mtx, Color col, Color emission);
 

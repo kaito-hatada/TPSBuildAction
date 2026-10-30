@@ -22,8 +22,8 @@ void GameScene::OnInit()
     m_currentStageId = StageSelection::GetSelectedStageId();
     m_isStageEditerRuntime = StageSelection::IsStageEditerRuntime();
     m_isStageEditorEditor = StageSelection::IsStageEditorEditor();
-    // ロードが終わってステージに入る時は、真っ黒からフェードインする(エディタは除く)。
-    m_screenFadeAlpha = m_isStageEditorEditor ? 0.0f : 1.0f;
+    // ロードが終わってステージに入る時は、真っ黒からフェードインする(エディタで開いた時も)。
+    m_screenFadeAlpha = 1.0f;
     m_screenFadingOut = false;
     m_clearActionPending = false;
     const bool continuedFromClear = StageSelection::ConsumeContinuedFromClear();

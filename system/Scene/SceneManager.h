@@ -25,6 +25,11 @@ class SceneManager : NonCopyable {
     // RequestSceneChangeで予約されたScene切り替えを安全なタイミングで反映する。
     static void ApplyPendingSceneChange();
 
+    // RequestSceneChangeWithFadeで、暗くし終わったら切り替えるScene名。空なら暗くしていない。
+    static inline std::string m_fadeOutSceneName{};
+    static inline float m_fadeOutElapsed = 0.0f;
+    static constexpr float kFadeOutSeconds = 0.35f;
+
 public:
     static void Init();
     static void Dispose();
@@ -35,6 +40,10 @@ public:
 
     // Update中にSceneを直接破棄しないため、切り替え要求だけを保存する。
     static void RequestSceneChange(const std::string& sceneName);
+
+    // 画面を黒くフェードアウトしてからSceneを切り替える(暗くしている間も今のSceneは動く)。
+    // 暗くしている途中にもう一度呼ばれても、最初の要求のまま進める。
+    static void RequestSceneChangeWithFade(const std::string& sceneName);
 
     static void Update(uint64_t deltatime);
     static void Draw(uint64_t deltatime);

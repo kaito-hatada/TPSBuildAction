@@ -890,6 +890,8 @@ private:
 #pragma region GameUI
 
     void DrawGameUI();
+    bool IsEditorPausedForTextUi() const;
+    float GetTextUiDrawAlpha(int index) const;
     void DrawClearScreen();
     void DrawScreenFade();
 

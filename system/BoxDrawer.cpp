@@ -100,3 +100,11 @@ void BoxDrawerDraw(Matrix4x4 mtx, Color col)
 
 	g_renderer.Draw();
 }
+
+// Same as BoxDrawerDraw, but the box glows by itself (stays bright in the shade).
+void BoxDrawerDrawEmissive(Matrix4x4 mtx, Color col, Color emission)
+{
+	g_material.SetEmission(emission);
+	BoxDrawerDraw(mtx, col);
+	g_material.SetEmission(Color(0, 0, 0, 0));
+}

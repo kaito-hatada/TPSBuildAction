@@ -1499,6 +1499,20 @@ bool GameScene::ComputeTextUiQuad(int index, float vpX, float vpY, float vpW, fl
 }
 
 #if GAME_ENABLE_GAME_UI
+bool GameScene::IsEditorPausedForTextUi() const
+{
+    return m_isStageEditorEditor && m_editor && m_editor->IsPlaying() && m_editor->IsEditorFrozenByPause();
+}
+
+float GameScene::GetTextUiDrawAlpha(int index) const
+{
+    // Pause 中は画面が見えるようテキストを隠す。Inspector で選んで調整中の物だけ、範囲・時間に関係なく出す。
+    if (IsEditorPausedForTextUi()) {
+        return (index == m_textUiGizmoSelected) ? 1.0f : 0.0f;
+    }
+    return (index >= 0 && index < static_cast<int>(m_textUiRuntime.size())) ? m_textUiRuntime[static_cast<std::size_t>(index)].alpha : 0.0f;
+}
+
 void GameScene::DrawStageTextUi()
 {
     // ゲームモード(難易度)でステージのテキスト演出を出さないことがある。
@@ -1510,7 +1524,7 @@ void GameScene::DrawStageTextUi()
     }
     float vpX, vpY, vpW, vpH;
     GetGameUiViewport(vpX, vpY, vpW, vpH);
-    const bool editorPaused = m_isStageEditorEditor && m_editor && m_editor->IsPlaying() && m_editor->IsEditorFrozenByPause();
+    const bool editorPaused = IsEditorPausedForTextUi();
 
     ImFont* font = ImGuiSystem::GetHudFont(ImGuiSystem::HudFont::Display);
     if (!font) font = ImGui::GetFont();
@@ -1520,11 +1534,7 @@ void GameScene::DrawStageTextUi()
 
     for (int i = 0; i < static_cast<int>(m_stageObjects.texts.size()); ++i) {
         const TextUiDef& d = m_stageObjects.texts[i];
-        float alpha = (i < static_cast<int>(m_textUiRuntime.size())) ? m_textUiRuntime[i].alpha : 0.0f;
-        if (editorPaused) {
-            // Pause 中は範囲・時間に関係なく全て出す(選んでいない物は薄く)。
-            alpha = (i == m_textUiGizmoSelected) ? 1.0f : 0.5f;
-        }
+        const float alpha = GetTextUiDrawAlpha(i);
         if (alpha <= 0.001f || d.text.empty()) {
             continue;
         }
@@ -2155,6 +2165,18 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
     if (command == "CLEAR_DEATH_CAUSE") {
         m_hasDiedSinceRestart = false;
         ok(command);
+        return true;
+    }
+    if (command == "ASSERT_TEXTUI_DRAW_ALPHA") {
+        // ASSERT_TEXTUI_DRAW_ALPHA <名前> <最小> <最大> … 実際に描く濃さ(エディタの Pause 中は隠す)
+        std::string name;
+        float lo = 0.0f, hi = 0.0f;
+        args >> name >> lo >> hi;
+        const int i = findText(name);
+        if (i < 0) { fail(command + ": no text " + name); return true; }
+        const float alpha = GetTextUiDrawAlpha(i);
+        if (alpha < lo || alpha > hi) fail(command + ": " + name + " " + std::to_string(alpha) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
+        else ok(command);
         return true;
     }
     if (command == "ASSERT_TEXTUI_VISIBLE" || command == "ASSERT_TEXTUI_ALPHA") {
