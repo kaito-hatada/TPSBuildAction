@@ -57,6 +57,8 @@ void LoadingScene::OnInit()
     m_textDotTimer = 0.0f;
     m_textDotCount = 0;
     m_transitionRequested = false;
+    m_readyToPrepare = false;
+    m_fadeOutElapsed = 0.0f;
 
     // 背景画像(Titleと同じ内装の雰囲気)。見つからない場合も従来の単色背景で動く。
     m_background.Load("assets/texture/Loading_BG.png");
@@ -87,19 +89,30 @@ void LoadingScene::OnUpdate(uint64_t deltatime)
 
     case LoadingState::Loading:
         if (m_elapsedTime >= m_minimumDisplayTime) {
-            m_state = LoadingState::FadeOut;
+            // 進捗100%の画面を1回描いてから読み込む(読み込みの間は描画が止まるため)。
+            if (!m_readyToPrepare) {
+                m_readyToPrepare = true;
+                break;
+            }
+            // 次のSceneを全部読み込んでから、フェードアウトへ進む。
+            if (SceneManager::PrepareScene(s_nextSceneName)) {
+                m_state = LoadingState::FadeOut;
+                m_fadeOutElapsed = 0.0f;
+            }
+            else if (!m_transitionRequested) {
+                m_transitionRequested = true;
+                SceneManager::RequestSceneChange(s_nextSceneName);
+            }
         }
         break;
 
     case LoadingState::FadeOut:
-        // 実際のロード(次Sceneの生成)はSceneManager::RequestSceneChangeを
-        // 呼んだ瞬間に同一フレーム内で同期的に行われる(ChangeSceneNowが
-        // 即座に重いinit()を呼ぶ)。背景だけを暗くしてから予約する
-        // (LOADINGの文字・進捗は残すので、ブロック中も固まって見えない)。
-        if (!m_transitionRequested && m_elapsedTime >= m_minimumDisplayTime + m_fadeOutDuration) {
+        // 読み込みで止まった直後の長い1フレームでフェードを飛ばさないよう、進める時間に上限を付ける。
+        m_fadeOutElapsed += std::min(deltaSeconds, 1.0f / 30.0f);
+        if (!m_transitionRequested && m_fadeOutElapsed >= m_fadeOutDuration) {
             // 二重Scene変更防止: 一度だけ切り替え要求を発行する。
             m_transitionRequested = true;
-            SceneManager::RequestSceneChange(s_nextSceneName);
+            SceneManager::RequestPreparedSceneChange();
         }
         break;
     }
@@ -115,12 +128,11 @@ void LoadingScene::OnDraw(uint64_t deltatime)
     const float centerY = screenHeight * 0.5f;
 
     DrawBackground();
-    DrawFadeOutOverlay();
-    DrawTitle();
     DrawLoadingIcon(centerX, centerY - 10.0f);
     DrawLoadingText(centerX, centerY + 46.0f);
     DrawProgressBar(centerX, centerY + 76.0f);
     DrawFadeInOverlay();
+    DrawFadeOutOverlay();
 }
 
 void LoadingScene::OnDispose()
@@ -180,13 +192,6 @@ void LoadingScene::DrawBackground() const
             ImVec2(screenWidth, screenHeight),
             IM_COL32(12, 14, 20, 255));
     }
-}
-
-void LoadingScene::DrawTitle() const
-{
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     const char* title = "LOADING";
     constexpr float kTitleFontSize = 40.0f;
@@ -255,13 +260,13 @@ void LoadingScene::DrawProgressBar(float centerX, float centerY) const
         percentText, 150);
 }
 
-// 次のSceneへ切り替わる前に、背景を黒くする(文字・進捗はこの上に描くので残る)。
+// 次のSceneを読み込み終えたら、ロード画面全体を黒くする。
 void LoadingScene::DrawFadeOutOverlay() const
 {
     if (m_state != LoadingState::FadeOut) {
         return;
     }
-    const float x = std::clamp((m_elapsedTime - m_minimumDisplayTime) / std::max(0.01f, m_fadeOutDuration), 0.0f, 1.0f);
+    const float x = std::clamp(m_fadeOutElapsed / std::max(0.01f, m_fadeOutDuration), 0.0f, 1.0f);
     const float alpha = x * x * (3.0f - 2.0f * x);
     ImGui::GetForegroundDrawList()->AddRectFilled(
         ImVec2(0.0f, 0.0f),

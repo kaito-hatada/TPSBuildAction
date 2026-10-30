@@ -393,6 +393,12 @@ void GameScene::DrawGameUI()
         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
         | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
 
+    // エディタの Pause 中は画面が見えるよう HUD を全部隠す(選んで調整中のテキストだけ DrawStageTextUi が出す)。
+    if (IsEditorPausedForTextUi()) {
+        DrawStageTextUi();
+        return;
+    }
+
     if (m_gameState == GameState::Playing) {
         if (m_pauseUiState != PauseUiState::Gameplay) {
             DrawPauseAndSettingsUI();

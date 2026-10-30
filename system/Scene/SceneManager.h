@@ -27,6 +27,13 @@ class SceneManager : NonCopyable {
 
     // RequestSceneChangeWithFadeで、暗くし終わったら切り替えるScene名。空なら暗くしていない。
     static inline std::string m_fadeOutSceneName{};
+
+    // PrepareSceneで読み込み終えた、まだ動かしていないScene。
+    static inline std::unique_ptr<IScene> m_preparedScene{};
+    static inline std::string m_preparedSceneName{};
+    // trueなら、次の切り替えのタイミングでm_preparedSceneへ切り替える。
+    static inline bool m_preparedChangeRequested = false;
+    static void DiscardPreparedScene();
     static inline float m_fadeOutElapsed = 0.0f;
     static constexpr float kFadeOutSeconds = 0.35f;
 
@@ -44,6 +51,12 @@ public:
     // 画面を黒くフェードアウトしてからSceneを切り替える(暗くしている間も今のSceneは動く)。
     // 暗くしている途中にもう一度呼ばれても、最初の要求のまま進める。
     static void RequestSceneChangeWithFade(const std::string& sceneName);
+
+    // 次のSceneを今のSceneを動かしたまま読み込む(initまで行う)。ロード画面が、読み込みが
+    // 全部終わってからフェードするために使う。読み込みの間は描画が止まる。失敗したらfalse。
+    static bool PrepareScene(const std::string& sceneName);
+    // PrepareSceneで読み込み終えたSceneへ切り替える。
+    static void RequestPreparedSceneChange();
 
     static void Update(uint64_t deltatime);
     static void Draw(uint64_t deltatime);

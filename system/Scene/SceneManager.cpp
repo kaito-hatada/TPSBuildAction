@@ -19,8 +19,9 @@ bool SceneManager::ChangeSceneNow(const std::string& sceneName)
         return false;
     }
 
-    // 切り替わったらフェードアウトは終わり。
+    // 切り替わったらフェードアウトは終わり。別のSceneへ行くなら、読み込み済みのSceneは使わない。
     m_fadeOutSceneName.clear();
+    DiscardPreparedScene();
 
     if (m_currentScene) {
         // unique_ptrのresetだけに頼らず、Scene固有の終了処理を先に呼ぶ。
@@ -37,8 +38,53 @@ bool SceneManager::ChangeSceneNow(const std::string& sceneName)
     return true;
 }
 
+void SceneManager::DiscardPreparedScene()
+{
+    m_preparedChangeRequested = false;
+    if (m_preparedScene) {
+        m_preparedScene->dispose();
+        m_preparedScene.reset();
+    }
+    m_preparedSceneName.clear();
+}
+
+bool SceneManager::PrepareScene(const std::string& sceneName)
+{
+    DiscardPreparedScene();
+    if (sceneName.empty()) {
+        return false;
+    }
+    auto nextScene = SceneClassFactory::getInstance().create(sceneName);
+    if (!nextScene) {
+        return false;
+    }
+    nextScene->init();
+    m_preparedScene = std::move(nextScene);
+    m_preparedSceneName = sceneName;
+    return true;
+}
+
+void SceneManager::RequestPreparedSceneChange()
+{
+    m_preparedChangeRequested = true;
+}
+
 void SceneManager::ApplyPendingSceneChange()
 {
+    if (m_preparedChangeRequested && m_preparedScene) {
+        // 読み込み済みなので、古いSceneを片付けて入れ替えるだけ。
+        m_preparedChangeRequested = false;
+        m_pendingSceneName.clear();
+        m_fadeOutSceneName.clear();
+        if (m_currentScene) {
+            m_currentScene->dispose();
+        }
+        m_currentScene = std::move(m_preparedScene);
+        m_currentSceneName = m_preparedSceneName;
+        m_preparedSceneName.clear();
+        return;
+    }
+
     if (m_pendingSceneName.empty()) {
         return;
     }
@@ -58,12 +104,16 @@ void SceneManager::Init()
     m_currentSceneName.clear();
     m_pendingSceneName.clear();
     m_fadeOutSceneName.clear();
+    m_preparedScene.reset();
+    m_preparedSceneName.clear();
+    m_preparedChangeRequested = false;
 }
 
 void SceneManager::Dispose()
 {
     // 終了処理中は新しいSceneへ切り替えないため、予約を破棄する。
     m_pendingSceneName.clear();
+    DiscardPreparedScene();
 
     if (m_currentScene) {
         // disposeは必ず1回だけ呼び、その後unique_ptrを破棄する。

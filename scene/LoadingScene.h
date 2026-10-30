@@ -23,12 +23,10 @@
 //  任意のSceneから任意のSceneへ遷移する際に共通利用するロード画面。
 //  LoadingScene自身は次に遷移するScene名をハードコードせず、
 //  SetNextScene()またはRequestSceneChangeWithLoading()で外部から指定する。
-//  (前の画面のフェードアウト) -> Fade In -> Loading(最低表示時間待ち) -> Fade Out
-//  -> 実際のScene切り替え、という順で進む。実ロードそのものはSceneManagerが
-//  次Sceneを生成する瞬間(SceneManager::RequestSceneChange経由のChangeSceneNow)に
-//  同一フレーム内で同期的にまとめて行われ、その間は新しいフレームが描画されない。
-//  真っ黒なフレームのまま重い初期化がブロックすると固まって見えるので、Fade Outで
-//  暗くするのは背景だけにして、LOADINGの文字と進捗は残す。
+//  (前の画面のフェードアウト) -> Fade In -> Loading(最低表示時間待ち) -> 次Sceneの読み込み
+//  -> Fade Out -> 読み込み済みのSceneへ切り替え、という順で進む。読み込み(次Sceneのinit)は
+//  SceneManager::PrepareSceneで同一フレーム内に同期的に行われ、その間は描画が止まるので、
+//  ロード画面(明るいまま)が残って見える。Fade Outは全部読み込み終えてから行う。
 //  LoadingScene内の進捗表示は経過時間ベースの簡易表示とする
 //  (無理に非同期ロード・詳細なAssetManager改修は行わない)。
 // -----------------------------
@@ -72,12 +70,9 @@ private:
 #pragma region 内部処理
 
     // -----------------------------
-    //  次Scene(GameScene等)への実際の切り替え(SceneManager::RequestSceneChange)
-    //  は、Loading状態の最低表示時間が経過した瞬間に同一フレーム内で同期的に
-    //  行われる(ChangeSceneNowが即座に重いinit()を呼ぶため)。真っ黒なフレームの
-    //  まま重い初期化がブロックすると「読み込み中に画面が暗転して固まる」ように
-    //  見えるので、Fade Outでは背景だけを暗くし、切り替え直前のフレームにも
-    //  Loading表示(文字・アイコン・進捗バー)を残す。
+    //  次Scene(GameScene等)の読み込みは、Loading状態の最低表示時間が経過した後に
+    //  同一フレーム内で同期的に行う(SceneManager::PrepareScene)。読み込みの間は
+    //  描画が止まるのでロード画面が残って見える。読み込み終えたらFade Outへ進む。
     // -----------------------------
     enum class LoadingState
     {
@@ -88,7 +83,6 @@ private:
 
     void UpdateAnimationTimers(float deltaSeconds);
     void DrawBackground() const;
-    void DrawTitle() const;
     void DrawFadeOutOverlay() const;
     void DrawLoadingIcon(float centerX, float centerY) const;
     void DrawLoadingText(float centerX, float centerY) const;
@@ -133,6 +127,9 @@ private:
     float m_minimumDisplayTime = 1.5f;
     float m_fadeInDuration = 0.3f;
     float m_fadeOutDuration = 0.3f;
+    float m_fadeOutElapsed = 0.0f;
+    // 進捗100%の画面を描いた印(描いてから読み込む)。
+    bool m_readyToPrepare = false;
     float m_iconRotationSpeedDegrees = 220.0f;
 
 #if GAME_ENABLE_DEBUG_UI
