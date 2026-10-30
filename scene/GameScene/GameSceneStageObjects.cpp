@@ -37,6 +37,7 @@
 
 #if GAME_ENABLE_IMGUI
 #include "system/ImGuiSystem.h"
+#include "system/SceneBackground.h"
 #include "system/imgui/imgui.h"
 #endif
 
@@ -1543,6 +1544,9 @@ void GameScene::DrawStageTextUi()
         const ImVec2 center(vpX + d.posX * vpW, vpY + d.posY * vpH);
         const ImVec2 topLeft(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f);
         const int vtxStart = drawList->VtxBuffer.Size;
+        if (d.plate) {
+            DrawHudTextPlate(drawList, center, ts, fontPx, alpha * d.color.w);
+        }
         if (d.shadow) {
             const float off = std::max(1.0f, fontPx * 0.04f);
             drawList->AddText(font, fontPx, ImVec2(topLeft.x + off, topLeft.y + off),

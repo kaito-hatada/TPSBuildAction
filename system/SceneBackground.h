@@ -5,6 +5,7 @@
 // -----------------------------
 #pragma region インクルード
 
+#include <algorithm>
 #include <string>
 
 #include "system/CTexture.h"
@@ -69,4 +70,25 @@ ImVec2 Measure(float desiredSize, const char* text);
 // PickFont で選んだフォントを使って描く。shadowAlpha>0 なら先に影を敷く。
 void Draw(ImDrawList* drawList, float desiredSize, const ImVec2& position, ImU32 color,
           const char* text, int shadowAlpha = 0);
+}
+
+// 文字の後ろに敷く帯(クリア画面の帯と同じ紺色)。斜めに切った形にして、左右に黄色の差し色を入れる。
+// center = 文字の中心、textSize = 文字の大きさ、fontPx = 文字の高さ(余白と差し色の太さの基準)。
+inline void DrawHudTextPlate(ImDrawList* drawList, const ImVec2& center, const ImVec2& textSize, float fontPx, float alpha,
+    ImU32 accentRgb = IM_COL32(245, 200, 40, 0))
+{
+    const float halfW = textSize.x * 0.5f + fontPx * 0.6f;
+    const float halfH = textSize.y * 0.5f + fontPx * 0.14f;
+    const float slant = halfH * 0.45f;
+    const float bar = std::max(2.0f, fontPx * 0.12f);
+    const float a = std::clamp(alpha, 0.0f, 1.0f);
+    const auto quad = [&](float x0, float x1, ImU32 color) {
+        // x0〜x1 の範囲を、上を右へ・下を左へずらして斜めにする。
+        drawList->AddQuadFilled(ImVec2(x0 + slant, center.y - halfH), ImVec2(x1 + slant, center.y - halfH),
+            ImVec2(x1 - slant, center.y + halfH), ImVec2(x0 - slant, center.y + halfH), color);
+    };
+    const ImU32 accent = (accentRgb & ~IM_COL32_A_MASK) | (static_cast<ImU32>(255.0f * a) << IM_COL32_A_SHIFT);
+    quad(center.x - halfW, center.x + halfW, IM_COL32(16, 22, 38, static_cast<int>(225.0f * a)));
+    quad(center.x - halfW - bar * 1.6f, center.x - halfW - bar * 0.6f, accent);
+    quad(center.x + halfW + bar * 0.6f, center.x + halfW + bar * 1.0f, accent);
 }

@@ -1136,6 +1136,7 @@ void StageEditorController::DrawObjectInspector()
         }
         ImGui::SetItemTooltip("%s", U8(u8"文字の色と不透明度"));
         boolField("Shadow", u8"文字の右下に黒い影を付ける", d.shadow);
+        boolField("Plate", u8"文字の後ろに帯を敷く(クリア画面と同じ紺色・黄色の差し色)", d.plate);
         ImGui::SeparatorText(U8(u8"表示する範囲と時間"));
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", U8(u8"ヒント: SceneView: 箱の面の四角(赤=X 緑=Y 青=Z)をドラッグでその面だけ動かす。中心の丸で箱ごと移動。Shift で吸着なし"));

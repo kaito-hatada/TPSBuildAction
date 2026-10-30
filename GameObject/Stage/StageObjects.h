@@ -130,6 +130,7 @@ struct TextUiDef
     float rot = 0.0f;             // 度
     Color color = Color(1.0f, 1.0f, 1.0f, 1.0f);
     bool shadow = true;
+    bool plate = true;            // 文字の後ろに帯を敷く
     Vector3 areaMin = Vector3(0.0f, 0.0f, 0.0f);  // 表示する範囲(ワールド)。大きさ0なら常に範囲内
     Vector3 areaMax = Vector3(0.0f, 0.0f, 0.0f);
     float seconds = 3.0f;         // 範囲に入ってから消えるまで(0=範囲にいる間ずっと)

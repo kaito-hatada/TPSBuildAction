@@ -1312,6 +1312,7 @@ void GameScene::DrawLessonUI()
         const ImVec2 size = font->CalcTextSizeA(fontPx, FLT_MAX, 0.0f, kHudTextLessonOk);
         const ImVec2 pos(std::floor(vpX + screenWidth * 0.64f - size.x * 0.5f), std::floor(vpY + screenHeight * 0.30f - size.y * 0.5f));
         const int a = static_cast<int>(255.0f * alpha);
+        DrawHudTextPlate(drawList, ImVec2(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f), size, fontPx, alpha, IM_COL32(140, 240, 120, 0));
         drawList->AddText(font, fontPx, ImVec2(pos.x + HudPx(3.0f), pos.y + HudPx(3.0f)), IM_COL32(0, 0, 0, a * 2 / 3), kHudTextLessonOk);
         drawList->AddText(font, fontPx, pos, IM_COL32(140, 240, 120, a), kHudTextLessonOk);
     }
@@ -2081,7 +2082,10 @@ void GameScene::DrawGuideOnScreenMarker(const Vector3& target, const Vector3& sc
     std::snprintf(distance, sizeof(distance), kGuideDistanceFormat, cells);
     const ImVec2 labelSize = CalcHudTextSize(HudFont::Body, label);
     const ImVec2 distanceSize = CalcHudTextSize(HudFont::Small, distance);
-    const float labelY = top.y - 4.0f * scale - labelSize.y;
+    const float labelY = top.y - 8.0f * scale - labelSize.y;
+    // 「あと○マス」と「GOAL」をまとめて、後ろに帯を敷く。
+    const ImVec2 plateText(std::max(labelSize.x, distanceSize.x), labelSize.y + distanceSize.y);
+    DrawHudTextPlate(drawList, ImVec2(x, labelY - distanceSize.y + plateText.y * 0.5f), plateText, labelSize.y, 1.0f);
     DrawHudText(drawList, HudFont::Body, ImVec2(std::floor(x - labelSize.x * 0.5f), std::floor(labelY)),
         IM_COL32(255, 226, 90, 255), label, true);
     DrawHudText(drawList, HudFont::Small, ImVec2(std::floor(x - distanceSize.x * 0.5f), std::floor(labelY - distanceSize.y)),

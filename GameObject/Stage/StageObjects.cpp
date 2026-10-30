@@ -231,7 +231,7 @@ bool Eq(const MarkerDef& a, const MarkerDef& b)
 bool Eq(const TextUiDef& a, const TextUiDef& b)
 {
     return a.name == b.name && a.text == b.text && a.posX == b.posX && a.posY == b.posY && a.size == b.size
-        && a.scale == b.scale && a.rot == b.rot && Eq(a.color, b.color) && a.shadow == b.shadow
+        && a.scale == b.scale && a.rot == b.rot && Eq(a.color, b.color) && a.shadow == b.shadow && a.plate == b.plate
         && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.seconds == b.seconds
         && a.fadeIn == b.fadeIn && a.fadeOut == b.fadeOut && a.once == b.once && a.cue == b.cue;
 }
@@ -379,7 +379,7 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         if (kv.count("pos")) ok = ok && ToVec2(kv["pos"], d.posX, d.posY);
         if (kv.count("color")) ok = ok && ToColor(kv["color"], d.color);
         ok = ok && GetF(kv, "size", d.size) && GetF(kv, "scale", d.scale) && GetF(kv, "rot", d.rot)
-            && GetB(kv, "shadow", d.shadow) && GetBox(kv, "area", d.areaMin, d.areaMax)
+            && GetB(kv, "shadow", d.shadow) && GetB(kv, "plate", d.plate) && GetBox(kv, "area", d.areaMin, d.areaMax)
             && GetF(kv, "seconds", d.seconds) && GetF(kv, "fadeIn", d.fadeIn) && GetF(kv, "fadeOut", d.fadeOut)
             && GetB(kv, "once", d.once);
         d.cue = GetS(kv, "cue", "");
@@ -591,7 +591,7 @@ std::string FormatText(const TextUiDef& d)
     return "TEXTUI name=" + d.name + " text=" + Quote(text)
         + " pos=" + Num(d.posX) + "," + Num(d.posY) + " size=" + Num(d.size) + " scale=" + Num(d.scale)
         + " rot=" + Num(d.rot) + " color=" + Num(d.color.x) + "," + Num(d.color.y) + "," + Num(d.color.z) + "," + Num(d.color.w)
-        + " shadow=" + (d.shadow ? "1" : "0") + " area=" + Box(d.areaMin, d.areaMax)
+        + " shadow=" + (d.shadow ? "1" : "0") + " plate=" + (d.plate ? "1" : "0") + " area=" + Box(d.areaMin, d.areaMax)
         + " seconds=" + Num(d.seconds) + " fadeIn=" + Num(d.fadeIn) + " fadeOut=" + Num(d.fadeOut)
         + " once=" + (d.once ? "1" : "0")
         + (d.cue.empty() ? std::string() : " cue=" + d.cue);

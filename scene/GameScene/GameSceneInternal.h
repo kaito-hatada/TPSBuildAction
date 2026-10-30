@@ -70,6 +70,7 @@
 #if GAME_ENABLE_GAME_UI
 #include <vector>
 #include "system/ImGuiSystem.h"
+#include "system/SceneBackground.h"
 #include "system/imgui/imgui.h"
 #endif
 
