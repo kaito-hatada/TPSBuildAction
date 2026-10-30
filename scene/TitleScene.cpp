@@ -36,6 +36,7 @@ const char* const kHintText =
 
 void TitleScene::OnInit()
 {
+    SceneManager::BeginFadeIn();
     m_selectedIndex = 0;
 
     // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。

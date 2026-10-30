@@ -349,6 +349,7 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::StageBoundary: return "assets/sound/se/se_stage_boundary.wav";
     case SeId::GuideAppear:   return "assets/sound/se/se_guide_appear.wav";
     case SeId::LessonStep:    return "assets/sound/se/se_lesson_step.wav";
+    case SeId::StageClear:    return "assets/sound/se/se_stage_clear.wav";
     }
     return "";
 }

@@ -1,7 +1,7 @@
 # ==== TutorialChain_Tutorial2.txt の続き: チュートリアル2 のクリア画面の「次のステージへ」から始まった ====
 ASSERT_STAGE_ID Tutorial3
 ASSERT_GAME_STATE playing
-ASSERT_POS 3015 450 2925 4
+ASSERT_POS 2925 450 2925 4
 ASSERT_LIVES_FULL
 ASSERT_STAGE_UNLOCKED Tutorial3 0
 # 開始時のゴールのアピールを飛ばす(Space / 左クリックと同じ)

@@ -28,6 +28,10 @@ class SceneManager : NonCopyable {
     // RequestSceneChangeWithFadeで、暗くし終わったら切り替えるScene名。空なら暗くしていない。
     static inline std::string m_fadeOutSceneName{};
 
+    // BeginFadeIn からの秒数。マイナスならフェードインしていない。
+    static inline float m_fadeInElapsed = -1.0f;
+    static constexpr float kFadeInSeconds = 0.4f;
+
     // PrepareSceneで読み込み終えた、まだ動かしていないScene。
     static inline std::unique_ptr<IScene> m_preparedScene{};
     static inline std::string m_preparedSceneName{};
@@ -51,6 +55,9 @@ public:
     // 画面を黒くフェードアウトしてからSceneを切り替える(暗くしている間も今のSceneは動く)。
     // 暗くしている途中にもう一度呼ばれても、最初の要求のまま進める。
     static void RequestSceneChangeWithFade(const std::string& sceneName);
+
+    // 真っ黒から明るくする(ステージセレクト・タイトルなど、ロード画面を挟まないSceneがOnInitで呼ぶ)。
+    static void BeginFadeIn() { m_fadeInElapsed = 0.0f; }
 
     // 次のSceneを今のSceneを動かしたまま読み込む(initまで行う)。ロード画面が、読み込みが
     // 全部終わってからフェードするために使う。読み込みの間は描画が止まる。失敗したらfalse。

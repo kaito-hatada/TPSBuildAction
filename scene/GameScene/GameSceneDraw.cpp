@@ -418,8 +418,6 @@ void GameScene::DrawGameUI()
         DrawLifeUI();
         DrawLessonUI();
         DrawStageProgressBar();
-        DrawDeathMessageUI();
-        DrawStageWarningUI();
         DrawBuildCursor();
         DrawEditPrompt();
         DrawDestroyPrompt();
@@ -427,6 +425,9 @@ void GameScene::DrawGameUI()
         DrawEditListUI();
         DrawGoalArrow();
         DrawStageTextUi();
+        // 死因と警告は、ステージのテキストより手前に出す(帯で隠れないように)。
+        DrawDeathMessageUI();
+        DrawStageWarningUI();
         if (m_isStageEditerRuntime) {
             DrawStageEditerRuntimeUI();
         }
@@ -1415,14 +1416,9 @@ void GameScene::DrawDeathMessageUI()
 
     const float centerX = vpX + screenWidth * 0.5f;
     const float centerY = vpY + screenHeight * 0.30f - (1.0f - fadeIn) * HudPx(12.0f);
-    const float padX = HudPx(28.0f);
-    const float padY = HudPx(10.0f);
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(
-        ImVec2(centerX - textSize.x * 0.5f - padX, centerY - textSize.y * 0.5f - padY),
-        ImVec2(centerX + textSize.x * 0.5f + padX, centerY + textSize.y * 0.5f + padY),
-        IM_COL32(120, 10, 20, static_cast<int>(170.0f * alpha)), HudPx(8.0f));
+    DrawHudTextPlate(drawList, ImVec2(centerX, centerY), textSize, textSize.y, alpha, IM_COL32(235, 60, 70, 0));
     DrawHudText(drawList, HudFont::Large,
         ImVec2(centerX - textSize.x * 0.5f, centerY - textSize.y * 0.5f),
         IM_COL32(255, 255, 255, static_cast<int>(255.0f * alpha)), text, true);
@@ -1452,19 +1448,14 @@ void GameScene::DrawStageWarningUI()
     const float contentWidth = iconSize + gap + textSize.x;
     const float centerX = vpX + screenWidth * 0.5f;
     const float centerY = vpY + screenHeight * 0.20f;
-    const float padX = HudPx(22.0f);
-    const float padY = HudPx(9.0f);
     const float left = centerX - contentWidth * 0.5f;
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(
-        ImVec2(left - padX, centerY - textSize.y * 0.5f - padY),
-        ImVec2(left + contentWidth + padX, centerY + textSize.y * 0.5f + padY),
-        IM_COL32(120, 10, 20, static_cast<int>(185.0f * alpha)), HudPx(8.0f));
+    DrawHudTextPlate(drawList, ImVec2(centerX, centerY), ImVec2(contentWidth, textSize.y), textSize.y, alpha, IM_COL32(235, 60, 70, 0));
 
     // 警告の三角(黄)と「!」。
     const ImU32 iconColor = IM_COL32(255, 206, 60, static_cast<int>(255.0f * alpha));
-    const ImU32 markColor = IM_COL32(90, 10, 16, static_cast<int>(255.0f * alpha));
+    const ImU32 markColor = IM_COL32(16, 22, 38, static_cast<int>(255.0f * alpha));
     const ImVec2 top(left + iconSize * 0.5f, centerY - iconSize * 0.5f);
     const ImVec2 bottomLeft(left, centerY + iconSize * 0.45f);
     const ImVec2 bottomRight(left + iconSize, centerY + iconSize * 0.45f);

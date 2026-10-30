@@ -20,7 +20,9 @@ bool SceneManager::ChangeSceneNow(const std::string& sceneName)
     }
 
     // 切り替わったらフェードアウトは終わり。別のSceneへ行くなら、読み込み済みのSceneは使わない。
+    // フェードインは、新しいSceneがOnInitで頼んだ時だけ行う。
     m_fadeOutSceneName.clear();
+    m_fadeInElapsed = -1.0f;
     DiscardPreparedScene();
 
     if (m_currentScene) {
@@ -155,6 +157,13 @@ void SceneManager::Update(uint64_t deltatime)
         m_currentScene->update(deltatime);
     }
 
+    if (m_fadeInElapsed >= 0.0f) {
+        m_fadeInElapsed += std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 1.0f / 30.0f);
+        if (m_fadeInElapsed >= kFadeInSeconds) {
+            m_fadeInElapsed = -1.0f;
+        }
+    }
+
     if (!m_fadeOutSceneName.empty()) {
         // 重い1フレームでフェードを飛ばさないよう、1フレームで進める時間に上限を付ける。
         m_fadeOutElapsed += std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 1.0f / 30.0f);
@@ -174,9 +183,16 @@ void SceneManager::Draw(uint64_t deltatime)
         m_currentScene->draw(deltatime);
     }
 
+    float blackness = -1.0f;
     if (!m_fadeOutSceneName.empty()) {
+        blackness = std::clamp(m_fadeOutElapsed / kFadeOutSeconds, 0.0f, 1.0f);
+    }
+    else if (m_fadeInElapsed >= 0.0f) {
+        blackness = 1.0f - std::clamp(m_fadeInElapsed / kFadeInSeconds, 0.0f, 1.0f);
+    }
+    if (blackness >= 0.0f) {
         // ゆっくり始まりゆっくり終わる(smoothstep)。
-        const float x = std::clamp(m_fadeOutElapsed / kFadeOutSeconds, 0.0f, 1.0f);
+        const float x = blackness;
         const float alpha = x * x * (3.0f - 2.0f * x);
         ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f),
             ImVec2(static_cast<float>(Application::GetWidth()), static_cast<float>(Application::GetHeight())),

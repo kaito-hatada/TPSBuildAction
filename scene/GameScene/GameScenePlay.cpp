@@ -332,7 +332,7 @@ void GameScene::UpdateClearScreen(float deltaSeconds)
     // 帯が降りて止まった所で音を鳴らす。
     const float landSeconds = kClearBannerStartSeconds + kClearBannerSeconds;
     if (before < landSeconds && m_clearScreenElapsed >= landSeconds) {
-        SoundManager::PlaySE(SeId::LessonStep);
+        SoundManager::PlaySE(SeId::StageClear);
     }
     // メニューが出るまでは入力を受けない(ゴールへ跳び込んだ時の Space で決めてしまわないように)。
     if (m_clearActionPending || m_clearMenuItems.empty() || m_clearScreenElapsed < kClearMenuStartSeconds) {

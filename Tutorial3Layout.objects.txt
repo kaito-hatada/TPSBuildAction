@@ -1,5 +1,5 @@
 # TPSBuildAction stage objects v1
-SPAWN pos=3015,450,2925 yaw=270
+SPAWN pos=2925,450,2925 yaw=270
 GOAL pos=-19.7123,90,2947.5 radius=42 pole=240 clothYaw=0
 NOBUILD name=NB_EDIT box=0,60,2705..3060,900,3150
 CAMCUE name=CAM_INTRO start=spawn look=-19.7123,90,2947.5 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL

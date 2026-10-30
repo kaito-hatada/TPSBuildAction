@@ -42,6 +42,7 @@ const char* const kHintText =
 
 void StageSelectScene::OnInit()
 {
+    SceneManager::BeginFadeIn();
     m_selectedIndex = 0;
     StageSelection::SetSelectedStageId(StageId::Tutorial1);
 
