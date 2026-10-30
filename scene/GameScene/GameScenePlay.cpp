@@ -249,19 +249,14 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         break;
     }
     case GameState::Clear:
-    case GameState::GameOver: {
-        StageId next = StageId::Tutorial;
+        UpdateClearScreen(static_cast<float>(deltatime) / 1000000.0f);
+        break;
+    case GameState::GameOver:
         if (confirmPressed) {
             SoundManager::PlaySE(SeId::UiSelect);
             ConfirmResultScreen();
         }
-        else if (TryGetEditorChainNextStage(next) && input.CheckKeyBufferTrigger(DIK_R)) {
-            // エディタで次のステージへ進める時は、Enter/Space が「次へ」になるので、やり直しは R。
-            SoundManager::PlaySE(SeId::UiSelect);
-            RestartFromResultScreen();
-        }
         break;
-    }
     }
 }
 
@@ -273,13 +268,172 @@ bool GameScene::TryGetEditorChainNextStage(StageId& outNext) const
 
 void GameScene::ConfirmResultScreen()
 {
-    StageId next = StageId::Tutorial;
-    if (TryGetEditorChainNextStage(next)) {
-        // 本編のクリア画面の「次のステージへ」と同じ流れを、エディタのまま試せるようにする。
-        m_editor->RequestPlayNextStage(next);
+    if (m_gameState == GameState::Clear && !m_clearMenuItems.empty()) {
+        const int index = std::clamp(m_clearMenuIndex, 0, static_cast<int>(m_clearMenuItems.size()) - 1);
+        ConfirmClearMenuItem(m_clearMenuItems[static_cast<std::size_t>(index)]);
         return;
     }
     RestartFromResultScreen();
+}
+
+// -----------------------------
+//  クリア画面(docs/クリア画面とフェード_仕様書.md)。画面は切り替えず、ゲーム画面の上に重ねる。
+//  メニュー: 次のステージへ(次がある時だけ。最初に選んである)/もう一度/ステージセレクトへ/タイトルへ。
+//  エディタの Play では 次のステージへ/もう一度 だけ(エディタへ戻るのは Stop)。
+// -----------------------------
+void GameScene::BeginClearScreen()
+{
+    m_clearScreenElapsed = 0.0f;
+    m_clearMenuIndex = 0;
+    m_clearActionPending = false;
+    m_clearMenuItems.clear();
+    m_clearMenuLabels.clear();
+
+    const bool hasNext = m_isStageEditorEditor
+        ? TryGetEditorChainNextStage(m_clearNextStageId)
+        : TryGetNextStageId(m_currentStageId, m_clearNextStageId);
+    if (hasNext) {
+        m_clearMenuItems.push_back(ClearMenuItem::NextStage);
+        m_clearMenuLabels.push_back(std::string(kClearTextNextOpen)
+            + GetStageDisplayName(m_clearNextStageId) + kClearTextNextClose);
+    }
+    m_clearMenuItems.push_back(ClearMenuItem::Retry);
+    m_clearMenuLabels.push_back(kClearTextRetry);
+    if (!m_isStageEditorEditor) {
+        m_clearMenuItems.push_back(ClearMenuItem::StageSelect);
+        m_clearMenuLabels.push_back(kClearTextStageSelect);
+        m_clearMenuItems.push_back(ClearMenuItem::Title);
+        m_clearMenuLabels.push_back(kClearTextTitle);
+    }
+    // ステージに入る時に焼いてあるが、エディタで開き直した時などのために念のため頼む(新しい字が無ければ何もしない)。
+    RequestClearScreenGlyphs();
+}
+
+// クリア画面の字をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
+// 焼き直しは重いので、クリアの瞬間ではなくステージに入る時(まだ画面が黒い時)に頼む。
+void GameScene::RequestClearScreenGlyphs()
+{
+    for (const char* text : { kClearTextNextOpen, kClearTextNextClose, kClearTextRetry, kClearTextStageSelect,
+             kClearTextTitle, kClearTextLife, kClearTextHint, kClearTextUnapplied }) {
+        ImGuiSystem::RequestHudGlyphs(text);
+    }
+    ImGuiSystem::RequestHudGlyphs(GetStageDisplayName(m_currentStageId));
+    StageId next = StageId::Tutorial;
+    if (TryGetNextStageId(m_currentStageId, next)) {
+        ImGuiSystem::RequestHudGlyphs(GetStageDisplayName(next));
+    }
+}
+
+void GameScene::UpdateClearScreen(float deltaSeconds)
+{
+    // 重い1フレームで帯の動きを飛ばさないよう、1フレームで進める時間に上限を付ける。
+    const float before = m_clearScreenElapsed;
+    m_clearScreenElapsed += std::clamp(deltaSeconds, 0.0f, 1.0f / 30.0f);
+    // 帯が降りて止まった所で音を鳴らす。
+    const float landSeconds = kClearBannerStartSeconds + kClearBannerSeconds;
+    if (before < landSeconds && m_clearScreenElapsed >= landSeconds) {
+        SoundManager::PlaySE(SeId::LessonStep);
+    }
+    // メニューが出るまでは入力を受けない(ゴールへ跳び込んだ時の Space で決めてしまわないように)。
+    if (m_clearActionPending || m_clearMenuItems.empty() || m_clearScreenElapsed < kClearMenuStartSeconds) {
+        return;
+    }
+
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証(TPS_ENABLE_DEBUG_SCRIPT=1 かつ TPS_AUTO_NEXT_STAGE=1)の時だけ、メニューが出てから
+    // 「次のステージへ」を決定する(チュートリアルを続けて進むテスト用)。
+    if (!m_isStageEditorEditor && m_clearMenuItems.front() == ClearMenuItem::NextStage
+        && CDirectInput::IsAutomationLaunch() && m_clearScreenElapsed >= kClearMenuStartSeconds + kClearMenuSeconds) {
+        char value[8]{};
+        const DWORD length = GetEnvironmentVariableA("TPS_AUTO_NEXT_STAGE", value, sizeof(value));
+        if (length == 1 && value[0] == '1') {
+            ConfirmClearMenuItem(ClearMenuItem::NextStage);
+            return;
+        }
+    }
+#endif
+
+    auto& input = CDirectInput::GetInstance();
+    const int itemCount = static_cast<int>(m_clearMenuItems.size());
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+        m_clearMenuIndex = (m_clearMenuIndex + itemCount - 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+        m_clearMenuIndex = (m_clearMenuIndex + 1) % itemCount;
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
+    if (input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE)) {
+        SoundManager::PlaySE(SeId::UiSelect);
+        ConfirmResultScreen();
+    }
+    else if (input.CheckKeyBufferTrigger(DIK_R)) {
+        // R はいつでも「もう一度」(今までのエディタのクリア表示と同じ)。
+        SoundManager::PlaySE(SeId::UiSelect);
+        ConfirmClearMenuItem(ClearMenuItem::Retry);
+    }
+}
+
+void GameScene::ConfirmClearMenuItem(ClearMenuItem item)
+{
+    if (m_clearActionPending) {
+        return;
+    }
+    // エディタの Play はフェードを使わない(GameView の中だけで、すぐ試せる方がよい)。
+    if (m_isStageEditorEditor) {
+        RunClearMenuItem(item);
+        return;
+    }
+    m_clearActionPending = true;
+    m_clearPendingItem = item;
+    m_screenFadingOut = true;
+}
+
+void GameScene::RunClearMenuItem(ClearMenuItem item)
+{
+    switch (item) {
+    case ClearMenuItem::NextStage:
+        if (m_isStageEditorEditor) {
+            // 本編の「次のステージへ」と同じ流れを、エディタのまま試せるようにする。
+            if (m_editor) {
+                m_editor->RequestPlayNextStage(m_clearNextStageId);
+            }
+            return;
+        }
+        // ステージセレクトから始めた時と同じく、ロード画面を挟んで GameScene を始める。
+        StageSelection::BeginNextStageFromClear(m_clearNextStageId);
+        StageSelection::ClearStageEditorEditor();
+        StageSelection::ClearStageEditerRuntime();
+        LoadingScene::RequestSceneChangeWithLoading("GameScene");
+        break;
+    case ClearMenuItem::Retry:
+        RestartFromResultScreen();
+        // 真っ黒からフェードインして始める。
+        m_screenFadingOut = false;
+        break;
+    // ステージ選択・タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+    case ClearMenuItem::StageSelect:
+        SceneManager::RequestSceneChange("StageSelectScene");
+        break;
+    case ClearMenuItem::Title:
+        SceneManager::RequestSceneChange("TitleScene");
+        break;
+    }
+}
+
+void GameScene::UpdateScreenFade(float deltaSeconds)
+{
+    // ロード直後の長い1フレームでフェードインを飛ばさないよう、1フレームで進める時間に上限を付ける。
+    const float dt = std::clamp(deltaSeconds, 0.0f, 1.0f / 30.0f);
+    if (m_screenFadingOut) {
+        m_screenFadeAlpha = std::min(1.0f, m_screenFadeAlpha + dt / kScreenFadeOutSeconds);
+        if (m_screenFadeAlpha >= 1.0f && m_clearActionPending) {
+            m_clearActionPending = false;
+            RunClearMenuItem(m_clearPendingItem);
+        }
+        return;
+    }
+    m_screenFadeAlpha = std::max(0.0f, m_screenFadeAlpha - dt / kScreenFadeInSeconds);
 }
 
 // -----------------------------
@@ -605,14 +759,21 @@ void GameScene::ActivateBuildPieceMode(BuildPieceMode mode)
 void GameScene::EnterGameState(GameState newState)
 {
     m_gameState = newState;
+    if (newState == GameState::Clear) {
+        BeginClearScreen();
+    }
 
     // Playing以外はPlayerの移動・重力更新を止め、その場に固定する。
     const bool playerControlEnabled = (newState == GameState::Playing);
     if (m_playerControllerComponent) {
         m_playerControllerComponent->SetEnabled(playerControlEnabled);
+        if (!playerControlEnabled) {
+            m_playerControllerComponent->ClearInputState();
+        }
     }
     if (m_playerGroundCollisionComponent) {
-        m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled);
+        // クリア画面の間は画面にキャラが見えているので、跳びながらゴールしても空中で止めず着地させる。
+        m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled || newState == GameState::Clear);
     }
 
     // StageEditer エディタの Play 中は Scene 遷移せず、その場に Clear/GameOver の
@@ -628,12 +789,9 @@ void GameScene::EnterGameState(GameState newState)
         m_gameOverSceneRequested = true;
         SceneManager::RequestSceneChange("GameOverScene");
     }
-    else if (newState == GameState::Clear && !m_gameClearSceneRequested) {
-        // Goal到達によるステージクリア。クリアタイム(WASD入力開始からの経過秒数=
-        // タイマーが実際に減っていた秒数)をGameClearSceneへ引き継いでから遷移する。
-        m_gameClearSceneRequested = true;
-        GameClearScene::SetClearTimeSeconds(m_stageElapsedSeconds);
-        // クリア画面が「次のステージへ」の行き先を決められるよう、クリアしたステージを渡す
+    else if (newState == GameState::Clear) {
+        // Goal到達によるステージクリア。画面は切り替えず、クリア画面を重ねる(BeginClearScreen)。
+        // ステージセレクトへ戻った時にクリアしたステージを選んでおく
         // (自走検証の DebugStage.txt で開いた時は、ステージセレクトで選んだステージと違うため)。
         StageSelection::SetSelectedStageId(m_currentStageId);
         // チュートリアル3 は、初めのうちは 1 → 2 → 3 と続けて進まないと遊べない。
@@ -641,8 +799,6 @@ void GameScene::EnterGameState(GameState newState)
         if (m_currentStageId == StageId::Tutorial3 && !m_isStageEditerRuntime) {
             PlayerProgress::MarkTutorialCompleted();
         }
-        // クリア画面は重い読み込みが無いため、ロード画面を挟まず直接遷移する。
-        SceneManager::RequestSceneChange("GameClearScene");
     }
 }
 
@@ -678,7 +834,6 @@ void GameScene::RestartStage()
     m_stageElapsedSeconds = 0.0f;
     m_hasPlayerStartedMoving = false;
     m_gameOverSceneRequested = false;
-    m_gameClearSceneRequested = false;
 
     // ライフを満タンに戻し、やられた後の待ち時間・死因の表示を消す。
     m_livesRemaining = m_lifeStock;

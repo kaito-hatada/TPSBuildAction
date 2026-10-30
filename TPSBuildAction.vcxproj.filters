@@ -348,9 +348,6 @@
     <ClInclude Include="scene\StageSelection.h">
       <Filter>ソース ファイル\scene</Filter>
     </ClInclude>
-    <ClInclude Include="scene\GameClearScene.h">
-      <Filter>ソース ファイル\scene</Filter>
-    </ClInclude>
     <ClInclude Include="fpscontrol.h">
       <Filter>ソース ファイル</Filter>
     </ClInclude>
@@ -700,9 +697,6 @@
     </ClCompile>
     <ClCompile Include="scene\StageEditor\StageEditorController.cpp">
       <Filter>ソース ファイル\scene\StageEditor</Filter>
-    </ClCompile>
-    <ClCompile Include="scene\GameClearScene.cpp">
-      <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
     <ClCompile Include="Component\Transform\TransformComponent.cpp">
       <Filter>ソース ファイル\Component\Transform</Filter>

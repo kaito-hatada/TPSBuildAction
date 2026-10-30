@@ -70,6 +70,8 @@ void GameScene::OnDraw(uint64_t deltatime)
 
 #if GAME_ENABLE_GAME_UI
     DrawGameUI();
+    // フェードは HUD・クリア画面より上に重ねる。
+    DrawScreenFade();
 #endif
 }
 
@@ -423,20 +425,16 @@ void GameScene::DrawGameUI()
         return;
     }
 
-    const char* headline = nullptr;
-    const char* subline = nullptr;
-    switch (m_gameState) {
-    case GameState::Clear:
-        headline = "STAGE CLEAR!";
-        subline = "Press ENTER or SPACE to Retry";
-        break;
-    case GameState::GameOver:
-        headline = "GAME OVER";
-        subline = "Press ENTER or SPACE to Retry";
-        break;
-    default:
+    if (m_gameState == GameState::Clear) {
+        DrawClearScreen();
         return;
     }
+    if (m_gameState != GameState::GameOver) {
+        return;
+    }
+    // ゲームオーバー(エディタの Play の時だけ。本編は GameOverScene へ切り替わる)。
+    const char* const headline = "GAME OVER";
+    const char* const subline = "Press ENTER or SPACE to Retry";
 
     ImGui::SetNextWindowPos(
         ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -446,25 +444,7 @@ void GameScene::DrawGameUI()
     ImGui::Text("%s", headline);
     ImGui::PopFont();
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
-    StageId next = StageId::Tutorial;
-    if (TryGetEditorChainNextStage(next)) {
-        // エディタの Play でチュートリアル1〜3 をクリアした時は、本編のクリア画面と同じく次のステージへ進める。
-        const std::string nextLine = std::string(reinterpret_cast<const char*>(u8"ENTER / SPACE: 次のステージへ（"))
-            + GetStageDisplayName(next) + reinterpret_cast<const char*>(u8"）");
-        const char* const retryLine = reinterpret_cast<const char*>(u8"R: もう一度");
-        const char* const unappliedLine = reinterpret_cast<const char*>(u8"※ Apply To Stage していない編集は、次のステージへ進むと消えます");
-        ImGuiSystem::RequestHudGlyphs(nextLine.c_str());
-        ImGuiSystem::RequestHudGlyphs(retryLine);
-        ImGuiSystem::RequestHudGlyphs(unappliedLine);
-        ImGui::Text("%s", nextLine.c_str());
-        ImGui::Text("%s", retryLine);
-        if (m_editor->HadUnappliedChangesAtPlay()) {
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s", unappliedLine);
-        }
-    }
-    else {
-        ImGui::Text("%s", subline);
-    }
+    ImGui::Text("%s", subline);
     ImGui::PopFont();
     ImGui::End();
 }
@@ -1052,6 +1032,163 @@ void GameScene::DrawLifeUI()
     }
 }
 
+// -----------------------------
+//  クリア画面(docs/クリア画面とフェード_仕様書.md)。ゲーム画面の上に重ねる。
+//  ① 画面を少し暗くする ② 上から帯が降りてきて、少し行き過ぎて戻って止まる
+//  (STAGE CLEAR!!・ステージ名・残りハート) ③ 帯の下にメニューが浮き上がって出る。
+//  寸法は GameView の高さに合わせる(エディタの小さな GameView でも同じ見た目になるように)。
+// -----------------------------
+void GameScene::DrawClearScreen()
+{
+    float vpX, vpY, vpW, vpH;
+    GetGameUiViewport(vpX, vpY, vpW, vpH);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
+
+    // 文字は大きく焼いた Display フォントを縮めて描く(拡大してにじませない)。
+    ImFont* font = ImGuiSystem::GetHudFont(ImGuiSystem::HudFont::Display);
+    if (!font) font = ImGui::GetFont();
+    const auto textSize = [font](float px, const char* text) {
+        return font->CalcTextSizeA(px, FLT_MAX, 0.0f, text);
+    };
+    const auto drawText = [&](float px, const ImVec2& pos, ImU32 color, const char* text) {
+        drawList->AddText(font, px, ImVec2(std::floor(pos.x), std::floor(pos.y)), color, text);
+    };
+    const auto clamp01 = [](float x) { return std::clamp(x, 0.0f, 1.0f); };
+    const auto alphaOf = [](int a, float k) { return static_cast<int>(std::clamp(static_cast<float>(a) * k, 0.0f, 255.0f)); };
+    const float t = m_clearScreenElapsed;
+    const float centerX = vpX + vpW * 0.5f;
+
+    // ① 暗くする。
+    const float dim = clamp01(t / kClearDimSeconds);
+    drawList->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), IM_COL32(8, 10, 18, alphaOf(130, dim)));
+
+    // ② 帯。行き過ぎて戻る動き(ease-out-back)。
+    const float bannerP = clamp01((t - kClearBannerStartSeconds) / kClearBannerSeconds);
+    const float bannerH = vpH * 0.40f;
+    if (bannerP > 0.0f) {
+        const float x = bannerP - 1.0f;
+        const float eased = 1.0f + 2.70158f * x * x * x + 1.70158f * x * x;
+        const float bottom = vpY + bannerH * eased;
+        const float top = bottom - bannerH;
+        // 行き過ぎた時に上が空かないよう、上に余分に伸ばしておく。
+        drawList->AddRectFilledMultiColor(ImVec2(vpX, top - vpH * 0.06f), ImVec2(vpX + vpW, bottom),
+            IM_COL32(16, 22, 38, 242), IM_COL32(16, 22, 38, 242), IM_COL32(28, 38, 62, 232), IM_COL32(28, 38, 62, 232));
+        // 下の縁: ゴールの旗と同じ黄色の線と、その下の薄い影。
+        const float stripe = std::max(2.0f, std::round(vpH * 0.009f));
+        drawList->AddRectFilled(ImVec2(vpX, bottom - stripe), ImVec2(vpX + vpW, bottom), IM_COL32(245, 200, 40, 255));
+        drawList->AddRectFilled(ImVec2(vpX, bottom), ImVec2(vpX + vpW, bottom + std::max(2.0f, vpH * 0.007f)), IM_COL32(0, 0, 0, 90));
+
+        // 見出し: 黄色の縁取り + 白。
+        const char* const headline = "STAGE CLEAR!!";
+        const float headPx = vpH * 0.13f;
+        const ImVec2 headSize = textSize(headPx, headline);
+        const ImVec2 headPos(centerX - headSize.x * 0.5f, top + bannerH * 0.36f - headSize.y * 0.5f);
+        const float outline = std::max(2.0f, headPx * 0.045f);
+        for (int k = 0; k < 16; ++k) {
+            const float a = static_cast<float>(k) * 3.14159265f / 8.0f;
+            drawText(headPx, ImVec2(headPos.x + std::cos(a) * outline, headPos.y + std::sin(a) * outline), IM_COL32(245, 200, 40, 255), headline);
+        }
+        drawText(headPx, headPos, IM_COL32(255, 255, 255, 255), headline);
+
+        // ステージ名。
+        const char* const stageName = GetStageDisplayName(m_currentStageId);
+        const float namePx = vpH * 0.036f;
+        const ImVec2 nameSize = textSize(namePx, stageName);
+        drawText(namePx, ImVec2(centerX - nameSize.x * 0.5f, top + bannerH * 0.66f - nameSize.y * 0.5f), IM_COL32(190, 205, 230, 255), stageName);
+
+        // 残りハート(ライフを使うステージだけ)。失った分は暗く出す。
+        if (UsesLives()) {
+            const char* const lifeLabel = kClearTextLife;
+            const float lifePx = vpH * 0.03f;
+            const float heart = vpH * 0.036f;
+            const float gap = heart * 0.3f;
+            const int total = std::max(m_lifeStock, m_livesRemaining);
+            const ImVec2 labelSize = textSize(lifePx, lifeLabel);
+            const float rowW = labelSize.x + heart * 0.6f + total * heart + std::max(0, total - 1) * gap;
+            const float rowY = top + bannerH * 0.83f;
+            const float left = centerX - rowW * 0.5f;
+            drawText(lifePx, ImVec2(left, rowY - labelSize.y * 0.5f), IM_COL32(255, 255, 255, 255), lifeLabel);
+            for (int i = 0; i < total; ++i) {
+                const ImVec2 c(left + labelSize.x + heart * 0.6f + i * (heart + gap) + heart * 0.5f, rowY);
+                DrawHudHeart(drawList, c, heart, (i < m_livesRemaining) ? IM_COL32(235, 60, 70, 255) : IM_COL32(70, 70, 80, 220));
+            }
+        }
+    }
+
+    // ③ メニュー。帯が止まってから、下から少し浮き上がって出る。
+    const float menuP = clamp01((t - kClearMenuStartSeconds) / kClearMenuSeconds);
+    if (menuP > 0.0f && !m_clearMenuLabels.empty()) {
+        const float a = 1.0f - (1.0f - menuP) * (1.0f - menuP) * (1.0f - menuP);
+        const float rise = (1.0f - a) * vpH * 0.033f;
+        const float itemPx = vpH * 0.031f;
+        const float rowH = vpH * 0.064f;
+        const float pad = vpH * 0.013f;
+        const float markW = vpH * 0.05f;   // 選んでいる行の ▶ の分
+        float labelW = 0.0f;
+        for (const std::string& label : m_clearMenuLabels) {
+            labelW = std::max(labelW, textSize(itemPx, label.c_str()).x);
+        }
+        const float boxW = std::max(vpW * 0.3f, labelW + markW + pad * 4.0f);
+        const int count = static_cast<int>(m_clearMenuLabels.size());
+        const ImVec2 boxMin(centerX - boxW * 0.5f, vpY + vpH * 0.5f + rise);
+        const ImVec2 boxMax(centerX + boxW * 0.5f, boxMin.y + rowH * count + pad * 2.0f);
+        drawList->AddRectFilled(boxMin, boxMax, IM_COL32(16, 22, 38, alphaOf(215, a)), vpH * 0.006f);
+
+        for (int i = 0; i < count; ++i) {
+            const float rowTop = boxMin.y + pad + rowH * i;
+            const bool selected = (i == m_clearMenuIndex);
+            if (selected) {
+                const ImVec2 r0(boxMin.x + pad, rowTop + rowH * 0.06f);
+                const ImVec2 r1(boxMax.x - pad, rowTop + rowH * 0.94f);
+                drawList->AddRectFilled(r0, r1, IM_COL32(245, 200, 40, alphaOf(70, a)));
+                drawList->AddRectFilled(r0, ImVec2(r0.x + vpH * 0.009f, r1.y), IM_COL32(245, 200, 40, alphaOf(255, a)));
+                // ▶(フォントに無い字なので三角で描く)
+                const float cy = rowTop + rowH * 0.5f;
+                const float s = itemPx * 0.36f;
+                const float tx = r0.x + markW * 0.45f;
+                drawList->AddTriangleFilled(ImVec2(tx - s * 0.6f, cy - s), ImVec2(tx - s * 0.6f, cy + s), ImVec2(tx + s, cy),
+                    IM_COL32(245, 200, 40, alphaOf(255, a)));
+            }
+            const char* label = m_clearMenuLabels[static_cast<std::size_t>(i)].c_str();
+            const ImVec2 ls = textSize(itemPx, label);
+            const ImU32 color = selected ? IM_COL32(255, 255, 255, alphaOf(255, a)) : IM_COL32(185, 195, 210, alphaOf(255, a));
+            drawText(itemPx, ImVec2(boxMin.x + pad + markW, rowTop + (rowH - ls.y) * 0.5f), color, label);
+        }
+
+        // 操作の案内。
+        const char* const hint = kClearTextHint;
+        const float hintPx = vpH * 0.021f;
+        const ImVec2 hs = textSize(hintPx, hint);
+        float nextY = boxMax.y + vpH * 0.025f;
+        drawText(hintPx, ImVec2(centerX - hs.x * 0.5f, nextY), IM_COL32(220, 228, 240, alphaOf(230, a)), hint);
+        nextY += hs.y + vpH * 0.012f;
+        // エディタの Play: 保存していない編集は、次のステージへ進むと消える。
+        if (m_isStageEditorEditor && m_editor && m_editor->HadUnappliedChangesAtPlay()
+            && !m_clearMenuItems.empty() && m_clearMenuItems.front() == ClearMenuItem::NextStage) {
+            const char* const unapplied = kClearTextUnapplied;
+            const ImVec2 us = textSize(hintPx, unapplied);
+            drawText(hintPx, ImVec2(centerX - us.x * 0.5f, nextY), IM_COL32(255, 190, 90, alphaOf(255, a)), unapplied);
+        }
+    }
+    drawList->PopClipRect();
+}
+
+// -----------------------------
+//  画面の黒いフェード。ステージに入った時は真っ黒から明るくし、クリア画面で決めた後は暗くしてから次へ進む。
+// -----------------------------
+void GameScene::DrawScreenFade()
+{
+    if (m_screenFadeAlpha <= 0.0f) {
+        return;
+    }
+    float vpX, vpY, vpW, vpH;
+    GetGameUiViewport(vpX, vpY, vpW, vpH);
+    // ゆっくり始まりゆっくり終わる(smoothstep)。
+    const float a = m_screenFadeAlpha * m_screenFadeAlpha * (3.0f - 2.0f * m_screenFadeAlpha);
+    ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH),
+        IM_COL32(0, 0, 0, static_cast<int>(std::clamp(a, 0.0f, 1.0f) * 255.0f)));
+}
 // -----------------------------
 //  練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3.2)。左上(ハートの下)に
 //  「見出し やること 2/6」と行を並べる。今の行は大きく、終わった行は ✓ で薄く、まだの行は □。

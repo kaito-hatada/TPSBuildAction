@@ -728,5 +728,5 @@ ASSERT_WALL_PUSH 70 5 70 -35 12 1
 BODY_SHAPE 6 24 6 40 30 55
 ASSERT_WALL_PUSH 70 5 70 -50 12 0
 
-# ゴール到達(この直後にGameClearSceneへ自動遷移する)
+# ゴール到達(画面は切り替わらず、クリア画面が重なる)
 TELEPORT 585 0 1035

@@ -1,0 +1,85 @@
+# ==== クリア画面(ゲーム画面の上に重ねる)とフェード(docs/クリア画面とフェード_仕様書.md) ====
+# 実行: powershell -File tools/run_test.ps1 -Script ClearScreenScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 1. ステージに入った時は真っ黒からフェードインする
+ASSERT_SCREEN_FADE 0.2 1
+EXPECT_FAIL ASSERT_SCREEN_FADE 0 0
+DEBUG_UI off
+SCREENSHOT clear_fadein
+WAIT 1200
+ASSERT_SCREEN_FADE 0 0
+LIFE_STOCK 3
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 800
+# ハートを1つ減らしてからゴールへ(クリア画面の残りハートが2つになる)
+KILL_PLAYER spike
+WAIT 1500
+# 2. ゴールに歩いて入る → 画面は切り替わらず、クリア画面が重なる
+TELEPORT 2025 360 2700
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -12
+WAIT 300
+WALK 0 1 20
+WAIT_GAME_STATE clear 8000
+WALK 0 0 0
+ASSERT_STAGE_ID Tutorial2
+ASSERT_CLEAR_MENU next,retry,select,title
+EXPECT_FAIL ASSERT_CLEAR_MENU retry,select,title
+# 帯が降りてくる途中・止まった所・メニューが出た所
+WAIT 250
+# クリアの瞬間にフォントの焼き直しで止まらない(止まると帯が遅れて出る)
+ASSERT_CLEAR_ELAPSED 0.1 1
+SCREENSHOT clear_banner_drop
+WAIT 300
+SCREENSHOT clear_banner_land
+WAIT 700
+ASSERT_CLEAR_ELAPSED 0.9 3
+SCREENSHOT clear_menu
+ASSERT_SCREEN_FADE 0 0
+CLEAR_MENU_SELECT 2
+WAIT 100
+SCREENSHOT clear_menu_select
+EXPECT_FAIL CLEAR_MENU_SELECT 4
+# 3. 「もう一度」: 暗くしてからやり直し、フェードインして始まる
+CLEAR_MENU_SELECT 1
+RESULT_CONFIRM
+WAIT 150
+ASSERT_GAME_STATE clear
+ASSERT_SCREEN_FADE 0.1 1
+WAIT_GAME_STATE playing 3000
+ASSERT_POS -1215 90 1935 4
+ASSERT_LIVES_FULL
+ASSERT_SCREEN_FADE 0.5 1
+WAIT 200
+SCREENSHOT clear_retry_fadein
+WAIT 1000
+ASSERT_SCREEN_FADE 0 0
+# 4. 止まって見える: 走ったままゴールしても、その場で走り続けない
+TELEPORT 2025 360 2700
+FACE_YAW 0
+WAIT 300
+WALK 0 1 20
+WAIT_GAME_STATE clear 8000
+WALK 0 0 0
+WAIT 1500
+ASSERT_ANIM_STATE Idle
+EXPECT_FAIL ASSERT_ANIM_STATE Walk
+RESTART_FROM_RESULT
+WAIT 1000
+# 5. 跳びながらゴールしても、空中で止まらず着地する
+TELEPORT 2025 360 2760
+FACE_YAW 0
+WAIT 300
+WALK 0 1 20
+WAIT_POS z >= 2850 5000
+JUMP
+WAIT_GAME_STATE clear 8000
+# ゴールした時はまだ空中
+ASSERT_POS_RANGE y 365 500
+WALK 0 0 0
+WAIT 1500
+ASSERT_POS_RANGE y 355 365
+ASSERT_GAME_STATE clear

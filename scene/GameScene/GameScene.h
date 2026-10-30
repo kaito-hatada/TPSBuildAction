@@ -462,8 +462,29 @@ private:
     void RestartFromResultScreen();
     // エディタの Play でクリアした時に「次のステージへ」進めるか(チュートリアル1〜3)。
     bool TryGetEditorChainNextStage(StageId& outNext) const;
-    // Clear/GameOver で Enter/Space を押した時の処理(エディタでチュートリアル1〜3 をクリアした時は次のステージへ)。
+    // Clear/GameOver で Enter/Space を押した時の処理(クリアは選んでいるメニュー、ゲームオーバーはやり直し)。
     void ConfirmResultScreen();
+
+    // クリア画面: 画面を切り替えず、ゲーム画面の上に上から帯を降ろしてメニューを出す
+    // (docs/クリア画面とフェード_仕様書.md)。
+    enum class ClearMenuItem { NextStage, Retry, StageSelect, Title };
+    void BeginClearScreen();
+    void RequestClearScreenGlyphs();
+    void UpdateClearScreen(float deltaSeconds);
+    // 決めた項目を、画面を暗くしてから行う(エディタの Play ではすぐ行う)。
+    void ConfirmClearMenuItem(ClearMenuItem item);
+    void RunClearMenuItem(ClearMenuItem item);
+    // 画面の黒いフェード(ステージに入った時のフェードイン・クリア画面で決めた後のフェードアウト)。
+    void UpdateScreenFade(float deltaSeconds);
+
+    // クリア画面の出方(秒)。暗くなる → 帯が降りて止まる → メニューが出る。
+    static constexpr float kClearDimSeconds = 0.35f;
+    static constexpr float kClearBannerStartSeconds = 0.15f;
+    static constexpr float kClearBannerSeconds = 0.45f;
+    static constexpr float kClearMenuStartSeconds = 0.65f;
+    static constexpr float kClearMenuSeconds = 0.3f;
+    static constexpr float kScreenFadeInSeconds = 0.6f;
+    static constexpr float kScreenFadeOutSeconds = 0.35f;
     void RemovePlayerPlacedPieces();
 
     bool IsPlayerNearGoal() const;
@@ -869,6 +890,8 @@ private:
 #pragma region GameUI
 
     void DrawGameUI();
+    void DrawClearScreen();
+    void DrawScreenFade();
 
     void DrawGameSettingsUI();
     // ゲームHUDの描画基準矩形(x,y,w,h)。エディタ Play 中は GameView パネル、
@@ -1099,8 +1122,19 @@ private:
     // 0秒到達によるGameOverScene遷移(SceneManager::RequestSceneChange)を
     // 1回だけ発行するための印(多重遷移禁止)。
     bool m_gameOverSceneRequested = false;
-    // Goal到達によるGameClearScene遷移を1回だけ発行するための印(多重遷移禁止)。
-    bool m_gameClearSceneRequested = false;
+    // クリア画面(ゲーム画面の上に重ねる)。メニューは上から順。
+    std::vector<ClearMenuItem> m_clearMenuItems;
+    std::vector<std::string> m_clearMenuLabels;
+    int m_clearMenuIndex = 0;
+    // クリアしてからの秒数(帯・メニューの出方を決める)。
+    float m_clearScreenElapsed = 0.0f;
+    StageId m_clearNextStageId = StageId::Tutorial;
+    // 決めた項目。画面が真っ黒になってから行う。
+    bool m_clearActionPending = false;
+    ClearMenuItem m_clearPendingItem = ClearMenuItem::Retry;
+    // 画面の黒いフェード。0 = 見える、1 = 真っ黒。m_screenFadingOut の間は暗くしていく。
+    float m_screenFadeAlpha = 0.0f;
+    bool m_screenFadingOut = false;
     PauseUiState m_pauseUiState = PauseUiState::Gameplay;
     SettingsTab m_settingsTab = SettingsTab::Mouse;
     MouseSensitivityAxis m_selectedMouseSensitivityAxis = MouseSensitivityAxis::X;

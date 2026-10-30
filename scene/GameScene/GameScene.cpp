@@ -22,6 +22,10 @@ void GameScene::OnInit()
     m_currentStageId = StageSelection::GetSelectedStageId();
     m_isStageEditerRuntime = StageSelection::IsStageEditerRuntime();
     m_isStageEditorEditor = StageSelection::IsStageEditorEditor();
+    // ロードが終わってステージに入る時は、真っ黒からフェードインする(エディタは除く)。
+    m_screenFadeAlpha = m_isStageEditorEditor ? 0.0f : 1.0f;
+    m_screenFadingOut = false;
+    m_clearActionPending = false;
     const bool continuedFromClear = StageSelection::ConsumeContinuedFromClear();
 #if GAME_ENABLE_DEBUG_UI
     // DebugStage.txt でのステージ上書き(自走検証)。読むレイアウトファイルも変わるので最初に決める。
@@ -33,6 +37,7 @@ void GameScene::OnInit()
 #else
     (void)continuedFromClear;
 #endif
+    RequestClearScreenGlyphs();
     m_stageLayoutFileName = m_isStageEditerRuntime && !StageSelection::GetRuntimeStageLayoutFileName().empty()
         ? StageSelection::GetRuntimeStageLayoutFileName()
         : GetStageProfile(m_currentStageId).layoutFile;
@@ -958,6 +963,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
 {
     // カメラ距離制限の時間平滑用に、今フレームの秒数を控える(マイクロ秒→秒、上限0.1s)。
     m_cameraFrameSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
+    // 画面の黒いフェード(ステージに入った時・クリア画面で決めた後)。ポーズ中も進める。
+    UpdateScreenFade(static_cast<float>(deltatime) / 1000000.0f);
 
     // 復活直後の無敵中はキャラを点滅させる。エディタの Stop・Clear・GameOver 等で
     // 消えたまま残らないよう、どの経路でも毎フレームここで決め直す。

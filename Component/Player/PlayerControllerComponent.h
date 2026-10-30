@@ -118,6 +118,11 @@ public:
     bool IsMoving() const { return m_isMoving; }
 
     // -----------------------------
+    //  操作を止める時に、直近フレームの入力の印を消す(止めた後も走り続ける見た目にならないように)。
+    // -----------------------------
+    void ClearInputState() { ResetFrameInputState(); }
+
+    // -----------------------------
     //  このフレームにダッシュ入力があるか確認する。
     // -----------------------------
     bool IsDashing() const { return m_isDashing; }

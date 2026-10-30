@@ -201,7 +201,6 @@
     <ClInclude Include="scene\StageEditor\StageEditorScene.h" />
     <ClInclude Include="scene\StageEditor\StageEditorController.h" />
     <ClInclude Include="scene\StageSelection.h" />
-    <ClInclude Include="scene\GameClearScene.h" />
     <ClInclude Include="Component\Building\BuildingGridRenderComponent.h" />
     <ClInclude Include="Component\Building\BuildingPieceComponent.h" />
     <ClInclude Include="Component\Transform\TransformComponent.h" />
@@ -342,7 +341,6 @@
     <ClCompile Include="scene\StageSelectScene.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorScene.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorController.cpp" />
-    <ClCompile Include="scene\GameClearScene.cpp" />
     <ClCompile Include="Component\Building\BuildingGridRenderComponent.cpp" />
     <ClCompile Include="Component\Building\BuildingPieceComponent.cpp" />
     <ClCompile Include="Component\Transform\TransformComponent.cpp" />

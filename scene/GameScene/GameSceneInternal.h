@@ -53,7 +53,6 @@
 #include "system/Sound/SoundManager.h"
 #include "system/utility.h"
 #include "scene/LoadingScene.h"
-#include "scene/GameClearScene.h"
 #include "scene/StageEditor/StageEditorController.h"
 
 #if GAME_ENABLE_DEBUG_CAMERA
@@ -79,6 +78,15 @@
 // -----------------------------
 //  GameScene の実装ファイルだけで使う定数・補助関数。
 // -----------------------------
+// クリア画面の文言。クリアの瞬間にフォントを焼き直して動きが止まらないよう、ステージに入る時に焼く。
+inline const char* const kClearTextNextOpen = reinterpret_cast<const char*>(u8"次のステージへ（");
+inline const char* const kClearTextNextClose = reinterpret_cast<const char*>(u8"）");
+inline const char* const kClearTextRetry = reinterpret_cast<const char*>(u8"もう一度");
+inline const char* const kClearTextStageSelect = reinterpret_cast<const char*>(u8"ステージセレクトへ");
+inline const char* const kClearTextTitle = reinterpret_cast<const char*>(u8"タイトルへ");
+inline const char* const kClearTextLife = reinterpret_cast<const char*>(u8"残りハート");
+inline const char* const kClearTextHint = reinterpret_cast<const char*>(u8"W/S: 選択      Enter / Space: 決定");
+inline const char* const kClearTextUnapplied = reinterpret_cast<const char*>(u8"※ Apply To Stage していない編集は、次のステージへ進むと消えます");
 namespace GameSceneInternal
 {
 

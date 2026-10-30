@@ -2296,6 +2296,50 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         ok(command);
         return true;
     }
+    if (command == "ASSERT_CLEAR_MENU") {
+        // ASSERT_CLEAR_MENU next,retry,select,title … クリア画面のメニュー(上から順)
+        std::string want;
+        args >> want;
+        std::string actual;
+        for (const ClearMenuItem item : m_clearMenuItems) {
+            if (!actual.empty()) actual += ",";
+            actual += (item == ClearMenuItem::NextStage) ? "next" : (item == ClearMenuItem::Retry) ? "retry"
+                : (item == ClearMenuItem::StageSelect) ? "select" : "title";
+        }
+        if (m_gameState != GameState::Clear) fail(command + ": not on the clear screen");
+        else if (actual != want) fail(command + ": want " + want + " got " + actual);
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CLEAR_ELAPSED") {
+        // ASSERT_CLEAR_ELAPSED <最小> <最大> … クリアしてからの秒数(帯・メニューの出方を決める値)
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        if (m_clearScreenElapsed < lo || m_clearScreenElapsed > hi) {
+            fail(command + ": " + std::to_string(m_clearScreenElapsed) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
+        }
+        else ok(command);
+        return true;
+    }
+    if (command == "CLEAR_MENU_SELECT") {
+        // CLEAR_MENU_SELECT <番号> … クリア画面のメニューで選ぶ行(0 = 一番上。W/S と同じ)
+        int index = 0;
+        args >> index;
+        if (index < 0 || index >= static_cast<int>(m_clearMenuItems.size())) { fail(command + ": out of range"); return true; }
+        m_clearMenuIndex = index;
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_SCREEN_FADE") {
+        // ASSERT_SCREEN_FADE <最小> <最大> … 画面の黒いフェードの濃さ(0 = 見える、1 = 真っ黒)
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        if (m_screenFadeAlpha < lo || m_screenFadeAlpha > hi) {
+            fail(command + ": " + std::to_string(m_screenFadeAlpha) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
+        }
+        else ok(command);
+        return true;
+    }
     if (command == "ASSERT_EDITOR_PLAYING") {
         int want = 0;
         args >> want;

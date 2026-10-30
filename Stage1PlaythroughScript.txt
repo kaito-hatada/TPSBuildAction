@@ -244,6 +244,8 @@ WAIT_POS z >= 845 2000
 WALK 0 0 0
 WALK 1 0 20
 WAIT_GAME_STATE clear 8000
+# ステージ1 は次のステージが無いので「次のステージへ」は出ない
+ASSERT_CLEAR_MENU retry,select,title
 WALK 0 0 0
 ASSERT_LIVES 9
 ASSERT_DEATH_CAUSE none
