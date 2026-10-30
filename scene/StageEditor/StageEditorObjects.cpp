@@ -132,6 +132,7 @@ void RenameGhostRefs(StageObjectSet& s, const std::string& from, const std::stri
         bool first = true;
         while (std::getline(parts, part, '|')) {
             if (part == "ghost:" + from) part = "ghost:" + to;
+            if (part == "open:" + from) part = "open:" + to;
             out += (first ? "" : "|") + part;
             first = false;
         }
@@ -1282,11 +1283,14 @@ void StageEditorController::DrawObjectInspector()
         }
         ImGui::SetItemTooltip("%s", U8(u8"何行目か(小さい順に ✓ が付く)。目印の step も一緒に付け替える"));
         textField("Text##steptext", u8"出す文(例: T を押して、壁の建築モードにしよう)", d.text);
-        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / area:x,y,z..x,y,z / edit:start|pattern|applied。「A|B」でどちらか", d.done);
+        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / edit:start|pattern|applied。「A|B」でどちらか", d.done);
         {
             // よく使う条件をそのまま入れる。
             std::vector<std::string> presets = { "build:wall", "build:floor", "build:stairs", "edit:start", "edit:pattern|edit:applied", "edit:applied" };
             for (const GhostDef& ghost : s.ghosts) presets.push_back("ghost:" + ghost.name);
+            for (const GhostDef& ghost : s.ghosts) {
+                if (ghost.kind == GhostKind::EditWall || ghost.kind == GhostKind::EditFloor) presets.push_back("open:" + ghost.name);
+            }
             if (ImGui::BeginCombo(U8(u8"条件を選ぶ"), U8(u8"(選ぶと上へ入る)"))) {
                 for (const std::string& p : presets) {
                     if (ImGui::Selectable(p.c_str(), p == d.done) && p != d.done) {
@@ -2074,8 +2078,9 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
         std::stringstream parts(step.done);
         std::string part;
         while (std::getline(parts, part, '|')) {
-            if (part.rfind("ghost:", 0) != 0) continue;
-            const std::string name = part.substr(6);
+            const bool isGhostCond = part.rfind("ghost:", 0) == 0;
+            if (!isGhostCond && part.rfind("open:", 0) != 0) continue;
+            const std::string name = part.substr(isGhostCond ? 6 : 5);
             if (std::none_of(s.ghosts.begin(), s.ghosts.end(), [&](const GhostDef& g) { return g.name == name; })) {
                 issue(StageIssue::Level::Error, "OBJ_STEP_NO_GHOST", StepKey(step) + U8(u8" の条件の目印 ") + name + U8(u8" がありません"), focus);
             }

@@ -117,6 +117,30 @@ BuildingPieceComponent* GameScene::FindLessonGhostTarget(const GhostDef& ghost) 
     return nullptr;
 }
 
+// 開ける目印の対象のピースに、通れる穴(床なら落ちられる穴)が開いているか。
+bool GameScene::IsLessonGhostOpened(const GhostDef& ghost) const
+{
+    if (!IsEditGhost(ghost.kind)) {
+        return false;
+    }
+    const BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
+    if (!target) {
+        return false;
+    }
+    const bool isFloor = (ghost.kind == GhostKind::EditFloor);
+    const BuildingPiecePlacement& p = target->GetPlacement();
+    const int cells = isFloor ? EditPatterns::kFloorCells : EditPatterns::kWallCells;
+    std::uint16_t openMask = 0;
+    for (int i = 0; i < cells; ++i) {
+        const bool on = isFloor ? p.floorCells[static_cast<std::size_t>(i)] : p.wallCells[static_cast<std::size_t>(i)];
+        if (!on) {
+            openMask = static_cast<std::uint16_t>(openMask | (1u << i));
+        }
+    }
+    const EditPatterns::Info info = EditPatterns::Get().GetInfo(isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall, openMask);
+    return isFloor ? info.fallthrough : info.passable;
+}
+
 bool GameScene::IsLessonGhostDone(const GhostDef& ghost) const
 {
     if (IsEditGhost(ghost.kind)) {
@@ -199,6 +223,15 @@ bool GameScene::IsLessonConditionMet(const std::string& condition) const
             for (const GhostDef& ghost : m_stageObjects.ghosts) {
                 if (ghost.name == arg) {
                     met = IsLessonGhostDone(ghost);
+                    break;
+                }
+            }
+        }
+        else if (type == "open") {
+            // open:目印の名前 … その壁に通れる穴(床なら落ちられる穴)が開いた。形は黄色いマスと違ってよい。
+            for (const GhostDef& ghost : m_stageObjects.ghosts) {
+                if (ghost.name == arg) {
+                    met = IsLessonGhostOpened(ghost);
                     break;
                 }
             }
@@ -313,12 +346,16 @@ void GameScene::UpdateLessonGhostVisibility(bool showAll)
 {
     // 今の行("LESSON名:行の番号")。
     std::string currentStep;
+    std::string currentLesson;
+    int currentOrder = 0;
     if (!showAll && m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())
         && !m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].finished) {
         const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
         const int done = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].doneCount;
         if (done >= 0 && done < static_cast<int>(steps.size())) {
-            currentStep = steps[static_cast<std::size_t>(done)]->lesson + ":" + std::to_string(steps[static_cast<std::size_t>(done)]->order);
+            currentLesson = steps[static_cast<std::size_t>(done)]->lesson;
+            currentOrder = steps[static_cast<std::size_t>(done)]->order;
+            currentStep = currentLesson + ":" + std::to_string(currentOrder);
         }
     }
 
@@ -334,10 +371,17 @@ void GameScene::UpdateLessonGhostVisibility(bool showAll)
         const GhostDef& ghost = m_stageObjects.ghosts[i];
         const bool shown = showAll || (!currentStep.empty() && ghost.step == currentStep);
         if (IsEditGhost(ghost.kind)) {
-            if (!shown) {
+            BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
+            // 開けるマスは、その行より前でも、そのピースの編集を始めたら出す(どこを開ければよいか最初から分かるように)。
+            bool shownWhileEditing = false;
+            if (!shown && !currentStep.empty() && target && m_isWallEditMode && m_editTargetWallComponent == target) {
+                const std::size_t colon = ghost.step.rfind(':');
+                shownWhileEditing = colon != std::string::npos && ghost.step.substr(0, colon) == currentLesson
+                    && currentOrder < std::atoi(ghost.step.c_str() + colon + 1);
+            }
+            if (!shown && !shownWhileEditing) {
                 continue;
             }
-            BuildingPieceComponent* target = FindLessonGhostTarget(ghost);
             std::uint16_t mask = 0;
             const bool isFloor = (ghost.kind == GhostKind::EditFloor);
             if (!target || !EditPatterns::Catalog::ParseShape(isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall, ghost.cells, mask)) {

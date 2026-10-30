@@ -683,6 +683,7 @@ private:
     bool IsLessonConditionMet(const std::string& condition) const;
     // 目印の所に条件どおりの物があるか(置く目印 = プレイヤーが置いた同じ種類 / 開ける目印 = そのマスが全部開いている)。
     bool IsLessonGhostDone(const GhostDef& ghost) const;
+    bool IsLessonGhostOpened(const GhostDef& ghost) const;
     // 目印の場所のピースの置き方(形・向き・大きさ)。
     BuildingPiecePlacement MakeLessonGhostPlacement(const GhostDef& ghost) const;
     // 開ける目印の対象(その場所にある同じ種類の壁・床)。無ければ nullptr。

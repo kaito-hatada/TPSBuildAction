@@ -1,6 +1,26 @@
 ﻿# 回帰テスト(既存6本 + ステージ1の3本 + 3つに分けたチュートリアルの4本 + 迫る壁・編集・エディタの続けて進む流れ)をまとめて流し、結果を1行ずつ出す(AI 用)。
-# 例: powershell -File tools/run_all_tests.ps1 -Config Develop
-param([string]$Config = "Develop")
+# 例: powershell -File tools/run_all_tests.ps1 -Config Develop            … 全部(push の前・大きな変更の後)
+#     powershell -File tools/run_all_tests.ps1 -Tags edit,lesson          … 分類で選ぶ(ふだんはこちら)
+#     powershell -File tools/run_all_tests.ps1 -Only Lesson,EditReEdit    … 名前で選ぶ
+#     powershell -File tools/run_all_tests.ps1 -List                      … 分類と名前を出すだけ
+# 1本ごとの秒数を出し、debug_output/test_times.txt にも書く。
+param(
+    [string]$Config = "Develop",
+    [string[]]$Tags = @(),
+    [string[]]$Only = @(),
+    [switch]$List
+)
+# 分類: core=動き全般 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
+#       editor=ステージエディタ / flow=ステージの流れ / t1,t2,t3,s1,tutorial,prototype=ステージ
+$tagMap = @{
+    DebugScript = 'core,build,edit'; TutorialScript = 'tutorial,build,edit,crusher'; TutorialPlaythrough = 'tutorial,flow'
+    PrototypeScript = 'prototype'; TutorialEditorScript = 'tutorial,editor'; EditorScript = 'editor'
+    Stage1Playthrough = 's1,flow,crusher'; Stage1Answers = 's1,crusher,build'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
+    Tutorial1Playthrough = 't1,flow'; Tutorial2Playthrough = 't2,flow,lesson'; Tutorial3Playthrough = 't3,flow,lesson,edit'
+    TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
+    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
+    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
+}
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
 $stage1 = "tests/Stage1Layout.txt"
@@ -38,6 +58,7 @@ $suites = @(
     # 編集の直し(docs/練習場と編集の直し_仕様書.md §2)。
     @{ Name = "EditReEdit";           Args = @{ Mode = "debug";  Script = "EditReEditScript.txt"; TimeoutSec = 200 } },
     # 練習のやることリスト・目印・札の点滅(docs/練習場と編集の直し_仕様書.md §3)。
+    @{ Name = "LessonEdit";           Args = @{ Mode = "debug";  Script = "LessonEditScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "Lesson";               Args = @{ Mode = "debug";  Script = "LessonScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     # 迫る壁が最後まで伸びても板の後ろに入れない(板の奥の面は動かない。ステージ1・チュートリアル1 は通しの台本の頭で同じ確かめ)。
     # クリア画面(ゲーム画面の上に重ねる)とフェード(docs/クリア画面とフェード_仕様書.md)。
@@ -45,11 +66,31 @@ $suites = @(
     @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } }
 )
+# 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
+$wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$wantNames = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if ($List) {
+    foreach ($s in $suites) { "{0,-22} {1}" -f $s.Name, $tagMap[$s.Name] }
+    return
+}
+$times = New-Object System.Collections.Generic.List[string]
+$allWatch = [Diagnostics.Stopwatch]::StartNew()
 foreach ($s in $suites) {
+    if ($wantTags.Count -gt 0 -or $wantNames.Count -gt 0) {
+        $suiteTags = "$($tagMap[$s.Name])" -split ','
+        $hit = ($wantNames -contains $s.Name) -or (@($wantTags | Where-Object { $suiteTags -contains $_ }).Count -gt 0)
+        if (-not $hit) { continue }
+    }
     $a = $s.Args
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     $out = & $run -Config $Config @a
+    $seconds = [int]$watch.Elapsed.TotalSeconds
+    $times.Add(("{0,5} {1}" -f $seconds, $s.Name))
     $line = ($out | Select-String "^Line " | Select-Object -First 1)
     $st = ($out | Select-String "^Status " | Select-Object -First 1)
     $total = ($out | Select-String "^TOTAL:" | Select-Object -First 1)
-    "{0,-22} {1} | {2} {3}" -f $s.Name, $line, $st, $total
+    "{0,-22} {1,4}s {2} | {3} {4}" -f $s.Name, $seconds, $line, $st, $total
 }
+"TOTAL {0} tests, {1:N1} min" -f $times.Count, $allWatch.Elapsed.TotalMinutes
+$timesPath = Join-Path (Split-Path -Parent $PSScriptRoot) "debug_output\test_times.txt"
+[IO.File]::WriteAllLines($timesPath, [string[]]($times | Sort-Object -Descending))
