@@ -27,55 +27,42 @@ static const float  kSunGlowStrength  = 0.35;
 static const float  kSunDiscPower     = 2000.0;
 static const float  kSunDiscStrength  = 1.5;
 
-// ---- Sea of clouds (only when SunDirection.w >= 0) ----
-static const float  kCloudPlaneY      = -500.0;  // world height of the cloud layer (the stage is at y >= 0)
-static const float  kCloudScale       = 1.0 / 620.0;  // bigger = smaller clouds
-static const float2 kCloudWind        = float2(-0.011, 0.004);  // slow drift (noise units per second)
-static const float  kCloudCoverLow    = 0.34;    // smaller = more clouds
-static const float  kCloudCoverHigh   = 0.58;    // closer to Low = harder cloud edges
+// ---- Clouds (only when SunDirection.w >= 0) ----
+// The noise is baked once into a tiling texture (SkyRenderer.cpp), so a pixel costs two texture
+// reads instead of computing the noise. One texture tile = 8 noise cells.
+Texture2D    g_CloudTexture : register(t4);
+SamplerState g_CloudSampler : register(s4);
+
 static const float3 kCloudLitColor    = float3(1.00, 1.00, 1.00);
 static const float3 kCloudShadeColor  = float3(0.70, 0.78, 0.88);
+
+// Sea of clouds below the stage.
+static const float  kCloudPlaneY      = -500.0;  // world height of the layer (the stage is at y >= 0)
+static const float  kCloudScale       = 1.0 / (620.0 * 8.0);  // bigger = smaller clouds
+static const float2 kCloudWind        = float2(-0.011, 0.004) / 8.0;  // slow drift (texture tiles per second)
+static const float  kCloudCoverLow    = 0.34;    // smaller = more clouds
+static const float  kCloudCoverHigh   = 0.58;    // closer to Low = harder cloud edges
 static const float3 kUnderCloudColor  = float3(0.50, 0.68, 0.90);  // the blue seen through gaps in the clouds
 static const float  kCloudFadeToHaze  = 5.0;     // how quickly the far clouds melt into the horizon
 
-float CloudHash(float2 p)
-{
-    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
-}
+// Thinner clouds in the sky above the stage.
+static const float  kSkyCloudPlaneY   = 2600.0;
+static const float  kSkyCloudScale    = 1.0 / (900.0 * 8.0);
+static const float2 kSkyCloudWind     = float2(-0.006, 0.003) / 8.0;
+static const float  kSkyCoverLow      = 0.46;
+static const float  kSkyCoverHigh     = 0.70;
+static const float  kSkyCloudStrength = 0.92;    // how opaque the sky clouds get
+static const float  kSkyCloudFade     = 6.0;     // how quickly they melt into the horizon
 
-float CloudNoise(float2 p)
+// xy = how much cloud covers this pixel, how lit it is.
+float2 CloudLayer(float3 cameraPos, float3 dir, float planeY, float scale, float2 wind, float time, float coverLow, float coverHigh, float3 sunDir)
 {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return lerp(lerp(CloudHash(i), CloudHash(i + float2(1, 0)), f.x),
-                lerp(CloudHash(i + float2(0, 1)), CloudHash(i + float2(1, 1)), f.x), f.y);
-}
-
-float CloudFbm(float2 p, int octaves)
-{
-    float value = 0.0;
-    float amplitude = 0.5;
-    for (int i = 0; i < octaves; ++i)
-    {
-        value += amplitude * CloudNoise(p);
-        p = p * 2.03 + float2(17.0, 9.0);
-        amplitude *= 0.5;
-    }
-    return value;
-}
-
-float3 CloudSea(float3 cameraPos, float3 dir, float time, float3 sunDir)
-{
-    float distanceToLayer = (kCloudPlaneY - cameraPos.y) / dir.y;
-    float2 uv = (cameraPos.xz + dir.xz * distanceToLayer) * kCloudScale + kCloudWind * time;
-    float density = CloudFbm(uv, 5);
-    float cover = smoothstep(kCloudCoverLow, kCloudCoverHigh, density);
+    float distanceToLayer = (planeY - cameraPos.y) / dir.y;
+    float2 uv = (cameraPos.xz + dir.xz * distanceToLayer) * scale + wind * time;
+    float density = g_CloudTexture.Sample(g_CloudSampler, uv).r;
     // Lighter on the side facing the sun: compare with the density a little towards the sun.
-    float towardSun = CloudFbm(uv + normalize(sunDir.xz + 0.001) * 0.05, 3);
-    float lit = saturate(0.6 + (density - towardSun) * 4.0);
-    float3 cloud = lerp(kCloudShadeColor, kCloudLitColor, lit);
-    return lerp(kUnderCloudColor, cloud, cover);
+    float towardSun = g_CloudTexture.Sample(g_CloudSampler, uv + normalize(sunDir.xz + 0.001) * (0.05 / 8.0)).r;
+    return float2(smoothstep(coverLow, coverHigh, density), saturate(0.6 + (density - towardSun) * 4.0));
 }
 
 float4 main(in SKY_PS_IN In) : SV_Target
@@ -88,6 +75,13 @@ float4 main(in SKY_PS_IN In) : SV_Target
     if (dir.y >= 0.0)
     {
         color = lerp(kHorizonColor, kZenithColor, pow(saturate(dir.y), kHorizonSharpness));
+        if (SunDirection.w >= 0.0 && dir.y > 0.001)
+        {
+            float3 cameraPos = nearPoint.xyz / nearPoint.w;
+            float2 layer = CloudLayer(cameraPos, dir, kSkyCloudPlaneY, kSkyCloudScale, kSkyCloudWind, SunDirection.w, kSkyCoverLow, kSkyCoverHigh, SunDirection.xyz);
+            float3 cloud = lerp(kCloudShadeColor, kCloudLitColor, layer.y);
+            color = lerp(color, cloud, layer.x * kSkyCloudStrength * saturate(dir.y * kSkyCloudFade));
+        }
     }
     else
     {
@@ -95,7 +89,8 @@ float4 main(in SKY_PS_IN In) : SV_Target
         if (SunDirection.w >= 0.0 && dir.y < -0.001)
         {
             float3 cameraPos = nearPoint.xyz / nearPoint.w;
-            float3 sea = CloudSea(cameraPos, dir, SunDirection.w, SunDirection.xyz);
+            float2 layer = CloudLayer(cameraPos, dir, kCloudPlaneY, kCloudScale, kCloudWind, SunDirection.w, kCloudCoverLow, kCloudCoverHigh, SunDirection.xyz);
+            float3 sea = lerp(kUnderCloudColor, lerp(kCloudShadeColor, kCloudLitColor, layer.y), layer.x);
             color = lerp(kHorizonColor, sea, saturate(-dir.y * kCloudFadeToHaze));
         }
     }
