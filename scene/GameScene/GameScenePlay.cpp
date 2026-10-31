@@ -483,6 +483,10 @@ void GameScene::RestartFromResultScreen()
     if (m_isStageEditorEditor && m_editor) {
         m_editor->RestartEditableToPlayStart();
     }
+    // 本編は、編集した壁・床をステージを読み込んだ時の形へ戻す。
+    else if (GetStageProfile(m_currentStageId).usesObjectsFile) {
+        RestoreEditablePiecesTo(m_stageStartEditablePieces);
+    }
     RestartStage();
 }
 

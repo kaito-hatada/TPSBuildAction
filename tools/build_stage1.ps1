@@ -140,8 +140,7 @@ $obj = @(
     # 穴の最初の列は壁だけ建築禁止(床は置ける)= 止める壁は2枚目の床の上。穴の上の高い所も建築禁止(上を越えられない)。
     'CRUSHER name=CR_S2 mode=Cycle axis=Z center=765,0,855 lane=270 length=450 height=270 thickness=90 closeSpeed=70 openSpeed=90 closedHold=1.5 openHold=2.5 startDelay=0 kill=1 respawn=135,90,855 plates=1 side=B',
     'SPIKES name=SP_S2 min=540,720 max=990,990 baseY=0 killY=45 radius=18 height=70 spacing=50',
-    'NOBUILD name=NB_S2 box=540,95,720..630,600,990',
-    'NOBUILD name=NB_S2_HIGH box=630,185,720..990,600,990',
+    'NOBUILD name=NB_S2_HIGH box=540,185,720..990,600,990',
     # 区間3 壊さず開けて降りる(北から1枚。段1〜2 の高さ。小部屋 L は建築禁止)
     'CRUSHER name=CR_S3 mode=Cycle axis=Z center=1485,90,855 lane=270 length=90 height=180 thickness=90 closeSpeed=80 openSpeed=90 closedHold=2 openHold=1 startDelay=0 kill=1 respawn=1350,180,855 plates=1 side=B',
     'NOBUILD name=NB_S3 box=1440,60,720..1530,175,990',

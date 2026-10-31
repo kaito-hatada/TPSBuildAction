@@ -185,6 +185,8 @@ public:
     // StageEditer: 編集壁を snapshot の状態へ戻す。snapshot に無いものは削除、
     // snapshot にあり現存しないものは再生成する。authored 形状ピースは対象外。
     void RestoreEditablePiecesTo(const std::vector<BuildingPiecePlacement>& snapshot);
+    // ステージを読み込んだ時の、編集できるピースの形(もう一度遊ぶ時に戻す)。
+    std::vector<BuildingPiecePlacement> m_stageStartEditablePieces;
 
     // StageEditer: Play 中のゲームHUD(タイマー/照準/操作案内/Clear・GameOver表示)を
     // GameView パネルの矩形へ重ねて描くための基準。DrawGameViewPanel が毎フレーム設定する。

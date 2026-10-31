@@ -5,8 +5,8 @@ CRUSHER name=CR_S1 mode=Cycle axis=X center=135,90,585 lane=270 length=270 heigh
 NOBUILD name=NB_S1 box=0,185,450..270,600,720
 CRUSHER name=CR_S2 mode=Cycle axis=Z center=765,0,855 lane=270 length=450 height=270 thickness=90 closeSpeed=70 openSpeed=90 closedHold=1.5 openHold=2.5 startDelay=0 kill=1 respawn=135,90,855 plates=1 side=B
 SPIKES name=SP_S2 min=540,720 max=990,990 baseY=0 killY=45 radius=18 height=70 spacing=50
-NOBUILD name=NB_S2 box=540,95,720..630,600,990
-NOBUILD name=NB_S2_HIGH box=630,185,720..990,600,990
+NOBUILD name=NB_S2_HIGH box=540,185,720..990,600,990
+
 CRUSHER name=CR_S3 mode=Cycle axis=Z center=1485,90,855 lane=270 length=90 height=180 thickness=90 closeSpeed=80 openSpeed=90 closedHold=2 openHold=1 startDelay=0 kill=1 respawn=1350,180,855 plates=1 side=B
 NOBUILD name=NB_S3 box=1440,60,720..1530,175,990
 CRUSHER name=CR_FIN mode=Cycle axis=Z center=2025,90,855 lane=270 length=630 height=80 thickness=90 closeSpeed=250 openSpeed=400 closedHold=1.5 openHold=0.3 startDelay=0 kill=1 respawn=1575,90,855 plates=1 side=B

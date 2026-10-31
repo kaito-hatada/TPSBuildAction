@@ -936,7 +936,7 @@ void GameScene::DrawConfirmDialogUI()
         if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
             m_confirmDialog = PauseConfirmDialog::None;
             ResumeGameplay();
-            RestartStage();
+            RestartFromResultScreen();
         }
         ImGui::SameLine();
         if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {

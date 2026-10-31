@@ -189,6 +189,8 @@ bool GameScene::LoadStageLayout()
         CreateStagePiece(placement, editable && !placement.isRespawnZone);
     }
 
+    // もう一度遊ぶ時に戻す、ステージの編集できるピースの最初の形。
+    m_stageStartEditablePieces = CaptureEditablePieces();
     return true;
 }
 

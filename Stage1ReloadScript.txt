@@ -13,7 +13,7 @@ ASSERT_NO_PIECE Floor 7 1 9
 EXPECT_FAIL ASSERT_NO_PIECE Floor 6 1 9
 # 足したギミックが objects ファイルから読めている
 ASSERT_OBJ_COUNT spikes 2
-ASSERT_OBJ_COUNT nobuild 5
+ASSERT_OBJ_COUNT nobuild 4
 EXPECT_FAIL ASSERT_OBJ_COUNT spikes 1
 # スタート地点は変えていない
 START_PLAYING
