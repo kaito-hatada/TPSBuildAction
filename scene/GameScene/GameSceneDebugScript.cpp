@@ -2523,6 +2523,29 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         m_debugScriptStatus = "WHEEL: OK";
         return true;
     }
+    if (command == "HOLD_PLACE") {
+        // HOLD_PLACE on|off … 本物の左クリックを押す/離す代わり(on の間は長押し)。
+        std::string state;
+        args >> state;
+        m_debugHoldPlace = (state == "on");
+        m_debugScriptStatus = "HOLD_PLACE: OK";
+        return true;
+    }
+    if (command == "ASSERT_PLAYER_PLACED_MIN") {
+        // ASSERT_PLAYER_PLACED_MIN <数> … プレイヤーが置いたピースが数以上ある
+        std::size_t want = 0;
+        args >> want;
+        std::size_t actual = 0;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            if (record.component && record.component->IsPlayerPlaced()
+                && record.gameObject && !record.gameObject->IsDestroyRequested()) {
+                ++actual;
+            }
+        }
+        if (actual < want) fail("ASSERT_PLAYER_PLACED_MIN: want " + std::to_string(want) + " actual " + std::to_string(actual));
+        else m_debugScriptStatus = "ASSERT_PLAYER_PLACED_MIN: OK actual " + std::to_string(actual);
+        return true;
+    }
     if (command == "ASSERT_BUILD_MODE") {
         // ASSERT_BUILD_MODE Wall|Floor|Stairs|none … 今建築しようとしている物(none = 建築モードでない)
         std::string want;

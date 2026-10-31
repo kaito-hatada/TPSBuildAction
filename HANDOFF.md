@@ -80,7 +80,7 @@
 
 1. **提出後: 世界観と素材の方針を決める**（地面・壁・UI・音。依頼者が希望。`skyPS.hlsl` の定数で雰囲気を変えられる）。
 2. **実機確認チェックリストを読む**: https://claude.ai/artifact/DBvfRf8BcD22QQcmBTJmN5（`ArtifactData` で `checks` / `groupNotes`。依頼者が書いたと言ったら読んで直す）。
-3. 長押しで建築を連続して置く（資料の「今後の展望」にある）。お手本プレイは入れるか未定。
+3. **長押しの連続建築の手触りを依頼者に確かめてもらう**（`claude-work` に実装済み。緑のプレビューが出るたびに続けて置く。`GameSceneBuild.cpp` の `kBuildHoldFirstDelaySeconds` 0.18秒 / `kBuildHoldRepeatSeconds` 0.10秒。テスト `BuildHold`）。OK が出たら `CLAUDE.md` §3 に仕様を足す。お手本プレイは入れるか未定。
 
 ### 検証のコツ
 - テストはふだん関係する分だけ（`-Tags` / `-Only`）。全部流すのは push の前と大きな変更の後だけ。

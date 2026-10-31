@@ -407,7 +407,8 @@ private:
     // -----------------------------
     //  現在のプレビュー位置へ壁を配置する。
     // -----------------------------
-    bool TryPlacePreviewWall();
+    // silentIfDenied = 置けない時に音と警告を出さない(長押しで続けて置く時)。
+    bool TryPlacePreviewWall(bool silentIfDenied = false);
 
     // -----------------------------
     //  配置済みの最後の壁を削除する。
@@ -1273,6 +1274,12 @@ private:
     int m_buildWheelRemainder = 0;
     // 自走検証の WHEEL で入れるホイールの量(本物のホイールの代わり。次の建築の更新で使って0に戻す)。
     int m_debugInjectedWheel = 0;
+    // 長押しで続けて置く: 建築中に押し始めた時だけ true。次に置けるまでの残り秒。
+    bool m_buildHoldArmed = false;
+    float m_buildHoldCooldown = 0.0f;
+    // 自走検証の HOLD_PLACE on/off(本物の左クリックの長押しの代わり)。
+    bool m_debugHoldPlace = false;
+    bool m_debugHoldPlacePrev = false;
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;

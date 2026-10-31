@@ -16,11 +16,15 @@ void GameScene::UpdateBuildingSystem()
     // 自走検証の WHEEL の量は、このフレームで使わなければ捨てる(編集中などに入れた分が後で効かないように)。
     const int injectedWheel = m_debugInjectedWheel;
     m_debugInjectedWheel = 0;
+    // 自走検証の HOLD_PLACE は本物の左クリックの代わり(押した瞬間と押している間を作る)。
+    const bool injectedPlaceTriggered = m_debugHoldPlace && !m_debugHoldPlacePrev;
+    m_debugHoldPlacePrev = m_debugHoldPlace;
 
     ApplyDebugSettings();
 
     if (m_gameState != GameState::Playing || m_isDying) {
         // Title/Clear/GameOver中と、やられた後の待ち時間中は建築・編集入力を受け付けない。
+        m_buildHoldArmed = false;
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
         }
@@ -39,6 +43,7 @@ void GameScene::UpdateBuildingSystem()
     }
 
     if (m_isWallEditMode) {
+        m_buildHoldArmed = false;
         UpdateWallEditSystem(injectedWheel);
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
@@ -130,9 +135,28 @@ void GameScene::UpdateBuildingSystem()
         }
     }
 
-    if (m_isBuildingMode
-        && (settings.IsActionTriggered(InputAction::ConfirmEdit) || CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN))) {
+    // 長押しの間は、緑のプレビューが出るたびに続けて置く(赤の時は音も警告も出さず待つ)。
+    // 建築中に押し始めた時だけ続ける(編集の決定やメニューのクリックを押したままでは置かない)。
+    constexpr float kBuildHoldFirstDelaySeconds = 0.18f;   // 普通のクリックで2つ置かないための間
+    constexpr float kBuildHoldRepeatSeconds = 0.10f;       // 続けて置く間隔
+    const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered;
+    const bool placeHeld = settings.IsActionPressed(InputAction::ConfirmEdit) || m_debugHoldPlace;
+    m_buildHoldCooldown = std::max(0.0f, m_buildHoldCooldown - m_cameraFrameSeconds);
+    if (!m_isBuildingMode || m_isCreateStageMode || !placeHeld) {
+        m_buildHoldArmed = false;
+    }
+
+    if (m_isBuildingMode && (placeTriggered || CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN))) {
         TryPlacePreviewWall();
+        if (placeTriggered && !m_isCreateStageMode) {
+            m_buildHoldArmed = true;
+            m_buildHoldCooldown = kBuildHoldFirstDelaySeconds;
+        }
+    }
+    else if (m_buildHoldArmed && m_buildHoldCooldown <= 0.0f && m_isWallPreviewPlaceable) {
+        if (TryPlacePreviewWall(true)) {
+            m_buildHoldCooldown = kBuildHoldRepeatSeconds;
+        }
     }
 
     if (settings.IsActionTriggered(InputAction::UndoBuild)) {
@@ -1172,7 +1196,7 @@ int GameScene::CalculateYawQuarterTurnsFromForward(const Vector3& forward) const
 // -----------------------------
 //  現在のプレビュー位置へ壁を配置する。
 // -----------------------------
-bool GameScene::TryPlacePreviewWall()
+bool GameScene::TryPlacePreviewWall(bool silentIfDenied)
 {
     if (!m_isBuildingMode || m_isWallEditMode) {
         return false;
@@ -1184,7 +1208,7 @@ bool GameScene::TryPlacePreviewWall()
     if (!m_isWallPreviewPlaceable) {
         // 赤いプレビューの所へ置こうとした: 置けない SE を鳴らし、置けない理由を1つ出す
         // (docs/できない理由とゴール矢印_仕様書.md §1.2。プレビューが無い時は何も出さない)。
-        if (m_wallPreviewHasTarget && m_gameState == GameState::Playing) {
+        if (!silentIfDenied && m_wallPreviewHasTarget && m_gameState == GameState::Playing) {
             SoundManager::PlaySE(SeId::BuildDenied);
             if (!m_isCreateStageMode) {
                 if (const char* text = GetPlaceDenyText(GetPlacementDenyReason(m_wallPreviewPlacement))) {

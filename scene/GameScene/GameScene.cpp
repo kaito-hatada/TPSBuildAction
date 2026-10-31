@@ -1053,6 +1053,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
     }
 
     if (m_pauseUiState != PauseUiState::Gameplay) {
+        // ポーズから戻るクリックを押したままでも、続けて置かない。
+        m_buildHoldArmed = false;
         UpdateCursorCaptureState();
 #if GAME_ENABLE_DEBUG_UI
         // ポーズ画面の検証(撮影・Esc で閉じる)ができるよう、遠隔コマンドはポーズ中も進める。

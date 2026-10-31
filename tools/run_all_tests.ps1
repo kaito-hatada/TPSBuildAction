@@ -18,7 +18,7 @@ $tagMap = @{
     Stage1Playthrough = 's1,flow,crusher'; Stage1Answers = 's1,crusher,build'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
     Tutorial1Playthrough = 't1,flow'; Tutorial2Playthrough = 't2,flow,lesson'; Tutorial3Playthrough = 't3,flow,lesson,edit'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
-    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
+    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -50,6 +50,8 @@ $suites = @(
     @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } },
     # ホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md §2)。宙に浮く編集は EditPattern の中。
     @{ Name = "BuildWheel";           Args = @{ Mode = "debug";  Script = "BuildWheelScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    # 左クリックの長押しで続けて建築する。
+    @{ Name = "BuildHold";            Args = @{ Mode = "debug";  Script = "BuildHoldScript.txt"; TimeoutSec = 120 } },
     # できない理由を返す・ゴールの方向の矢印の強調(docs/できない理由とゴール矢印_仕様書.md)。
     @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "DenyReasonScript.txt"; TimeoutSec = 200 } },
     @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
