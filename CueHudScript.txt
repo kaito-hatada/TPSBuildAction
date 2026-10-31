@@ -1,0 +1,14 @@
+# ==== 俯瞰カメラの間は操作の UI(照準・札・操作ガイド・建築バー)を出さない の自走テスト ====
+# 実行: run_test.ps1 -Script CueHudScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# 描かないこと自体は撮影(cue_hud_flyover / cue_hud_after)で確かめる。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 1800
+ASSERT_CUE_CAMERA_PLAYING 1
+EXPECT_FAIL ASSERT_CUE_CAMERA_PLAYING 0
+SCREENSHOT cue_hud_flyover
+SKIP_CUE
+WAIT 2500
+ASSERT_CUE_CAMERA_PLAYING 0
+EXPECT_FAIL ASSERT_CUE_CAMERA_PLAYING 1
+SCREENSHOT cue_hud_after

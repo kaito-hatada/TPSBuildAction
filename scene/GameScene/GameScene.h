@@ -669,6 +669,8 @@ private:
     void BuildStageCueCameraKeys(const CamCueDef& cue);
     // その名前のカメラ演出が今、注目先で止まっている(③)か。TEXTUI の cue= と目印の強調に使う。
     bool IsStageCueHolding(const std::string& name) const;
+    // 演出カメラ(俯瞰。flyover / overhead)へ切り替えている間か。
+    bool IsStageCueCameraPlaying() const { return m_stageCueActive >= 0 && m_stageCueUsesCamera; }
     // 演出を飛ばして④(戻る)へ。Space / 左クリック、台本の SKIP_CUE。
     void SkipStageCamCue();
     // 目印(MARKER)の位置・出し入れ・強調。

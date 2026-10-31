@@ -418,11 +418,14 @@ void GameScene::DrawGameUI()
         DrawLifeUI();
         DrawLessonUI();
         DrawStageProgressBar();
-        DrawBuildCursor();
-        DrawEditPrompt();
-        DrawDestroyPrompt();
-        DrawControlGuide(DrawBuildBar());
-        DrawEditListUI();
+        // 俯瞰カメラの間は操作できないので、操作の UI(照準・札・操作ガイド・建築バー)を出さない。
+        if (!IsStageCueCameraPlaying()) {
+            DrawBuildCursor();
+            DrawEditPrompt();
+            DrawDestroyPrompt();
+            DrawControlGuide(DrawBuildBar());
+            DrawEditListUI();
+        }
         DrawGoalArrow();
         DrawStageTextUi();
         // 死因と警告は、ステージのテキストより手前に出す(帯で隠れないように)。

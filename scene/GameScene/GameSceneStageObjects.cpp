@@ -1750,6 +1750,14 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         return true;
     }
     // ---- 演出カメラ・目印(docs/ゴールのアピール演出_仕様書.md §8)----
+    if (command == "ASSERT_CUE_CAMERA_PLAYING") {
+        // ASSERT_CUE_CAMERA_PLAYING 1|0  … 俯瞰カメラの間か(1 の間は操作の UI を描かない。DrawGameUI)
+        int want = 0;
+        args >> want;
+        if (IsStageCueCameraPlaying() != (want != 0)) fail(command + ": want " + std::to_string(want));
+        else ok(command);
+        return true;
+    }
     if (command == "SKIP_CUE") {
         // Space / 左クリックで飛ばしたのと同じ(④へ)。
         SkipStageCamCue();
