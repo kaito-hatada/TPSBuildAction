@@ -18,7 +18,7 @@ MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 
 TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
 TEXTUI name=TX_TITLE text="ステージ1　応用" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,60,0..270,360,270 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_DESC text="覚えた建築と編集を組み合わせて進め！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,0..270,360,270 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
-TEXTUI name=TX_S1 text="板が2枚なら、壁も2枚" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,270..270,360,450 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_S1 text="左右の迫る壁を、壁1枚ずつで止めよう" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=0,60,270..270,360,450 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_S2 text="とげの上の迫る壁を止めて、渡ろう" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=270,60,720..540,360,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_S3 text="壁で止めたまま、下へ降りよう" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=1260,150,720..1440,450,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_FIN text="止めるか、越えるか" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=1530,60,720..1710,360,990 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
