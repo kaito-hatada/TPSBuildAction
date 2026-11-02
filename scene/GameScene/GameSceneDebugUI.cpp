@@ -166,33 +166,60 @@ void GameScene::DrawPlayerParametersEditor()
     // ツールチップに気づいてもらえないと意味がないので、入口に一行だけ出しておく。
     ImGui::TextDisabled(U8(u8"? 項目にマウスを載せると日本語の説明が出ます"));
 
+    // 調整用の値は「項目名」「スライダー」「直接入力」の3行で出す(Collision 欄と同じ形)。
+    const auto sliderAndInputRow = [](const char* label, float* value, float minValue, float maxValue,
+        const char* format, float step, float stepFast, const char8_t* tip) {
+        LabelWithTooltipJa(label, tip);
+        const std::string sliderId = std::string("##") + label + "Slider";
+        const std::string inputId = std::string("##") + label + "Input";
+        bool edited = ImGui::SliderFloat(sliderId.c_str(), value, minValue, maxValue, format);
+        ItemTooltipJa(tip);
+        edited |= ImGui::InputFloat(inputId.c_str(), value, step, stepFast, format);
+        ItemTooltipJa(tip);
+        return edited;
+    };
+
     if (ImGui::CollapsingHeader("PRS", ImGuiTreeNodeFlags_DefaultOpen)) {
         Vector3 position = transform.GetPosition();
         Vector3 rotation = transform.GetRotation();
         Vector3 scale = transform.GetScale();
 
-        float positionValues[3] = { position.x, position.y, position.z };
         float rotationValues[3] = {
             RadiansToDegrees(rotation.x),
             RadiansToDegrees(rotation.y),
             RadiansToDegrees(rotation.z)
         };
-        float scaleValues[3] = { scale.x, scale.y, scale.z };
 
-        if (ImGui::DragFloat3("Position", positionValues, 1.0f, -1000.0f, 1000.0f)) {
-            transform.SetPosition(Vector3(positionValues[0], positionValues[1], positionValues[2]));
+        constexpr const char8_t* kPositionTip = u8"キャラの座標。Y は足元の高さ。";
+        constexpr const char8_t* kRotationTip = u8"キャラの向き(度)。";
+        constexpr const char8_t* kScaleTip = u8"モデルの表示倍率。当たり判定の大きさは Collision 欄で別に決まる。";
+        bool positionChanged = false;
+        positionChanged |= sliderAndInputRow("Position X", &position.x, -5000.0f, 5000.0f, "%.2f", 1.0f, 10.0f, kPositionTip);
+        positionChanged |= sliderAndInputRow("Position Y", &position.y, -5000.0f, 5000.0f, "%.2f", 1.0f, 10.0f, kPositionTip);
+        positionChanged |= sliderAndInputRow("Position Z", &position.z, -5000.0f, 5000.0f, "%.2f", 1.0f, 10.0f, kPositionTip);
+        if (positionChanged) {
+            transform.SetPosition(position);
         }
-        ItemTooltipJa(u8"キャラの座標(X / Y / Z)。Y は足元の高さ。");
-        if (ImGui::DragFloat3("Rotation", rotationValues, 1.0f, -360.0f, 360.0f)) {
+        bool rotationChanged = false;
+        rotationChanged |= sliderAndInputRow("Rotation X", &rotationValues[0], -360.0f, 360.0f, "%.1f", 1.0f, 15.0f, kRotationTip);
+        rotationChanged |= sliderAndInputRow("Rotation Y", &rotationValues[1], -360.0f, 360.0f, "%.1f", 1.0f, 15.0f, kRotationTip);
+        rotationChanged |= sliderAndInputRow("Rotation Z", &rotationValues[2], -360.0f, 360.0f, "%.1f", 1.0f, 15.0f, kRotationTip);
+        if (rotationChanged) {
             transform.SetRotation(Vector3(
                 DegreesToRadians(rotationValues[0]),
                 DegreesToRadians(rotationValues[1]),
                 DegreesToRadians(rotationValues[2])));
         }
-        if (ImGui::DragFloat3("Scale", scaleValues, 0.1f, 0.01f, 100.0f)) {
-            transform.SetScale(Vector3(scaleValues[0], scaleValues[1], scaleValues[2]));
+        bool scaleChanged = false;
+        scaleChanged |= sliderAndInputRow("Scale X", &scale.x, 0.01f, 100.0f, "%.2f", 0.1f, 1.0f, kScaleTip);
+        scaleChanged |= sliderAndInputRow("Scale Y", &scale.y, 0.01f, 100.0f, "%.2f", 0.1f, 1.0f, kScaleTip);
+        scaleChanged |= sliderAndInputRow("Scale Z", &scale.z, 0.01f, 100.0f, "%.2f", 0.1f, 1.0f, kScaleTip);
+        if (scaleChanged) {
+            transform.SetScale(Vector3(
+                std::clamp(scale.x, 0.01f, 100.0f),
+                std::clamp(scale.y, 0.01f, 100.0f),
+                std::clamp(scale.z, 0.01f, 100.0f)));
         }
-        ItemTooltipJa(u8"モデルの表示倍率。当たり判定の大きさは Collision 欄で別に決まる。");
 
         if (ImGui::Button("Save PRS") && m_playerTransformDebugComponent) {
             m_playerTransformDebugComponent->SaveCurrentTransformToFile();
@@ -212,65 +239,65 @@ void GameScene::DrawPlayerParametersEditor()
 
     if (ImGui::CollapsingHeader("Movement", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
-        changed |= ImGui::SliderFloat("Move Speed", &m_playerMoveSpeed, 1.0f, 600.0f);
-        ItemTooltipJa(u8"歩く速さ(1 秒あたりの移動量)。");
-        changed |= ImGui::SliderFloat("Sprint Speed", &m_playerSprintSpeed, 1.0f, 900.0f);
-        ItemTooltipJa(u8"ダッシュ(Shift)中の速さ。歩く速さより遅くはできない。");
-        changed |= ImGui::SliderFloat("Side Speed Scale", &m_playerSideSpeedScale, 0.1f, 1.0f, "%.2f");
-        ItemTooltipJa(u8"横(A / D)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
-        changed |= ImGui::SliderFloat("Back Speed Scale", &m_playerBackSpeedScale, 0.1f, 1.0f, "%.2f");
-        ItemTooltipJa(u8"後ろ(S)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
-        changed |= ImGui::SliderFloat("Walk Stop Seconds", &m_playerWalkStopSeconds, 0.0f, 0.3f, "%.3f s");
-        ItemTooltipJa(u8"歩いている時に移動キーを離してから止まるまでの秒数。0 ですぐ止まる。");
-        changed |= ImGui::SliderFloat("Dash Stop Seconds", &m_playerDashStopSeconds, 0.0f, 0.3f, "%.3f s");
-        ItemTooltipJa(u8"ダッシュ中に移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちやすくなる。");
-        changed |= ImGui::SliderFloat("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f deg");
-        ItemTooltipJa(
-            u8"カメラの向きと移動方向の角度差がこの範囲の間は、キャラの向きを変えない「遊び」。"
+        changed |= sliderAndInputRow("Move Speed", &m_playerMoveSpeed, 1.0f, 600.0f, "%.1f", 1.0f, 10.0f,
+            u8"歩く速さ(1 秒あたりの移動量)。");
+        changed |= sliderAndInputRow("Sprint Speed", &m_playerSprintSpeed, 1.0f, 900.0f, "%.1f", 1.0f, 10.0f,
+            u8"ダッシュ(Shift)中の速さ。歩く速さより遅くはできない。");
+        changed |= sliderAndInputRow("Side Speed Scale", &m_playerSideSpeedScale, 0.1f, 1.0f, "%.2f", 0.05f, 0.1f,
+            u8"横(A / D)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
+        changed |= sliderAndInputRow("Back Speed Scale", &m_playerBackSpeedScale, 0.1f, 1.0f, "%.2f", 0.05f, 0.1f,
+            u8"後ろ(S)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
+        changed |= sliderAndInputRow("Walk Stop Seconds", &m_playerWalkStopSeconds, 0.0f, 0.3f, "%.3f", 0.005f, 0.05f,
+            u8"歩いている時に移動キーを離してから止まるまでの秒数。0 ですぐ止まる。");
+        changed |= sliderAndInputRow("Dash Stop Seconds", &m_playerDashStopSeconds, 0.0f, 0.3f, "%.3f", 0.005f, 0.05f,
+            u8"ダッシュ中に移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちやすくなる。");
+        changed |= sliderAndInputRow("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f", 1.0f, 15.0f,
+            u8"カメラの向きと移動方向の角度差(度)がこの範囲の間は、キャラの向きを変えない「遊び」。"
             u8"大きくするほど、細かい方向転換でキャラが向き直らなくなる。");
-        changed |= ImGui::SliderFloat("Yaw Follow Turn Speed", &m_playerYawFollowTurnSpeedDegrees, 30.0f, 1440.0f, "%.1f deg/s");
-        ItemTooltipJa(u8"遊びを超えた時に、キャラが目標の向きへ回る速さ(1 秒あたりの角度)。");
+        changed |= sliderAndInputRow("Yaw Follow Turn Speed", &m_playerYawFollowTurnSpeedDegrees, 30.0f, 1440.0f, "%.1f", 10.0f, 60.0f,
+            u8"遊びを超えた時に、キャラが目標の向きへ回る速さ(1 秒あたりの角度)。");
         if (changed) {
+            m_playerYawFollowDeadzoneDegrees = std::clamp(m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f);
+            m_playerYawFollowTurnSpeedDegrees = std::clamp(m_playerYawFollowTurnSpeedDegrees, 30.0f, 1440.0f);
             ApplyPlayerDebugParameters();
         }
     }
 
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
-        changed |= ImGui::SliderFloat("Mouse Sensitivity", &m_tpsMouseSensitivity, 0.0001f, 0.02f, "%.4f");
-        ItemTooltipJa(u8"マウスを動かした時のカメラの回りやすさ。");
-        changed |= ImGui::SliderFloat("Camera Distance", &m_tpsCameraDistance, 60.0f, 500.0f);
-        ItemTooltipJa(
+        changed |= sliderAndInputRow("Mouse Sensitivity", &m_tpsMouseSensitivity, 0.0001f, 0.02f, "%.4f", 0.0001f, 0.001f,
+            u8"マウスを動かした時のカメラの回りやすさ。");
+        changed |= sliderAndInputRow("Camera Distance", &m_tpsCameraDistance, 60.0f, 500.0f, "%.1f", 1.0f, 10.0f,
             u8"カメラをキャラからどれだけ離すか(最大距離)。"
             u8"建築や壁に当たると自動で縮む。建築の照準はカメラ位置から撃つので、この値で狙いも変わる。");
-        changed |= ImGui::SliderFloat("Camera Height", &m_tpsCameraTargetHeight, 10.0f, 160.0f);
-        ItemTooltipJa(u8"カメラが見る注視点の高さ(足元からの高さ)。");
+        changed |= sliderAndInputRow("Camera Height", &m_tpsCameraTargetHeight, 10.0f, 160.0f, "%.1f", 1.0f, 10.0f,
+            u8"カメラが見る注視点の高さ(足元からの高さ)。");
 
         // マウスを動かさずにCamera Yawだけを直接操作できるデバッグ用スライダー。
         // 値は保存しない(その場でCameraへ書き込むだけの、いじり用のライブ値)。
         // Yaw Follow(Movement欄)の遊び/追従の検証に、WASD入力と組み合わせて使う想定。
         if (m_tpsCamera) {
             float cameraYawDegrees = RadiansToDegrees(m_tpsCamera->GetYaw());
-            if (ImGui::SliderFloat("Camera Yaw (Debug)", &cameraYawDegrees, -180.0f, 180.0f, "%.1f deg")) {
+            if (sliderAndInputRow("Camera Yaw (Debug)", &cameraYawDegrees, -180.0f, 180.0f, "%.1f", 1.0f, 15.0f,
+                u8"マウスを動かさずにカメラの向きだけを変える検証用(度)。この値は保存しない。")) {
                 m_tpsCamera->SetYaw(DegreesToRadians(cameraYawDegrees));
             }
-            ItemTooltipJa(
-                u8"マウスを動かさずにカメラの向きだけを変える検証用。この値は保存しない。");
         }
 
         if (changed) {
+            m_tpsCameraDistance = std::clamp(m_tpsCameraDistance, 60.0f, 500.0f);
+            m_tpsCameraTargetHeight = std::clamp(m_tpsCameraTargetHeight, 10.0f, 160.0f);
             ApplyPlayerDebugParameters();
         }
     }
 
     if (ImGui::CollapsingHeader("Jump", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
-        changed |= ImGui::SliderFloat("Jump Power", &m_playerJumpPower, 0.0f, 1200.0f);
-        ItemTooltipJa(
-            u8"ジャンプした瞬間の上向きの速さ。跳べる高さは この値 と Gravity で決まる"
-            u8"(今の設定で頂点は約 90 = 1 マス分)。");
-        changed |= ImGui::SliderFloat("Gravity", &m_playerGravity, 0.0f, 2400.0f);
-        ItemTooltipJa(u8"1 秒あたりに加わる下向きの速さ。大きいほど早く落ちる。");
+        changed |= sliderAndInputRow("Jump Power", &m_playerJumpPower, 0.0f, 1200.0f, "%.1f", 1.0f, 10.0f,
+            u8"ジャンプした瞬間の上向きの速さ。跳べる高さは Jump Power x Jump Power / (2 x Gravity)"
+            u8"(420 と 980 で約 90 = 1 マス分)。");
+        changed |= sliderAndInputRow("Gravity", &m_playerGravity, 0.0f, 2400.0f, "%.1f", 1.0f, 10.0f,
+            u8"1 秒あたりに加わる下向きの速さ。大きいほど早く落ちる。");
         if (changed) {
             ApplyPlayerDebugParameters();
         }
@@ -299,13 +326,13 @@ void GameScene::DrawPlayerParametersEditor()
             u8"床の板の下をくぐれるか・階段の下に潜れるかがこの高さで決まる。";
         constexpr const char8_t* kMarginTip =
             u8"足場判定の余裕。床や階段の縁から、これだけ外へはみ出しても立っていられる。"
-            u8"小さくするほど縁で落ちやすくなる。既定は 18。"
+            u8"小さくするほど縁で落ちやすくなる。既定は 8。"
             u8"編集で開けた 1 マスの穴(45)で落ちる範囲は「45 - この値 x 2」。"
             u8"Foot Support Circle Visible で足元に緑の円として見える。";
         constexpr const char8_t* kStepUpTip =
             u8"階段を歩いて登れる段差の上限。直近で接地していた面から見て、"
-            u8"これより高い踏み面へは歩いて入れない(地面からジャンプしただけでは"
-            u8"階段の上に乗れない)。既定は 30。"
+            u8"これより高い踏み面へは歩いて入れない(ジャンプなら、足元が踏み面より上の所に"
+            u8"着地できる)。既定は 30。"
             u8"Ground / Step Line Visible のピンクの線がこの高さ。";
 
         // 調整用の値は「スライダー」と「直接入力」の2段で出す(9/17 依頼者指定)。
