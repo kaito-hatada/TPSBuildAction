@@ -1265,6 +1265,10 @@ bool GameScene::TryPlacePreviewWall(bool silentIfDenied)
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
+    // 落ちている途中で足元へ床を置いたら、その床へ乗れるようにする。
+    if (m_wallPreviewPlacement.type == BuildingType::Floor && m_playerGroundCollisionComponent) {
+        m_playerGroundCollisionComponent->ForgetLedgeFall();
+    }
     // CreateStage Mode で置いた分はステージのピースとして扱う(やり直しで消さない・保存する)。
     wallComponent->SetPlayerPlaced(!m_isCreateStageMode);
     m_playerPlacedHistory.push_back({ wallComponent, m_wallPreviewPlacement.type, m_wallPreviewPlacement.gridCoord });

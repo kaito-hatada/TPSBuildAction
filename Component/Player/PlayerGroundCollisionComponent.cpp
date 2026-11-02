@@ -100,12 +100,14 @@ bool PlayerGroundCollisionComponent::RequestJump(float jumpVelocity)
 
     m_verticalVelocity = jumpVelocity;
     m_isGrounded = false;
+    m_fellFromLedge = false;
     return true;
 }
 
 void PlayerGroundCollisionComponent::ResetVerticalVelocity()
 {
     m_verticalVelocity = 0.0f;
+    m_fellFromLedge = false;
 }
 
 #pragma endregion
@@ -118,6 +120,9 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
     // m_isGrounded は前フレームの結果を保持したまま。ここで参照してから false へ戻す。
     const bool wasGroundedLastFrame = m_isGrounded;
     m_isGrounded = false;
+    if (wasGroundedLastFrame) {
+        m_fellFromLedge = true;
+    }
 
     GameObject* owner = GetGameObject();
     if (!owner || !m_groundObject) {
@@ -151,7 +156,9 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
 
     if (m_buildingManager) {
         float floorTopY = 0.0f;
-        if (m_buildingManager->TryGetFloorSupportTopYAlongMovement(previousPlayerPosition, playerPosition, m_footSupportMargin, m_lastGroundedY, false, floorTopY)) {
+        // 接地していたフレームは今までどおり(小さな段差を歩いて登れる)。
+        const bool fellFromLedge = !wasGroundedLastFrame && m_fellFromLedge;
+        if (m_buildingManager->TryGetFloorSupportTopYAlongMovement(previousPlayerPosition, playerPosition, m_footSupportMargin, m_lastGroundedY, false, fellFromLedge, floorTopY)) {
             if (!hasSupport || floorTopY > supportTopY) {
                 supportTopY = floorTopY;
                 hasSupport = true;

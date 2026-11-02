@@ -121,12 +121,15 @@ public:
         float lastGroundedY,
         bool ignoreUnassistedStepGate,
         float& outTopY) const;
+    // fellFromLedge: ジャンプせずに足場から外れて落ちている間は、足元より上の床へ引き上げない
+    // (ダッシュで1マスの隙間を渡れてしまうのを防ぐ。上から降りてきた着地だけ拾う。階段は対象外)。
     bool TryGetFloorSupportTopYAlongMovement(
         const Vector3& previousPosition,
         const Vector3& position,
         float radius,
         float lastGroundedY,
         bool ignoreUnassistedStepGate,
+        bool fellFromLedge,
         float& outTopY) const;
     // 指定 XZ 直下の「歩ける面」(Plain Floor / Stairs 斜面)の上面Yを返す。
     // 段差ゲートを掛けず面の高さだけを返す。カメラの後頭部プローブ(1人称切替判定)用。

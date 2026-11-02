@@ -18,7 +18,7 @@ $tagMap = @{
     Stage1Playthrough = 's1,flow,crusher'; Stage1Answers = 's1,crusher,build'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
     Tutorial1Playthrough = 't1,flow'; Tutorial2Playthrough = 't2,flow,lesson'; Tutorial3Playthrough = 't3,flow,lesson,edit'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
-    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
+    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'move,t1'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -54,6 +54,8 @@ $suites = @(
     @{ Name = "BuildHold";            Args = @{ Mode = "debug";  Script = "BuildHoldScript.txt"; TimeoutSec = 120 } },
     # 俯瞰カメラの間は操作の UI を出さない。
     @{ Name = "CueHud";               Args = @{ Mode = "debug";  Script = "CueHudScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
+    # ダッシュだけでは1マスの隙間を渡れない。
+    @{ Name = "DashGap";              Args = @{ Mode = "debug";  Script = "DashGapScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     # できない理由を返す・ゴールの方向の矢印の強調(docs/できない理由とゴール矢印_仕様書.md)。
     @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "DenyReasonScript.txt"; TimeoutSec = 200 } },
     @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },

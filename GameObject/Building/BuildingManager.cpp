@@ -650,6 +650,7 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
     float radius,
     float lastGroundedY,
     bool ignoreUnassistedStepGate,
+    bool fellFromLedge,
     float& outTopY) const
 {
     if (previousPosition.y < position.y) {
@@ -700,6 +701,12 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
             if (!ignoreUnassistedStepGate && !landingFromAbove && (topY - lastGroundedY) > kMaxUnassistedStepUp) {
                 continue;
             }
+        }
+
+        // 足場から外れて落ちている間は、足元が既に上面より下の床へ引き上げない。
+        // 階段は対象外(斜面なので踏み面が足元より少し上になることがあり、乗れなくなる)。
+        if (fellFromLedge && record.placement.type == BuildingType::Floor && previousPosition.y < topY) {
+            continue;
         }
 
         const bool currentlyNearOrAboveSupport = position.y >= topY - kStepTolerance;
