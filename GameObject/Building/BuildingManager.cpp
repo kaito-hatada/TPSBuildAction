@@ -182,6 +182,8 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
     // 空中(ジャンプで壁を越えようとしている時)は対象外なので、壁の越えやすさは変わらない。
     constexpr float kStandingSurfaceTolerance = 1.0f;
     bool standingOnFloor = std::abs(nearbyStairsSupportTopY - playerBottomY) <= kStandingSurfaceTolerance;
+    // 床の少し上まで降りてきた時も同じ。壁セルの上の余白で押し戻すと、足元の円が体より小さいので
+    // 床の端から離れてしまい、ジャンプで着地できなかった。上に床が無い壁の越えやすさは変わらない。
     for (const BuildingPieceRecord& floorRecord : m_pieces) {
         if (standingOnFloor) {
             break;
@@ -190,8 +192,10 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
             || !floorRecord.gameObject || floorRecord.gameObject->IsDestroyRequested()) {
             continue;
         }
+        const float landingHeight = std::max(1.0f, floorRecord.placement.gridSize) / 3.0f * 0.25f;
         for (const CollisionRect& rect : MakeActiveCollisionRects(floorRecord.placement)) {
-            if (std::abs(rect.center.y + rect.halfY - playerBottomY) <= kStandingSurfaceTolerance
+            const float heightAboveFloor = playerBottomY - (rect.center.y + rect.halfY);
+            if (heightAboveFloor >= -kStandingSurfaceTolerance && heightAboveFloor <= landingHeight
                 && position.x >= rect.center.x - rect.halfX - radius && position.x <= rect.center.x + rect.halfX + radius
                 && position.z >= rect.center.z - rect.halfZ - radius && position.z <= rect.center.z + rect.halfZ + radius) {
                 standingOnFloor = true;
@@ -1655,10 +1659,10 @@ bool BuildingManager::TryGetFloorPieceSupportTopY(const BuildingPiecePlacement& 
 
     bool found = false;
     for (const CollisionRect& rect : rects) {
-        if (position.x < rect.center.x - rect.halfX - reach
-            || position.x > rect.center.x + rect.halfX + reach
-            || position.z < rect.center.z - rect.halfZ - reach
-            || position.z > rect.center.z + rect.halfZ + reach) {
+        // 足元の円(半径 reach)が床に掛かっているか。向きに関係なく、角でも同じ距離だけ立てる。
+        const float outX = std::max(0.0f, std::abs(position.x - rect.center.x) - rect.halfX);
+        const float outZ = std::max(0.0f, std::abs(position.z - rect.center.z) - rect.halfZ);
+        if (outX * outX + outZ * outZ > reach * reach) {
             continue;
         }
         const float rectTopY = rect.center.y + rect.halfY;

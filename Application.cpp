@@ -195,9 +195,13 @@ bool Application::InitWnd()
     auto style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
     AdjustWindowRectExForDpi(&rc, style, FALSE, 0, systemDpi);
 
+    // AI の自走検証で起動した時は、透明でクリックも素通りするウィンドウにしてタスクバーにも出さない
+    // (依頼者の作業を邪魔しない)。隠したり画面の外に置いたりすると FPS が半分に落ちるので、画面の中に透明で置く。
+    const bool automationLaunch = CDirectInput::IsAutomationLaunch();
+
     // ウィンドウを生成.
     m_hWnd = CreateWindowEx(
-        0,
+        automationLaunch ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT) : 0,
         ClassName,
         WindowName,
         style,
@@ -214,11 +218,13 @@ bool Application::InitWnd()
     {
         return false;
     }
+    if (automationLaunch) {
+        SetLayeredWindowAttributes(m_hWnd, 0, 0, LWA_ALPHA);
+    }
 
     // ウィンドウを表示.
     // AI の自走検証で起動した時は、依頼者の作業を邪魔しないよう前面に出さずフォーカスも取らない
-    // (画面は出すので、描画・スクリーンショットはふつうに動く)。
-    const bool automationLaunch = CDirectInput::IsAutomationLaunch();
+    // (表示はしているので、描画・スクリーンショットはふつうに動く)。
     ShowWindow(m_hWnd, automationLaunch ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
     if (automationLaunch) {
         // 後ろに開いたウィンドウは Windows に省電力(実行速度を落とす)扱いにされ、FPS が落ちる。

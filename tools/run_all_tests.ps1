@@ -1,5 +1,6 @@
 ﻿# 回帰テスト(既存6本 + ステージ1の3本 + 3つに分けたチュートリアルの4本 + 迫る壁・編集・エディタの続けて進む流れ)をまとめて流し、結果を1行ずつ出す(AI 用)。
-# 例: powershell -File tools/run_all_tests.ps1 -Config Develop            … 全部(push の前・大きな変更の後)
+# どの変更でどれを流すかは docs/テスト一覧.md。
+# 例: powershell -File tools/run_all_tests.ps1 -Config Develop            … 全部(push の前だけ)
 #     powershell -File tools/run_all_tests.ps1 -Tags edit,lesson          … 分類で選ぶ(ふだんはこちら)
 #     powershell -File tools/run_all_tests.ps1 -Only Lesson,EditReEdit    … 名前で選ぶ
 #     powershell -File tools/run_all_tests.ps1 -List                      … 分類と名前を出すだけ
@@ -10,15 +11,15 @@ param(
     [string[]]$Only = @(),
     [switch]$List
 )
-# 分類: core=動き全般 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
+# 分類: core=動き全般 / ground=足場・落下・段差 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
 #       editor=ステージエディタ / flow=ステージの流れ / t1,t2,t3,s1,tutorial,prototype=ステージ
 $tagMap = @{
-    DebugScript = 'core,build,edit'; TutorialScript = 'tutorial,build,edit,crusher'; TutorialPlaythrough = 'tutorial,flow'
-    PrototypeScript = 'prototype'; TutorialEditorScript = 'tutorial,editor'; EditorScript = 'editor'
-    Stage1Playthrough = 's1,flow,crusher'; Stage1Answers = 's1,crusher,build'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
-    Tutorial1Playthrough = 't1,flow'; Tutorial2Playthrough = 't2,flow,lesson'; Tutorial3Playthrough = 't3,flow,lesson,edit'
+    DebugScript = 'core,ground,build,edit'; TutorialScript = 'tutorial,build,edit,crusher'; TutorialPlaythrough = 'tutorial,flow'
+    PrototypeScript = 'prototype'; TutorialEditorScript = 'tutorial,editor'; EditorScript = 'editor,ground'
+    Stage1Playthrough = 's1,flow,crusher,ground'; Stage1Answers = 's1,crusher,build,ground'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
+    Tutorial1Playthrough = 't1,flow,ground'; Tutorial2Playthrough = 't2,flow,lesson,ground'; Tutorial3Playthrough = 't3,flow,lesson,edit,ground'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
-    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'move,t1'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
+    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -56,6 +57,8 @@ $suites = @(
     @{ Name = "CueHud";               Args = @{ Mode = "debug";  Script = "CueHudScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # ダッシュだけでは1マスの隙間を渡れない。
     @{ Name = "DashGap";              Args = @{ Mode = "debug";  Script = "DashGapScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
+    # 床の端に立てる広さ(足元の円)。
+    @{ Name = "FootEdge";             Args = @{ Mode = "debug";  Script = "FootEdgeScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # できない理由を返す・ゴールの方向の矢印の強調(docs/できない理由とゴール矢印_仕様書.md)。
     @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "DenyReasonScript.txt"; TimeoutSec = 200 } },
     @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },

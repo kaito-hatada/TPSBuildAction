@@ -407,7 +407,7 @@ void GameScene::DrawPlayerParametersEditor()
             m_playerHeadRadius, m_playerHeadTopHeight,
             BuildingManager::kPlayerHeadRadius, BuildingManager::kPlayerHeadTopHeight);
         ItemTooltipJa(u8"頭の段の 半径 / てっぺんの高さ(= 見た目の身長)と、その既定値。");
-        ImGui::Text("Foot support margin  : %.1f (default %.1f)", m_playerFootSupportMargin, 18.0f);
+        ImGui::Text("Foot support margin  : %.1f (default %.1f)", m_playerFootSupportMargin, 8.0f);
         ItemTooltipJa(u8"いま効いている足場判定の余裕と、その既定値。");
         ImGui::Text("Stairs step up       : %.1f (default %.1f)",
             m_playerStairsStepUpHeight, BuildingManager::kStairsStepUpHeight);

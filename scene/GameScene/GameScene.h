@@ -1216,9 +1216,9 @@ private:
     // 頭(床の板・天井・階段の下をくぐる判定だけに使う)。
     float m_playerHeadRadius = BuildingManager::kPlayerHeadRadius;
     float m_playerHeadTopHeight = BuildingManager::kPlayerHeadTopHeight;
-    // 足場判定(床/階段の上面を掴む判定)だけに使う余裕。従来は体の半径をそのまま
-    // 流用していたので既定値は同じ18。Inspectorで別々に詰められるようにした。
-    float m_playerFootSupportMargin = 18.0f;
+    // 足場判定(床/階段の上面を掴む判定)だけに使う足元の円の半径。片足が床に乗っている
+    // くらいの広さ(足の幅 + 足裏の半分)を既定値にする。Inspectorで詰められる。
+    float m_playerFootSupportMargin = 8.0f;
     // 階段の踏み面まで歩いて乗れる段差の上限(直近の接地面から見た高さ)。
     float m_playerStairsStepUpHeight = 30.0f;
     Vector3 m_playerTeleportPosition = Vector3(750.0f, 0.0f, 750.0f);
