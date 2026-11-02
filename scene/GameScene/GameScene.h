@@ -652,6 +652,8 @@ private:
     bool FindNearestCrusherHitDistance(const Vector3& origin, const Vector3& direction, float maxDistance,
         float radius, float& outDistance) const;
     void UpdateSpikeFields();
+    // やられる判定のある迫る壁のレーンの中にいるか(板の動きに関係なく、レーンの範囲で見る)。
+    bool IsInsideKillCrusherLane(const Vector3& position) const;
     void UpdateStageGuide();
 
     // -----------------------------
@@ -763,7 +765,7 @@ private:
     void ExecuteDebugScriptSetBuildMode(std::istringstream& args);
     void ExecuteDebugScriptJump();
     // 指定した向きへ指定秒数だけ歩かせる(歩行中の当たり判定の自走検証用)。
-    void ExecuteDebugScriptWalk(std::istringstream& args);
+    void ExecuteDebugScriptWalk(std::istringstream& args, bool cameraRelative = false);
     // 歩いている途中の全フレームをまとめて検査する(すり抜け・押し出し・ガタつき)。
     void ExecuteDebugScriptTrackBegin();
     void ExecuteDebugScriptTrackAssert(std::istringstream& args);
@@ -1199,6 +1201,12 @@ private:
     static constexpr float kCameraLateralOffsetRatio = 0.157f;
     float m_playerMoveSpeed = 180.0f;
     float m_playerSprintSpeed = 324.0f;
+    // 横・後ろへ動く時に、歩きとダッシュの速さへ掛ける倍率(前は 1)。
+    float m_playerSideSpeedScale = 0.7f;
+    float m_playerBackSpeedScale = 0.6f;
+    // 移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちるので短くする。
+    float m_playerWalkStopSeconds = 0.06f;
+    float m_playerDashStopSeconds = 0.08f;
     // ジャンプ: 最高点 90(=1マス) のまま、滞空時間を参考動画(Fortnite)と同じ約1.1秒にする(9/24 依頼者指定)。
     //  最高点 = v^2 / 2g = 327^2 / 1190 ≒ 90、滞空時間 = 2v / g = 654 / 595 ≒ 1.10 秒。
     float m_playerJumpPower = 327.0f;

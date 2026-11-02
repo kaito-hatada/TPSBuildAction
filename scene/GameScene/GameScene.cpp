@@ -208,6 +208,18 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerSprintSpeed") {
             m_playerSprintSpeed = std::clamp(value, 1.0f, 900.0f);
         }
+        else if (key == "PlayerSideSpeedScale") {
+            m_playerSideSpeedScale = std::clamp(value, 0.1f, 1.0f);
+        }
+        else if (key == "PlayerBackSpeedScale") {
+            m_playerBackSpeedScale = std::clamp(value, 0.1f, 1.0f);
+        }
+        else if (key == "PlayerWalkStopSeconds") {
+            m_playerWalkStopSeconds = std::clamp(value, 0.0f, 0.3f);
+        }
+        else if (key == "PlayerDashStopSeconds") {
+            m_playerDashStopSeconds = std::clamp(value, 0.0f, 0.3f);
+        }
         else if (key == "PlayerJumpPower") {
             m_playerJumpPower = std::clamp(value, 0.0f, 1200.0f);
         }
@@ -378,6 +390,10 @@ bool GameScene::SaveDebugSettings() const
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
     file << "PlayerMoveSpeed " << m_playerMoveSpeed << '\n';
     file << "PlayerSprintSpeed " << m_playerSprintSpeed << '\n';
+    file << "PlayerSideSpeedScale " << m_playerSideSpeedScale << '\n';
+    file << "PlayerBackSpeedScale " << m_playerBackSpeedScale << '\n';
+    file << "PlayerWalkStopSeconds " << m_playerWalkStopSeconds << '\n';
+    file << "PlayerDashStopSeconds " << m_playerDashStopSeconds << '\n';
     file << "PlayerJumpPower " << m_playerJumpPower << '\n';
     file << "PlayerGravity " << m_playerGravity << '\n';
     file << "PlayerYawFollowDeadzoneDegrees " << m_playerYawFollowDeadzoneDegrees << '\n';

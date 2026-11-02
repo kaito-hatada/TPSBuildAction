@@ -40,6 +40,10 @@ void GameScene::ApplyPlayerDebugParameters()
 {
     m_playerMoveSpeed = std::clamp(m_playerMoveSpeed, 1.0f, 600.0f);
     m_playerSprintSpeed = std::clamp(std::max(m_playerSprintSpeed, m_playerMoveSpeed), 1.0f, 900.0f);
+    m_playerSideSpeedScale = std::clamp(m_playerSideSpeedScale, 0.1f, 1.0f);
+    m_playerBackSpeedScale = std::clamp(m_playerBackSpeedScale, 0.1f, 1.0f);
+    m_playerWalkStopSeconds = std::clamp(m_playerWalkStopSeconds, 0.0f, 0.3f);
+    m_playerDashStopSeconds = std::clamp(m_playerDashStopSeconds, 0.0f, 0.3f);
     m_playerJumpPower = std::clamp(m_playerJumpPower, 0.0f, 1200.0f);
     m_playerGravity = std::clamp(m_playerGravity, 0.0f, 2400.0f);
     NormalizePlayerBodyShape();
@@ -53,6 +57,8 @@ void GameScene::ApplyPlayerDebugParameters()
     if (m_playerControllerComponent) {
         m_playerControllerComponent->SetMoveSpeed(m_playerMoveSpeed);
         m_playerControllerComponent->SetDashSpeedMultiplier(m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
+        m_playerControllerComponent->SetDirectionSpeedScale(m_playerSideSpeedScale, m_playerBackSpeedScale);
+        m_playerControllerComponent->SetStopSeconds(m_playerWalkStopSeconds, m_playerDashStopSeconds);
         m_playerControllerComponent->SetJumpVelocity(m_playerJumpPower);
         m_playerControllerComponent->SetYawFollowDeadzoneDegrees(m_playerYawFollowDeadzoneDegrees);
         m_playerControllerComponent->SetYawFollowTurnSpeedDegrees(m_playerYawFollowTurnSpeedDegrees);
@@ -961,6 +967,7 @@ void GameScene::RespawnPlayer()
         m_playerGroundCollisionComponent->SetLastGroundedY(m_pendingRespawnPosition.y);
     }
     if (m_playerControllerComponent) {
+        m_playerControllerComponent->StopMoveCoast();
         m_playerControllerComponent->SetEnabled(true);
     }
     if (m_tpsCamera) {
@@ -1058,6 +1065,10 @@ void GameScene::UpdateRespawnZones()
     }
 
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    // 迫る壁の中では更新しない。ゾーンが迫る壁の出口に重なっていると、挟まれて死ぬだけで先へ進めてしまう。
+    if (IsInsideKillCrusherLane(playerPosition)) {
+        return;
+    }
     for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
         if (!record.placement.isRespawnZone) {
             continue;

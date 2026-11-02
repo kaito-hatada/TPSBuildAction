@@ -84,6 +84,24 @@ void PlayerControllerComponent::SetDashSpeedMultiplier(float multiplier)
 }
 
 // -----------------------------
+//  横・後ろへ動く時に、歩きとダッシュの速さへ掛ける倍率を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetDirectionSpeedScale(float side, float back)
+{
+    m_sideSpeedScale = std::clamp(side, 0.1f, 1.0f);
+    m_backSpeedScale = std::clamp(back, 0.1f, 1.0f);
+}
+
+// -----------------------------
+//  移動キーを離してから止まるまでの秒数を設定する。
+// -----------------------------
+void PlayerControllerComponent::SetStopSeconds(float walk, float dash)
+{
+    m_walkStopSeconds = std::max(0.0f, walk);
+    m_dashStopSeconds = std::max(0.0f, dash);
+}
+
+// -----------------------------
 //  ジャンプ開始時の上方向速度を設定する。
 // -----------------------------
 void PlayerControllerComponent::SetJumpVelocity(float velocity)
@@ -154,6 +172,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 
     // DebugFreeCamera使用中は同じWASD入力でPlayerが動かないようにする。
     if (!m_controlCameraName.empty() && !CameraManager::IsActiveCamera(m_controlCameraName)) {
+        StopMoveCoast();
         return;
     }
 
@@ -184,7 +203,8 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     UpdateFacingTowardCamera(transform, deltaSeconds, isMoving);
 
     if (!isMoving) {
-        // このフレームは移動入力なし。
+        // このフレームは移動入力なし。キーを離した直後は少しだけ滑ってから止まる。
+        UpdateMoveCoast(transform, deltaSeconds);
         return;
     }
 
@@ -202,9 +222,22 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
         m_isDashing = true;   // 自走検証用: WALK の dash 指定
     }
+    // 自走検証の WALK は決めた位置へ動かすためのものなので、倍率も減速も掛けない。
+    if (m_debugMoveSeconds > 0.0f && !m_debugMoveCameraRelative) {
+        StopMoveCoast();
+        transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
+        return;
+    }
 #endif
 
-    transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
+    const float speed = GetCurrentMoveSpeed() * CalculateDirectionSpeedScale(moveDirection);
+    transform.SetPosition(transform.GetPosition() + moveDirection * (speed * deltaSeconds));
+
+    // キーを離した時に備えて、今の向きと速さを控えておく。
+    const float stopSeconds = m_isDashing ? m_dashStopSeconds : m_walkStopSeconds;
+    m_coastDirection = moveDirection;
+    m_coastSpeed = (stopSeconds > 0.0f) ? speed : 0.0f;
+    m_coastDeceleration = (stopSeconds > 0.0f) ? speed / stopSeconds : 0.0f;
 }
 
 // -----------------------------
@@ -230,8 +263,13 @@ void PlayerControllerComponent::ResetFrameInputState()
 Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
 {
 #if GAME_ENABLE_DEBUG_UI
-    // 自走検証用の移動入力の上書き(DebugScript の WALK)。向きはワールド座標でそのまま使う。
+    // 自走検証用の移動入力の上書き。WALK はワールド座標の向き、WALK_CAM はカメラ基準(x=右, z=前)。
     if (m_debugMoveSeconds > 0.0f) {
+        if (m_debugMoveCameraRelative) {
+            const Vector3 forward = CalculateCameraFlatForward();
+            const Vector3 toRight(forward.z, 0.0f, -forward.x);
+            return NormalizeOrZero(toRight * m_debugMoveDirection.x + forward * m_debugMoveDirection.z);
+        }
         return NormalizeOrZero(m_debugMoveDirection);
     }
 #endif
@@ -277,6 +315,35 @@ Vector3 PlayerControllerComponent::CalculateCameraFlatForward() const
     }
 
     return flatForward;
+}
+
+// -----------------------------
+//  動く向きに応じた速さの倍率を求める。前 = 1、真横 = 横の倍率、真後ろ = 後ろの倍率。
+//  斜めは前後と横の割合に応じてなめらかに変わる(動く向き自体は変えない)。
+// -----------------------------
+float PlayerControllerComponent::CalculateDirectionSpeedScale(const Vector3& moveDirection) const
+{
+    const Vector3 forward = CalculateCameraFlatForward();
+    const Vector3 toRight(forward.z, 0.0f, -forward.x);
+    const float forwardAmount = moveDirection.Dot(forward);
+    const float sideAmount = moveDirection.Dot(toRight);
+    const float forwardPart = forwardAmount * (forwardAmount < 0.0f ? m_backSpeedScale : 1.0f);
+    const float sidePart = sideAmount * m_sideSpeedScale;
+    return std::sqrt(forwardPart * forwardPart + sidePart * sidePart);
+}
+
+// -----------------------------
+//  移動キーを離した後、一定の割合で減速して止まる。
+// -----------------------------
+void PlayerControllerComponent::UpdateMoveCoast(TransformComponent& transform, float deltaSeconds)
+{
+    if (m_coastSpeed <= 0.0f) {
+        return;
+    }
+    const float nextSpeed = std::max(0.0f, m_coastSpeed - m_coastDeceleration * deltaSeconds);
+    const float averageSpeed = (m_coastSpeed + nextSpeed) * 0.5f;
+    transform.SetPosition(transform.GetPosition() + m_coastDirection * (averageSpeed * deltaSeconds));
+    m_coastSpeed = nextSpeed;
 }
 
 // -----------------------------
@@ -352,10 +419,11 @@ void PlayerControllerComponent::UpdateJumpInput()
 // -----------------------------
 //  自走検証用: 指定した向きへ、指定秒数のあいだ移動入力が入っているものとして扱う。
 // -----------------------------
-void PlayerControllerComponent::SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash)
+void PlayerControllerComponent::SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash, bool cameraRelative)
 {
     m_debugMoveDirection = direction;
     m_debugMoveSeconds = std::max(0.0f, seconds);
     m_debugMoveDash = dash;
+    m_debugMoveCameraRelative = cameraRelative;
 }
 #endif

@@ -871,6 +871,26 @@ void GameScene::ResolvePlayerVsCrushers()
 //  とげ・建築禁止
 // =============================================================
 
+bool GameScene::IsInsideKillCrusherLane(const Vector3& position) const
+{
+    if (!m_stageObjectsActive) {
+        return false;
+    }
+    for (const CrusherDef& d : m_stageObjects.crushers) {
+        if (!d.kill) {
+            continue;
+        }
+        const CrusherFrame f = FrameOf(d);
+        const float a = AxisOf(position, f.axisX);
+        const float l = LatOf(position, f.axisX);
+        if (std::abs(a - f.c) <= f.open && std::abs(l - f.lat) <= f.halfLen
+            && position.y < f.y1 && position.y + std::max(1.0f, m_playerCollisionHeight) > f.y0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void GameScene::UpdateSpikeFields()
 {
     if (!m_stageObjectsActive || !m_playerObject || m_isDying || m_gameState != GameState::Playing) {

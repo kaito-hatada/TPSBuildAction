@@ -216,6 +216,14 @@ void GameScene::DrawPlayerParametersEditor()
         ItemTooltipJa(u8"歩く速さ(1 秒あたりの移動量)。");
         changed |= ImGui::SliderFloat("Sprint Speed", &m_playerSprintSpeed, 1.0f, 900.0f);
         ItemTooltipJa(u8"ダッシュ(Shift)中の速さ。歩く速さより遅くはできない。");
+        changed |= ImGui::SliderFloat("Side Speed Scale", &m_playerSideSpeedScale, 0.1f, 1.0f, "%.2f");
+        ItemTooltipJa(u8"横(A / D)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
+        changed |= ImGui::SliderFloat("Back Speed Scale", &m_playerBackSpeedScale, 0.1f, 1.0f, "%.2f");
+        ItemTooltipJa(u8"後ろ(S)へ動く時に、歩きとダッシュの速さへ掛ける倍率。斜めは割合に応じて変わる。");
+        changed |= ImGui::SliderFloat("Walk Stop Seconds", &m_playerWalkStopSeconds, 0.0f, 0.3f, "%.3f s");
+        ItemTooltipJa(u8"歩いている時に移動キーを離してから止まるまでの秒数。0 ですぐ止まる。");
+        changed |= ImGui::SliderFloat("Dash Stop Seconds", &m_playerDashStopSeconds, 0.0f, 0.3f, "%.3f s");
+        ItemTooltipJa(u8"ダッシュ中に移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちやすくなる。");
         changed |= ImGui::SliderFloat("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f deg");
         ItemTooltipJa(
             u8"カメラの向きと移動方向の角度差がこの範囲の間は、キャラの向きを変えない「遊び」。"

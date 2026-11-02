@@ -518,6 +518,18 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_tpsCameraTargetHeight = std::max(0.0f, value);
         }
     }
+    else if (command == "PLAYER_MOVE_TUNING") {
+        // 自走検証用: PLAYER_MOVE_TUNING 歩き ダッシュ 横の倍率 後ろの倍率 歩きの停止秒 ダッシュの停止秒(設定ファイルへは保存しない)。
+        if (!(stream >> m_playerMoveSpeed >> m_playerSprintSpeed >> m_playerSideSpeedScale >> m_playerBackSpeedScale
+            >> m_playerWalkStopSeconds >> m_playerDashStopSeconds)) {
+            m_debugScriptStatus = command + ": bad args";
+            m_debugScriptActive = false;
+        }
+        else {
+            ApplyPlayerDebugParameters();
+            m_debugScriptStatus = command + ": OK";
+        }
+    }
     else if (command == "FOOT_SUPPORT_MARGIN" || command == "STAIRS_STEP_UP_HEIGHT" || command == "YAW_FOLLOW_DEADZONE") {
         // 自走検証用: Inspectorで調整できる判定値を実行中だけ上書きする(設定ファイルへは保存しない)。
         //  YAW_FOLLOW_DEADZONE 180: カメラを回してもキャラが向きを変えない(横・前から撮る時に使う)。
@@ -939,6 +951,10 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "WALK") {
         ExecuteDebugScriptWalk(stream);
+    }
+    else if (command == "WALK_CAM") {
+        // WALK_CAM 右 前 秒 [ダッシュ]: カメラ基準で動かす。キー入力と同じく、向きの倍率と止まる時の減速が掛かる。
+        ExecuteDebugScriptWalk(stream, true);
     }
     else if (command == "TRACK_BEGIN") {
         ExecuteDebugScriptTrackBegin();
@@ -1648,7 +1664,7 @@ void GameScene::ExecuteDebugScriptJump()
 //  静止した位置での判定だけでは見つからない「歩いている最中の当たり判定」を検証するために追加した。
 //  4つ目の引数を 1 にするとダッシュ相当の速度になる(速度によるすり抜けの検証用)。
 // -----------------------------
-void GameScene::ExecuteDebugScriptWalk(std::istringstream& args)
+void GameScene::ExecuteDebugScriptWalk(std::istringstream& args, bool cameraRelative)
 {
     float dirX = 0.0f, dirZ = 0.0f, seconds = 0.0f;
     if (!(args >> dirX >> dirZ >> seconds)) {
@@ -1664,7 +1680,7 @@ void GameScene::ExecuteDebugScriptWalk(std::istringstream& args)
         return;
     }
 
-    m_playerControllerComponent->SetDebugMoveOverride(Vector3(dirX, 0.0f, dirZ), seconds, dash != 0);
+    m_playerControllerComponent->SetDebugMoveOverride(Vector3(dirX, 0.0f, dirZ), seconds, dash != 0, cameraRelative);
     m_debugScriptStatus = "WALK: OK";
 }
 

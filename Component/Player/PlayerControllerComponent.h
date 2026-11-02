@@ -62,6 +62,21 @@ public:
     void SetDashSpeedMultiplier(float multiplier);
 
     // -----------------------------
+    //  横・後ろへ動く時に、歩きとダッシュの速さへ掛ける倍率を設定する。
+    // -----------------------------
+    void SetDirectionSpeedScale(float side, float back);
+
+    // -----------------------------
+    //  移動キーを離してから止まるまでの秒数を設定する。
+    // -----------------------------
+    void SetStopSeconds(float walk, float dash);
+
+    // -----------------------------
+    //  離した後の減速をやめる(復活の後などに滑らないように)。
+    // -----------------------------
+    void StopMoveCoast() { m_coastSpeed = 0.0f; }
+
+    // -----------------------------
     //  ジャンプ開始時の上方向速度を設定する。
     // -----------------------------
     void SetJumpVelocity(float velocity);
@@ -90,7 +105,9 @@ public:
 #if GAME_ENABLE_DEBUG_UI
     // 自走検証用: 指定した向きへ、指定秒数のあいだ移動入力が入っているものとして扱う
     // (DebugScript の WALK。キー入力を再現せず、通常の移動処理をそのまま通す)。
-    void SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash = false);
+    // cameraRelative: direction を カメラ基準(x=右, z=前)で見て、向きの倍率と減速も掛ける(WALK_CAM)。
+    // false の WALK はワールド座標の向きへ、倍率も減速も無く動く(位置を決めて確かめるテスト用)。
+    void SetDebugMoveOverride(const Vector3& direction, float seconds, bool dash = false, bool cameraRelative = false);
 #endif
 
 #pragma endregion
@@ -192,6 +209,16 @@ private:
     void UpdateFacingTowardCamera(TransformComponent& transform, float deltaSeconds, bool isMoving);
 
     // -----------------------------
+    //  動く向き(カメラから見た前・横・後ろ)に応じた速さの倍率を求める。
+    // -----------------------------
+    float CalculateDirectionSpeedScale(const Vector3& moveDirection) const;
+
+    // -----------------------------
+    //  移動キーを離した後、止まるまで少しだけ滑らせる。
+    // -----------------------------
+    void UpdateMoveCoast(TransformComponent& transform, float deltaSeconds);
+
+    // -----------------------------
     //  ジャンプ入力を見て、接地中なら上方向速度を渡す。
     // -----------------------------
     void UpdateJumpInput();
@@ -208,6 +235,17 @@ private:
 
     // ダッシュ時に通常移動速度へ掛ける倍率。
     float m_dashSpeedMultiplier = 1.8f;
+
+    // 横・後ろへ動く時の速さの倍率(前は 1)。
+    float m_sideSpeedScale = 1.0f;
+    float m_backSpeedScale = 1.0f;
+
+    // 移動キーを離してから止まるまでの秒数と、今の減速の状態。
+    float m_walkStopSeconds = 0.0f;
+    float m_dashStopSeconds = 0.0f;
+    Vector3 m_coastDirection = Vector3(0.0f, 0.0f, 0.0f);
+    float m_coastSpeed = 0.0f;
+    float m_coastDeceleration = 0.0f;
 
     // ジャンプ開始時に地面判定Componentへ渡す上方向速度。
     float m_jumpVelocity = 327.0f;
@@ -236,6 +274,7 @@ private:
     Vector3 m_debugMoveDirection = Vector3(0.0f, 0.0f, 0.0f);
     float m_debugMoveSeconds = 0.0f;
     bool m_debugMoveDash = false;
+    bool m_debugMoveCameraRelative = false;
 #endif
 
     // Camera(移動入力)方向との角度差がこの値(ラジアン)以下の間は、現在の向きを維持する。
