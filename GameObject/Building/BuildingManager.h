@@ -95,6 +95,7 @@ public:
     // 体の半径で見ると編集で開けた穴の下でも隣の板に反応してしまうため、頭は小さい円で見る。
     static constexpr float kPlayerHeadRadius = 10.0f;      // 頭の円の半径の既定値(見た目の頭とほぼ同じ)
     static constexpr float kPlayerHeadTopHeight = 55.0f;   // 足元から頭の上までの既定値(見た目の身長)
+    static constexpr float kStairsLandingMargin = 12.0f;   // 踏み面からこの高さ下までは、ジャンプの着地として階段へ乗せる
     // 体の形(頭の半径・高さはここから使う)。Inspector で変えたら GameScene が渡し直す。
     void SetPlayerBodyShape(const PlayerBodyShape& shape) { m_playerShape = shape; }
     const PlayerBodyShape& GetPlayerBodyShape() const { return m_playerShape; }

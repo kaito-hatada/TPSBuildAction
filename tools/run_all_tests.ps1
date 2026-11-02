@@ -19,7 +19,7 @@ $tagMap = @{
     Stage1Playthrough = 's1,flow,crusher,ground'; Stage1Answers = 's1,crusher,build,ground'; Stage1EditorScript = 's1,editor'; Stage1SavedReload = 's1,editor'
     Tutorial1Playthrough = 't1,flow,ground'; Tutorial2Playthrough = 't2,flow,lesson,ground'; Tutorial3Playthrough = 't3,flow,lesson,edit,ground'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
-    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
+    CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -59,6 +59,8 @@ $suites = @(
     @{ Name = "DashGap";              Args = @{ Mode = "debug";  Script = "DashGapScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     # 床の端に立てる広さ(足元の円)。
     @{ Name = "FootEdge";             Args = @{ Mode = "debug";  Script = "FootEdgeScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
+    # 階段へジャンプしても空中で止まらない。
+    @{ Name = "StairsJump";           Args = @{ Mode = "debug";  Script = "StairsJumpScript.txt"; TimeoutSec = 60 } },
     # 横・後ろの速さの倍率と、キーを離した時の減速。
     @{ Name = "MoveSpeed";            Args = @{ Mode = "debug";  Script = "MoveSpeedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # 迫る壁の中ではチェックポイントを更新しない。

@@ -73,6 +73,14 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
         if (position.y < stay.y) {
             stay.y = position.y;
         }
+        else {
+            // 上昇も、頭が当たらないなら止めない(階段の横へ跳んだ時に空中で貼り付かないように)。
+            Vector3 rising = stay;
+            rising.y = position.y;
+            if (!m_buildingManager->IsHeadInsideFloorSlab(rising, lastGroundedY)) {
+                stay = rising;
+            }
+        }
 
         Vector3 keepX = position;
         keepX.y = stay.y;

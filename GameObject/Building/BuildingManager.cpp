@@ -352,6 +352,13 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             if (clampedMin >= clampedMax) {
                 continue;   // 登れる高さ、または頭より上(潜り込める)
             }
+            // 足元が踏み面の近くより上なら止めない(そこは着地の判定が拾う。ジャンプで階段の上へ着地できる)。
+            // 足元よりずっと上の踏み面は止めるので、ジャンプで階段を下からすり抜けることはない。
+            float treadTopY = 0.0f;
+            if (TryGetStairsTopY(record.placement, position, stairsReach, treadTopY)
+                && feetY >= treadTopY - kStairsLandingMargin) {
+                continue;
+            }
             if (along + stairsReach > clampedMin && along - stairsReach < clampedMax) {
                 return true;
             }
@@ -658,7 +665,22 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
     float& outTopY) const
 {
     if (previousPosition.y < position.y) {
-        return TryGetFloorSupportTopY(position, radius, lastGroundedY, ignoreUnassistedStepGate, outTopY);
+        bool foundWhileRising = TryGetFloorSupportTopY(position, radius, lastGroundedY, ignoreUnassistedStepGate, outTopY);
+        // 上昇中でも、前へ進んで斜面が足元に追いついたら階段へ着地する(空中で止まらないように)。
+        for (const BuildingPieceRecord& record : m_pieces) {
+            if (record.placement.type != BuildingType::Stairs || record.placement.isMarker
+                || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+                continue;
+            }
+            float topY = 0.0f;
+            if (!ignoreUnassistedStepGate && TryGetStairsTopY(record.placement, position, radius, topY)
+                && position.y >= topY - kStairsLandingMargin && position.y <= topY
+                && (!foundWhileRising || topY > outTopY)) {
+                outTopY = topY;
+                foundWhileRising = true;
+            }
+        }
+        return foundWhileRising;
     }
 
     constexpr float kStepTolerance = 20.0f;
@@ -685,7 +707,10 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
                 continue;
             }
             // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②)。
-            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > m_stairsStepUpHeight) {
+            // ただし上から降りてきた時は着地できる(足元より下の踏み面をすり抜けないように)。
+            // 前へ進むと踏み面も上がるので、少し下までは着地に含める。
+            const bool landingFromAbove = previousPosition.y >= topY - kStairsLandingMargin;
+            if (!ignoreUnassistedStepGate && !landingFromAbove && (topY - lastGroundedY) > m_stairsStepUpHeight) {
                 continue;
             }
         }
