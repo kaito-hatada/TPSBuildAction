@@ -23,7 +23,7 @@
 ## 1. 今回実装した内容（10/31。`hatada` に取り込み済み・未 push）
 
 - **長押しの連続建築**（`e5c431d`）: 建築中に左クリックを押し続けると、プレビューが緑になるたびに置く。2個目まで 0.18 秒、以降 0.10 秒（`GameSceneBuild.cpp` の `kBuildHoldFirstDelaySeconds` / `kBuildHoldRepeatSeconds`。Claude が決めた値）。建築中に押し始めた時だけ続ける（編集・ポーズ・やられた後は解除）。長押し中は置けなくても音と警告を出さない。Enter は1回で1個のまま、ステージ作成モードでは続けない。
-- **俯瞰カメラ中は操作の UI を消す**（`51529fa`）: 演出カメラ（flyover / overhead）の間は照準・編集/こわすの札・操作ガイド・建築バーを描かない。ハート・進行バー・ステージの文は残す。`CAMCUE style=turn` はそのまま。
+- **俯瞰カメラ中は操作の UI を消す**（`51529fa`）: 演出カメラ（flyover / overhead）の間は照準・編集/こわすの札・操作ガイド・建築バーを描かない。11/02 の実機確認の指摘で**ハートと進行バーも消した**（`claude-work` のみ。`hatada` への取り込みは依頼者の OK 待ち）。ステージの文は残す。`CAMCUE style=turn` はそのまま。
 - **テスト用の命令**: `HOLD_PLACE on|off` / `ASSERT_PLAYER_PLACED_MIN` / `ASSERT_CUE_CAMERA_PLAYING`。テスト `BuildHold` / `CueHud` を `run_all_tests.ps1` に追加（全29本）。
 
 ---

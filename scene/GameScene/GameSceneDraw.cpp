@@ -415,11 +415,11 @@ void GameScene::DrawGameUI()
         if (DoesCurrentStageUseTimeLimit()) {
             DrawTimerUI();
         }
-        DrawLifeUI();
         DrawLessonUI();
-        DrawStageProgressBar();
-        // 俯瞰カメラの間は操作できないので、操作の UI(照準・札・操作ガイド・建築バー)を出さない。
+        // 俯瞰カメラの間は操作できないので、ハート・進行バーと操作の UI(照準・札・操作ガイド・建築バー)を出さない。
         if (!IsStageCueCameraPlaying()) {
+            DrawLifeUI();
+            DrawStageProgressBar();
             DrawBuildCursor();
             DrawEditPrompt();
             DrawDestroyPrompt();

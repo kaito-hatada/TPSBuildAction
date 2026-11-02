@@ -1,4 +1,4 @@
-# ==== 俯瞰カメラの間は操作の UI(照準・札・操作ガイド・建築バー)を出さない の自走テスト ====
+# ==== 俯瞰カメラの間はハート・進行バーと操作の UI(照準・札・操作ガイド・建築バー)を出さない の自走テスト ====
 # 実行: run_test.ps1 -Script CueHudScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
 # 描かないこと自体は撮影(cue_hud_flyover / cue_hud_after)で確かめる。
 LIFE_STOCK 9
