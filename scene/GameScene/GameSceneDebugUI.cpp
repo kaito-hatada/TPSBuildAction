@@ -484,6 +484,14 @@ void GameScene::DrawPlayerParametersEditor()
     }
 
     ImGui::Separator();
+    // エディタではステージと同じく Apply To Stage でまとめて保存する(2026-11-04 依頼者指定)。
+    if (m_isStageEditorEditor) {
+        if (HasUnsavedDebugSettings()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", U8(u8"未保存の設定値があります"));
+        }
+        ImGui::TextDisabled("%s", U8(u8"保存は上の Apply To Stage(ステージの配置とまとめて保存)"));
+        return;
+    }
     // このウィンドウで調整した値は自動保存しない。誤操作で戻せなくなるのを防ぐため、
     // 明示的にボタンを押した時だけファイル(GameSceneDebugSettings.txt)へ反映する。
     if (ImGui::Button("Save Player Settings")) {
@@ -496,9 +504,14 @@ void GameScene::DrawPlayerParametersEditor()
     if (ImGui::Button("Load Player Settings")) {
         if (LoadDebugSettings()) {
             ApplyDebugSettings();
+            CaptureSavedDebugSettings();
         }
     }
     ItemTooltipJa(u8"保存してある値を読み込んで、今の調整を上書きする。");
+    if (HasUnsavedDebugSettings()) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", U8(u8"未保存"));
+    }
 }
 
 #if GAME_ENABLE_DEBUG_UI

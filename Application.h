@@ -81,7 +81,27 @@ public:
         return m_hInst;
     }
 
+    // ウィンドウの × で閉じる前に確かめる関数(エディタの未保存の確認)。true を返す間は閉じず、
+    // ConsumeCloseRequest() で「閉じようとした」ことを知らせる。nullptr で外す。
+    static void SetCloseGuard(bool (*guard)(void*), void* context) {
+        m_closeGuard = guard;
+        m_closeGuardContext = context;
+    }
+    static bool ConsumeCloseRequest() {
+        const bool requested = m_closeRequested;
+        m_closeRequested = false;
+        return requested;
+    }
+    // 確かめずに閉じる(未保存の確認で「保存せずに閉じる」を選んだ時など)。
+    static void CloseWithoutGuard() {
+        m_closeGuard = nullptr;
+        PostMessage(m_hWnd, WM_CLOSE, 0, 0);
+    }
+
 private:
+    static bool (*m_closeGuard)(void*);
+    static void* m_closeGuardContext;
+    static bool m_closeRequested;
     static HINSTANCE   m_hInst;    ///< インスタンスハンドルです.
     static HWND        m_hWnd;     ///< ウィンドウハンドルです.
     static uint32_t    m_Width;    ///< ウィンドウの横幅です.

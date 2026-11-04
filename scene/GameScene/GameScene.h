@@ -314,6 +314,11 @@ private:
     //  ImGuiで調整した値をファイルへ保存する。
     // -----------------------------
     bool SaveDebugSettings() const;
+    // 未保存の判定: 保存した(読み込んだ)時の値と今の値を比べる。
+    std::string BuildDebugSettingsText() const;
+    void CaptureSavedDebugSettings() const;
+    bool HasUnsavedDebugSettings() const;
+    std::vector<std::string> GetUnsavedDebugSettingLines() const;
     void ApplyDebugSettings();
 
 #pragma endregion
@@ -1009,6 +1014,9 @@ private:
     bool m_isStageEditerRuntime = false;
     // SceneView/GameView 同時表示エディタモード。true の間は m_editor がUI・描画を受け持つ。
     bool m_isStageEditorEditor = false;
+    // 保存した時の設定値(未保存の判定の基準)。
+    mutable std::string m_savedDebugSettingsText;
+    mutable bool m_hasSavedDebugSettingsText = false;
     std::unique_ptr<StageEditorController> m_editor;
     std::string m_stageLayoutFileName = "StageLayout.txt";
     bool m_applyToStageConfirmOpen = false;

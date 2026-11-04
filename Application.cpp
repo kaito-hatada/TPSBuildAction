@@ -62,6 +62,9 @@ void DrawStartupLoadingScreen(HWND hWnd)
 //-----------------------------------------------------------------------------
 HINSTANCE  Application::m_hInst;        //!< インスタンスハンドルです.
 HWND       Application::m_hWnd;         //!< ウィンドウハンドルです.
+bool (*Application::m_closeGuard)(void*) = nullptr;
+void*      Application::m_closeGuardContext = nullptr;
+bool       Application::m_closeRequested = false;
 uint32_t   Application::m_Width;        //!< ウィンドウの横幅です.
 uint32_t   Application::m_Height;       //!< ウィンドウの縦幅です.
 
@@ -312,6 +315,14 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
 
     switch (msg)
     {
+    case WM_CLOSE:
+        // 未保存の変更がある時は閉じず、エディタに確認の窓を出してもらう。
+        if (m_closeGuard && m_closeGuard(m_closeGuardContext)) {
+            m_closeRequested = true;
+            return 0;
+        }
+        break;
+
     case WM_DESTROY:
     {
         PostQuitMessage(0);

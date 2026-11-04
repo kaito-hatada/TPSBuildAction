@@ -1,0 +1,48 @@
+# ==== エディタの未保存の判定(ステージ配置・設定値)と、Apply To Stage で設定値もまとめて保存する の自走テスト ====
+# 実行: run_test.ps1 -Mode editor -Script EditorUnsavedScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt -WorkOnCopy
+# 設定値は依頼者の設定の写し(GameSceneDebugSettings.txt)の Stairs Step Up Height = 30 を 31 にして戻す。
+SELFTEST_BEGIN EDITOR_UNSAVED
+WAIT 500
+ASSERT_EDITOR_UNSAVED 0 0
+# Play して Stop しただけでは未保存にならない
+EDITOR_PLAY
+WAIT 800
+EDITOR_STOP
+WAIT 200
+ASSERT_EDITOR_UNSAVED 0 0
+# ピースを動かすと「ステージ配置」が未保存。元に戻すと消える
+EDITOR_SELECT id:1
+EDITOR_MOVE_TO 45 89 -45
+WAIT 100
+ASSERT_EDITOR_UNSAVED 1 0
+EDITOR_UNDO
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 0
+# 設定値を変えると「設定値」が未保存。保存した値へ戻すと消える
+STAIRS_STEP_UP_HEIGHT 31
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 1
+STAIRS_STEP_UP_HEIGHT 30
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 0
+# 両方を変えて Apply To Stage すると、両方とも保存されて未保存が消える
+STAIRS_STEP_UP_HEIGHT 31
+EDITOR_SELECT id:1
+EDITOR_MOVE_TO 45 89 -45
+WAIT 100
+ASSERT_EDITOR_UNSAVED 1 1
+EDITOR_APPLY_SETTINGS 1
+EDITOR_APPLY_OPEN
+EDITOR_APPLY_CHECK all
+EDITOR_APPLY_CONFIRM
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 0
+# 設定値を元へ戻して保存し直す(テスト用の設定の写しを元の値にする)
+STAIRS_STEP_UP_HEIGHT 30
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 1
+EDITOR_APPLY_OPEN
+EDITOR_APPLY_CONFIRM
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 0
+SELFTEST_END

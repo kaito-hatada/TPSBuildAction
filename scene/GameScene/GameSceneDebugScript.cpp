@@ -1237,7 +1237,7 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         || command == "ASSERT_PAUSE_MODAL" || command == "ASSERT_MIN_FPS"
         || command == "ASSERT_EDITABLE_COUNT" || command == "ASSERT_NO_SLOT_OVERLAP"
         || command == "ASSERT_PIECE_ROOTED" || command == "ASSERT_PLAYER_NEAR" || command == "ASSERT_PLAYER_Y"
-        || command == "ASSERT_GOAL_NEAR"
+        || command == "ASSERT_GOAL_NEAR" || command == "ASSERT_EDITOR_UNSAVED"
         || command == "ASSERT_PIECE_DELTA") {
         // 注: EDITOR_ で始まる EDITOR_CAM_PROBE_LOG_* は先頭の rfind 判定で通る。
         if (!m_editor) {

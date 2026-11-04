@@ -20,7 +20,7 @@ $tagMap = @{
     Tutorial1Playthrough = 't1,flow,ground'; Tutorial2Playthrough = 't2,flow,lesson,ground'; Tutorial3Playthrough = 't3,flow,lesson,edit,ground'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
-    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'
+    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -79,7 +79,9 @@ $suites = @(
     # クリア画面(ゲーム画面の上に重ねる)とフェード(docs/クリア画面とフェード_仕様書.md)。
     @{ Name = "ClearScreen";          Args = @{ Mode = "debug";  Script = "ClearScreenScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } }
+    @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } },
+    # エディタの未保存の判定と、Apply To Stage で設定値もまとめて保存する。
+    @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

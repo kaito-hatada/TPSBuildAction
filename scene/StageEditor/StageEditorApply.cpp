@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "Application.h"
 #include "Component/Player/PlayerAnimationEditor.h"   // Animation Editor にフォーカスがある時は Ctrl+Z / Ctrl+Y を譲る
 
 using namespace StageEditorInternal;
@@ -88,8 +89,180 @@ void StageEditorController::BuildApplyRows()
     }
 }
 
+// =============================================================
+//  未保存の確認(2026-11-04 依頼者指定)
+// =============================================================
+
+// Apply To Stage で保存する物(BuildApplyRows と同じ対象)に、保存した時から変わった物があるか。
+bool StageEditorController::HasUnsavedStageEdits() const
+{
+    for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
+        if (r.placement.isEditable || !r.component || r.component->IsPlayerPlaced()) {
+            continue;
+        }
+        const int id = PieceId(r.component);
+        if (id == 0) {
+            continue;
+        }
+        const auto baseIt = m_baseline.find(id);
+        if (baseIt == m_baseline.end()) {
+            return true;
+        }
+        bool pos = false, yaw = false, size = false;
+        if (PlacementDiffers(r.placement, baseIt->second, pos, yaw, size)) {
+            return true;
+        }
+    }
+    // グループ / 名前は印(m_hierarchyDirty)ではなく中身で比べる(Undo で印が立つだけで未保存にしない)。
+    return !m_deletedPieces.empty()
+        || (m_hierarchyLoaded && BuildHierarchySignature() != m_savedHierarchySignature)
+        || (m_owner.UsesStageObjects() && m_objectsBaselineCaptured && IsObjectsDirty());
+}
+
+// グループ / カスタム名を、比べられる1本の文字列にする。
+std::string StageEditorController::BuildHierarchySignature() const
+{
+    std::ostringstream s;
+    for (const SceneGroup& g : m_groups) {
+        s << 'G' << g.id << ' ' << g.pivot.x << ' ' << g.pivot.y << ' ' << g.pivot.z << ' ' << g.yawQuarterTurns;
+        for (int child : g.childIds) {
+            s << ' ' << child;
+        }
+        s << '\n';
+    }
+    std::vector<std::pair<int, std::string>> names(m_pieceNames.begin(), m_pieceNames.end());
+    std::sort(names.begin(), names.end());
+    for (const auto& n : names) {
+        if (!n.second.empty()) {
+            s << 'N' << n.first << ' ' << n.second << '\n';
+        }
+    }
+    return s.str();
+}
+
+bool StageEditorController::HasUnsavedChanges() const
+{
+    return HasUnsavedStageEdits() || m_owner.HasUnsavedDebugSettings();
+}
+
+std::string StageEditorController::GetUnsavedSummary() const
+{
+    std::string summary;
+    if (HasUnsavedStageEdits()) {
+        summary += U8(u8"ステージ配置");
+    }
+    if (m_owner.HasUnsavedDebugSettings()) {
+        summary += summary.empty() ? U8(u8"設定値") : U8(u8" / 設定値");
+    }
+    return summary;
+}
+
+bool StageEditorController::CloseGuard(void* context)
+{
+    auto* editor = static_cast<StageEditorController*>(context);
+    if (!editor || !editor->HasUnsavedChanges()) {
+        return false;
+    }
+    editor->RequestLeave(LeaveAction::Quit);
+    return true;
+}
+
+void StageEditorController::RequestLeave(LeaveAction action, StageId stage)
+{
+    m_pendingLeaveStage = stage;
+    if (!HasUnsavedChanges()) {
+        PerformLeave(action);
+        return;
+    }
+    m_pendingLeave = action;
+    m_leaveConfirmOpen = true;
+}
+
+void StageEditorController::PerformLeave(LeaveAction action)
+{
+    switch (action) {
+    case LeaveAction::Title:
+        // 次に GameScene を開いた時にエディタとして開かないよう、エディタのフラグを下ろす。
+        StageSelection::ClearStageEditorEditor();
+        SceneManager::RequestSceneChange("TitleScene");
+        break;
+    case LeaveAction::Stage:
+        RequestReloadStage(m_pendingLeaveStage);
+        break;
+    case LeaveAction::Quit:
+        Application::CloseWithoutGuard();
+        break;
+    case LeaveAction::None:
+        break;
+    }
+}
+
+void StageEditorController::SaveAllChanges()
+{
+    BuildApplyRows();
+    for (ApplyRow& row : m_applyRows) {
+        row.checked = true;
+    }
+    m_applyIncludeObjects = true;
+    m_applyIncludeEditable = true;
+    m_applyIncludeSettings = true;
+    ConfirmApply();
+    m_applyRowsBuilt = false;
+}
+
+void StageEditorController::DrawLeaveConfirmModal()
+{
+    constexpr const char* kPopupId = "###UnsavedLeaveConfirm";
+    if (m_leaveConfirmOpen) {
+        ImGui::OpenPopup(kPopupId);
+        m_leaveConfirmOpen = false;
+    }
+    const std::string title = std::string(U8(u8"未保存の変更があります")) + kPopupId;
+    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+    const char* where = (m_pendingLeave == LeaveAction::Title) ? U8(u8"タイトル画面へ移ります。")
+        : (m_pendingLeave == LeaveAction::Stage) ? U8(u8"別のステージへ切り替えます。")
+        : U8(u8"ゲームを閉じます。");
+    ImGui::TextUnformatted(where);
+    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), U8(u8"未保存: %s"), GetUnsavedSummary().c_str());
+    ImGui::TextDisabled("%s", U8(u8"保存しないと、この変更は消えます。"));
+    ImGui::Separator();
+    const LeaveAction action = m_pendingLeave;
+    if (ImGui::Button(U8(u8"保存して移る"), ImVec2(130.0f, 0.0f))) {
+        SaveAllChanges();
+        m_pendingLeave = LeaveAction::None;
+        ImGui::CloseCurrentPopup();
+        PerformLeave(action);
+    }
+    ImGui::SetItemTooltip("%s", U8(u8"Apply To Stage で全部の変更(ステージ配置と設定値)を保存してから移ります"));
+    ImGui::SameLine();
+    if (ImGui::Button(U8(u8"保存せずに移る"), ImVec2(130.0f, 0.0f))) {
+        AddLog(U8(u8"[StageEditer] 未保存の変更を保存せずに移りました。"));
+        m_pendingLeave = LeaveAction::None;
+        ImGui::CloseCurrentPopup();
+        PerformLeave(action);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(U8(u8"やめる"), ImVec2(100.0f, 0.0f))) {
+        m_pendingLeave = LeaveAction::None;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void StageEditorController::ConfirmApply()
 {
+    // キャラ・カメラなどの設定値も、ステージと同じ Apply To Stage で保存する(2026-11-04 依頼者指定)。
+    if (m_applyIncludeSettings && m_owner.HasUnsavedDebugSettings()) {
+        if (m_owner.SaveDebugSettings()) {
+            AddLog(U8(u8"[StageEditer] 設定値を GameSceneDebugSettings.txt へ保存しました。"));
+        }
+        else {
+            AddLog(U8(u8"[StageEditer] 設定値を保存できませんでした(GameSceneDebugSettings.txt)。"));
+        }
+    }
+
     // baseline を基点に、チェック済みの変更だけ反映した出力リストを組む。
     std::unordered_map<int, BuildingPiecePlacement> output = m_baseline;
 
@@ -143,6 +316,7 @@ void StageEditorController::ConfirmApply()
 
     // StageLayout と同じ行順(ids 昇順 = list の並び)で、サイドカーへグループ / カスタム名を書く。
     WriteStageHierarchyFile(ids);
+    m_savedHierarchySignature = BuildHierarchySignature();
     if (m_hierarchyDirty) {
         AddLog(m_groups.empty()
             ? U8(u8"[StageEditer] グループ / 名前を StageLayout.hierarchy.txt へ反映(グループ無し = ファイル削除)。")

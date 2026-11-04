@@ -187,6 +187,18 @@ private:
     void DrawApplyModal();
     void DrawPauseToEditModal();       // Play 中(未 Pause)に編集しようとした時の案内
 
+    // 未保存の確認(2026-11-04 依頼者指定)。ステージの配置と設定値の両方を見る。
+    enum class LeaveAction { None, Title, Stage, Quit };
+    bool HasUnsavedStageEdits() const;
+    bool HasUnsavedChanges() const;
+    std::string BuildHierarchySignature() const;
+    std::string GetUnsavedSummary() const;
+    void RequestLeave(LeaveAction action, StageId stage = StageId::Tutorial1);   // 未保存があれば確認の窓を出す
+    void PerformLeave(LeaveAction action);
+    void SaveAllChanges();             // 確認の窓の「保存して移る」: 全部の変更を Apply To Stage と同じく保存
+    void DrawLeaveConfirmModal();
+    static bool CloseGuard(void* context);
+
     // 編集操作が今できるか。Play 中は Pause している間だけ許可する。
     bool CanEditNow() const { return !m_playing || m_editorPaused; }
     // 編集操作の入口で呼ぶ。編集可なら true。Play 中(未 Pause)なら
@@ -401,6 +413,14 @@ private:
     bool m_showFullGrid = false;   // true: 全域グリッド / false: 設置ピース周辺のみ(既定)
     float m_gridPlaneY = 0.0f;     // FrameCameraToStage でステージ最下部へ合わせる
     bool m_resetConfirmOpen = false;
+    // 未保存の確認の窓の状態。
+    bool m_leaveConfirmOpen = false;
+    LeaveAction m_pendingLeave = LeaveAction::None;
+    StageId m_pendingLeaveStage = StageId::Tutorial1;
+    // Apply To Stage でキャラ・カメラなどの設定値(GameSceneDebugSettings.txt)も保存するか。
+    bool m_applyIncludeSettings = true;
+    // 保存した時のグループ / 名前(未保存の判定の基準)。
+    std::string m_savedHierarchySignature;
 
     void DrawFullSceneGrid() const;
     void DrawRelevantSceneGrid() const;

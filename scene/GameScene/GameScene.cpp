@@ -173,6 +173,9 @@ void GameScene::OnInit()
     // F13: エディタ自走検証スクリプト(TPS_ENABLE_EDITOR_SCRIPT=1 の時だけ)。
     LoadEditorScriptIfPresent();
 #endif
+
+    // 未保存の判定の基準。エディタ用の初期設定(グリッドを隠す等)が済んだ後の値を控える。
+    CaptureSavedDebugSettings();
 }
 
 // -----------------------------
@@ -380,11 +383,71 @@ bool GameScene::LoadDebugSettings()
 // -----------------------------
 bool GameScene::SaveDebugSettings() const
 {
+    const std::string text = BuildDebugSettingsText();
     std::ofstream file(kDebugSettingsFileName);
     if (!file) {
         return false;
     }
+    file << text;
+    m_savedDebugSettingsText = text;
+    m_hasSavedDebugSettingsText = true;
+    return true;
+}
 
+// -----------------------------
+//  保存した時の値を控える(未保存の判定の基準)。
+// -----------------------------
+void GameScene::CaptureSavedDebugSettings() const
+{
+    m_savedDebugSettingsText = BuildDebugSettingsText();
+    m_hasSavedDebugSettingsText = true;
+}
+
+bool GameScene::HasUnsavedDebugSettings() const
+{
+    return m_hasSavedDebugSettingsText && BuildDebugSettingsText() != m_savedDebugSettingsText;
+}
+
+// -----------------------------
+//  保存した時から変わった設定値を「名前: 前 -> 今」の形で返す。
+// -----------------------------
+std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
+{
+    std::vector<std::string> lines;
+    if (!m_hasSavedDebugSettingsText) {
+        return lines;
+    }
+    const auto toMap = [](const std::string& text) {
+        std::vector<std::pair<std::string, std::string>> entries;
+        std::istringstream stream(text);
+        std::string line;
+        while (std::getline(stream, line)) {
+            const std::size_t space = line.find(' ');
+            if (space != std::string::npos) {
+                entries.emplace_back(line.substr(0, space), line.substr(space + 1));
+            }
+        }
+        return entries;
+    };
+    const auto saved = toMap(m_savedDebugSettingsText);
+    const auto now = toMap(BuildDebugSettingsText());
+    for (const auto& entry : now) {
+        const auto it = std::find_if(saved.begin(), saved.end(),
+            [&](const std::pair<std::string, std::string>& s) { return s.first == entry.first; });
+        const std::string before = (it != saved.end()) ? it->second : "-";
+        if (before != entry.second) {
+            lines.push_back(entry.first + ": " + before + " -> " + entry.second);
+        }
+    }
+    return lines;
+}
+
+// -----------------------------
+//  保存する設定値をファイルと同じ形の文字列にする。
+// -----------------------------
+std::string GameScene::BuildDebugSettingsText() const
+{
+    std::ostringstream file;
     file << "TPSCameraDistance " << m_tpsCameraDistance << '\n';
     file << "TPSCameraTargetHeight " << m_tpsCameraTargetHeight << '\n';
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
@@ -449,7 +512,7 @@ bool GameScene::SaveDebugSettings() const
     file << "CameraCueTurnSeconds " << m_cameraCueTurnSeconds << '\n';
     file << "CameraCueHoldSeconds " << m_cameraCueHoldSeconds << '\n';
     file << "CameraCueReturnSeconds " << m_cameraCueReturnSeconds << '\n';
-    return true;
+    return file.str();
 }
 
 void GameScene::ApplyDebugSettings()

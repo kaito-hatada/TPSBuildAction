@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "Application.h"
 
 using namespace StageEditorInternal;
 
@@ -282,7 +283,7 @@ void StageEditorController::DrawToolbar()
         for (StageId option : options) {
             const bool sel = (option == current);
             if (ImGui::Selectable(StageDisplayName(option), sel) && option != current) {
-                RequestReloadStage(option);
+                RequestLeave(LeaveAction::Stage, option);   // 未保存があれば確かめてから切り替える
             }
         }
         ImGui::EndCombo();
@@ -362,10 +363,22 @@ void StageEditorController::DrawToolbar()
     ImGui::SameLine();
     ImGui::BeginDisabled(m_playing);
     if (ImGui::Button("Title")) {
-        ImGui::OpenPopup(U8(u8"タイトルへ移動###GoToTitle"));
+        if (HasUnsavedChanges()) {
+            RequestLeave(LeaveAction::Title);   // 未保存の確認の窓を出す
+        }
+        else {
+            ImGui::OpenPopup(U8(u8"タイトルへ移動###GoToTitle"));
+        }
     }
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("%s", U8(u8"エディタを閉じてタイトル画面へ移ります（録画・通しプレイ用）"));
+    // 未保存の変更がある間だけ、黄色い字で知らせる(保存は Apply To Stage)。
+    Application::ConsumeCloseRequest();
+    if (HasUnsavedChanges()) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), U8(u8"[未保存] %s"), GetUnsavedSummary().c_str());
+        ImGui::SetItemTooltip("%s", U8(u8"Apply To Stage で保存できます。タイトルへ移る・ステージを切り替える・閉じる時は確認が出ます"));
+    }
     if (ImGui::BeginPopupModal(U8(u8"タイトルへ移動###GoToTitle"), nullptr,
             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(U8(u8"エディタを閉じてタイトル画面へ移ります。"));
@@ -1575,6 +1588,17 @@ void StageEditorController::DrawApplyModal()
             const std::string label = std::string(U8(u8"ステージオブジェクト(迫る壁・とげ・テキストUI など)を保存する")) + (IsObjectsDirty() ? U8(u8"  [変更あり]") : "") + "##applyObjects";
             ImGui::Checkbox(label.c_str(), &m_applyIncludeObjects);
             ImGui::SetItemTooltip("%s", U8(u8"<レイアウト名>.objects.txt へ書く。スタート/ゴールのマーカーの位置もここへ保存する"));
+        }
+        {
+            // キャラ・カメラなどの設定値も、ステージと一緒にここで保存する(2026-11-04 依頼者指定)。
+            const std::vector<std::string> settingLines = m_owner.GetUnsavedDebugSettingLines();
+            const std::string label = std::string(U8(u8"キャラ・カメラなどの設定値を保存する"))
+                + (settingLines.empty() ? "" : U8(u8"  [変更あり]")) + "##applySettings";
+            ImGui::Checkbox(label.c_str(), &m_applyIncludeSettings);
+            ImGui::SetItemTooltip("%s", U8(u8"Inspector の Player で変えた値を GameSceneDebugSettings.txt へ書く(全ステージ共通)"));
+            for (const std::string& line : settingLines) {
+                ImGui::BulletText("%s", line.c_str());
+            }
         }
         if (ImGui::SmallButton("Select All")) { for (auto& r : m_applyRows) r.checked = true; }
         ImGui::SameLine();

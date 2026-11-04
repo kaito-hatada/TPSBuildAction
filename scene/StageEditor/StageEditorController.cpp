@@ -5,6 +5,8 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "Application.h"
+#include "system/CDirectInput.h"
 #include "Component/Renderer/StageMarkerRenderComponent.h"
 #include "Component/Renderer/GuideGroundArrowRenderComponent.h"
 
@@ -24,10 +26,16 @@ StageEditorController::StageEditorController(GameScene& owner)
 #if GAME_ENABLE_DEBUG_UI
     DebugUI::SetInfoWindowVisible(false);
 #endif
+    // ウィンドウの × で閉じる時も、未保存があれば確かめる。
+    Application::SetCloseGuard(&StageEditorController::CloseGuard, this);
+    // 自走検証では、台本で変えた設定値を Apply でテスト用の設定ファイルへ書かない(次のテストの値が変わるため)。
+    // 設定値の保存を試す台本は EDITOR_APPLY_SETTINGS 1 で入れる。
+    m_applyIncludeSettings = !CDirectInput::IsAutomationLaunch();
 }
 
 StageEditorController::~StageEditorController()
 {
+    Application::SetCloseGuard(nullptr, nullptr);
 #if GAME_ENABLE_DEBUG_UI
     DebugUI::SetInfoWindowVisible(true);
 #endif
@@ -148,6 +156,7 @@ void StageEditorController::Draw(uint64_t deltatime)
     DrawDebugInfoPanel();
     DrawSplitters();         // 最前面: 分割バー(ドラッグで比率変更)
     DrawApplyModal();
+    DrawLeaveConfirmModal();  // 未保存のまま離れる時の確認
     DrawPauseToEditModal();   // Play 中(未 Pause)に編集しようとした時の案内 / トースト
 
     MaybeRunRootCollapse();   // 編集操作が確定したら未接地の建築を崩壊させる

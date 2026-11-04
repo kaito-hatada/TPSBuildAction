@@ -591,6 +591,7 @@ void StageEditorController::EnsurePieceIdsAndBaseline()
     if (!m_hierarchyLoaded) {
         m_hierarchyLoaded = true;
         LoadStageHierarchyFile();
+        m_savedHierarchySignature = BuildHierarchySignature();   // 未保存の判定の基準
     }
 }
 

@@ -860,6 +860,30 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         else return "EDITOR_TOGGLE: unknown " + name;
         return "";
     }
+    if (command == "EDITOR_APPLY_SETTINGS") {
+        // EDITOR_APPLY_SETTINGS 1|0 … Apply To Stage で設定値も保存するか(自走検証では既定 0)。
+        int on = 0; args >> on;
+        m_applyIncludeSettings = (on != 0);
+        return "";
+    }
+    if (command == "EDITOR_REQUEST_LEAVE") {
+        // EDITOR_REQUEST_LEAVE title|quit … Title ボタン / ウィンドウの × と同じ。未保存があれば確認の窓を出す。
+        std::string what; args >> what;
+        RequestLeave(what == "quit" ? LeaveAction::Quit : LeaveAction::Title);
+        return "";
+    }
+    if (command == "ASSERT_EDITOR_UNSAVED") {
+        // ASSERT_EDITOR_UNSAVED ステージ配置(0|1) 設定値(0|1) … 未保存の表示と確認の判定。
+        int wantStage = 0, wantSettings = 0;
+        if (!(args >> wantStage >> wantSettings)) return "ASSERT_EDITOR_UNSAVED: bad args";
+        const bool stage = HasUnsavedStageEdits();
+        const bool settings = m_owner.HasUnsavedDebugSettings();
+        if (stage != (wantStage != 0) || settings != (wantSettings != 0)) {
+            return "ASSERT_EDITOR_UNSAVED: want " + std::to_string(wantStage) + " " + std::to_string(wantSettings)
+                + " got " + std::to_string(stage ? 1 : 0) + " " + std::to_string(settings ? 1 : 0);
+        }
+        return "";
+    }
     if (command == "EDITOR_APPLY_OPEN") {
         m_applyModalOpen = true;
         m_applyRowsBuilt = false;
