@@ -331,8 +331,23 @@ public:
     void SetModelHidden(bool hidden) { m_modelHidden = hidden; }
     bool IsModelHidden() const { return m_modelHidden; }
 
+    // -----------------------------
+    //  やられた時の演出用。モデルを描く位置と向き(Yaw)だけを差し替える(GameObject の位置・当たり判定は動かさない)。
+    //  アニメーションも止めて、その時の姿勢のまま動かす。
+    // -----------------------------
+    void SetDrawOverride(bool enabled, const Vector3& position = Vector3(0.0f, 0.0f, 0.0f), float yaw = 0.0f)
+    {
+        m_drawOverride = enabled;
+        m_drawOverridePosition = position;
+        m_drawOverrideYaw = yaw;
+    }
+    bool HasDrawOverride() const { return m_drawOverride; }
+
     // キャラ本体の影を落とす。
     bool CastsShadow() const override { return true; }
+
+    // ステージを出る時に取っておいたモデルとクリップを捨てる（アプリの終了時、描画の後片付けの前に呼ぶ）。
+    static void ReleaseSharedResources();
 
     // -----------------------------
     //  自作アニメーション（キーフレーム）を Mixamo の動きの上に重ねて1回再生する。
@@ -522,6 +537,11 @@ private:
     // -----------------------------
     void ReloadAnimationResources();
 
+    // 読み込んだモデルとクリップを次のステージのために取っておく / 取っておいた物を使う（ロード時間の短縮）。
+    std::string MakeSharedResourceSignature() const;
+    void StashSharedResources();
+    bool TryRestoreSharedResources();
+
 #pragma endregion
 
 // -----------------------------
@@ -607,6 +627,10 @@ private:
     std::unordered_map<std::string, std::array<float, 3>> m_modelBoneTranslations;
     bool m_animationReady = false;
     bool m_modelHidden = false;
+    // やられた時の演出で、描く位置と向きを差し替えている間(アニメーションも止める)。
+    bool m_drawOverride = false;
+    Vector3 m_drawOverridePosition = Vector3(0.0f, 0.0f, 0.0f);
+    float m_drawOverrideYaw = 0.0f;
     bool m_skinShaderReady = false;
     bool m_deferredClipLoadingComplete = true;
     PlayerAnimationState m_deferredClipLoadState = PlayerAnimationState::Count;

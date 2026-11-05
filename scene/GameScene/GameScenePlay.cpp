@@ -220,8 +220,12 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         // やられた後の待ち時間中は、ゴール・落下・タイマーを止める(待ち時間の後に復活かゲームオーバー)。
         const float deltaSeconds = static_cast<float>(deltatime) / 1000000.0f;
         // 迫る壁はやられて復活を待つ間も動かし続ける。テキストUIも同じ。
-        UpdateCrushers(deltaSeconds);
-        UpdateTextUi(deltaSeconds);
+        // ただし、やられた瞬間(演出の ① 止まる)だけは止める。
+        const bool deathFreeze = m_isDying && m_deathFeedbackEnabled && m_deathElapsed < kDeathFreezeSeconds;
+        if (!deathFreeze) {
+            UpdateCrushers(deltaSeconds);
+            UpdateTextUi(deltaSeconds);
+        }
         if (UpdateDeathSequence(deltaSeconds)) {
             break;
         }
@@ -255,13 +259,10 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         break;
     }
     case GameState::Clear:
-        UpdateClearScreen(static_cast<float>(deltatime) / 1000000.0f);
-        break;
     case GameState::GameOver:
-        if (confirmPressed) {
-            SoundManager::PlaySE(SeId::UiSelect);
-            ConfirmResultScreen();
-        }
+        // ゲームオーバー画面もクリア画面と同じ作り(帯が降りてメニュー。2026-11-06)。
+        (void)confirmPressed;
+        UpdateClearScreen(static_cast<float>(deltatime) / 1000000.0f);
         break;
     }
 }
@@ -274,7 +275,7 @@ bool GameScene::TryGetEditorChainNextStage(StageId& outNext) const
 
 void GameScene::ConfirmResultScreen()
 {
-    if (m_gameState == GameState::Clear && !m_clearMenuItems.empty()) {
+    if ((m_gameState == GameState::Clear || m_gameState == GameState::GameOver) && !m_clearMenuItems.empty()) {
         const int index = std::clamp(m_clearMenuIndex, 0, static_cast<int>(m_clearMenuItems.size()) - 1);
         ConfirmClearMenuItem(m_clearMenuItems[static_cast<std::size_t>(index)]);
         return;
@@ -287,17 +288,19 @@ void GameScene::ConfirmResultScreen()
 //  メニュー: 次のステージへ(次がある時だけ。最初に選んである)/もう一度/ステージセレクトへ/タイトルへ。
 //  エディタの Play では 次のステージへ/もう一度 だけ(エディタへ戻るのは Stop)。
 // -----------------------------
-void GameScene::BeginClearScreen()
+void GameScene::BeginClearScreen(bool gameOver)
 {
     m_clearScreenElapsed = 0.0f;
     m_clearMenuIndex = 0;
     m_clearActionPending = false;
     m_clearMenuItems.clear();
     m_clearMenuLabels.clear();
+    // ゲームオーバー画面も同じ作り。帯は赤く、メニューに「次のステージへ」は無い(もう一度は最初から・ハート満タン)。
+    m_resultIsGameOver = gameOver;
 
-    const bool hasNext = m_isStageEditorEditor
+    const bool hasNext = !gameOver && (m_isStageEditorEditor
         ? TryGetEditorChainNextStage(m_clearNextStageId)
-        : TryGetNextStageId(m_currentStageId, m_clearNextStageId);
+        : TryGetNextStageId(m_currentStageId, m_clearNextStageId));
     if (hasNext) {
         m_clearMenuItems.push_back(ClearMenuItem::NextStage);
         m_clearMenuLabels.push_back(std::string(kClearTextNextOpen)
@@ -338,7 +341,7 @@ void GameScene::UpdateClearScreen(float deltaSeconds)
     // 帯が降りて止まった所で音を鳴らす。
     const float landSeconds = kClearBannerStartSeconds + kClearBannerSeconds;
     if (before < landSeconds && m_clearScreenElapsed >= landSeconds) {
-        SoundManager::PlaySE(SeId::StageClear);
+        SoundManager::PlaySE(m_resultIsGameOver ? SeId::GameOver : SeId::StageClear);
     }
     // メニューが出るまでは入力を受けない(ゴールへ跳び込んだ時の Space で決めてしまわないように)。
     if (m_clearActionPending || m_clearMenuItems.empty() || m_clearScreenElapsed < kClearMenuStartSeconds) {
@@ -771,8 +774,8 @@ void GameScene::ActivateBuildPieceMode(BuildPieceMode mode)
 void GameScene::EnterGameState(GameState newState)
 {
     m_gameState = newState;
-    if (newState == GameState::Clear) {
-        BeginClearScreen();
+    if (newState == GameState::Clear || newState == GameState::GameOver) {
+        BeginClearScreen(newState == GameState::GameOver);
     }
 
     // Playing以外はPlayerの移動・重力更新を止め、その場に固定する。
@@ -788,20 +791,13 @@ void GameScene::EnterGameState(GameState newState)
         m_playerGroundCollisionComponent->SetEnabled(playerControlEnabled || newState == GameState::Clear);
     }
 
-    // StageEditer エディタの Play 中は Scene 遷移せず、その場に Clear/GameOver の
-    // オーバーレイを出すだけにする(Enter/Space で RestartStage、Stop で編集へ戻る)。
-    // これをしないと 15 秒でエディタごと GameOverScene へ抜けてしまい編集を試せない。
+    // StageEditer エディタの Play 中は、クリア・ゲームオーバーの画面を重ねるだけ(Stop で編集へ戻る)。
     if (m_isStageEditorEditor) {
         return;
     }
 
-    if (newState == GameState::GameOver && !m_gameOverSceneRequested) {
-        // 0秒到達/落下によるGame Over。GameOverScene は重い読み込みが無いため、
-        // ロード画面を挟まず直接遷移する。多重遷移禁止のため印を立てて1回だけ発行する。
-        m_gameOverSceneRequested = true;
-        SceneManager::RequestSceneChange("GameOverScene");
-    }
-    else if (newState == GameState::Clear) {
+    // ゲームオーバーも画面を切り替えず、ゲームオーバー画面を重ねる(BeginClearScreen。2026-11-06)。
+    if (newState == GameState::Clear) {
         // Goal到達によるステージクリア。画面は切り替えず、クリア画面を重ねる(BeginClearScreen)。
         // ステージセレクトへ戻った時にクリアしたステージを選んでおく
         // (自走検証の DebugStage.txt で開いた時は、ステージセレクトで選んだステージと違うため)。
@@ -852,6 +848,12 @@ void GameScene::RestartStage()
     m_isDying = false;
     m_deathElapsed = 0.0f;
     m_deathMessageRemaining = 0.0f;
+    // やられた時の演出(跳ねたキャラ・黒い丸)も消す。
+    m_playerDownHidden = false;
+    m_respawnIrisElapsed = -1.0f;
+    if (m_playerAnimationComponent) {
+        m_playerAnimationComponent->SetDrawOverride(false);
+    }
     // チェックポイントも消す(やり直しは最初から)。
     m_hasCheckpoint = false;
     m_respawnInvincibleRemaining = 0.0f;
@@ -928,28 +930,128 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     if (m_playerControllerComponent) {
         m_playerControllerComponent->SetEnabled(false);
     }
+
+    // やられた時の共通の演出(kDeath* の定数)。落下でやられた時は、もう画面の下にいるので跳ねない。
+    m_deathHop = (cause != DeathCause::Fall);
+    m_deathPosition = m_playerObject->GetTransform().GetPosition();
+    m_playerDownHidden = false;
+    m_respawnIrisElapsed = -1.0f;
+    m_deathFacingYaw = m_playerObject->GetTransform().GetRotation().y;
+    if (m_tpsCamera) {
+        // カメラの方を向く。キャラの向きは「見ている向き + π」で持っている(PlayerControllerComponent と同じ)ので、
+        // カメラの前の向きの反対(= カメラの方)を向く値は atan2(前の向き) になる。
+        const Vector3 forward = m_tpsCamera->GetForward();
+        if (forward.x * forward.x + forward.z * forward.z > 1.0e-4f) {
+            m_deathFacingYaw = std::atan2(forward.x, forward.z);
+        }
+    }
+    SoundManager::PlaySE(SeId::PlayerDown);
+    UpdateDeathPose();
+}
+
+// -----------------------------
+//  やられた時の演出の区切り(やられてからの秒)。
+// -----------------------------
+float GameScene::GetDeathHopEndSeconds() const
+{
+    return kDeathFreezeSeconds + (m_deathHop ? kDeathHopSeconds : 0.0f);
+}
+
+float GameScene::GetDeathRespawnSeconds() const
+{
+    return GetDeathHopEndSeconds() + kDeathIrisCloseSeconds;
+}
+
+// 黒い丸の開き具合。1 = 開いている(丸を描かない)、0 = 閉じて真っ黒。
+float GameScene::GetDeathIrisOpenness() const
+{
+    if (m_isDying && m_deathFeedbackEnabled) {
+        const float t = (m_deathElapsed - GetDeathHopEndSeconds()) / kDeathIrisCloseSeconds;
+        if (t <= 0.0f) return 1.0f;
+        // 閉じる時は、最後に急いで閉じる(始めはゆっくり)。
+        const float x = std::clamp(t, 0.0f, 1.0f);
+        return 1.0f - x * x;
+    }
+    if (m_respawnIrisElapsed >= 0.0f) {
+        const float t = (m_respawnIrisElapsed - kDeathIrisHoldSeconds) / kDeathIrisOpenSeconds;
+        if (t <= 0.0f) return 0.0f;
+        const float x = std::clamp(t, 0.0f, 1.0f);
+        return 1.0f - (1.0f - x) * (1.0f - x);
+    }
+    return 1.0f;
+}
+
+// ② 跳ねて落ちる間の、キャラの見た目の位置と向き。当たり判定の位置(GameObject)は動かさないので、
+// カメラもその場に止まったまま見ていられる。
+void GameScene::UpdateDeathPose()
+{
+    if (!m_playerAnimationComponent) {
+        return;
+    }
+    if (!m_isDying || !m_deathFeedbackEnabled) {
+        m_playerAnimationComponent->SetDrawOverride(false);
+        return;
+    }
+    // 落下でやられた時は、見た目を差し替えず、そのまま落ちていくのを見せる。
+    if (!m_deathHop) {
+        m_playerAnimationComponent->SetDrawOverride(false);
+        m_playerDownHidden = m_deathElapsed >= GetDeathHopEndSeconds();
+        return;
+    }
+    // ② が終わったら、復活するまで消しておく。
+    if (m_deathElapsed >= GetDeathHopEndSeconds()) {
+        m_playerAnimationComponent->SetDrawOverride(false);
+        m_playerDownHidden = true;
+        return;
+    }
+    // 頂点を ② の 1/3 の所にする放物線: y = v0 t - g t^2 / 2。
+    const float peakTime = kDeathHopSeconds / 3.0f;
+    const float gravity = 2.0f * kDeathHopHeight / (peakTime * peakTime);
+    const float v0 = gravity * peakTime;
+    const float t = std::clamp(m_deathElapsed - kDeathFreezeSeconds, 0.0f, kDeathHopSeconds);
+    const float y = v0 * t - 0.5f * gravity * t * t;
+    m_playerAnimationComponent->SetDrawOverride(true, m_deathPosition + Vector3(0.0f, y, 0.0f), m_deathFacingYaw);
+    m_playerDownHidden = false;
 }
 
 bool GameScene::UpdateDeathSequence(float deltaSeconds)
 {
     m_deathMessageRemaining = std::max(0.0f, m_deathMessageRemaining - deltaSeconds);
+    if (m_respawnIrisElapsed >= 0.0f) {
+        m_respawnIrisElapsed += std::max(0.0f, deltaSeconds);
+        if (m_respawnIrisElapsed >= kDeathIrisHoldSeconds + kDeathIrisOpenSeconds) {
+            m_respawnIrisElapsed = -1.0f;
+        }
+    }
     if (!m_isDying) {
         return false;
     }
 
     m_deathElapsed += std::max(0.0f, deltaSeconds);
-    if (m_deathElapsed < kDeathRespawnDelaySeconds) {
-        return true;
-    }
+    UpdateDeathPose();
 
+    // ハートが尽きた: 跳ねて落ちた後、丸を閉じずにゲームオーバー画面を出す。
     if (UsesLives() && m_livesRemaining <= 0) {
+        if (m_deathElapsed < (m_deathFeedbackEnabled ? GetDeathHopEndSeconds() : kDeathFreezeSeconds)) {
+            return true;
+        }
         m_isDying = false;
         m_isStageTimerRunning = false;
+        if (m_playerAnimationComponent) {
+            m_playerAnimationComponent->SetDrawOverride(false);
+        }
+        m_playerDownHidden = m_deathFeedbackEnabled;
         EnterGameState(GameState::GameOver);
         return true;
     }
 
+    if (m_deathElapsed < GetDeathRespawnSeconds()) {
+        return true;
+    }
+
     RespawnPlayer();
+    // 真っ黒の所から、復活地点で丸く開く。
+    m_respawnIrisElapsed = m_deathFeedbackEnabled ? 0.0f : -1.0f;
     return true;
 }
 
@@ -957,6 +1059,10 @@ void GameScene::RespawnPlayer()
 {
     m_isDying = false;
     m_deathElapsed = 0.0f;
+    m_playerDownHidden = false;
+    if (m_playerAnimationComponent) {
+        m_playerAnimationComponent->SetDrawOverride(false);
+    }
     if (!m_playerObject) {
         return;
     }

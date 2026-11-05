@@ -164,7 +164,18 @@ constexpr DeathCauseInfo kDeathCauseInfos[] = {
 };
 static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
-constexpr float kDeathRespawnDelaySeconds = 1.2f;  // やられてから復活するまで(死因を読ませる間)
+// やられた時の共通の演出(2026-11-06 依頼者確定。どの死因でも同じ流れ。秒)。
+//  ① 止まる: 迫る壁などの動きとキャラを止め、キャラがカメラの方を向く
+//  ② 跳ねて落ちる: キャラ(の見た目)が上へ跳ねてから下へ落ちていく(落下でやられた時は飛ばす)
+//  ③ 丸く閉じる: キャラに向かって黒い丸が閉じる → 真っ黒の間に復活地点へ → ④ 丸く開く
+//  ハートが尽きた時は ② の後に、丸を閉じずにゲームオーバー画面を出す。
+constexpr float kDeathFreezeSeconds = 0.25f;
+constexpr float kDeathHopSeconds = 0.75f;
+constexpr float kDeathHopHeight = 70.0f;          // 跳ねる高さ(頂点は ② の 1/3 の所)
+constexpr float kDeathIrisCloseSeconds = 0.35f;
+constexpr float kDeathIrisHoldSeconds = 0.1f;     // 真っ黒のまま待つ間(復活地点へ移った直後)
+constexpr float kDeathIrisOpenSeconds = 0.4f;
+constexpr float kDeathIrisCenterHeight = 40.0f;   // 丸の中心にする、足元からの高さ(体の真ん中あたり)
 // 建築・編集の時に重ねる自作アニメーション(assets/animation/custom/*.clip.txt。tools/anim_retarget/build_poses.py で作成)
 constexpr const char* kBuildPlaceClipName = "BuildPlace";     // 置いた時（正面・足元）
 constexpr const char* kBuildPlaceUpClipName = "BuildPlaceUp"; // 置いた時（頭より上）

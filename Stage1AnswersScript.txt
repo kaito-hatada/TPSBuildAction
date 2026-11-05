@@ -144,6 +144,9 @@ CAMERA_SNAP
 WAIT 200
 ASSERT_PREVIEW Floor 19 2 9 0 1
 PLACE
+# 板が閉じている間は、階段の上の端で板の縁に止められる(踏み面の高さ ≒ 板の上)。開き始めてから進む
+# (11/06: やられた時の演出で迫る壁が 0.25 秒止まるようになり、時間で進めると板が閉じている時に当たった)
+WAIT_CRUSHER CR_FIN Opening 15000
 WALK 1 0 20
 WAIT_POS x >= 1780 3000
 WALK 0 0 0

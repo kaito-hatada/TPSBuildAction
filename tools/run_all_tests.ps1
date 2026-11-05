@@ -21,6 +21,7 @@ $tagMap = @{
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
+    DeathSequence = 'death,ui,flow,t1'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -81,7 +82,9 @@ $suites = @(
     @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } },
     # エディタの未保存の判定と、Apply To Stage で設定値もまとめて保存する。
-    @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } }
+    @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } },
+    # やられた時の共通の演出(止まる → 跳ねて落ちる → 丸く閉じる → 復活して丸く開く)と、ゲームオーバー画面。
+    @{ Name = "DeathSequence";        Args = @{ Mode = "debug";  Script = "DeathSequenceScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

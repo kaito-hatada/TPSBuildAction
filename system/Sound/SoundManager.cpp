@@ -350,6 +350,8 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::GuideAppear:   return "assets/sound/se/se_guide_appear.wav";
     case SeId::LessonStep:    return "assets/sound/se/se_lesson_step.wav";
     case SeId::StageClear:    return "assets/sound/se/se_stage_clear.wav";
+    case SeId::PlayerDown:    return "assets/sound/se/se_player_down.wav";
+    case SeId::GameOver:      return "assets/sound/se/se_game_over.wav";
     }
     return "";
 }

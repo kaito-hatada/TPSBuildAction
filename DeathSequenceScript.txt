@@ -1,0 +1,73 @@
+# ==== やられた時の共通の演出とゲームオーバー画面(2026-11-06) ====
+# 実行: powershell -File tools/run_test.ps1 -Script DeathSequenceScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# 流れ: ① 止まる 0.25秒 → ② 跳ねて落ちる 0.75秒 → ③ 丸く閉じる 0.35秒 → 復活 → 真っ黒 0.1秒 → ④ 丸く開く 0.4秒
+LIFE_STOCK 3
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1500
+DEBUG_UI off
+ASSERT_DEATH_IRIS 1 1
+ASSERT_PLAYER_DOWN 0 0
+# ---- 1. 挟まれた: 止まる → 跳ねる → 丸く閉じる → 復活して丸く開く ----
+KILL_PLAYER crush
+ASSERT_DEATH_CAUSE crush
+ASSERT_LIVES 2
+ASSERT_PLAYER_DOWN 1 0
+EXPECT_FAIL ASSERT_PLAYER_DOWN 0 0
+WAIT 100
+SCREENSHOT death_1_freeze
+WAIT 300
+ASSERT_PLAYER_DOWN 1 0
+ASSERT_DEATH_IRIS 1 1
+SCREENSHOT death_2_hop
+WAIT 750
+ASSERT_PLAYER_DOWN 0 1
+ASSERT_DEATH_IRIS 0 0.95
+EXPECT_FAIL ASSERT_DEATH_IRIS 1 1
+SCREENSHOT death_3_iris_close
+WAIT 400
+# 復活した(まだ黒い丸が開いている途中)
+ASSERT_PLAYER_DOWN 0 0
+ASSERT_DEATH_IRIS 0 0.99
+ASSERT_RESPAWN_INVINCIBLE 1
+SCREENSHOT death_4_iris_open
+WAIT 700
+ASSERT_DEATH_IRIS 1 1
+# ---- 2. 落下: 跳ねずに、止まってから丸く閉じる ----
+KILL_PLAYER fall
+ASSERT_DEATH_CAUSE fall
+ASSERT_PLAYER_DOWN 0 0
+WAIT 400
+ASSERT_PLAYER_DOWN 0 1
+ASSERT_DEATH_IRIS 0 0.99
+WAIT 900
+ASSERT_GAME_STATE playing
+ASSERT_DEATH_IRIS 1 1
+# ---- 3. ハートが尽きた: 跳ねて落ちた後、丸を閉じずにゲームオーバー画面を重ねる(赤い帯。次のステージへは無い) ----
+ASSERT_LIVES 1
+KILL_PLAYER crush
+WAIT 600
+ASSERT_GAME_STATE playing
+ASSERT_PLAYER_DOWN 1 0
+WAIT_GAME_STATE gameover 3000
+EXPECT_FAIL ASSERT_GAME_STATE playing
+ASSERT_CLEAR_MENU retry,select,title
+EXPECT_FAIL ASSERT_CLEAR_MENU next,retry,select,title
+ASSERT_PLAYER_DOWN 0 1
+ASSERT_DEATH_IRIS 1 1
+ASSERT_STAGE_ID Tutorial1
+WAIT 300
+SCREENSHOT gameover_banner
+WAIT 900
+SCREENSHOT gameover_menu
+# 「もう一度」は最初から・ハート満タン
+CLEAR_MENU_SELECT 0
+RESULT_CONFIRM
+WAIT_GAME_STATE playing 3000
+ASSERT_LIVES_FULL
+ASSERT_PLAYER_DOWN 0 0
+ASSERT_DEATH_CAUSE none
+WAIT 800
+SCREENSHOT gameover_retry

@@ -63,6 +63,29 @@ std::size_t ToClipIndex(PlayerAnimationState state)
 }
 
 // -----------------------------
+//  一度読んだモデルとクリップ（2026-11-06。ロード時間の短縮）。
+//  モデル(FBX)の読み込みは毎回 1 秒以上かかるので、ステージを出る時に取っておき、
+//  次のステージで同じ設定なら読み直さずにそのまま使う。中身は OnShutdown / LoadAnimationResources が出し入れする。
+// -----------------------------
+struct SharedPlayerAnimationCache
+{
+    std::string signature;
+    std::unique_ptr<CAnimationMeshBlender> mesh;
+    std::array<std::unique_ptr<CAnimationData>, static_cast<std::size_t>(PlayerAnimationState::Count)> animationData;
+    std::vector<aiAnimation*> clipAnimations;
+    std::vector<float> clipDurations;
+    int loadedClipCount = 0;
+    std::unordered_map<std::string, std::array<float, 3>> boneTranslations;
+    std::unordered_map<std::string, std::array<float, 4>> boneRotations;
+    std::vector<std::string> boneNames;
+};
+SharedPlayerAnimationCache& GetSharedPlayerAnimationCache()
+{
+    static SharedPlayerAnimationCache s_cache;
+    return s_cache;
+}
+
+// -----------------------------
 //  ファイルが存在するか確認する。
 // -----------------------------
 bool ExistsFile(const std::string& fileName)
@@ -569,6 +592,11 @@ void PlayerAnimationComponent::OnInitialize()
 // -----------------------------
 void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
 {
+    // やられた時の演出の間は、その時の姿勢のまま止める(読み込み途中のクリップだけは受け取る)。
+    if (m_drawOverride) {
+        UpdateDeferredClipLoading();
+        return;
+    }
     const float deltaSeconds = CalculateDeltaSeconds(deltatime);
     m_stateElapsedSeconds += deltaSeconds;
 
@@ -641,6 +669,14 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
     // Player の直立姿勢・向きは TransformComponent の回転(Yaw)だけで表現する。
     Matrix4x4 worldMatrix = Matrix4x4::CreateScale(m_setup.modelScaleMultiplier)
         * owner->GetTransform().GetWorldMatrix();
+    if (m_drawOverride) {
+        // やられた時の演出: 見た目だけ、指定の位置と向きで描く。
+        const Vector3 scale = owner->GetTransform().GetScale();
+        worldMatrix = Matrix4x4::CreateScale(m_setup.modelScaleMultiplier)
+            * Matrix4x4::CreateScale(scale)
+            * Matrix4x4::CreateFromYawPitchRoll(m_drawOverrideYaw, 0.0f, 0.0f)   // TransformComponent(SRT) と同じ作り方
+            * Matrix4x4::CreateTranslation(m_drawOverridePosition);
+    }
     Renderer::SetWorldMatrix(&worldMatrix);
     m_animationObject->Draw();
 
@@ -653,6 +689,9 @@ void PlayerAnimationComponent::OnDraw(uint64_t deltatime)
 // -----------------------------
 void PlayerAnimationComponent::OnShutdown()
 {
+    ResetDeferredClipLoading();
+    // 読み終わったモデルとクリップは、次のステージで使えるように取っておく。
+    StashSharedResources();
     m_animationReady = false;
     m_loadedClipCount = 0;
     m_isBlending = false;
@@ -661,7 +700,6 @@ void PlayerAnimationComponent::OnShutdown()
     m_idleKeyRotations.clear();
     m_propBox.reset();
     m_blendFromAnimation = nullptr;
-    ResetDeferredClipLoading();
     m_animationObject.reset();
     m_animationMesh.reset();
     for (auto& animationData : m_animationData) {
@@ -715,6 +753,11 @@ bool PlayerAnimationComponent::LoadAnimationResources()
 
     if (!m_skinShaderReady || !ExistsFile(m_setup.modelFileName)) {
         return false;
+    }
+
+    // 前のステージで読んだモデルとクリップが同じ設定なら、読み直さずにそのまま使う。
+    if (TryRestoreSharedResources()) {
+        return true;
     }
 
     m_animationMesh = std::make_unique<CAnimationMeshBlender>();
@@ -1876,6 +1919,89 @@ bool PlayerAnimationComponent::ValidateSkinWeights()
     }
 
     return m_skinnedVertexCount > 0;
+}
+
+// -----------------------------
+//  モデルとクリップの取っておき（ロード時間の短縮）。
+// -----------------------------
+std::string PlayerAnimationComponent::MakeSharedResourceSignature() const
+{
+    // 読み込み結果を変える設定（ファイル名・骨の長さを合わせるか・クリップの長さの決め方）が同じ時だけ使い回す。
+    std::string signature = m_setup.modelFileName + "|" + m_setup.textureDirectory
+        + "|" + (m_setup.retargetClipsToModel ? "1" : "0")
+        + "|" + std::to_string(m_setup.jumpStartFrame) + "|" + std::to_string(m_setup.animationFrameRate);
+    for (const AnimationClip& clip : m_clips) {
+        signature += "|" + clip.fileName + "#" + std::to_string(clip.fallbackDurationSeconds)
+            + "#" + std::to_string(clip.maxDurationSeconds);
+    }
+    return signature;
+}
+
+void PlayerAnimationComponent::StashSharedResources()
+{
+    if (!m_animationReady || !m_animationMesh) {
+        return;
+    }
+    SharedPlayerAnimationCache& cache = GetSharedPlayerAnimationCache();
+    cache.signature = MakeSharedResourceSignature();
+    // 前のステージの描き方の差し込み口(this を持っている)は外しておく。
+    m_animationMesh->SetLocalPoseModifier(nullptr);
+    cache.mesh = std::move(m_animationMesh);
+    cache.clipAnimations.clear();
+    cache.clipDurations.clear();
+    for (std::size_t i = 0; i < m_clips.size(); ++i) {
+        cache.animationData[i] = std::move(m_animationData[i]);
+        cache.clipAnimations.push_back(m_clips[i].animation);
+        cache.clipDurations.push_back(m_clips[i].durationSeconds);
+    }
+    cache.loadedClipCount = m_loadedClipCount;
+    cache.boneTranslations = m_modelBoneTranslations;
+    cache.boneRotations = m_modelBoneRotations;
+    cache.boneNames = m_modelBoneNames;
+}
+
+bool PlayerAnimationComponent::TryRestoreSharedResources()
+{
+    SharedPlayerAnimationCache& cache = GetSharedPlayerAnimationCache();
+    if (!cache.mesh || cache.signature != MakeSharedResourceSignature()
+        || cache.clipAnimations.size() != m_clips.size()) {
+        return false;
+    }
+    m_animationMesh = std::move(cache.mesh);
+    for (std::size_t i = 0; i < m_clips.size(); ++i) {
+        m_animationData[i] = std::move(cache.animationData[i]);
+        m_clips[i].animation = cache.clipAnimations[i];
+        m_clips[i].durationSeconds = cache.clipDurations[i];
+    }
+    m_loadedClipCount = cache.loadedClipCount;
+    m_modelBoneTranslations = cache.boneTranslations;
+    m_modelBoneRotations = cache.boneRotations;
+    m_modelBoneNames = cache.boneNames;
+    cache = SharedPlayerAnimationCache{};
+
+    if (!ValidateSkinWeights()) {
+        m_animationMesh.reset();
+        return false;
+    }
+    ApplyModelColorOverride();
+    // 自作クリップは小さく、エディタで書き換わることもあるので毎回読み直す。
+    LoadCustomClips();
+    m_animationMesh->SetLocalPoseModifier(
+        [this](std::unordered_map<std::string, SRTQ>& localPose) { ApplyOverlayToPose(localPose); });
+    m_animationObject = std::make_unique<CAnimationObject>();
+    m_animationObject->SetAnimationMesh(m_animationMesh.get());
+    m_animationObject->Init();
+
+    // 前のステージで読み終わっていなかったクリップがあれば、続きを読む。
+    m_deferredClipLoadingComplete = false;
+    m_nextDeferredClipLoadIndex = 0;
+    StartNextDeferredClipLoad();
+    return true;
+}
+
+void PlayerAnimationComponent::ReleaseSharedResources()
+{
+    GetSharedPlayerAnimationCache() = SharedPlayerAnimationCache{};
 }
 
 // -----------------------------

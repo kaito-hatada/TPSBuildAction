@@ -428,6 +428,8 @@ void GameScene::DrawGameUI()
         }
         DrawGoalArrow();
         DrawStageTextUi();
+        // やられた時の黒い丸(死因の帯はその上に出す)。
+        DrawDeathIris();
         // 死因と警告は、ステージのテキストより手前に出す(帯で隠れないように)。
         DrawDeathMessageUI();
         DrawStageWarningUI();
@@ -437,28 +439,10 @@ void GameScene::DrawGameUI()
         return;
     }
 
-    if (m_gameState == GameState::Clear) {
+    // クリア画面とゲームオーバー画面(同じ作り。2026-11-06)。
+    if (m_gameState == GameState::Clear || m_gameState == GameState::GameOver) {
         DrawClearScreen();
-        return;
     }
-    if (m_gameState != GameState::GameOver) {
-        return;
-    }
-    // ゲームオーバー(エディタの Play の時だけ。本編は GameOverScene へ切り替わる)。
-    const char* const headline = "GAME OVER";
-    const char* const subline = "Press ENTER or SPACE to Retry";
-
-    ImGui::SetNextWindowPos(
-        ImVec2(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::Begin("##StateOverlay", nullptr, kOverlayFlags);
-    // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
-    ImGui::PushFont(GetHudFontOrDefault(HudFont::Title));
-    ImGui::Text("%s", headline);
-    ImGui::PopFont();
-    ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
-    ImGui::Text("%s", subline);
-    ImGui::PopFont();
-    ImGui::End();
 }
 
 void GameScene::DrawStageEditerRuntimeUI()
@@ -1070,6 +1054,13 @@ void GameScene::DrawClearScreen()
     const auto alphaOf = [](int a, float k) { return static_cast<int>(std::clamp(static_cast<float>(a) * k, 0.0f, 255.0f)); };
     const float t = m_clearScreenElapsed;
     const float centerX = vpX + vpW * 0.5f;
+    // ゲームオーバー画面は同じ作りで、帯と差し色を赤にする(クリアは紺と黄色)。
+    const bool gameOver = m_resultIsGameOver;
+    const auto accent = [gameOver](int a) {
+        return gameOver ? IM_COL32(235, 70, 70, a) : IM_COL32(245, 200, 40, a);
+    };
+    const ImU32 bannerTop = gameOver ? IM_COL32(40, 12, 18, 242) : IM_COL32(16, 22, 38, 242);
+    const ImU32 bannerBottom = gameOver ? IM_COL32(66, 20, 28, 232) : IM_COL32(28, 38, 62, 232);
 
     // ① 暗くする。
     const float dim = clamp01(t / kClearDimSeconds);
@@ -1085,21 +1076,21 @@ void GameScene::DrawClearScreen()
         const float top = bottom - bannerH;
         // 行き過ぎた時に上が空かないよう、上に余分に伸ばしておく。
         drawList->AddRectFilledMultiColor(ImVec2(vpX, top - vpH * 0.06f), ImVec2(vpX + vpW, bottom),
-            IM_COL32(16, 22, 38, 242), IM_COL32(16, 22, 38, 242), IM_COL32(28, 38, 62, 232), IM_COL32(28, 38, 62, 232));
-        // 下の縁: ゴールの旗と同じ黄色の線と、その下の薄い影。
+            bannerTop, bannerTop, bannerBottom, bannerBottom);
+        // 下の縁: ゴールの旗と同じ黄色(ゲームオーバーは赤)の線と、その下の薄い影。
         const float stripe = std::max(2.0f, std::round(vpH * 0.009f));
-        drawList->AddRectFilled(ImVec2(vpX, bottom - stripe), ImVec2(vpX + vpW, bottom), IM_COL32(245, 200, 40, 255));
+        drawList->AddRectFilled(ImVec2(vpX, bottom - stripe), ImVec2(vpX + vpW, bottom), accent(255));
         drawList->AddRectFilled(ImVec2(vpX, bottom), ImVec2(vpX + vpW, bottom + std::max(2.0f, vpH * 0.007f)), IM_COL32(0, 0, 0, 90));
 
-        // 見出し: 黄色の縁取り + 白。
-        const char* const headline = "STAGE CLEAR!!";
+        // 見出し: 差し色の縁取り + 白。
+        const char* const headline = gameOver ? "GAME OVER" : "STAGE CLEAR!!";
         const float headPx = vpH * 0.13f;
         const ImVec2 headSize = textSize(headPx, headline);
         const ImVec2 headPos(centerX - headSize.x * 0.5f, top + bannerH * 0.36f - headSize.y * 0.5f);
         const float outline = std::max(2.0f, headPx * 0.045f);
         for (int k = 0; k < 16; ++k) {
             const float a = static_cast<float>(k) * 3.14159265f / 8.0f;
-            drawText(headPx, ImVec2(headPos.x + std::cos(a) * outline, headPos.y + std::sin(a) * outline), IM_COL32(245, 200, 40, 255), headline);
+            drawText(headPx, ImVec2(headPos.x + std::cos(a) * outline, headPos.y + std::sin(a) * outline), accent(255), headline);
         }
         drawText(headPx, headPos, IM_COL32(255, 255, 255, 255), headline);
 
@@ -1109,8 +1100,8 @@ void GameScene::DrawClearScreen()
         const ImVec2 nameSize = textSize(namePx, stageName);
         drawText(namePx, ImVec2(centerX - nameSize.x * 0.5f, top + bannerH * 0.66f - nameSize.y * 0.5f), IM_COL32(190, 205, 230, 255), stageName);
 
-        // 残りハート(ライフを使うステージだけ)。失った分は暗く出す。
-        if (UsesLives()) {
+        // 残りハート(ライフを使うステージだけ)。失った分は暗く出す。ゲームオーバー画面には出さない。
+        if (UsesLives() && !gameOver) {
             const char* const lifeLabel = kClearTextLife;
             const float lifePx = vpH * 0.03f;
             const float heart = vpH * 0.036f;
@@ -1145,7 +1136,8 @@ void GameScene::DrawClearScreen()
         const int count = static_cast<int>(m_clearMenuLabels.size());
         const ImVec2 boxMin(centerX - boxW * 0.5f, vpY + vpH * 0.5f + rise);
         const ImVec2 boxMax(centerX + boxW * 0.5f, boxMin.y + rowH * count + pad * 2.0f);
-        drawList->AddRectFilled(boxMin, boxMax, IM_COL32(16, 22, 38, alphaOf(215, a)), vpH * 0.006f);
+        drawList->AddRectFilled(boxMin, boxMax,
+            gameOver ? IM_COL32(40, 12, 18, alphaOf(215, a)) : IM_COL32(16, 22, 38, alphaOf(215, a)), vpH * 0.006f);
 
         for (int i = 0; i < count; ++i) {
             const float rowTop = boxMin.y + pad + rowH * i;
@@ -1153,14 +1145,14 @@ void GameScene::DrawClearScreen()
             if (selected) {
                 const ImVec2 r0(boxMin.x + pad, rowTop + rowH * 0.06f);
                 const ImVec2 r1(boxMax.x - pad, rowTop + rowH * 0.94f);
-                drawList->AddRectFilled(r0, r1, IM_COL32(245, 200, 40, alphaOf(70, a)));
-                drawList->AddRectFilled(r0, ImVec2(r0.x + vpH * 0.009f, r1.y), IM_COL32(245, 200, 40, alphaOf(255, a)));
+                drawList->AddRectFilled(r0, r1, accent(alphaOf(70, a)));
+                drawList->AddRectFilled(r0, ImVec2(r0.x + vpH * 0.009f, r1.y), accent(alphaOf(255, a)));
                 // ▶(フォントに無い字なので三角で描く)
                 const float cy = rowTop + rowH * 0.5f;
                 const float s = itemPx * 0.36f;
                 const float tx = r0.x + markW * 0.45f;
                 drawList->AddTriangleFilled(ImVec2(tx - s * 0.6f, cy - s), ImVec2(tx - s * 0.6f, cy + s), ImVec2(tx + s, cy),
-                    IM_COL32(245, 200, 40, alphaOf(255, a)));
+                    accent(alphaOf(255, a)));
             }
             const char* label = m_clearMenuLabels[static_cast<std::size_t>(i)].c_str();
             const ImVec2 ls = textSize(itemPx, label);
@@ -1182,6 +1174,67 @@ void GameScene::DrawClearScreen()
             const ImVec2 us = textSize(hintPx, unapplied);
             drawText(hintPx, ImVec2(centerX - us.x * 0.5f, nextY), IM_COL32(255, 190, 90, alphaOf(255, a)), unapplied);
         }
+    }
+    drawList->PopClipRect();
+}
+
+// -----------------------------
+//  やられた時の黒い丸(2026-11-06)。キャラに向かって閉じ、復活地点で開く。
+//  丸の外側を、内側の円と外側の大きな円の間の四角で埋めて描く。
+// -----------------------------
+void GameScene::DrawDeathIris()
+{
+    const float openness = GetDeathIrisOpenness();
+    if (openness >= 1.0f || !m_playerObject) {
+        return;
+    }
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+
+    // 丸の中心: やられた所(閉じる時)/ 復活したキャラ(開く時)の体の真ん中。画面の外なら画面の中へ寄せる。
+    const Vector3 base = m_isDying ? m_deathPosition : m_playerObject->GetTransform().GetPosition();
+    const Vector3 world(base.x, base.y + kDeathIrisCenterHeight, base.z);
+    ImVec2 center(vpX + vpW * 0.5f, vpY + vpH * 0.5f);
+    if (Vector3::Transform(world, view).z > 0.0f) {
+        DirectX::XMFLOAT3 screen{};
+        DirectX::XMStoreFloat3(&screen, DirectX::XMVector3Project(
+            DirectX::XMVectorSet(world.x, world.y, world.z, 1.0f),
+            0.0f, 0.0f, vpW, vpH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity()));
+        const float margin = vpH * 0.12f;
+        center = ImVec2(vpX + std::clamp(screen.x, margin, vpW - margin), vpY + std::clamp(screen.y, margin, vpH - margin));
+    }
+
+    // 開いている時の半径 = 中心から一番遠い画面の角まで。
+    const float dx = std::max(center.x - vpX, vpX + vpW - center.x);
+    const float dy = std::max(center.y - vpY, vpY + vpH - center.y);
+    const float maxRadius = std::sqrt(dx * dx + dy * dy) * 1.02f;
+    const float radius = maxRadius * std::clamp(openness, 0.0f, 1.0f);
+    const float outer = maxRadius * 2.0f + 10.0f;
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
+    const ImU32 black = IM_COL32(0, 0, 0, 255);
+    if (radius < 1.0f) {
+        drawList->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), black);
+    }
+    else {
+        // 四角どうしの境目に細い隙間が出ないよう、ふちのぼかしを切って描く。
+        const ImDrawListFlags savedFlags = drawList->Flags;
+        drawList->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        constexpr int kSegments = 72;
+        for (int i = 0; i < kSegments; ++i) {
+            const float a0 = 6.28318531f * static_cast<float>(i) / kSegments;
+            const float a1 = 6.28318531f * static_cast<float>(i + 1) / kSegments;
+            const ImVec2 d0(std::cos(a0), std::sin(a0));
+            const ImVec2 d1(std::cos(a1), std::sin(a1));
+            drawList->AddQuadFilled(
+                ImVec2(center.x + d0.x * radius, center.y + d0.y * radius),
+                ImVec2(center.x + d0.x * outer, center.y + d0.y * outer),
+                ImVec2(center.x + d1.x * outer, center.y + d1.y * outer),
+                ImVec2(center.x + d1.x * radius, center.y + d1.y * radius), black);
+        }
+        drawList->Flags = savedFlags;
     }
     drawList->PopClipRect();
 }

@@ -1057,8 +1057,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
         const bool editorPlaying = !m_isStageEditorEditor || !m_editor || m_editor->IsPlaying();
         const bool blinking = editorPlaying && m_gameState == GameState::Playing && !m_isDying
             && IsRespawnInvincible();
-        m_playerAnimationComponent->SetModelHidden(blinking
-            && std::fmod(m_respawnInvincibleRemaining, kRespawnBlinkPeriodSeconds) < kRespawnBlinkPeriodSeconds * 0.5f);
+        // やられた時の演出で跳ねて落ちた後は、復活する(またはやり直す)まで消しておく。
+        m_playerAnimationComponent->SetModelHidden(m_playerDownHidden || (blinking
+            && std::fmod(m_respawnInvincibleRemaining, kRespawnBlinkPeriodSeconds) < kRespawnBlinkPeriodSeconds * 0.5f));
     }
 
     // StageEditer(SceneView/GameView 同時表示エディタ)モードの分岐。

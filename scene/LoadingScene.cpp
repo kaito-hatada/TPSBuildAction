@@ -6,6 +6,7 @@
 #include "scene/LoadingScene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -58,7 +59,9 @@ void LoadingScene::OnInit()
     m_textDotCount = 0;
     m_transitionRequested = false;
     m_readyToPrepare = false;
+    m_sceneLoaded = false;
     m_fadeOutElapsed = 0.0f;
+    m_shownAt = std::chrono::steady_clock::now();
 
     // 背景画像(Titleと同じ内装の雰囲気)。見つからない場合も従来の単色背景で動く。
     m_background.Load("assets/texture/Loading_BG.png");
@@ -88,21 +91,27 @@ void LoadingScene::OnUpdate(uint64_t deltatime)
         break;
 
     case LoadingState::Loading:
-        if (m_elapsedTime >= m_minimumDisplayTime) {
-            // 進捗100%の画面を1回描いてから読み込む(読み込みの間は描画が止まるため)。
+        // 2026-11-06: 先に読み込み、決まった待ちは読み込みの時間と重ねる
+        // (ロード画面を出してから最低 m_minimumDisplayTime 秒は見せる。読み込みが長ければ待ちは足さない)。
+        if (!m_sceneLoaded) {
+            // ロード画面を1回描いてから読み込む(読み込みの間は描画が止まるため)。
             if (!m_readyToPrepare) {
                 m_readyToPrepare = true;
                 break;
             }
-            // 次のSceneを全部読み込んでから、フェードアウトへ進む。
             if (SceneManager::PrepareScene(s_nextSceneName)) {
-                m_state = LoadingState::FadeOut;
-                m_fadeOutElapsed = 0.0f;
+                m_sceneLoaded = true;
             }
             else if (!m_transitionRequested) {
                 m_transitionRequested = true;
                 SceneManager::RequestSceneChange(s_nextSceneName);
             }
+            break;
+        }
+        // 読み込みで止まった時間も数えるため、時計で測る。
+        if (GetRealElapsedSeconds() >= m_minimumDisplayTime) {
+            m_state = LoadingState::FadeOut;
+            m_fadeOutElapsed = 0.0f;
         }
         break;
 
@@ -170,7 +179,14 @@ void LoadingScene::UpdateAnimationTimers(float deltaSeconds)
 
 float LoadingScene::CalculateProgress() const
 {
-    return std::clamp(m_elapsedTime / std::max(0.01f, m_minimumDisplayTime), 0.0f, 1.0f);
+    // 時間で進め、読み込みが終わるまでは 90% で止めておく。
+    const float progress = std::clamp(GetRealElapsedSeconds() / std::max(0.01f, m_minimumDisplayTime), 0.0f, 1.0f);
+    return m_sceneLoaded ? progress : std::min(progress, 0.9f);
+}
+
+float LoadingScene::GetRealElapsedSeconds() const
+{
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - m_shownAt).count();
 }
 
 void LoadingScene::DrawBackground() const

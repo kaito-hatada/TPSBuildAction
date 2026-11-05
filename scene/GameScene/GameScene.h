@@ -476,7 +476,8 @@ private:
     // クリア画面: 画面を切り替えず、ゲーム画面の上に上から帯を降ろしてメニューを出す
     // (docs/クリア画面とフェード_仕様書.md)。
     enum class ClearMenuItem { NextStage, Retry, StageSelect, Title };
-    void BeginClearScreen();
+    // gameOver = true でゲームオーバー画面(同じ作り。赤い帯・「次のステージへ」無し)。
+    void BeginClearScreen(bool gameOver = false);
     void RequestClearScreenGlyphs();
     void UpdateClearScreen(float deltaSeconds);
     // 決めた項目を、画面を暗くしてから行う(エディタの Play ではすぐ行う)。
@@ -1104,6 +1105,23 @@ private:
     // やられてから復活(またはゲームオーバー)までの待ち時間中か。中はゴール・落下・タイマー・建築を止める。
     bool m_isDying = false;
     float m_deathElapsed = 0.0f;
+    // やられた時の共通の演出(kDeath* の定数。GameScenePlay.cpp の UpdateDeathSequence)。
+    //  m_deathHop: ② 跳ねて落ちるか(落下でやられた時は飛ばす)。m_deathPosition: やられた所(丸の中心)。
+    //  m_deathFacingYaw: カメラの方を向いた向き。m_playerDownHidden: ② の後、復活するまでキャラを消しておく。
+    //  m_respawnIrisElapsed: 復活してからの秒数(④ 丸く開く。開いていない時は -1)。
+    bool m_deathHop = false;
+    Vector3 m_deathPosition = Vector3(0.0f, 0.0f, 0.0f);
+    float m_deathFacingYaw = 0.0f;
+    bool m_playerDownHidden = false;
+    float m_respawnIrisElapsed = -1.0f;
+    // 演出のそれぞれの区切り(やられてからの秒)と、丸の大きさ(0 = 閉じて真っ黒、1 = 開いている)。
+    float GetDeathHopEndSeconds() const;
+    float GetDeathRespawnSeconds() const;
+    float GetDeathIrisOpenness() const;
+    // ② の間、キャラの見た目の位置と向きを決める(当たり判定の位置は動かさない)。
+    void UpdateDeathPose();
+    // ③ ④ の黒い丸。
+    void DrawDeathIris();
     // 死因の表示(「串刺しになって死んだ」など)の残り秒数。復活した後もしばらく残す。
     float m_deathMessageRemaining = 0.0f;
     DeathCause m_lastDeathCause = DeathCause::Spike;
@@ -1145,6 +1163,8 @@ private:
     std::vector<ClearMenuItem> m_clearMenuItems;
     std::vector<std::string> m_clearMenuLabels;
     int m_clearMenuIndex = 0;
+    // 今出しているのがゲームオーバー画面か(クリア画面と同じ作りで、色と見出しだけ違う)。
+    bool m_resultIsGameOver = false;
     // クリアしてからの秒数(帯・メニューの出方を決める)。
     float m_clearScreenElapsed = 0.0f;
     StageId m_clearNextStageId = StageId::Tutorial;

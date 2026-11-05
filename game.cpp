@@ -18,6 +18,7 @@
 #include	"system/CameraManager.h"
 #include	"system/Sound/SoundManager.h"
 #include	"scene/LoadingScene.h"
+#include	"Component/Player/PlayerAnimationComponent.h"
 #include	"scene/StageSelection.h"
 #include	"fpscontrol.h"
 
@@ -174,6 +175,9 @@ void gamedispose()
 {
 	// シーンマネージャの終了処理
 	SceneManager::Dispose();
+
+	// ステージをまたいで取っておいたキャラのモデルとクリップを捨てる(描画の後片付けより前に)。
+	PlayerAnimationComponent::ReleaseSharedResources();
 
 	// SoundManagerの終了処理
 	SoundManager::Dispose();

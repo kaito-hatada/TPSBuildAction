@@ -5,6 +5,7 @@
 // -----------------------------
 #pragma region インクルード
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -23,7 +24,7 @@
 //  任意のSceneから任意のSceneへ遷移する際に共通利用するロード画面。
 //  LoadingScene自身は次に遷移するScene名をハードコードせず、
 //  SetNextScene()またはRequestSceneChangeWithLoading()で外部から指定する。
-//  (前の画面のフェードアウト) -> Fade In -> Loading(最低表示時間待ち) -> 次Sceneの読み込み
+//  (前の画面のフェードアウト) -> Fade In -> Loading(次Sceneの読み込み -> 最低表示時間に届くまで待つ)
 //  -> Fade Out -> 読み込み済みのSceneへ切り替え、という順で進む。読み込み(次Sceneのinit)は
 //  SceneManager::PrepareSceneで同一フレーム内に同期的に行われ、その間は描画が止まるので、
 //  ロード画面(明るいまま)が残って見える。Fade Outは全部読み込み終えてから行う。
@@ -89,6 +90,7 @@ private:
     void DrawProgressBar(float centerX, float centerY) const;
     void DrawFadeInOverlay() const;
     float CalculateProgress() const;
+    float GetRealElapsedSeconds() const;
 
 #if GAME_ENABLE_DEBUG_UI
     void DrawDebugWindow();
@@ -124,7 +126,11 @@ private:
 
     // ロード画面用パラメータ。コード内に散らさずここへまとめ、Debugビルドでは
     // ImGuiから調整できるようにする。
-    float m_minimumDisplayTime = 1.5f;
+    // ロード画面を出してから、最低これだけは見せる(秒。2026-11-06 依頼者指定で 1 秒。読み込みの時間と重ねる)。
+    float m_minimumDisplayTime = 1.0f;
+    // ロード画面を出した時刻と、次のSceneを読み終えたか。
+    std::chrono::steady_clock::time_point m_shownAt{};
+    bool m_sceneLoaded = false;
     float m_fadeInDuration = 0.3f;
     float m_fadeOutDuration = 0.3f;
     float m_fadeOutElapsed = 0.0f;

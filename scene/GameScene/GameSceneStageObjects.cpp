@@ -18,6 +18,7 @@
 
 #include "system/C3DShape.h"
 #include "Component/Building/BuildingPieceComponent.h"
+#include "Component/Player/PlayerAnimationComponent.h"
 #include "Component/Player/PlayerControllerComponent.h"
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Renderer/GoalFlagRenderComponent.h"
@@ -2367,7 +2368,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             actual += (item == ClearMenuItem::NextStage) ? "next" : (item == ClearMenuItem::Retry) ? "retry"
                 : (item == ClearMenuItem::StageSelect) ? "select" : "title";
         }
-        if (m_gameState != GameState::Clear) fail(command + ": not on the clear screen");
+        if (m_gameState != GameState::Clear && m_gameState != GameState::GameOver) fail(command + ": not on the clear screen");
         else if (actual != want) fail(command + ": want " + want + " got " + actual);
         else ok(command);
         return true;
@@ -2389,6 +2390,28 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         if (index < 0 || index >= static_cast<int>(m_clearMenuItems.size())) { fail(command + ": out of range"); return true; }
         m_clearMenuIndex = index;
         ok(command);
+        return true;
+    }
+    if (command == "ASSERT_DEATH_IRIS") {
+        // ASSERT_DEATH_IRIS <最小> <最大> … やられた時の黒い丸の開き具合(1 = 開いている、0 = 閉じて真っ黒)
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        const float v = GetDeathIrisOpenness();
+        if (v < lo || v > hi) fail(command + ": " + std::to_string(v) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_PLAYER_DOWN") {
+        // ASSERT_PLAYER_DOWN <跳ねている 0|1> <消えている 0|1> … やられた時の演出のキャラ
+        //  跳ねている = 見た目の位置を差し替えている(② の間)、消えている = ② の後で復活を待っている
+        int wantHop = 0, wantHidden = 0;
+        args >> wantHop >> wantHidden;
+        const bool hop = m_playerAnimationComponent && m_playerAnimationComponent->HasDrawOverride();
+        if (hop != (wantHop != 0) || m_playerDownHidden != (wantHidden != 0)) {
+            fail(command + ": want " + std::to_string(wantHop) + " " + std::to_string(wantHidden)
+                + " got " + (hop ? "1" : "0") + " " + (m_playerDownHidden ? "1" : "0"));
+        }
+        else ok(command);
         return true;
     }
     if (command == "ASSERT_SCREEN_FADE") {
