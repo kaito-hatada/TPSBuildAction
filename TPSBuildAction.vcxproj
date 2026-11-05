@@ -237,6 +237,7 @@
     <ClInclude Include="system\BoxDrawer.h" />
     <ClInclude Include="system\CTexturedBoxMesh.h" />
     <ClInclude Include="system\TexturedBoxDrawer.h" />
+    <ClInclude Include="system\BoxDrawRecorder.h" />
     <ClInclude Include="system\C3DShape.h" />
     <ClInclude Include="system\camera.h" />
     <ClInclude Include="system\CameraManager.h" />
@@ -372,6 +373,7 @@
     <ClCompile Include="system\BoneCombMatrix.cpp" />
     <ClCompile Include="system\BoxDrawer.cpp" />
     <ClCompile Include="system\TexturedBoxDrawer.cpp" />
+    <ClCompile Include="system\BoxDrawRecorder.cpp" />
     <ClCompile Include="system\C3DShape.cpp" />
     <ClCompile Include="system\camera.cpp" />
     <ClCompile Include="system\CameraManager.cpp" />

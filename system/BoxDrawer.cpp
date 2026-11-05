@@ -6,6 +6,7 @@
 #include	"CMaterial.h"
 #include	"CBoxMesh.h"
 #include    "CShader.h"
+#include    "BoxDrawRecorder.h"
 
 static CBoxMesh g_mesh;
 static CMeshRenderer g_renderer;
@@ -62,6 +63,7 @@ void BoxDrawerDraw(float width, float height, float depth,
 
 	g_shader.SetGPU();
 
+	BoxDrawRecorder::Record(mtx, col);
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
 	// åıåπÇ©ÇÁå©Çƒó†ë§Ç…Ç»ÇÈñ (dot=0Ç≈ÉNÉâÉìÉv)Ç≈Ç‡ê›íËÇµÇΩêFñ°ÇÃÇ‹Ç‹à√Ç≠å©Ç¶ÇÈ
@@ -77,6 +79,7 @@ void BoxDrawerDraw(SRT rts,Color col)
 {
 	Matrix4x4 mtx = rts.GetMatrix();
 
+	BoxDrawRecorder::Record(mtx, col);
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
 	g_material.SetAmbient(col * kBoxAmbientScale);
@@ -90,6 +93,7 @@ void BoxDrawerDraw(SRT rts,Color col)
 
 void BoxDrawerDraw(Matrix4x4 mtx, Color col)
 {
+	BoxDrawRecorder::Record(mtx, col);
 	Renderer::SetWorldMatrix(&mtx);
 	g_material.SetDiffuse(col);
 	g_material.SetAmbient(col * kBoxAmbientScale);

@@ -9,6 +9,7 @@ using namespace GameSceneInternal;
 
 #if GAME_ENABLE_DEBUG_UI
 #include <cmath>
+#include "system/BoxDrawRecorder.h"
 #include "system/CAnimationClip.h"
 #include "system/CAnimationClipIO.h"
 
@@ -1197,6 +1198,44 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "SCREENSHOT") {
         ExecuteDebugScriptScreenshot(stream);
+    }
+    else if (command == "ZFIGHT_CHECK") {
+        // ZFIGHT_CHECK 名前 [隙間の上限 広さの下限] … 1フレームに描いた箱を記録し、同じ向きの面が
+        // 同じ平面(隙間が上限以下)で重なる所を debug_output/zfight_report.txt へ書く(Zファイティングの検出)。
+        std::string label;
+        float maxGap = 1.0f;
+        float minArea = 1.0f;
+        stream >> label >> maxGap >> minArea;
+        if (!m_zfightCapturing) {
+            BoxDrawRecorder::Begin();
+            m_zfightCapturing = true;
+            --m_debugScriptIndex;
+            m_debugScriptYield = true;   // 1フレーム描かせてから、この行でもう一度まとめる
+            return;
+        }
+        m_zfightCapturing = false;
+        std::vector<BoxDrawRecorder::RecordedBox> boxes = BoxDrawRecorder::End();
+        const std::size_t recorded = boxes.size();
+        const std::vector<BoxDrawRecorder::OverlapPair> pairs = BoxDrawRecorder::FindCoplanarOverlaps(boxes, maxGap, minArea);
+        std::error_code ec;
+        std::filesystem::create_directories("debug_output", ec);
+        std::ofstream report("debug_output/zfight_report.txt", std::ios::app);
+        report << "== " << label << " stage=" << static_cast<int>(m_currentStageId) << " recorded=" << recorded
+               << " unique=" << boxes.size() << " pairs=" << pairs.size() << '\n';
+        const auto describe = [&](int index) {
+            const BoxDrawRecorder::RecordedBox& b = boxes[index];
+            const Matrix4x4& m = b.matrix;
+            const Vector3 size(Vector3(m._11, m._12, m._13).Length(), Vector3(m._21, m._22, m._23).Length(), Vector3(m._31, m._32, m._33).Length());
+            std::ostringstream s;
+            s << (b.objectName.empty() ? "?" : b.objectName) << " pos(" << m._41 << "," << m._42 << "," << m._43
+              << ") size(" << size.x << "," << size.y << "," << size.z << ") a=" << b.color.w;
+            return s.str();
+        };
+        for (const BoxDrawRecorder::OverlapPair& p : pairs) {
+            report << "  at(" << p.center.x << "," << p.center.y << "," << p.center.z << ") n(" << p.normal.x << "," << p.normal.y << ","
+                   << p.normal.z << ") gap=" << p.gap << " area=" << p.area << "\n    A: " << describe(p.boxA) << "\n    B: " << describe(p.boxB) << '\n';
+        }
+        m_debugScriptStatus = "ZFIGHT_CHECK " + label + ": " + std::to_string(pairs.size()) + " pairs";
     }
     else if (command == "SELFTEST_BEGIN") {
         std::string name;

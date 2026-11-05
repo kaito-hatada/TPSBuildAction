@@ -99,6 +99,9 @@
     <ClInclude Include="system\TexturedBoxDrawer.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\BoxDrawRecorder.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\C3DShape.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -468,6 +471,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\TexturedBoxDrawer.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\BoxDrawRecorder.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\C3DShape.cpp">

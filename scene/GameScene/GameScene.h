@@ -850,6 +850,7 @@ private:
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
     // WAIT_CRUSHER / WAIT_GAME_STATE: 条件を満たすまで、このフレームは止めて次のフレームで同じ行を実行し直す。
     bool m_debugScriptYield = false;
+    bool m_zfightCapturing = false;   // ZFIGHT_CHECK: 箱を記録している1フレームの間 true
     std::string m_debugScriptStatus;
     std::string m_pendingScreenshotName;
 

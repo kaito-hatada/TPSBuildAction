@@ -1,5 +1,6 @@
 ﻿#include "system/Scene/SceneBase.h"
 #include "GameObject/Core/GameObject.h"
+#include "system/BoxDrawRecorder.h"
 
 #include <algorithm>
 
@@ -114,7 +115,13 @@ void SceneBase::DrawGameObjects(uint64_t deltatime)
 {
     // GameObject自身がActive/Destroy状態を見て、必要なComponentだけを描画する。
     for (auto& gameObject : m_gameObjects) {
+        if (BoxDrawRecorder::IsRecording()) {
+            BoxDrawRecorder::SetCurrentObjectName(gameObject->GetName());   // 自走検証: どの物が描いた箱か
+        }
         gameObject->Draw(deltatime);
+    }
+    if (BoxDrawRecorder::IsRecording()) {
+        BoxDrawRecorder::SetCurrentObjectName("(after objects)");
     }
 }
 

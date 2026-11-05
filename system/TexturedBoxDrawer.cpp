@@ -7,6 +7,7 @@
 #include	"CShader.h"
 #include	"CTexture.h"
 #include	"TexturedBoxDrawer.h"
+#include	"BoxDrawRecorder.h"
 
 static CTexturedBoxMesh g_texturedMesh;
 static CMeshRenderer g_texturedRenderer;
@@ -63,6 +64,7 @@ void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture, const Te
 {
 	ApplyUVRect(params.uvOffset.x, params.uvOffset.y, params.uvScale.x, params.uvScale.y);
 
+	BoxDrawRecorder::Record(mtx, col);   // 自走検証: 同じ平面で重なる面を探す時だけ記録する
 	Renderer::SetWorldMatrix(&mtx);
 
 	g_texturedMaterial.SetDiffuse(col);
