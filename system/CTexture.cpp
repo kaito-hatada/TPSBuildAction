@@ -4,6 +4,38 @@
 #include	"stb_image.h"
 #include	"renderer.h"
 
+// 縮小版(ミップマップ)を 1x1 まで全部作ったテクスチャにする(2026-11-05)。
+// 縮小版が無いと、遠くの床や壁で 1 ピクセルにテクスチャの何十ピクセルも詰め込まれ、
+// 動くたびに拾う点が変わってちらつく。サンプラーは異方性フィルタなので、縮小版があればそのまま効く。
+static bool CreateTextureWithMips(const unsigned char* pixels, int width, int height, ComPtr<ID3D11ShaderResourceView>& srv)
+{
+	ID3D11Device* device = Renderer::GetDevice();
+	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+
+	D3D11_TEXTURE2D_DESC desc{};
+	desc.Width = width;
+	desc.Height = height;
+	desc.MipLevels = 0;			// 0 = 1x1 まで全部の縮小版
+	desc.ArraySize = 1;
+	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	desc.SampleDesc.Count = 1;
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;	// GenerateMips に必要
+	desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+
+	ComPtr<ID3D11Texture2D> texture;
+	if (FAILED(device->CreateTexture2D(&desc, nullptr, texture.GetAddressOf()))) {
+		return false;
+	}
+	// 元の大きさ(レベル 0)だけ書き込み、残りの縮小版は GPU に作らせる。
+	context->UpdateSubresource(texture.Get(), 0, nullptr, pixels, static_cast<UINT>(width) * 4, 0);
+	if (FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, srv.ReleaseAndGetAddressOf()))) {
+		return false;
+	}
+	context->GenerateMips(srv.Get());
+	return true;
+}
+
 // u8対応
 bool CTexture::Load(const std::u8string& filename)
 {
@@ -34,31 +66,10 @@ bool CTexture::Load(const std::u8string& filename)
 		return false;
 	}
 
-	ComPtr<ID3D11Texture2D> pTexture;
-	D3D11_TEXTURE2D_DESC desc{};
-	desc.Width = m_width;
-	desc.Height = m_height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-	D3D11_SUBRESOURCE_DATA subResource{};
-	subResource.pSysMem = pixels;
-	subResource.SysMemPitch = m_width * 4;
-
-	HRESULT hr = Renderer::GetDevice()->CreateTexture2D(&desc, &subResource, pTexture.GetAddressOf());
-	if (FAILED(hr)) {
-		stbi_image_free(pixels);
-		return false;
-	}
-
-	hr = Renderer::GetDevice()->CreateShaderResourceView(pTexture.Get(), nullptr, m_srv.GetAddressOf());
+	// 縮小版(ミップマップ)まで作る(遠くでちらつかないように)。
+	const bool ok = CreateTextureWithMips(pixels, m_width, m_height, m_srv);
 	stbi_image_free(pixels);
-
-	return SUCCEEDED(hr);
+	return ok;
 }
 
 // テクスチャをロード
@@ -141,46 +152,14 @@ bool CTexture::LoadFromFemory(const unsigned char* Data,int len) {
 		&m_bpp, 
 		STBI_rgb_alpha);
 
-	// テクスチャ2Dリソース生成
-	ComPtr<ID3D11Texture2D> pTexture;
-
-	D3D11_TEXTURE2D_DESC desc;
-	ZeroMemory(&desc, sizeof(desc));
-
-	desc.Width = m_width;
-	desc.Height = m_height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;			// RGBA
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	desc.CPUAccessFlags = 0;
-
-	D3D11_SUBRESOURCE_DATA subResource{};
-	subResource.pSysMem = pixels;
-	subResource.SysMemPitch = desc.Width * 4;			// RGBA = 4 bytes per pixel
-	subResource.SysMemSlicePitch = 0;
-
-	ID3D11Device* device = Renderer::GetDevice();
-
-	HRESULT hr = device->CreateTexture2D(&desc, &subResource, pTexture.GetAddressOf());
-	if (FAILED(hr)) {
-		stbi_image_free(pixels);
+	if (pixels == nullptr) {
 		return false;
 	}
 
-	// SRV生成
-	hr = device->CreateShaderResourceView(pTexture.Get(), nullptr, m_srv.GetAddressOf());
-	if (FAILED(hr)) {
-		stbi_image_free(pixels);
-		return false;
-	}
-
-	// ピクセルイメージ解放
+	// 縮小版(ミップマップ)まで作る(遠くでちらつかないように)。
+	const bool ok = CreateTextureWithMips(pixels, m_width, m_height, m_srv);
 	stbi_image_free(pixels);
-
-	return true;
+	return ok;
 }
 
 // テクスチャをGPUにセット
