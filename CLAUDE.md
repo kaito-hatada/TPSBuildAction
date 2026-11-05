@@ -124,6 +124,7 @@
 - 起動時に `DebugScript.txt` が存在し、かつ環境変数 `TPS_ENABLE_DEBUG_SCRIPT=1` が設定されている場合のみ読み込み、キー/マウス入力なしでコマンドを実行する（詳細は次項）。
 - 実装: `scene/GameScene.h` / `scene/GameScene.cpp` の `LoadDebugScriptIfPresent` / `UpdateDebugScript` / `ExecuteDebugScriptLine` 系関数。
 - 対応コマンド例: `TELEPORT` `FACE_YAW` `WAIT` `SET_BUILD_MODE` `PLACE` `BEGIN_EDIT` `SELECT_PATTERN` `APPLY_EDIT` `SCREENSHOT` `WALK`（指定の向きへ指定秒数だけ歩く。移動が絡む当たり判定は静止した位置の判定だけでなく、これで実際に歩かせて確かめる）
+- **チラつき（同じ平面に重なる面）は `ZFIGHT_CHECK <名前> [隙間 広さ]` で探す**（2026-11-06）。1フレームで描いた箱を全部調べ、`debug_output/zfight_report.txt` に書き出す。足元の矢印・ガラスは奥行きを書かないので重なってもチラつかない。迫る壁の板と帯は**見た目だけ両端を縮めてある**（板 0.6・帯 1.0。当たり判定は板の箱を使っていない）。
 - 見た目確認が必要な場合は、このスクリプト経由で自動操作しスクリーンショットを取得するフローを優先する（依頼者の手動操作を減らす）。
 - 既存のゲームロジック（Player操作・建築配置・座標変換・当たり判定等）を、AI検証用に別実装しない。既存 private 関数等を安全に呼び出す薄い経路を追加する形で実現する。
 - DebugScript / AI検証機能・ImGui・Screenshot検証等は、原則 Debug/Develop ビルド限定とし、Release バイナリから除外される構成を維持する。

@@ -57,6 +57,11 @@ const Color kCrusherTint(0.85f, 0.30f, 0.15f, 0.55f);
 const Color kCrusherStripeTint(0.98f, 0.55f, 0.08f, 0.92f);
 constexpr float kCrusherStripeHeight = 14.0f;
 constexpr float kCrusherStripeDepth = 3.0f;
+// 板と帯の両端を見た目だけ縮める量。端の面が他の面と同じ平面に重なるチラつきを防ぐ。
+// 帯は板より内側に収める(閉じた時に、帯の端がもう一方の板の横の面と重ならないように)。
+// 板はレーン脇の壁の厚みの半分(0.5)より少し多く縮め、壁の端の面と重ならないようにする。
+constexpr float kCrusherSlabEndInset = 0.6f;
+constexpr float kCrusherStripeEndInset = 1.0f;
 // 挟まれてやられる隙間 = 体の直径 + この余裕。
 constexpr float kCrushMargin = 2.0f;
 // 板が止まる壁として扱う、高さ方向の重なりの最小量(床・天井の板を誤って拾わない)。
@@ -370,7 +375,9 @@ void GameScene::UpdateCrusherSlabTransforms(std::size_t index)
     const float h = f.y1 - f.y0;
     const float length = f.halfLen * 2.0f;
 
-    auto place = [&](GameObject* obj, float axisCenter, float y, float sizeY, float depth) {
+    // endInset: 両端を見た目だけ短くする量。端の面がレーン脇の壁の端や、もう一方の板の横の面と
+    // 同じ平面に重なるとチラつくため(当たり判定は板の箱ではなく FrameOf の値で決めている)。
+    auto place = [&](GameObject* obj, float axisCenter, float y, float sizeY, float depth, float endInset) {
         if (!obj) return;
         auto* comp = obj->GetComponent<BuildingPieceComponent>();
         if (!comp) return;
@@ -378,7 +385,7 @@ void GameScene::UpdateCrusherSlabTransforms(std::size_t index)
         p.type = BuildingType::Wall;
         p.isEditable = false;
         p.isFixedGeometry = true;
-        p.size = Vector3(length, sizeY, depth);
+        p.size = Vector3(std::max(1.0f, length - endInset * 2.0f), sizeY, depth);
         // 箱のローカル Z(厚み)を板が動く向きへ合わせる。軸 Z なら向き0、軸 X なら向き1。
         p.yawQuarterTurns = f.axisX ? 1 : 0;
         p.position = MakePoint(f.axisX, axisCenter, y, f.lat);
@@ -388,11 +395,11 @@ void GameScene::UpdateCrusherSlabTransforms(std::size_t index)
     const float faceB = f.c + r.offB;
     const float tA = PlateDepth(d, f, r.offA);
     const float tB = PlateDepth(d, f, r.offB);
-    place(r.slabA, faceA - tA * 0.5f, f.y0 + h * 0.5f, h, tA);
-    place(r.slabB, faceB + tB * 0.5f, f.y0 + h * 0.5f, h, tB);
+    place(r.slabA, faceA - tA * 0.5f, f.y0 + h * 0.5f, h, tA, kCrusherSlabEndInset);
+    place(r.slabB, faceB + tB * 0.5f, f.y0 + h * 0.5f, h, tB, kCrusherSlabEndInset);
     const float stripeY = f.y1 - kCrusherStripeHeight * 0.5f - 2.0f;
-    place(r.stripeA, faceA + kCrusherStripeDepth * 0.5f - 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth);
-    place(r.stripeB, faceB - kCrusherStripeDepth * 0.5f + 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth);
+    place(r.stripeA, faceA + kCrusherStripeDepth * 0.5f - 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth, kCrusherStripeEndInset);
+    place(r.stripeB, faceB - kCrusherStripeDepth * 0.5f + 0.5f, stripeY, kCrusherStripeHeight, kCrusherStripeDepth, kCrusherStripeEndInset);
 }
 
 void GameScene::GetCrusherFaces(std::size_t index, float& faceA, float& faceB) const
