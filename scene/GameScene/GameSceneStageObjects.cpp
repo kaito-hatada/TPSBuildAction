@@ -2401,6 +2401,17 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         ok(command);
         return true;
     }
+    if (command == "ASSERT_DEATH_GHOST_FRAMES") {
+        // ASSERT_DEATH_GHOST_FRAMES <最大> … やられた演出の間にキャラが当たり判定の位置へ描かれたフレーム数(残像)
+        //  RESET を付けると数え直す。
+        std::string arg;
+        args >> arg;
+        if (arg == "RESET") { m_debugDeathGhostFrames = 0; ok(command); return true; }
+        const int maxFrames = std::atoi(arg.c_str());
+        if (m_debugDeathGhostFrames > maxFrames) fail(command + ": " + std::to_string(m_debugDeathGhostFrames) + " frames > " + std::to_string(maxFrames));
+        else ok(command);
+        return true;
+    }
     if (command == "CURSOR_SCALE") {
         // CURSOR_SCALE <倍率> … 照準を大きく描く(資料の撮影用。1 で元の大きさ)
         float scale = 1.0f;

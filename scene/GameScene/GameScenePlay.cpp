@@ -1120,6 +1120,19 @@ bool GameScene::UpdateDeathSequence(float deltaSeconds)
 
     m_deathElapsed += std::max(0.0f, deltaSeconds);
     UpdateDeathPose();
+    // 消す指定はこのフレームのうちに効かせる(次のフレームの頭で効かせると、跳ね終わった1フレームだけ
+    // 見た目の位置の差し替えが外れたキャラが当たり判定の位置(溝の底など)に描かれ、残像に見える。11/06 依頼者指摘)。
+    if (m_playerAnimationComponent) {
+        m_playerAnimationComponent->SetModelHidden(m_playerDownHidden);
+    }
+#if GAME_ENABLE_DEBUG_UI
+    // 検証用: やられた演出の間に、キャラが当たり判定の位置(溝の底など)にそのまま描かれたフレームを数える
+    // (見た目の位置の差し替えも、消す指定も無いまま描かれる = 残像)。
+    if (m_deathHop && m_deathFeedbackEnabled && m_playerAnimationComponent
+        && !m_playerAnimationComponent->HasDrawOverride() && !m_playerAnimationComponent->IsModelHidden()) {
+        ++m_debugDeathGhostFrames;
+    }
+#endif
     if (m_deathCameraActive && m_cueCamera) {
         m_cueCamera->Evaluate(m_deathElapsed);
     }
@@ -1131,10 +1144,11 @@ bool GameScene::UpdateDeathSequence(float deltaSeconds)
         }
         m_isDying = false;
         m_isStageTimerRunning = false;
+        m_playerDownHidden = m_deathFeedbackEnabled;
         if (m_playerAnimationComponent) {
             m_playerAnimationComponent->SetDrawOverride(false);
+            m_playerAnimationComponent->SetModelHidden(m_playerDownHidden);   // このフレームのうちに消す(残像を出さない)
         }
-        m_playerDownHidden = m_deathFeedbackEnabled;
         EnterGameState(GameState::GameOver);
         return true;
     }

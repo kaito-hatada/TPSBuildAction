@@ -16,6 +16,7 @@ MOUSE_MOVE 200 0
 WAIT 100
 ASSERT_CAMERA_YAW_CHANGED 1
 # ---- 1. 挟まれた: 止まる → 跳ねる → 丸く閉じる → 復活して丸く開く ----
+ASSERT_DEATH_GHOST_FRAMES RESET
 KILL_PLAYER crush
 # やられた演出の間はマウスでカメラが回らない
 CAMERA_YAW_MARK
@@ -45,6 +46,8 @@ ASSERT_RESPAWN_INVINCIBLE 1
 SCREENSHOT death_4_iris_open
 WAIT 700
 ASSERT_DEATH_IRIS 1 1
+# 跳ね終わった時に、キャラが当たり判定の位置へ一瞬描かれない(11/06 依頼者指摘の残像)
+ASSERT_DEATH_GHOST_FRAMES 0
 # ---- 2. 落下: 跳ねずに、止まってから丸く閉じる ----
 KILL_PLAYER fall
 ASSERT_DEATH_CAUSE fall
