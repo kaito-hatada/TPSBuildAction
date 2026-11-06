@@ -210,6 +210,7 @@ inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"こ�
 inline const char* const kPlaceDenyOutOfArea = reinterpret_cast<const char*>(u8"ここには置けない");
 inline const char* const kPlaceDenyOccupied = reinterpret_cast<const char*>(u8"もう置いてある");
 inline const char* const kPlaceDenyCrusher = reinterpret_cast<const char*>(u8"動く壁と重なる所には置けない");
+inline const char* const kPlaceDenyCrusherTop = reinterpret_cast<const char*>(u8"動く壁の上には置けない");
 inline const char* const kPlaceDenyNoSupport = reinterpret_cast<const char*>(u8"支えが無いと置けない");
 inline const char* const kEditBeginDenyWall = reinterpret_cast<const char*>(u8"この壁は編集できない");
 inline const char* const kEditBeginDenyFloor = reinterpret_cast<const char*>(u8"この床は編集できない");

@@ -166,6 +166,17 @@ void PlayerGroundCollisionComponent::OnUpdate(uint64_t deltatime)
         }
     }
 
+    // 動く壁の板の上面も、床と同じ足場として扱う。
+    if (m_extraSupport) {
+        float extraTopY = 0.0f;
+        if (m_extraSupport(previousPlayerPosition, playerPosition, m_footSupportMargin, extraTopY)) {
+            if (!hasSupport || extraTopY > supportTopY) {
+                supportTopY = extraTopY;
+                hasSupport = true;
+            }
+        }
+    }
+
     if (!hasSupport) {
         return;
     }

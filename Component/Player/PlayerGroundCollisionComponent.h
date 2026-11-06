@@ -6,8 +6,10 @@
 #pragma region インクルード
 
 #include <cstdint>
+#include <functional>
 
 #include "Component/Core/Component.h"
+#include "system/commontypes.h"
 
 #pragma endregion
 
@@ -67,6 +69,13 @@ public:
     //  Floor/Stairsの上に乗れるようにするため、建築物管理を設定する。
     // -----------------------------
     void SetBuildingManager(const BuildingManager* buildingManager);
+
+    // -----------------------------
+    //  建築のピース以外の足場(動く壁の板の上面。docs/動く壁に乗る_仕様書.md §2.1)。
+    //  前の位置と今の位置(足元)・足元の円の半径から、乗れる上面の高さを返す。
+    // -----------------------------
+    using ExtraSupportFunc = std::function<bool(const Vector3& previousPosition, const Vector3& position, float footMargin, float& outTopY)>;
+    void SetExtraSupport(ExtraSupportFunc func) { m_extraSupport = std::move(func); }
 
     // -----------------------------
     //  Floor/Stairsとの当たり判定に使うPlayerの半径を設定する。
@@ -177,6 +186,9 @@ private:
 
     // Floor/Stairsの上に乗れるようにするための建築物管理。非所有。
     const BuildingManager* m_buildingManager = nullptr;
+
+    // 建築のピース以外の足場(動く壁の板の上面)。
+    ExtraSupportFunc m_extraSupport;
 
     // Floor/StairsのXZ判定に使うPlayerの半径。
     float m_playerRadius = 18.0f;

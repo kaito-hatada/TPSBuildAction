@@ -3,7 +3,7 @@
 更新日: 2026-11-07
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。報告には「実機確認」の手順を付ける。
-- **今の状況**: 作業リスト 11/6〜11/8 の 1〜6 は `hatada` に取り込み済み（`205326c`）。依頼者が 11/09（月）に実機確認する。やられた時の ② の形は「跳ねて落ちる」（style 0）のままで決定。**次の実装の順**: ① 名前の変更（迫る壁→動く壁）と上がるとげ（11/07 `hatada` に取り込み済み）→ ② 砲台（11/07 `claude-work` で実装。取り込みは依頼者の OK 待ち）→ ③ 動く壁に乗る＋壊せるステージの壁（`docs/動く壁に乗る_仕様書.md`）→ ④ コントローラー（`docs/コントローラー対応_仕様書.md`）。
+- **今の状況**: 作業リスト 11/6〜11/8 の 1〜6 は `hatada` に取り込み済み（`205326c`）。依頼者が 11/09（月）に実機確認する。やられた時の ② の形は「跳ねて落ちる」（style 0）のままで決定。**次の実装の順**: ① 名前の変更（迫る壁→動く壁）と上がるとげ（11/07 `hatada` に取り込み済み）→ ② 砲台（11/07 `hatada` に取り込み済み）→ ③ 動く壁に乗る＋壊せるステージの壁（11/07 `claude-work` で実装。取り込みは依頼者の OK 待ち）→ ④ コントローラー（`docs/コントローラー対応_仕様書.md`）。
 - **名前の変更の残り**: `Tutorial2Layout.objects.txt` の文2か所は、依頼者がそのファイルをコミットしてから直す（G1）。
 
 ## 作業フォルダ（詳細は `CLAUDE.md` §4.0）
@@ -16,13 +16,14 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは絶対パスで Claude のフォルダを指す**。
 - 始め: Claude のフォルダで `git merge hatada` → 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 終わり: `claude-work` にコミット → **依頼者の OK** → 依頼者のフォルダで `git merge --ff-only claude-work` → push も OK を待つ。取り込む前に `cl.exe` / `link.exe` が動いていないこと、未コミットのファイルと重ならないことを確かめる（`MSBuild` は VS の待機プロセスのことがある）。
-- **現在**: `hatada` = `55d0c4b`（上がるとげと名前の変更まで）。`origin/hatada` = `13a29e1`（その先は全部未 push。push の前に全テスト）。`claude-work` はその先に砲台がある。
+- **現在**: `hatada` = `f9f9f79`（砲台まで）。`origin/hatada` = `13a29e1`（その先は全部未 push。push の前に全テスト）。`claude-work` はその先に動く壁に乗る・壊せるステージの壁がある。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、`Tutorial2Layout*.txt`（調整中）、`TutorialStageLayout*.txt` / `.hierarchy.txt`、`assets/animation/custom/BuildSwing.clip.txt`、`assets/texture/Title_BG.png.png`、`Stage1Layout_old*.txt`、`DebugBootScene.txt` / `DebugStage.txt` / `PlayerProgress.txt`。
 
 ---
 
 ## 1. 今回実装した内容
 
+- **動く壁に乗る・壊せるステージの壁**（11/07。`claude-work`・実機未確認）: 板の上面が足場（伸びると橋）。板の上では押されない・やられない、引っ込むと落ちる、板の上には置けない（「動く壁の上には置けない」）。`BREAKABLE` のステージの壁・床は X で壊せる（茶色がかった仮の色）。壊すと閉じて待つ間でも板がまた進む（**プレイヤーの壁の受けも同じに変わった**。今までは次の回まで止まったまま）。やり直し・Stop で戻る。まだステージに乗る場面は無い。ジャンプの高さの調整は依頼者。詳細は `docs/動く壁に乗る_仕様書.md` §7。テスト `CrusherRide`。
 - **砲台**（11/07。`claude-work`・実機未確認）: objects の `TURRET`。決まった向きへ一定の間隔で撃つ（撃つ前に口が光る）。当たるとやられる（死因「撃たれて」）。建てた壁・床・階段と `BREAKABLE` の付いたステージのピースは3発で壊れる（当たるたびに赤く光り、2発目から暗い赤が混ざる）。床の編集で開けたマスだけ弾が抜ける。弾で壊れたステージのピースはやり直し・エディタの Stop で戻る。エディタのパレット「Turret (砲台)」・Inspector・ピースの「弾で壊れる (Breakable)」。見た目（箱と筒・橙の弾）、音（`se_turret_fire.wav` / `se_turret_hit.wav`）、ひびの色の濃さは Claude が決めた仮の物。まだどのステージにも置いていない。詳細は `docs/砲台_仕様書.md`。テスト `Turret`（分類 `turret`）。
 - **上がるとげ**（11/07。`claude-work`・実機未確認）: `SPIKES … rise=1` で、床の下から周期で上がるとげ（下がって待つ → 予告 → 上がる → 上がって待つ → 下がる）。床・階段を置いたマスはその下で止まる。エディタのパレット「Rising Spikes」と Inspector。予告の音 `se_spike_warn.wav` は合成した仮の音。秒数の初めの値・予告の出る量（15%）・揺れ・音の聞こえる距離（6マス）は Claude が決めた値。まだどのステージにも置いていない。詳細は `docs/動く壁と上がるとげ_仕様書.md` §2。テスト `RisingSpikes`（分類 `spike`）。
 - **名前の変更: 迫る壁 → 動く壁**（11/07。`claude-work`）: 画面の文字（警告文・エディタ）と `Stage1Layout.objects.txt`（＋ `tests/` の写し）の文。

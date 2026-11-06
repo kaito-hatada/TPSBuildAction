@@ -21,7 +21,7 @@ $tagMap = @{
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
-    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'
+    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -88,7 +88,9 @@ $suites = @(
     # 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。予告ではやられない・上がるとやられる・床の下で止まる・復活直後は無敵。
     @{ Name = "RisingSpikes";         Args = @{ Mode = "debug";  Script = "RisingSpikesScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 120 } },
     # 砲台(docs/砲台_仕様書.md)。決まった間隔で撃つ・当たるとやられる・壁で止まり3発で壊れる・印の無いステージの壁は壊れない・床の穴だけ抜ける。
-    @{ Name = "Turret";               Args = @{ Mode = "debug";  Script = "TurretScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } }
+    @{ Name = "Turret";               Args = @{ Mode = "debug";  Script = "TurretScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    # 動く壁に乗る(docs/動く壁に乗る_仕様書.md)。板の上に立てる・押されない・引っ込むと落ちる・上には置けない・壊せるステージの壁。
+    @{ Name = "CrusherRide";          Args = @{ Mode = "debug";  Script = "CrusherRideScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

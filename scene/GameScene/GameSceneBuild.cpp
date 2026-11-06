@@ -1437,6 +1437,7 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
         case StagePlacementBlock::OutsideStage: return PlaceDenyReason::OutsideStage;
         case StagePlacementBlock::NoBuildZone:  return PlaceDenyReason::NoBuildZone;
         case StagePlacementBlock::Crusher:      return PlaceDenyReason::Crusher;
+        case StagePlacementBlock::CrusherTop:   return PlaceDenyReason::CrusherTop;
         default: break;
         }
     }
@@ -1464,6 +1465,7 @@ const char* GameScene::GetPlaceDenyText(PlaceDenyReason reason)
     case PlaceDenyReason::OutsideStage: return kStageWarningOutsideBuild;
     case PlaceDenyReason::NoBuildZone:  return kStageWarningNoBuild;
     case PlaceDenyReason::Crusher:      return kPlaceDenyCrusher;
+    case PlaceDenyReason::CrusherTop:   return kPlaceDenyCrusherTop;
     case PlaceDenyReason::NoSupport:    return kPlaceDenyNoSupport;
     case PlaceDenyReason::None:
     default:                            return nullptr;
@@ -1480,6 +1482,7 @@ const char* GameScene::GetPlaceDenyName(PlaceDenyReason reason)
     case PlaceDenyReason::OutsideStage: return "OutsideStage";
     case PlaceDenyReason::NoBuildZone:  return "NoBuildZone";
     case PlaceDenyReason::Crusher:      return "Crusher";
+    case PlaceDenyReason::CrusherTop:   return "CrusherTop";
     case PlaceDenyReason::NoSupport:    return "NoSupport";
     case PlaceDenyReason::None:
     default:                            return "None";

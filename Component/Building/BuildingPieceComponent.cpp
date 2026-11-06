@@ -101,6 +101,9 @@ constexpr float kShotFlashSeconds = 0.18f;
 const Color kShotFlashTintColor(1.0f, 0.18f, 0.12f, 0.75f);
 const Color kShotCrackTintColor(0.55f, 0.10f, 0.05f, 0.0f);   // a は当たった数で決める
 constexpr float kShotCrackAlphaPerHit = 0.3f;
+// 「壊せる」印(BREAKABLE)のステージのピースの色(仮。茶色がかった色で、壊せる物だと見分ける。
+// docs/動く壁に乗る_仕様書.md §3。世界観の方針が決まるまでの仮の見た目)。
+const Color kBreakableTintColor(0.62f, 0.38f, 0.20f, 0.45f);
 // 練習場の目印の黄色(ゆっくり明るさが変わる)。濃さは使う所で分ける(docs/練習場と編集の直し_仕様書.md §3.3)。
 //   置く所の目印(ピース全体) … 中くらい
 //   開けるマス・編集していない時 … 薄く(壁の木目が見えるように)
@@ -495,6 +498,9 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             Color crack = kShotCrackTintColor;
             crack.w = std::min(0.85f, kShotCrackAlphaPerHit * static_cast<float>(m_shotHits));
             params.tint = crack;
+        }
+        else if (m_placement.isBreakable && !m_isPlayerPlaced) {
+            params.tint = kBreakableTintColor;
         }
         else if (m_customTint.w > 0.0f) {
             params.tint = m_customTint;

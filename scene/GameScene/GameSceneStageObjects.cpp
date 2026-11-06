@@ -83,6 +83,9 @@ constexpr float kRisingSpikeKillMargin = 4.0f;      // 足元がとげの先よ�
 constexpr float kRisingSpikeKillBelow = 40.0f;      // 床よりずっと下にいる時(落ちている時)は数えない
 constexpr float kRisingSpikeHearCells = 6.0f;       // 予告の音が聞こえる距離(マス)
 
+// 板の上面に載る物とみなす、下の面の高さのずれ(床は厚みの分だけ上面より下に下の面がある)。
+constexpr float kCrusherTopPlaceTolerance = 6.0f;
+
 // 砲台(docs/砲台_仕様書.md)。
 constexpr float kTurretBulletRadius = 9.0f;         // 弾の半径
 constexpr float kTurretWarnSeconds = 0.3f;          // 撃つ前に口が光る秒数
@@ -717,7 +720,10 @@ void GameScene::UpdateCrushers(float deltaSeconds)
                         if (std::abs(c.face - stopFace) > 1.0f) {
                             continue;
                         }
-                        if (c.facingPlayerWall) {
+                        // 「壊せる」印のステージのピースも受けとして控える(壊したら板がまた進む。docs/動く壁に乗る_仕様書.md §3)。
+                        const BuildingPieceRecord* stopperRecord = c.comp ? m_buildingManager.FindRecordByComponent(c.comp) : nullptr;
+                        const bool breakableStage = stopperRecord && stopperRecord->placement.isBreakable && !c.comp->IsPlayerPlaced();
+                        if (c.facingPlayerWall || breakableStage) {
                             myStoppers.push_back(c.comp);
                         }
                         if (c.comp) {
@@ -771,6 +777,21 @@ void GameScene::UpdateCrushers(float deltaSeconds)
             break;
         }
         case CrusherPhase::ClosedHold:
+            // 閉じて待つ間に受け(プレイヤーの壁・壊せるステージの壁)が壊れて無くなったら、その板はまた進む
+            // (docs/動く壁に乗る_仕様書.md §3: 止めている壁を壊すと板が伸びて橋になる)。
+            if ((!r.stopperA.empty() && !stoppersAlive(r.stopperA)) || (!r.stopperB.empty() && !stoppersAlive(r.stopperB))) {
+                if (!r.stopperA.empty() && !stoppersAlive(r.stopperA)) {
+                    r.stoppedA = false;
+                    r.stopperA.clear();
+                }
+                if (!r.stopperB.empty() && !stoppersAlive(r.stopperB)) {
+                    r.stoppedB = false;
+                    r.stopperB.clear();
+                }
+                r.phase = CrusherPhase::Closing;
+                r.timer = 0.0f;
+                break;
+            }
             r.timer += dt;
             if (r.timer >= d.closedHold) {
                 r.phase = CrusherPhase::Opening;
@@ -872,6 +893,59 @@ bool GameScene::FindNearestCrusherHitDistance(const Vector3& origin, const Vecto
 //  体の直径より狭くなったら押しつぶされてやられる(直前の復活地点へ)。
 //  ※ CLAUDE.md の「押し出しは採用しない」は床の板と頭の当たりの話。動く物は押し出す。
 // -----------------------------
+// =============================================================
+//  動く壁に乗る(docs/動く壁に乗る_仕様書.md §2)
+// =============================================================
+
+namespace {
+// 板の上面へ乗れる、前の位置の足元の下限(上面からの下がり)。ジャンプの着地の救済(上面の20下まで)と同じ。
+constexpr float kCrusherTopLandTolerance = 20.0f;
+}
+
+bool GameScene::TryGetCrusherSupportTopY(const Vector3& previousPosition, const Vector3& position, float footMargin, float& outTopY) const
+{
+    if (!m_stageObjectsActive || m_crusherRuntime.empty()) {
+        return false;
+    }
+    bool found = false;
+    const float margin = std::max(0.0f, footMargin);
+    for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
+        const CrusherDef& d = m_stageObjects.crushers[i];
+        const CrusherRuntime& r = m_crusherRuntime[i];
+        const CrusherFrame f = FrameOf(d);
+        // 下から板の中へ吸い上げない(前の位置の足元が上面の少し下より上にある時だけ)。
+        if (previousPosition.y < f.y1 - kCrusherTopLandTolerance || position.y > f.y1 + kCrusherTopLandTolerance * 4.0f) {
+            continue;
+        }
+        const float a = AxisOf(position, f.axisX);
+        const float l = LatOf(position, f.axisX);
+        const float latMin = f.lat - f.halfLen;
+        const float latMax = f.lat + f.halfLen;
+        // 足元の円が板の上面(四角)に掛かるか。
+        auto touches = [&](float a0, float a1) {
+            const float da = a - std::clamp(a, a0, a1);
+            const float dl = l - std::clamp(l, latMin, latMax);
+            return da * da + dl * dl <= margin * margin;
+        };
+        const float faceA = f.c - r.offA;
+        const float faceB = f.c + r.offB;
+        const bool onA = IsCrusherPlateActive(d, true) && touches(faceA - PlateDepth(d, f, r.offA), faceA);
+        const bool onB = IsCrusherPlateActive(d, false) && touches(faceB, faceB + PlateDepth(d, f, r.offB));
+        if ((onA || onB) && (!found || f.y1 > outTopY)) {
+            outTopY = f.y1;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool GameScene::IsOnCrusherTop(const Vector3& position, float footMargin, float tolerance) const
+{
+    float top = 0.0f;
+    const Vector3 above(position.x, position.y + tolerance, position.z);
+    return TryGetCrusherSupportTopY(above, position, footMargin, top) && std::abs(position.y - top) <= tolerance;
+}
+
 void GameScene::ResolvePlayerVsCrushers()
 {
     if (!m_stageObjectsActive || m_crusherRuntime.empty() || !m_playerObject
@@ -888,7 +962,8 @@ void GameScene::ResolvePlayerVsCrushers()
         const CrusherDef& d = m_stageObjects.crushers[i];
         const CrusherRuntime& r = m_crusherRuntime[i];
         const CrusherFrame f = FrameOf(d);
-        if (pos.y >= f.y1 || pos.y + height <= f.y0) {
+        // 板の上に立っている時(足元が上面)は、押さない・やられない(docs/動く壁に乗る_仕様書.md §2.2)。
+        if (pos.y >= f.y1 - 1.0f || pos.y + height <= f.y0) {
             continue;   // 高さが重ならない
         }
         const float tA = PlateDepth(d, f, r.offA);
@@ -1371,6 +1446,12 @@ GameScene::StagePlacementBlock GameScene::GetStagePlacementBlock(const BuildingP
             const Vector3 sHi = MakePoint(f.axisX, s[1], f.y1, f.lat + f.halfLen);
             const Vector3 boxLo(std::min(sLo.x, sHi.x), f.y0, std::min(sLo.z, sHi.z));
             const Vector3 boxHi(std::max(sLo.x, sHi.x), f.y1, std::max(sLo.z, sHi.z));
+            // 板の上面に載る物(下の面が上面の近く)は「動く壁の上には置けない」(docs/動く壁に乗る_仕様書.md §1)。
+            const bool overlapXZ = std::min(hi.x, boxHi.x) - std::max(lo.x, boxLo.x) > 0.5f
+                && std::min(hi.z, boxHi.z) - std::max(lo.z, boxLo.z) > 0.5f;
+            if (overlapXZ && lo.y >= f.y1 - kCrusherTopPlaceTolerance && lo.y <= f.y1 + kCrusherTopPlaceTolerance) {
+                return StagePlacementBlock::CrusherTop;
+            }
             if (Overlaps(lo, hi, boxLo, boxHi, 0.5f)) {
                 return StagePlacementBlock::Crusher;
             }
@@ -2370,6 +2451,16 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         const bool actual = m_lessonOkRemaining > 0.0f;
         if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
         else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_ON_CRUSHER_TOP") {
+        // ASSERT_ON_CRUSHER_TOP 0|1: キャラが動く壁の板の上に立っているか(docs/動く壁に乗る_仕様書.md)。
+        int want = 0;
+        args >> want;
+        const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, -99999.0f, 0.0f);
+        const bool actual = IsOnCrusherTop(p, m_playerFootSupportMargin, 3.0f);
+        if (actual == (want != 0)) ok(command);
+        else fail(command + ": got " + (actual ? "1" : "0") + " at " + std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z));
         return true;
     }
     if (command == "ASSERT_CRUSHER_OFFSET" || command == "ASSERT_CRUSHER_STOPPER") {

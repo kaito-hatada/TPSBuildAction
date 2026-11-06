@@ -728,7 +728,7 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kEditWarningPatternDenied);
         ImGuiSystem::RequestHudGlyphs(kEditWarningNotPassable);
         ImGuiSystem::RequestHudGlyphs(kEditWarningFloating);
-        for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher,
+        for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher, kPlaceDenyCrusherTop,
                                   kPlaceDenyNoSupport, kEditBeginDenyWall, kEditBeginDenyFloor, kEditBeginDenyStairs,
                                   kDestroyDenyStageEditable, kDestroyDenyStage, kDestroyCollapseWarning, kGuideLabelWaypoint, kGuideDistanceFormat }) {
             ImGuiSystem::RequestHudGlyphs(text);
@@ -738,6 +738,11 @@ void GameScene::CreateBuildingObjects()
         // Floor/Stairsの上に乗れるよう、地面判定Componentにも建築物管理を渡す。
         if (m_playerGroundCollisionComponent) {
             m_playerGroundCollisionComponent->SetBuildingManager(&m_buildingManager);
+            // 動く壁の板の上面も足場にする(docs/動く壁に乗る_仕様書.md §2.1)。
+            m_playerGroundCollisionComponent->SetExtraSupport(
+                [this](const Vector3& previous, const Vector3& position, float margin, float& outTopY) {
+                    return TryGetCrusherSupportTopY(previous, position, margin, outTopY);
+                });
             m_playerGroundCollisionComponent->SetPlayerRadius(GetPlayerBodyRadius());
             m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
             m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);

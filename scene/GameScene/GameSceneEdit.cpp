@@ -72,8 +72,27 @@ bool GameScene::TryDestroyPieceUnderCursor()
     const BuildingType type = target->placement.type;
     const BuildingGridCoord gridCoord = target->placement.gridCoord;
 
+    // 「壊せる」印のステージのピース(編集できない物)は、やり直し・エディタの Stop で作り直せるよう控えておく
+    // (編集できる物は RestoreEditablePiecesTo が作り直す。docs/動く壁に乗る_仕様書.md §3)。
+    BrokenStagePiece broken;
+    BuildingPieceComponent* targetComponent = target->component;
+    const bool keepForRestore = target->placement.isFixedGeometry && target->placement.isBreakable
+        && !target->placement.isEditable && targetComponent && !targetComponent->IsPlayerPlaced();
+    if (keepForRestore) {
+        broken.placement = target->placement;
+        if (m_editor) {
+            broken.editorId = m_editor->ForgetPieceForBreak(targetComponent);
+        }
+    }
+
     if (!DestroyPieceWithFeedback(type, gridCoord)) {
+        if (keepForRestore && m_editor && broken.editorId != 0) {
+            m_editor->AdoptRestoredPiece(targetComponent, broken.editorId);   // 壊せなかったので番号を戻す
+        }
         return false;
+    }
+    if (keepForRestore) {
+        m_brokenStagePieces.push_back(broken);
     }
 
     SoundManager::PlaySE(SeId::Destroy);

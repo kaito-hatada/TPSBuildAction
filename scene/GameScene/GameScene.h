@@ -437,7 +437,7 @@ private:
     bool IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const;
     // 置けない理由(判定の順番で最初に引っかかった物)。None なら置ける。
     // 仕様: docs/できない理由とゴール矢印_仕様書.md §1
-    enum class PlaceDenyReason { None, TooFar, Limit, OutOfArea, Occupied, OutsideStage, NoBuildZone, Crusher, NoSupport };
+    enum class PlaceDenyReason { None, TooFar, Limit, OutOfArea, Occupied, OutsideStage, NoBuildZone, Crusher, CrusherTop, NoSupport };
     PlaceDenyReason GetPlacementDenyReason(const BuildingPiecePlacement& placement) const;
     static const char* GetPlaceDenyText(PlaceDenyReason reason);
     static const char* GetPlaceDenyName(PlaceDenyReason reason);
@@ -660,6 +660,11 @@ private:
     // カメラの遮蔽掃査: 半径 radius の球を origin から direction へ動かした時に、迫る壁の板へ最初に当たる距離。
     bool FindNearestCrusherHitDistance(const Vector3& origin, const Vector3& direction, float maxDistance,
         float radius, float& outDistance) const;
+    // 動く壁の板の上面を足場として探す(docs/動く壁に乗る_仕様書.md §2.1)。足元の円(半径 footMargin)が板の上面に
+    // 掛かり、前の位置の足元が上面の少し下より上にある時だけ乗れる(下から板の中へ吸い上げない)。
+    bool TryGetCrusherSupportTopY(const Vector3& previousPosition, const Vector3& position, float footMargin, float& outTopY) const;
+    // その位置(足元)が動く壁の板の上面の範囲(足元の円を含む)にあるか。建築の判定・自走検証用。
+    bool IsOnCrusherTop(const Vector3& position, float footMargin, float tolerance) const;
     void UpdateSpikeFields();
     // やられる判定のある迫る壁のレーンの中にいるか(板の動きに関係なく、レーンの範囲で見る)。
     bool IsInsideKillCrusherLane(const Vector3& position) const;
@@ -719,7 +724,7 @@ private:
     bool IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& placement) const;
     // ---- ステージの範囲(外へ出られない・外に建築できない) ----
     // 置けない理由(警告文を出し分ける)。
-    enum class StagePlacementBlock { None, OutsideStage, NoBuildZone, Crusher };
+    enum class StagePlacementBlock { None, OutsideStage, NoBuildZone, Crusher, CrusherTop };
     StagePlacementBlock GetStagePlacementBlock(const BuildingPiecePlacement& placement) const;
     // ステージの床・階段・とげ床のマスから範囲を作り直す(ピースが変わった時だけ)。
     void RebuildStageBoundsIfNeeded();

@@ -1059,8 +1059,10 @@ const BuildingPieceRecord* BuildingManager::FindDestructiblePieceAlongRay(
     float nearestDistance = maxDistance;
 
     for (const BuildingPieceRecord& record : m_pieces) {
-        if (record.placement.isFixedGeometry || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+        if ((record.placement.isFixedGeometry && !record.placement.isBreakable)
+            || record.placement.isMarker || !record.gameObject || record.gameObject->IsDestroyRequested()) {
             // ステージ側の固定ジオメトリは、プレイヤーが破壊できるピースから除外する。
+            // ただし「壊せる」印(BREAKABLE)の付いたステージの壁・床は X で壊せる(docs/動く壁に乗る_仕様書.md §3)。
             continue;
         }
 
