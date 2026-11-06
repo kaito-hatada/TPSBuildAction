@@ -172,10 +172,22 @@ static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene:
 constexpr float kDeathFreezeSeconds = 0.25f;
 constexpr float kDeathHopSeconds = 0.75f;
 constexpr float kDeathHopHeight = 70.0f;          // 跳ねる高さ(頂点は ② の 1/3 の所)
+// ② の見比べ用の形(D2。GameScene::m_deathHopStyle)。1 = 跳ねずにその場で点滅、2 = 低く短く跳ねる。
+constexpr float kDeathBlinkSeconds = 0.6f;
+constexpr float kDeathBlinkPeriodSeconds = 0.12f;
+constexpr float kDeathShortHopSeconds = 0.45f;
+constexpr float kDeathShortHopHeight = 30.0f;
 constexpr float kDeathIrisCloseSeconds = 0.35f;
 constexpr float kDeathIrisHoldSeconds = 0.1f;     // 真っ黒のまま待つ間(復活地点へ移った直後)
 constexpr float kDeathIrisOpenSeconds = 0.4f;
 constexpr float kDeathIrisCenterHeight = 40.0f;   // 丸の中心にする、足元からの高さ(体の真ん中あたり)
+// 建築カーソル(照準)の半分の大きさ(ピクセル。HUD の倍率を掛ける)。絵だった時と同じ大きさ。
+constexpr float kBuildCursorHalfSize = 18.0f;
+// やられた時のカメラ(D1 案A): やられた所の真上へ上がり、今のカメラの方へ水平に引いて見下ろす。
+constexpr float kDeathCameraFocusHeight = 30.0f;  // 見る所(足元からの高さ)
+constexpr float kDeathCameraRise = 200.0f;        // 真上へ上がる高さ(天井があればその手前まで)
+constexpr float kDeathCameraBack = 150.0f;        // 水平に引く距離(壁があればその手前まで)
+constexpr float kDeathCameraMoveSeconds = 0.4f;   // 動き終わるまでの秒数
 // 建築・編集の時に重ねる自作アニメーション(assets/animation/custom/*.clip.txt。tools/anim_retarget/build_poses.py で作成)
 constexpr const char* kBuildPlaceClipName = "BuildPlace";     // 置いた時（正面・足元）
 constexpr const char* kBuildPlaceUpClipName = "BuildPlaceUp"; // 置いた時（頭より上）

@@ -475,6 +475,10 @@ void GameScene::UpdateCrushers(float deltaSeconds)
     };
 
     for (std::size_t i = 0; i < m_crusherRuntime.size() && i < m_stageObjects.crushers.size(); ++i) {
+        // やった動く壁は、復活する(またはやり直す)までその場で止める(D1 案B)。
+        if (static_cast<int>(i) == m_deathCrusherIndex) {
+            continue;
+        }
         const CrusherDef& d = m_stageObjects.crushers[i];
         CrusherRuntime& r = m_crusherRuntime[i];
         const CrusherFrame f = FrameOf(d);
@@ -866,7 +870,12 @@ void GameScene::ResolvePlayerVsCrushers()
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
             }
+            // やった動く壁は、復活するまでその場で止める(板がキャラとカメラを通り過ぎないように。D1 案B)。
+            m_deathCrusherIndex = static_cast<int>(i);
             KillPlayer(DeathCause::Crush, d.respawn);
+            if (!m_isDying && m_gameState == GameState::Playing) {
+                m_deathCrusherIndex = -1;   // やられなかった(無敵など)
+            }
             return;
         }
     }
@@ -2390,6 +2399,56 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         if (index < 0 || index >= static_cast<int>(m_clearMenuItems.size())) { fail(command + ": out of range"); return true; }
         m_clearMenuIndex = index;
         ok(command);
+        return true;
+    }
+    if (command == "CURSOR_SCALE") {
+        // CURSOR_SCALE <倍率> … 照準を大きく描く(資料の撮影用。1 で元の大きさ)
+        float scale = 1.0f;
+        args >> scale;
+        m_debugCursorScale = std::clamp(scale, 0.5f, 8.0f);
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_CURSOR_PLACEABLE") {
+        // ASSERT_CURSOR_PLACEABLE 0|1 … 照準の色(1 = 白・置ける、0 = 赤・置けない)
+        int want = 0;
+        args >> want;
+        const bool actual = IsCurrentCursorPlacementValid();
+        if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "DEATH_HOP_STYLE") {
+        // DEATH_HOP_STYLE 0|1|2 … やられた時の ② の形(0 = 跳ねて落ちる、1 = その場で点滅、2 = 低く短く跳ねる)
+        int style = 0;
+        args >> style;
+        m_deathHopStyle = std::clamp(style, 0, 2);
+        ok(command);
+        return true;
+    }
+    if (command == "MOUSE_MOVE") {
+        // MOUSE_MOVE <dx> <dy> … マウスを動かしたのと同じ(遠隔検証サーバの MOUSE と同じ。カメラの向きが変わるかの確かめ用)
+        int dx = 0, dy = 0;
+        args >> dx >> dy;
+        CDirectInput::GetInstance().AddRemoteMouseMove(dx, dy);
+        ok(command);
+        return true;
+    }
+    if (command == "CAMERA_YAW_MARK" || command == "ASSERT_CAMERA_YAW_CHANGED") {
+        // CAMERA_YAW_MARK … 今のカメラの向き(左右)を覚える
+        // ASSERT_CAMERA_YAW_CHANGED 0|1 … 覚えた時から向きが変わったか
+        static float s_markedYaw = 0.0f;
+        const float yaw = m_tpsCamera ? m_tpsCamera->GetYaw() : 0.0f;
+        if (command == "CAMERA_YAW_MARK") {
+            s_markedYaw = yaw;
+            ok(command);
+            return true;
+        }
+        int want = 0;
+        args >> want;
+        const bool changed = std::abs(yaw - s_markedYaw) > 1.0e-3f;
+        if (changed != (want != 0)) fail(command + ": want " + std::to_string(want) + " yaw " + std::to_string(s_markedYaw) + " -> " + std::to_string(yaw));
+        else ok(command);
         return true;
     }
     if (command == "ASSERT_DEATH_IRIS") {

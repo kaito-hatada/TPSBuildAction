@@ -28,6 +28,11 @@ WALK 0 0 0
 ASSERT_STAGE_ID Tutorial2
 ASSERT_CLEAR_MENU next,retry,select,title
 EXPECT_FAIL ASSERT_CLEAR_MENU retry,select,title
+# クリア画面の間はマウスでカメラが回らない
+CAMERA_YAW_MARK
+MOUSE_MOVE 200 0
+WAIT 50
+ASSERT_CAMERA_YAW_CHANGED 0
 # 帯が降りてくる途中・止まった所・メニューが出た所
 WAIT 250
 # クリアの瞬間にフォントの焼き直しで止まらない(止まると帯が遅れて出る)

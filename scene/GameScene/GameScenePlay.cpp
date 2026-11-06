@@ -848,12 +848,14 @@ void GameScene::RestartStage()
     m_isDying = false;
     m_deathElapsed = 0.0f;
     m_deathMessageRemaining = 0.0f;
-    // やられた時の演出(跳ねたキャラ・黒い丸)も消す。
+    // やられた時の演出(跳ねたキャラ・黒い丸・カメラ・止めた動く壁)も消す。
     m_playerDownHidden = false;
     m_respawnIrisElapsed = -1.0f;
     if (m_playerAnimationComponent) {
         m_playerAnimationComponent->SetDrawOverride(false);
     }
+    EndDeathCamera();
+    m_deathCrusherIndex = -1;
     // チェックポイントも消す(やり直しは最初から)。
     m_hasCheckpoint = false;
     m_respawnInvincibleRemaining = 0.0f;
@@ -945,8 +947,78 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
             m_deathFacingYaw = std::atan2(forward.x, forward.z);
         }
     }
+    if (m_deathFeedbackEnabled) {
+        BeginDeathCamera();
+    }
     SoundManager::PlaySE(SeId::PlayerDown);
     UpdateDeathPose();
+}
+
+// -----------------------------
+//  やられた時のカメラ(2026-11-06 依頼者確定 D1 案A)。TPS カメラから演出カメラへ切り替え、
+//  やられた所の真上へ上がってから後ろへ引いた所へ動き、やられた所を見下ろす。
+//  溝の中で顔が大写しになる・動く壁の板の中に入る、を防ぐ。動く先は壁を抜けない所まで。
+//  落下でやられた時は、その場で止めてやられた所を見る。
+// -----------------------------
+void GameScene::BeginDeathCamera()
+{
+    if (!m_cueCamera || !m_tpsCamera) {
+        return;
+    }
+    const Vector3 startPos = m_tpsCamera->GetPosition();
+    const Vector3 startLook = m_tpsCamera->GetLookat();
+    const Vector3 focus = m_deathPosition + Vector3(0.0f, kDeathCameraFocusHeight, 0.0f);
+    Vector3 endPos = startPos;
+    if (m_deathHop) {
+        constexpr float kProbeRadius = 6.0f;
+        constexpr float kMargin = 8.0f;
+        // ① 真上へ。天井(床の板など)があれば、その手前で止める(動く壁の板は上が開いているので見ない)。
+        float rise = kDeathCameraRise;
+        float hit = rise;
+        if (m_buildingManager.FindNearestPieceHitDistance(focus, Vector3(0.0f, 1.0f, 0.0f), rise, hit, kProbeRadius, true)) {
+            rise = std::max(0.0f, hit - kMargin);
+        }
+        const Vector3 high = focus + Vector3(0.0f, rise, 0.0f);
+        // ② 今のカメラのいる方へ水平に引く。壁・動く壁の板の手前で止める。
+        Vector3 back = startPos - focus;
+        back.y = 0.0f;
+        if (back.LengthSquared() < 1.0f) {
+            const Vector3 forward = m_tpsCamera->GetForward();
+            back = Vector3(-forward.x, 0.0f, -forward.z);
+        }
+        back.Normalize();
+        float pull = kDeathCameraBack;
+        float wallHit = pull;
+        if (m_buildingManager.FindNearestPieceHitDistance(high, back, pull, wallHit, kProbeRadius, true)) {
+            pull = std::min(pull, std::max(0.0f, wallHit - kMargin));
+        }
+        float crusherHit = pull;
+        if (FindNearestCrusherHitDistance(high, back, pull, kProbeRadius, crusherHit)) {
+            pull = std::min(pull, std::max(0.0f, crusherHit - kMargin));
+        }
+        endPos = high + back * pull;
+        // 動いた先のカメラの方を向く(真上から見下ろす時は、今の向きのまま)。
+        const Vector3 look = focus - endPos;
+        if (look.x * look.x + look.z * look.z > 1.0f) {
+            m_deathFacingYaw = std::atan2(look.x, look.z);
+        }
+    }
+    std::vector<CueCamera::Key> keys;
+    keys.push_back({ startPos, startLook, 0.0f });
+    keys.push_back({ endPos, focus, kDeathCameraMoveSeconds });
+    m_cueCamera->SetKeys(keys);
+    m_cueCamera->Evaluate(0.0f);
+    CameraManager::SetActiveCamera("CueCamera");
+    m_deathCameraActive = true;
+}
+
+void GameScene::EndDeathCamera()
+{
+    if (!m_deathCameraActive) {
+        return;
+    }
+    m_deathCameraActive = false;
+    CameraManager::SetActiveCamera("TPSCamera");
 }
 
 // -----------------------------
@@ -954,7 +1026,17 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
 // -----------------------------
 float GameScene::GetDeathHopEndSeconds() const
 {
-    return kDeathFreezeSeconds + (m_deathHop ? kDeathHopSeconds : 0.0f);
+    return kDeathFreezeSeconds + (m_deathHop ? GetDeathHopSeconds() : 0.0f);
+}
+
+// ② の長さ。見比べる3つの形(D2)ごとに違う。
+float GameScene::GetDeathHopSeconds() const
+{
+    switch (m_deathHopStyle) {
+    case 1:  return kDeathBlinkSeconds;
+    case 2:  return kDeathShortHopSeconds;
+    default: return kDeathHopSeconds;
+    }
 }
 
 float GameScene::GetDeathRespawnSeconds() const
@@ -1004,11 +1086,20 @@ void GameScene::UpdateDeathPose()
         m_playerDownHidden = true;
         return;
     }
-    // 頂点を ② の 1/3 の所にする放物線: y = v0 t - g t^2 / 2。
-    const float peakTime = kDeathHopSeconds / 3.0f;
-    const float gravity = 2.0f * kDeathHopHeight / (peakTime * peakTime);
+    const float hopSeconds = GetDeathHopSeconds();
+    const float t = std::clamp(m_deathElapsed - kDeathFreezeSeconds, 0.0f, hopSeconds);
+    // 跳ねずに、その場で点滅する形(D2 の見比べ用 1)。
+    if (m_deathHopStyle == 1) {
+        m_playerAnimationComponent->SetDrawOverride(true, m_deathPosition, m_deathFacingYaw);
+        m_playerDownHidden = m_deathElapsed > kDeathFreezeSeconds
+            && std::fmod(t, kDeathBlinkPeriodSeconds) >= kDeathBlinkPeriodSeconds * 0.5f;
+        return;
+    }
+    // 頂点を ② の 1/3 の所にする放物線: y = v0 t - g t^2 / 2。低く短く跳ねる形(2)は高さと長さだけ違う。
+    const float height = (m_deathHopStyle == 2) ? kDeathShortHopHeight : kDeathHopHeight;
+    const float peakTime = hopSeconds / 3.0f;
+    const float gravity = 2.0f * height / (peakTime * peakTime);
     const float v0 = gravity * peakTime;
-    const float t = std::clamp(m_deathElapsed - kDeathFreezeSeconds, 0.0f, kDeathHopSeconds);
     const float y = v0 * t - 0.5f * gravity * t * t;
     m_playerAnimationComponent->SetDrawOverride(true, m_deathPosition + Vector3(0.0f, y, 0.0f), m_deathFacingYaw);
     m_playerDownHidden = false;
@@ -1029,6 +1120,9 @@ bool GameScene::UpdateDeathSequence(float deltaSeconds)
 
     m_deathElapsed += std::max(0.0f, deltaSeconds);
     UpdateDeathPose();
+    if (m_deathCameraActive && m_cueCamera) {
+        m_cueCamera->Evaluate(m_deathElapsed);
+    }
 
     // ハートが尽きた: 跳ねて落ちた後、丸を閉じずにゲームオーバー画面を出す。
     if (UsesLives() && m_livesRemaining <= 0) {
@@ -1063,6 +1157,9 @@ void GameScene::RespawnPlayer()
     if (m_playerAnimationComponent) {
         m_playerAnimationComponent->SetDrawOverride(false);
     }
+    // 真っ黒の間に TPS カメラへ戻す(この後、復活地点へ合わせる)。やった動く壁も動かしてよい。
+    EndDeathCamera();
+    m_deathCrusherIndex = -1;
     if (!m_playerObject) {
         return;
     }

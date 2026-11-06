@@ -1580,30 +1580,51 @@ void GameScene::DrawTimerUI()
 // -----------------------------
 void GameScene::DrawBuildCursor()
 {
-    if (!m_cursorTextureReady) {
-        return;
-    }
-
     const bool placeable = IsCurrentCursorPlacementValid();
 
     float vpX, vpY, screenWidth, screenHeight;
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
     const ImVec2 center(vpX + screenWidth * 0.5f, vpY + screenHeight * 0.5f);
 
-    constexpr float kCursorHalfSize = 18.0f;
-    const ImVec2 topLeft(center.x - kCursorHalfSize, center.y - kCursorHalfSize);
-    const ImVec2 bottomRight(center.x + kCursorHalfSize, center.y + kCursorHalfSize);
+    // 2026-11-06 依頼者確定(D3): 絵(cursor_01.png)を縮めて貼るとギザギザ・もやが出るので、同じ形を線と図形で描く。
+    // 形は元の絵(片方 887px 四方)の座標で書き、画面の大きさへ縮める。真ん中は元の絵の真ん中(443,443)。
+    const float halfSize = HudPx(kBuildCursorHalfSize) * std::clamp(m_debugCursorScale, 0.5f, 8.0f);
+    const float k = halfSize / 443.5f;
+    const auto P = [&](float x, float y) { return ImVec2(center.x + (x - 443.5f) * k, center.y + (y - 443.5f) * k); };
+    const float outline = std::max(1.0f, 10.0f * k);
+    const ImU32 fill = placeable ? IM_COL32(242, 242, 242, 255) : IM_COL32(232, 32, 32, 255);
+    const ImU32 edge = IM_COL32(10, 10, 12, 235);
+    constexpr float kDeg = 3.14159265f / 180.0f;
 
-    // 左半分(U:0.0-0.5)が建築可能(白)、右半分(U:0.5-1.0)が建築不可(赤)。
-    const ImVec2 uvMin = placeable ? ImVec2(0.0f, 0.0f) : ImVec2(0.5f, 0.0f);
-    const ImVec2 uvMax = placeable ? ImVec2(0.5f, 1.0f) : ImVec2(1.0f, 1.0f);
-
-    ImGui::GetForegroundDrawList()->AddImage(
-        static_cast<ImTextureID>(m_cursorTexture.GetSRV()),
-        topLeft,
-        bottomRight,
-        uvMin,
-        uvMax);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    // 黒いふち → 色の順に、同じ形を2回描く。
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool isEdge = (pass == 0);
+        const ImU32 col = isEdge ? edge : fill;
+        const float grow = isEdge ? outline : 0.0f;
+        const auto arc = [&](float cx, float cy, float r, float a0, float a1, float thick) {
+            drawList->PathArcTo(P(cx, cy), r * k, a0 * kDeg, a1 * kDeg, 24);
+            drawList->PathStroke(col, 0, thick * k + grow * 2.0f);
+        };
+        const auto rect = [&](float x0, float y0, float x1, float y1) {
+            drawList->AddRectFilled(ImVec2(P(x0, y0).x - grow, P(x0, y0).y - grow), ImVec2(P(x1, y1).x + grow, P(x1, y1).y + grow), col);
+        };
+        // 外の括弧「( )」と内の括弧
+        arc(443.5f, 415.0f, 313.0f, 122.0f, 238.0f, 42.0f);
+        arc(443.5f, 415.0f, 313.0f, -58.0f, 58.0f, 42.0f);
+        arc(443.5f, 380.0f, 160.0f, 145.0f, 232.0f, 26.0f);
+        arc(443.5f, 380.0f, 160.0f, -52.0f, 35.0f, 26.0f);
+        // 上の棒・真ん中の点
+        rect(425.0f, 140.0f, 462.0f, 265.0f);
+        drawList->AddCircleFilled(P(443.5f, 385.0f), 37.0f * k + grow, col, 20);
+        // 下の楕円の輪
+        drawList->AddEllipse(P(443.5f, 600.0f), ImVec2(185.0f * k, 52.0f * k), col, 0.0f, 32, 22.0f * k + grow * 2.0f);
+        // 下向きの矢印(軸と先)
+        rect(414.0f, 425.0f, 473.0f, 510.0f);
+        const ImVec2 t0 = P(368.0f, 505.0f), t1 = P(519.0f, 505.0f), t2 = P(443.5f, 592.0f);
+        drawList->AddTriangleFilled(ImVec2(t0.x - grow * 1.6f, t0.y - grow), ImVec2(t1.x + grow * 1.6f, t1.y - grow),
+            ImVec2(t2.x, t2.y + grow * 1.6f), col);
+    }
 }
 
 // -----------------------------

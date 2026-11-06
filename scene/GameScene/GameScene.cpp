@@ -105,10 +105,7 @@ void GameScene::OnInit()
         m_initialTpsCameraYaw = DegreesToRadians(m_stageObjects.spawnYaw);
     }
 
-#if GAME_ENABLE_GAME_UI
-    // 画面中央の建築カーソル(照準)用テクスチャ。Debug/Releaseどちらでも読み込む。
-    m_cursorTextureReady = m_cursorTexture.Load(std::string("assets/texture/cursor_01.png"));
-#endif
+    // 画面中央の建築カーソル(照準)は、絵を読まずに線と図形で描く(DrawBuildCursor。2026-11-06)。
 
     // GameSceneはStageSelectSceneからのみ生成されるため、常にPlaying状態から始める。
     RestartStage();
@@ -1128,8 +1125,11 @@ void GameScene::OnUpdate(uint64_t deltatime)
         // エディタモードでは Play 中 かつ GameView パネルにフォーカスがある時だけカメラ操作を許可する
         // (Edit 中は上の非 Play 分岐で false 済み。ここへ来るのは Play 中のみ)。
         const bool editorAllowsMouseLook = !m_isStageEditorEditor || (m_editor && m_editor->IsGameViewFocused());
+        // クリア・ゲームオーバーの画面の間と、やられた演出の間はカメラを動かさない(2026-11-06 依頼者指摘)。
+        const bool playingAndAlive = m_gameState == GameState::Playing && !m_isDying;
         m_tpsCamera->SetMouseLookEnabled(
-            m_pauseUiState == PauseUiState::Gameplay && !m_isWallEditMode && !altCursorReleaseHeld && editorAllowsMouseLook);
+            m_pauseUiState == PauseUiState::Gameplay && !m_isWallEditMode && !altCursorReleaseHeld && editorAllowsMouseLook
+            && playingAndAlive);
     }
 
     if (m_pauseUiState != PauseUiState::Gameplay) {

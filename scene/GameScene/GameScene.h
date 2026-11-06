@@ -1116,10 +1116,19 @@ private:
     float m_respawnIrisElapsed = -1.0f;
     // 演出のそれぞれの区切り(やられてからの秒)と、丸の大きさ(0 = 閉じて真っ黒、1 = 開いている)。
     float GetDeathHopEndSeconds() const;
+    float GetDeathHopSeconds() const;
+    // ② の形(D2 の見比べ用。0 = 跳ねて落ちる、1 = 跳ねずにその場で点滅、2 = 低く短く跳ねる)。台本の DEATH_HOP_STYLE で変える。
+    int m_deathHopStyle = 0;
     float GetDeathRespawnSeconds() const;
     float GetDeathIrisOpenness() const;
     // ② の間、キャラの見た目の位置と向きを決める(当たり判定の位置は動かさない)。
     void UpdateDeathPose();
+    // やられた時のカメラ(上へ引いて見下ろす。D1 案A)。復活・やり直しで TPS カメラへ戻す。
+    void BeginDeathCamera();
+    void EndDeathCamera();
+    bool m_deathCameraActive = false;
+    // やった動く壁(挟まれた時)。復活するまでその場で止める(D1 案B)。-1 = 無し。
+    int m_deathCrusherIndex = -1;
     // ③ ④ の黒い丸。
     void DrawDeathIris();
     // 死因の表示(「串刺しになって死んだ」など)の残り秒数。復活した後もしばらく残す。
@@ -1322,11 +1331,9 @@ private:
 
     // TPSCameraはCameraManagerが所有し、Scene側では設定変更用に非所有参照だけ持つ。
     TPSCamera* m_tpsCamera = nullptr;
+    // 照準の大きさの倍率(資料の撮影用。台本の CURSOR_SCALE だけが変える。ふだんは 1)。
+    float m_debugCursorScale = 1.0f;
 
-    // 画面中央に固定表示する建築カーソル(照準)用テクスチャ。cursor_01.pngの
-    // 左半分が建築可能(白)、右半分が建築不可(赤)のUVになっている。
-    CTexture m_cursorTexture;
-    bool m_cursorTextureReady = false;
 
     // 建築バー用: 壁/床/階段をそれぞれ1度でも置いたか(置くまではスロットを暗く出す)。
     std::array<bool, 3> m_hasPlacedBuildPiece = { false, false, false };

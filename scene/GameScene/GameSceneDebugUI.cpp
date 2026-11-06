@@ -760,6 +760,8 @@ void GameScene::DrawCreateStageDebugWindow()
     ImGui::Checkbox("Hide Guide Arrow (Screenshot)##GuideArrow", &m_debugHideGuideArrow);
     // 資料の Before/After 撮影用。OFF でやられた時の死因表示と待ち時間を無くす(従来の見た目。保存はしない)。
     ImGui::Checkbox("Death Feedback (Before/After)##DeathFeedback", &m_deathFeedbackEnabled);
+    // やられた時の ② の形を見比べる(D2。保存はしない。決まったら初めの値にする)。
+    ImGui::Combo("Death Hop Style##DeathHopStyle", &m_deathHopStyle, "0: Hop & fall\0" "1: Blink in place\0" "2: Short hop\0");
     // ステージ進捗バーの表示切り替え(資料の撮影用。保存はしない)。
     ImGui::Checkbox("Stage Progress Bar##ProgressBar", &m_stageProgressBarEnabled);
 
