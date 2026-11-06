@@ -283,6 +283,14 @@ public:
     std::size_t GetPlayerPlacedCount() const;
     // プレイヤーと当たる箱の数(編集で開けたマスは数えない)。編集の全パターンの自走検証用。
     static std::size_t CountActiveCollisionRects(const BuildingPiecePlacement& placement) { return MakeActiveCollisionRects(placement).size(); }
+    // プレイヤーと当たる箱の、角の点(低い角 lo・高い角 hi)を足す(編集で開けたマスは足さない)。上がるとげを床で止める時に使う。
+    static void AppendActiveCollisionBoxes(const BuildingPiecePlacement& placement, std::vector<Vector3>& outLo, std::vector<Vector3>& outHi)
+    {
+        for (const CollisionRect& r : MakeActiveCollisionRects(placement)) {
+            outLo.push_back(r.center - Vector3(r.halfX, r.halfY, r.halfZ));
+            outHi.push_back(r.center + Vector3(r.halfX, r.halfY, r.halfZ));
+        }
+    }
     // 壁・床を edited の形にした時、どこにも接していない(宙に浮く)塊があるか。outFloating に浮く塊のマス
     // (壁は wallCells、床は floorCells と同じ番号)。target 自身は「ほかの物」に数えない。
     // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §1

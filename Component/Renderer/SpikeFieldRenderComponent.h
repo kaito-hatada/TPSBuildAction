@@ -6,6 +6,7 @@
 #pragma region インクルード
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -55,6 +56,14 @@ public:
 
     // 1本ごとの高さのばらつき(0.0〜1.0)。0で全て同じ高さになる。
     void SetHeightVariation(float variation);
+
+    // 上がるとげ用(docs/動く壁と上がるとげ_仕様書.md §2)。
+    //  riseOffset: とげ全体を上下へずらす量(0 = 根元が GameObject の位置。マイナスで床の下へ隠す)。
+    //  shake: 予告の揺れの大きさ(横へずらす量)。
+    //  tipCap: 位置(x, z)ごとの、とげの先が届いてよい一番上の高さ(床の下で止める)。無ければ止めない。
+    void SetRiseOffset(float riseOffset) { m_riseOffset = riseOffset; }
+    void SetShake(float shake) { m_shake = shake; }
+    void SetTipCap(std::function<float(float, float)> tipCap) { m_tipCap = std::move(tipCap); }
 
 #pragma endregion
 
@@ -114,4 +123,9 @@ private:
 
     // 設定変更後にRebuildLayoutが必要かどうか。
     bool m_layoutDirty = true;
+
+    // 上がるとげ用(SetRiseOffset / SetShake / SetTipCap)。
+    float m_riseOffset = 0.0f;
+    float m_shake = 0.0f;
+    std::function<float(float, float)> m_tipCap;
 };

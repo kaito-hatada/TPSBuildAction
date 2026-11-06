@@ -49,6 +49,7 @@ class StageEditorController;
 class StageBoundaryRenderComponent;
 class StageMarkerRenderComponent;
 class GuideGroundArrowRenderComponent;
+class SpikeFieldRenderComponent;
 
 #pragma endregion
 
@@ -1386,6 +1387,23 @@ private:
         GameObject* stripeB = nullptr;
     };
     std::vector<CrusherRuntime> m_crusherRuntime;
+    // 上がるとげ(SPIKES rise=1)の動き。phase: 0=下がって待つ 1=予告 2=上がる 3=上がって待つ 4=下がる。
+    //  fraction: とげが床から出ている割合(0=隠れている、1=上がりきった)。caps: 範囲の上にある床・階段(とげを止める)。
+    struct SpikeCapRect { float minX, maxX, minZ, maxZ, bottom; };
+    struct SpikeRuntime
+    {
+        SpikeFieldRenderComponent* render = nullptr;
+        int phase = 0;
+        float fraction = 0.0f;
+        std::vector<SpikeCapRect> caps;
+    };
+    std::vector<SpikeRuntime> m_spikeRuntime;
+    float m_spikeTime = 0.0f;   // 上がるとげの時計(やり直しで 0 に戻す)
+    void UpdateRisingSpikes(float deltaSeconds);
+    // 上がるとげの、今の段階と床から出ている割合を時計から求める。
+    static void EvaluateRisingSpike(const SpikeDef& d, float time, int& phase, float& fraction);
+    // 上がるとげの、(x, z) でとげの先が届いてよい一番上の高さ(上に床・階段があればその下の面)。
+    float GetRisingSpikeTipCap(std::size_t index, float x, float z) const;
     struct TextUiRuntime
     {
         int state = 0;          // 0=待ち 1=フェードイン 2=表示中 3=フェードアウト 4=済み

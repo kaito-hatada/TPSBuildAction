@@ -224,6 +224,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         const bool deathFreeze = m_isDying && m_deathFeedbackEnabled && m_deathElapsed < kDeathFreezeSeconds;
         if (!deathFreeze) {
             UpdateCrushers(deltaSeconds);
+            UpdateRisingSpikes(deltaSeconds);
             UpdateTextUi(deltaSeconds);
         }
         if (UpdateDeathSequence(deltaSeconds)) {

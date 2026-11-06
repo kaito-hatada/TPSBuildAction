@@ -60,6 +60,16 @@ struct SpikeDef
     float radius = 18.0f;
     float height = 70.0f;
     float spacing = 50.0f;
+    // 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。rise=1 の時、baseY は「床の上面」になり、
+    // とげはふだん床の下に隠れていて、決まった間隔で上がる(下がって待つ → 予告 → 上がる → 上がって待つ → 下がる)。
+    // 範囲の床はステージのピースで作っておく(この行は床を作らない)。
+    bool rise = false;
+    float downHold = 2.0f;
+    float warn = 0.5f;
+    float riseTime = 0.15f;
+    float upHold = 1.0f;
+    float lowerTime = 0.5f;
+    float startDelay = 0.0f;
 };
 
 struct NoBuildDef

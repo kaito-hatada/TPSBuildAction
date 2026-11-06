@@ -73,6 +73,15 @@ const Color kSpikeFloorColor(0.16f, 0.13f, 0.12f, 1.0f);
 const Color kSpikeColor(0.82f, 0.84f, 0.88f, 1.0f);
 constexpr float kSpikeFloorThickness = 6.0f;
 
+// 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。
+constexpr float kRisingSpikeWarnPeek = 0.15f;       // 予告の間に床から出ている割合
+constexpr float kRisingSpikeShake = 2.5f;           // 予告の揺れの幅
+constexpr float kRisingSpikeShakeHz = 14.0f;        // 予告の揺れの速さ(1秒に何回)
+constexpr float kRisingSpikeKillExposure = 15.0f;   // とげがこれ以上出ている時だけやられる
+constexpr float kRisingSpikeKillMargin = 4.0f;      // 足元がとげの先よりこれだけ下ならやられる
+constexpr float kRisingSpikeKillBelow = 40.0f;      // 床よりずっと下にいる時(落ちている時)は数えない
+constexpr float kRisingSpikeHearCells = 6.0f;       // 予告の音が聞こえる距離(マス)
+
 // 迫る壁の座標系。axis = 板が動く向きの座標、lat = もう一方の水平座標。
 struct CrusherFrame
 {
@@ -238,6 +247,7 @@ void GameScene::DestroyStageObjectRuntime()
     }
     m_stageObjectGameObjects.clear();
     m_crusherRuntime.clear();
+    m_spikeRuntime.clear();
     m_markerComponents.clear();
     m_markerObjects.clear();
     // 練習の目印(見た目は上で消した)。開ける目印の黄色いマスも外す。
@@ -314,11 +324,30 @@ void GameScene::RebuildStageObjectRuntime()
     }
 
     // ---- とげ ----
-    for (const SpikeDef& s : m_stageObjects.spikes) {
+    m_spikeRuntime.assign(m_stageObjects.spikes.size(), SpikeRuntime());
+    for (std::size_t spikeIndex = 0; spikeIndex < m_stageObjects.spikes.size(); ++spikeIndex) {
+        const SpikeDef& s = m_stageObjects.spikes[spikeIndex];
         const float cx = (s.minX + s.maxX) * 0.5f;
         const float cz = (s.minZ + s.maxZ) * 0.5f;
         const float w = std::max(1.0f, s.maxX - s.minX);
         const float dz = std::max(1.0f, s.maxZ - s.minZ);
+        if (s.rise) {
+            // 上がるとげ: 床はステージのピースで作ってある。とげの根元を床の上面に置き、ふだんは床の下へ隠す。
+            if (GameObject* spikes = CreateGameObject("RisingSpikeField")) {
+                spikes->GetTransform().SetPosition(Vector3(cx, s.baseY, cz));
+                if (auto* render = spikes->AddComponent<SpikeFieldRenderComponent>()) {
+                    render->SetAreaSize(w, dz);
+                    render->SetSpikeSize(std::max(1.0f, s.radius), std::max(1.0f, s.height));
+                    render->SetSpacing(std::max(10.0f, s.spacing));
+                    render->SetColor(kSpikeColor);
+                    render->SetRiseOffset(-std::max(1.0f, s.height));
+                    render->SetTipCap([this, spikeIndex](float x, float z) { return GetRisingSpikeTipCap(spikeIndex, x, z); });
+                    m_spikeRuntime[spikeIndex].render = render;
+                }
+                m_stageObjectGameObjects.push_back(spikes);
+            }
+            continue;
+        }
         if (GameObject* plate = CreateGameObject("SpikeFieldFloor")) {
             plate->GetTransform().SetPosition(Vector3(cx, s.baseY, cz));
             if (auto* render = plate->AddComponent<GroundRenderComponent>()) {
@@ -432,6 +461,14 @@ void GameScene::ResetStageObjectState()
     for (TextUiRuntime& t : m_textUiRuntime) {
         t = TextUiRuntime();
     }
+    // 上がるとげは時計を 0 に戻す(やり直すたびに同じ動きから始まる)。
+    m_spikeTime = 0.0f;
+    for (SpikeRuntime& r : m_spikeRuntime) {
+        r.phase = 0;
+        r.fraction = 0.0f;
+        r.caps.clear();
+    }
+    UpdateRisingSpikes(0.0f);
     StopStageCamCue();
     m_stageCuePlayed.assign(m_stageObjects.camCues.size(), false);
     m_stageCueSpawnPending = true;
@@ -914,10 +951,154 @@ void GameScene::UpdateSpikeFields()
         return;
     }
     const Vector3 p = m_playerObject->GetTransform().GetPosition();
-    for (const SpikeDef& s : m_stageObjects.spikes) {
-        if (p.x >= s.minX && p.x <= s.maxX && p.z >= s.minZ && p.z <= s.maxZ && p.y < s.killY) {
+    for (std::size_t i = 0; i < m_stageObjects.spikes.size(); ++i) {
+        const SpikeDef& s = m_stageObjects.spikes[i];
+        if (p.x < s.minX || p.x > s.maxX || p.z < s.minZ || p.z > s.maxZ) {
+            continue;
+        }
+        if (!s.rise) {
+            if (p.y < s.killY) {
+                KillPlayer(DeathCause::Spike, GetStageSpawnPosition());
+                return;
+            }
+            continue;
+        }
+        // 上がるとげ: 上がり始めてから下がりきるまでの間、足元がとげの先より下ならやられる(予告の間はやられない)。
+        if (i >= m_spikeRuntime.size() || m_spikeRuntime[i].phase < 2) {
+            continue;
+        }
+        const float tip = std::min(s.baseY + m_spikeRuntime[i].fraction * std::max(1.0f, s.height),
+            GetRisingSpikeTipCap(i, p.x, p.z));
+        if (tip - s.baseY >= kRisingSpikeKillExposure && p.y < tip - kRisingSpikeKillMargin && p.y > s.baseY - kRisingSpikeKillBelow) {
             KillPlayer(DeathCause::Spike, GetStageSpawnPosition());
             return;
+        }
+    }
+}
+
+// =============================================================
+//  上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)
+// =============================================================
+
+void GameScene::EvaluateRisingSpike(const SpikeDef& d, float time, int& phase, float& fraction)
+{
+    const float downHold = std::max(0.0f, d.downHold);
+    const float warn = std::max(0.0f, d.warn);
+    const float riseTime = std::max(0.01f, d.riseTime);
+    const float upHold = std::max(0.0f, d.upHold);
+    const float lowerTime = std::max(0.01f, d.lowerTime);
+    const float local = time - std::max(0.0f, d.startDelay);
+    phase = 0;
+    fraction = 0.0f;
+    if (local < 0.0f) {
+        return;
+    }
+    float u = std::fmod(local, downHold + warn + riseTime + upHold + lowerTime);
+    if (u < downHold) { return; }
+    u -= downHold;
+    if (u < warn) { phase = 1; fraction = kRisingSpikeWarnPeek; return; }
+    u -= warn;
+    if (u < riseTime) { phase = 2; fraction = kRisingSpikeWarnPeek + (1.0f - kRisingSpikeWarnPeek) * (u / riseTime); return; }
+    u -= riseTime;
+    if (u < upHold) { phase = 3; fraction = 1.0f; return; }
+    u -= upHold;
+    phase = 4;
+    fraction = std::clamp(1.0f - u / lowerTime, 0.0f, 1.0f);
+}
+
+float GameScene::GetRisingSpikeTipCap(std::size_t index, float x, float z) const
+{
+    if (index >= m_spikeRuntime.size() || index >= m_stageObjects.spikes.size()) {
+        return 1.0e9f;
+    }
+    float cap = 1.0e9f;
+    for (const SpikeCapRect& c : m_spikeRuntime[index].caps) {
+        if (x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ) {
+            cap = std::min(cap, c.bottom);
+        }
+    }
+    return std::max(cap, m_stageObjects.spikes[index].baseY);
+}
+
+void GameScene::UpdateRisingSpikes(float deltaSeconds)
+{
+    if (m_spikeRuntime.empty()) {
+        return;
+    }
+    m_spikeTime += std::max(0.0f, deltaSeconds);
+    const Vector3 playerPos = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, -1.0e6f, 0.0f);
+    const float hearRange = std::max(1.0f, m_buildGridSpacing) * kRisingSpikeHearCells;
+    std::vector<Vector3> boxLo, boxHi;
+    for (std::size_t i = 0; i < m_spikeRuntime.size() && i < m_stageObjects.spikes.size(); ++i) {
+        const SpikeDef& s = m_stageObjects.spikes[i];
+        SpikeRuntime& r = m_spikeRuntime[i];
+        if (!s.rise) {
+            continue;
+        }
+        const int oldPhase = r.phase;
+        EvaluateRisingSpike(s, m_spikeTime, r.phase, r.fraction);
+
+        // とげを止める床・階段の箱。下がっている間(と予告の間)は今の形で数え直す。上がっている間は
+        // 「増えるだけ」にする(床を置けばすぐ止まり、穴を開けても次に上がる時までは止まったまま)。
+        if (r.phase <= 1) {
+            r.caps.clear();
+        }
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            const BuildingPiecePlacement& p = record.placement;
+            if (!record.component || p.isMarker || p.isRespawnZone
+                || (p.type != BuildingType::Floor && p.type != BuildingType::Stairs)) {
+                continue;
+            }
+            boxLo.clear();
+            boxHi.clear();
+            if (p.type == BuildingType::Stairs) {
+                // 階段は斜めの面なので、1マスの箱の一番下で止める(低い所に立っていてもとげが届かない)。
+                Vector3 lo, hi;
+                PieceAabb(p, lo, hi);
+                boxLo.push_back(lo);
+                boxHi.push_back(hi);
+            }
+            else {
+                // 床は編集で開けたマスを除いた箱ごと(穴のマスからはとげが上がる)。
+                BuildingManager::AppendActiveCollisionBoxes(p, boxLo, boxHi);
+            }
+            for (std::size_t b = 0; b < boxLo.size(); ++b) {
+                const Vector3& lo = boxLo[b];
+                const Vector3& hi = boxHi[b];
+                // 範囲と重ならない箱・とげの床そのもの(上面が床の高さ以下)は数えない。
+                if (std::min(hi.x, s.maxX) - std::max(lo.x, s.minX) <= 1.0f
+                    || std::min(hi.z, s.maxZ) - std::max(lo.z, s.minZ) <= 1.0f
+                    || hi.y <= s.baseY + 1.0f) {
+                    continue;
+                }
+                SpikeCapRect c{ lo.x, hi.x, lo.z, hi.z, std::max(lo.y, s.baseY) };
+                bool same = false;
+                for (const SpikeCapRect& e : r.caps) {
+                    if (std::abs(e.minX - c.minX) < 0.5f && std::abs(e.maxX - c.maxX) < 0.5f
+                        && std::abs(e.minZ - c.minZ) < 0.5f && std::abs(e.maxZ - c.maxZ) < 0.5f
+                        && std::abs(e.bottom - c.bottom) < 0.5f) {
+                        same = true;
+                        break;
+                    }
+                }
+                if (!same) {
+                    r.caps.push_back(c);
+                }
+            }
+        }
+
+        if (r.render) {
+            r.render->SetRiseOffset(-std::max(1.0f, s.height) * (1.0f - r.fraction));
+            // 予告の間だけ、カタカタと横に揺らす。
+            r.render->SetShake(r.phase == 1 ? kRisingSpikeShake * (std::sin(m_spikeTime * kRisingSpikeShakeHz * 6.2831853f) >= 0.0f ? 1.0f : -1.0f) : 0.0f);
+        }
+        // 予告の音: 近くにいる時だけ、予告に入った瞬間に1回鳴らす。
+        if (r.phase == 1 && oldPhase != 1 && deltaSeconds > 0.0f && m_gameState == GameState::Playing) {
+            const float dx = std::max({ s.minX - playerPos.x, 0.0f, playerPos.x - s.maxX });
+            const float dz = std::max({ s.minZ - playerPos.z, 0.0f, playerPos.z - s.maxZ });
+            if (dx * dx + dz * dz <= hearRange * hearRange) {
+                SoundManager::PlaySE(SeId::SpikeWarn);
+            }
         }
     }
 }
@@ -2028,6 +2209,67 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             fail(command + ": " + name + " want " + phase + " got " + PhaseName(static_cast<int>(r.phase)));
         }
         else ok(command);
+        return true;
+    }
+    if (command == "WAIT_SPIKE_PHASE" || command == "ASSERT_SPIKE_PHASE" || command == "ASSERT_SPIKE_TIP") {
+        // 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。
+        //  WAIT_SPIKE_PHASE name down|warn|rising|up|lowering timeoutMs: その段階になるまで待つ。
+        //  ASSERT_SPIKE_PHASE name phase: 今の段階を確かめる。
+        //  ASSERT_SPIKE_TIP name x z >=|<= value: (x, z) でのとげの先の高さ(床で止めた後)を確かめる。
+        static const char* const kSpikePhaseNames[] = { "down", "warn", "rising", "up", "lowering" };
+        std::string name;
+        args >> name;
+        int index = -1;
+        for (std::size_t k = 0; k < m_stageObjects.spikes.size(); ++k) {
+            if (m_stageObjects.spikes[k].name == name) index = static_cast<int>(k);
+        }
+        if (index < 0 || index >= static_cast<int>(m_spikeRuntime.size()) || !m_stageObjects.spikes[static_cast<std::size_t>(index)].rise) {
+            fail(command + ": no rising spike " + name);
+            return true;
+        }
+        const SpikeRuntime& r = m_spikeRuntime[static_cast<std::size_t>(index)];
+        const SpikeDef& s = m_stageObjects.spikes[static_cast<std::size_t>(index)];
+        if (command == "ASSERT_SPIKE_TIP") {
+            float x = 0.0f, z = 0.0f, value = 0.0f;
+            std::string op;
+            if (!(args >> x >> z >> op >> value)) { fail(command + ": bad args"); return true; }
+            const float tip = std::min(s.baseY + r.fraction * std::max(1.0f, s.height), GetRisingSpikeTipCap(static_cast<std::size_t>(index), x, z));
+            const bool pass = (op == ">=") ? (tip >= value) : (tip <= value);
+            if (pass) ok(command + " tip=" + std::to_string(tip));
+            else fail(command + ": " + name + " tip " + std::to_string(tip) + " " + op + " " + std::to_string(value) + " failed");
+            return true;
+        }
+        std::string phase;
+        float timeoutMs = 8000.0f;
+        args >> phase >> timeoutMs;
+        int want = -1;
+        for (int k = 0; k < 5; ++k) if (phase == kSpikePhaseNames[k]) want = k;
+        if (want < 0) { fail(command + ": bad phase " + phase); return true; }
+        if (command == "ASSERT_SPIKE_PHASE") {
+            if (r.phase == want) ok(command);
+            else fail(command + ": " + name + " want " + phase + " got " + kSpikePhaseNames[std::clamp(r.phase, 0, 4)]);
+            return true;
+        }
+        static std::size_t s_waitLine = static_cast<std::size_t>(-1);
+        static std::chrono::steady_clock::time_point s_waitStart;
+        const auto now = std::chrono::steady_clock::now();
+        if (s_waitLine != m_debugScriptIndex) {
+            s_waitLine = m_debugScriptIndex;
+            s_waitStart = now;
+        }
+        if (r.phase == want) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            ok(command);
+            return true;
+        }
+        if (std::chrono::duration<float, std::milli>(now - s_waitStart).count() > timeoutMs) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            fail(command + ": " + name + " did not reach " + phase + " (now " + kSpikePhaseNames[std::clamp(r.phase, 0, 4)] + ")");
+            return true;
+        }
+        --m_debugScriptIndex;
+        m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
+        m_debugScriptStatus = command + ": waiting";
         return true;
     }
     if (command == "WAIT_CRUSHER") {

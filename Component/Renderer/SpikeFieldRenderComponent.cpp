@@ -173,12 +173,23 @@ void SpikeFieldRenderComponent::OnDraw(uint64_t deltatime)
     // Coneは底面がローカル原点、頂点が+Y方向のため、そのまま上向きのとげになる。
     const Vector3 basePosition = owner->GetTransform().GetPosition();
 
-    for (const SpikeInstance& spike : m_spikes) {
-        m_cone->SetSize(m_radius, m_height * spike.heightScale, m_radius);
-        const Matrix4x4 worldMatrix = Matrix4x4::CreateTranslation(
-            basePosition.x + spike.offset.x,
-            basePosition.y + spike.offset.y,
-            basePosition.z + spike.offset.z);
+    for (std::size_t index = 0; index < m_spikes.size(); ++index) {
+        const SpikeInstance& spike = m_spikes[index];
+        const float height = m_height * spike.heightScale;
+        m_cone->SetSize(m_radius, height, m_radius);
+        const float x = basePosition.x + spike.offset.x;
+        const float z = basePosition.z + spike.offset.z;
+        float y = basePosition.y + spike.offset.y + m_riseOffset;
+        // 上がるとげ: 上に床がある所は、先が床の下の面で止まる。
+        if (m_tipCap) {
+            const float cap = m_tipCap(x, z);
+            if (y + height > cap) {
+                y = cap - height;
+            }
+        }
+        // 予告の揺れ: 1本ごとに少しずつずらして、カタカタ揺れて見えるようにする。
+        const float shakeX = (m_shake > 0.0f) ? m_shake * ((index % 2 == 0) ? 1.0f : -1.0f) : 0.0f;
+        const Matrix4x4 worldMatrix = Matrix4x4::CreateTranslation(x + shakeX, y, z);
         m_cone->Draw(worldMatrix, m_color);
     }
 }

@@ -153,6 +153,9 @@ std::string StepKey(const StepDef& step)
 
 void StageEditorController::SelectObject(ObjKind kind, int index)
 {
+    if (kind == ObjKind::RisingSpikes) {
+        kind = ObjKind::Spikes;
+    }
     if (kind == ObjKind::CrusherTrap) {
         kind = ObjKind::Crusher;
     }
@@ -494,14 +497,18 @@ void StageEditorController::PaletteAddObject(ObjKind kind)
         selectIndex = static_cast<int>(s.crushers.size()) - 1;
         break;
     }
-    case ObjKind::Spikes: {
+    case ObjKind::Spikes:
+    case ObjKind::RisingSpikes: {
         SpikeDef d;
-        d.name = "SpikeField";
+        d.name = (kind == ObjKind::RisingSpikes) ? "RisingSpikes" : "SpikeField";
         d.minX = pos.x - g * 1.5f; d.maxX = pos.x + g * 1.5f;
         d.minZ = pos.z - g * 1.5f; d.maxZ = pos.z + g * 1.5f;
         d.baseY = floorY;
         d.killY = floorY + g * 0.5f;
+        // 上がるとげ: 床の上面(floorY)から上がる。床はステージのピースで作っておく。
+        d.rise = (kind == ObjKind::RisingSpikes);
         s.spikes.push_back(d);
+        selectKind = ObjKind::Spikes;
         selectIndex = static_cast<int>(s.spikes.size()) - 1;
         break;
     }
@@ -703,12 +710,14 @@ void StageEditorController::DuplicateSelectedObject()
 void StageEditorController::DrawObjectPalette()
 {
     ImGui::SeparatorText("Gimmick");
-    if (ImGui::Button(U8(u8"Crusher (迫る壁)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Crusher); }
+    if (ImGui::Button(U8(u8"Crusher (動く壁)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Crusher); }
     ImGui::SetItemTooltip("%s", U8(u8"左右2枚の板と動きを1式で置く。開閉の速さ・止まる時間は Inspector で(左右共通)"));
-    if (ImGui::Button(U8(u8"Crusher Trap (迫る壁(わな))"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CrusherTrap); }
-    ImGui::SetItemTooltip("%s", U8(u8"範囲に入った瞬間に閉じる迫る壁"));
+    if (ImGui::Button(U8(u8"Crusher Trap (動く壁(わな))"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::CrusherTrap); }
+    ImGui::SetItemTooltip("%s", U8(u8"範囲に入った瞬間に閉じる動く壁"));
     if (ImGui::Button("Spike Field", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Spikes); }
     ImGui::SetItemTooltip("%s", U8(u8"とげの範囲。範囲内で killY より下に来たらやられる"));
+    if (ImGui::Button(U8(u8"Rising Spikes (上がるとげ)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::RisingSpikes); }
+    ImGui::SetItemTooltip("%s", U8(u8"ふだんは床の下に隠れていて、決まった間隔で上がるとげ。床はステージのピースで作っておく。上に床・階段を置くとその下で止まる"));
     if (ImGui::Button("No Build Zone", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::NoBuild); }
     ImGui::SetItemTooltip("%s", U8(u8"建築禁止の範囲。近道・抜け道を塞ぐ"));
     ImGui::SeparatorText("UI");
@@ -759,7 +768,7 @@ void StageEditorController::DrawObjectHierarchy()
     const bool anyGimmick = !s.crushers.empty() || !s.spikes.empty() || !s.noBuilds.empty();
     if (ImGui::TreeNodeEx("Gimmicks##hObjGim", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
         for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) {
-            row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (迫る壁(わな))") : U8(u8"  (迫る壁)")));
+            row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (動く壁(わな))") : U8(u8"  (動く壁)")));
         }
         for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) row(ObjKind::Spikes, i, s.spikes[i].name + U8(u8"  (とげ)"));
         for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) row(ObjKind::NoBuild, i, s.noBuilds[i].name + U8(u8"  (建築禁止)"));
@@ -936,7 +945,7 @@ void StageEditorController::DrawObjectInspector()
     switch (m_objKind) {
     case ObjKind::Crusher: {
         CrusherDef& d = s.crushers[i];
-        ImGui::Text("%s", (d.mode == CrusherMode::Trap ? U8(u8"種類 : 迫る壁(わな)") : U8(u8"種類 : 迫る壁")));
+        ImGui::Text("%s", (d.mode == CrusherMode::Trap ? U8(u8"種類 : 動く壁(わな)") : U8(u8"種類 : 動く壁")));
         nameField(d.name);
         int mode = (d.mode == CrusherMode::Trap) ? 1 : 0;
         const char* modes[] = { "Cycle", "Trap" };
@@ -995,14 +1004,30 @@ void StageEditorController::DrawObjectInspector()
     }
     case ObjKind::Spikes: {
         SpikeDef& d = s.spikes[i];
-        ImGui::Text("%s", U8(u8"種類 : とげの範囲"));
+        ImGui::Text("%s", d.rise ? U8(u8"種類 : 上がるとげ") : U8(u8"種類 : とげの範囲"));
         nameField(d.name);
         floatField("Min X", u8"範囲の最小 X", d.minX, -1000.0f, 5000.0f, "%.0f");
         floatField("Min Z", u8"範囲の最小 Z", d.minZ, -1000.0f, 5000.0f, "%.0f");
         floatField("Max X", u8"範囲の最大 X", d.maxX, -1000.0f, 5000.0f, "%.0f");
         floatField("Max Z", u8"範囲の最大 Z", d.maxZ, -1000.0f, 5000.0f, "%.0f");
-        floatField("Base Y", u8"とげの根元の高さ", d.baseY, -500.0f, 2000.0f, "%.0f");
-        floatField("Kill Y", u8"範囲内でこれより下に来たらやられる", d.killY, -500.0f, 2000.0f, "%.0f");
+        boolField(U8(u8"上がる (Rise)"), u8"オンにすると、ふだんは床の下に隠れていて決まった間隔で上がる。床はステージのピースで作っておく", d.rise);
+        if (d.rise) {
+            floatField("Base Y", u8"床の上面の高さ(とげはここから上がる)", d.baseY, -500.0f, 2000.0f, "%.0f");
+            floatField("Down Hold", u8"下がって待つ秒数", d.downHold, 0.0f, 10.0f, "%.2f");
+            floatField("Warn", u8"予告の秒数(先が少し出て揺れる・音)。この間はまだやられない", d.warn, 0.0f, 3.0f, "%.2f");
+            floatField("Rise Time", u8"上がりきるまでの秒数", d.riseTime, 0.01f, 2.0f, "%.2f");
+            floatField("Up Hold", u8"上がって待つ秒数", d.upHold, 0.0f, 10.0f, "%.2f");
+            floatField("Lower Time", u8"下がりきるまでの秒数", d.lowerTime, 0.01f, 3.0f, "%.2f");
+            floatField("Start Delay", u8"始まりをずらす秒数(並べた時に順番に上がるように)", d.startDelay, 0.0f, 10.0f, "%.2f");
+            if (static_cast<std::size_t>(i) < m_owner.m_spikeRuntime.size()) {
+                static const char* kSpikePhase[] = { "Down", "Warn", "Rising", "Up", "Lowering" };
+                ImGui::Text(U8(u8"今の段階 : %s"), kSpikePhase[std::clamp(m_owner.m_spikeRuntime[i].phase, 0, 4)]);
+            }
+        }
+        else {
+            floatField("Base Y", u8"とげの根元の高さ", d.baseY, -500.0f, 2000.0f, "%.0f");
+            floatField("Kill Y", u8"範囲内でこれより下に来たらやられる", d.killY, -500.0f, 2000.0f, "%.0f");
+        }
         floatField("Radius", u8"とげ1本の太さ(半径)", d.radius, 2.0f, 60.0f, "%.0f");
         floatField("Height", u8"とげ1本の高さ", d.height, 5.0f, 200.0f, "%.0f");
         floatField("Spacing", u8"とげの間隔(広いと本数が減って軽くなる)", d.spacing, 10.0f, 200.0f, "%.0f");
@@ -1094,7 +1119,7 @@ void StageEditorController::DrawObjectInspector()
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SetItemTooltip("%s", U8(u8"演出に合わせる迫る壁。演出が始まったら開いた状態に戻し、カメラが着いた瞬間に閉じ始める"));
+            ImGui::SetItemTooltip("%s", U8(u8"演出に合わせる動く壁。演出が始まったら開いた状態に戻し、カメラが着いた瞬間に閉じ始める"));
         }
         if (m_playing && i < static_cast<int>(s.camCues.size())) {
             if (ImGui::Button(U8(u8"この演出を再生する"), ImVec2(-1, 0))) {
@@ -1434,7 +1459,9 @@ void StageEditorController::DrawSceneViewObjects() const
     for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) {
         const SpikeDef& d = s.spikes[i];
         const bool on = sel(ObjKind::Spikes, i);
-        DrawWireBox3D(Vector3(d.minX, d.baseY, d.minZ), Vector3(d.maxX, d.killY, d.maxZ), KindColor(3, on), on ? 3.0f : 1.5f);
+        // 上がるとげは、床の上面から上がりきった時の先までの箱を描く。
+        const float topY = d.rise ? d.baseY + d.height : d.killY;
+        DrawWireBox3D(Vector3(d.minX, d.baseY, d.minZ), Vector3(d.maxX, topY, d.maxZ), KindColor(3, on), on ? 3.0f : 1.5f);
     }
     for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) {
         const NoBuildDef& d = s.noBuilds[i];
@@ -2046,7 +2073,7 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
         lo.y -= 5.0f;
         for (const auto& pt : points) {
             if (InsideBoxXZ(pt.second, lo, hi, 0.0f)) {
-                issue(StageIssue::Level::Error, "OBJ_RESPAWN_IN_CRUSHER", pt.first + U8(u8" が迫る壁 ") + d.name + U8(u8" の動く範囲にあります"), pt.second);
+                issue(StageIssue::Level::Error, "OBJ_RESPAWN_IN_CRUSHER", pt.first + U8(u8" が動く壁 ") + d.name + U8(u8" の動く範囲にあります"), pt.second);
             }
         }
         if (d.mode == CrusherMode::Trap) {
@@ -2061,7 +2088,7 @@ void StageEditorController::AppendObjectStageIssues(std::vector<StageIssue>& iss
         char buf[256];
         std::snprintf(buf, sizeof(buf), "%s: %.2fs / walk %.2fs / dash %.2fs", d.name.c_str(), crushTime,
             d.length / std::max(1.0f, m_owner.m_playerMoveSpeed), d.length / std::max(1.0f, m_owner.m_playerSprintSpeed));
-        issue(StageIssue::Level::Info, "OBJ_CRUSHER_TIMING", std::string(U8(u8"迫る壁の目安 ")) + buf, d.center);
+        issue(StageIssue::Level::Info, "OBJ_CRUSHER_TIMING", std::string(U8(u8"動く壁の目安 ")) + buf, d.center);
     }
     for (const TextUiDef& t : s.texts) {
         if (t.text.empty()) {
@@ -2113,6 +2140,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         if (n == "Crusher") return ObjKind::Crusher;
         if (n == "CrusherTrap") return ObjKind::CrusherTrap;
         if (n == "SpikeField" || n == "Spikes") return ObjKind::Spikes;
+        if (n == "RisingSpikes") return ObjKind::RisingSpikes;
         if (n == "NoBuildZone" || n == "NoBuild") return ObjKind::NoBuild;
         if (n == "TextUI" || n == "Text") return ObjKind::Text;
         if (n == "GuidePoint" || n == "Guide") return ObjKind::Guide;

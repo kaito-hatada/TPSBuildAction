@@ -1,9 +1,10 @@
 # HANDOFF
 
-更新日: 2026-11-02
+更新日: 2026-11-07
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。報告には「実機確認」の手順を付ける。
-- **今の状況**: 長押しの連続建築と、俯瞰カメラ中の UI を消す修正まで実装し、`hatada` に取り込み済み。実機確認と push はまだ。相互評価の提出物（資料 ver2.5・動画 ver2.4・改造点 PDF）は作成済みで、10/31 の提出が完了したかは未確認。
+- **今の状況**: 作業リスト 11/6〜11/8 の 1〜6 は `hatada` に取り込み済み（`205326c`）。依頼者が 11/09（月）に実機確認する。やられた時の ② の形は「跳ねて落ちる」（style 0）のままで決定。**次の実装の順**: ① 名前の変更（迫る壁→動く壁）と上がるとげ（11/07 `claude-work` で実装。取り込みは依頼者の OK 待ち）→ ② 砲台（`docs/砲台_仕様書.md`）→ ③ 動く壁に乗る＋壊せるステージの壁（`docs/動く壁に乗る_仕様書.md`）→ ④ コントローラー（`docs/コントローラー対応_仕様書.md`）。
+- **名前の変更の残り**: `Tutorial2Layout.objects.txt` の文2か所は、依頼者がそのファイルをコミットしてから直す（G1）。
 
 ## 作業フォルダ（詳細は `CLAUDE.md` §4.0）
 
@@ -15,12 +16,17 @@
 - チャットのカレントは依頼者のフォルダ。**コマンドは絶対パスで Claude のフォルダを指す**。
 - 始め: Claude のフォルダで `git merge hatada` → 依頼者のフォルダから設定ファイル4つ（`GameSceneDebugSettings.txt` / `GameSettings.txt` / `PlayerPRSSettings.txt` / `StageLayout.txt`）を写す（コミットしない）。
 - 終わり: `claude-work` にコミット → **依頼者の OK** → 依頼者のフォルダで `git merge --ff-only claude-work` → push も OK を待つ。取り込む前に `cl.exe` / `link.exe` が動いていないこと、未コミットのファイルと重ならないことを確かめる（`MSBuild` は VS の待機プロセスのことがある）。
-- **現在**: `hatada` = `51529fa`。`origin/hatada` = `13a29e1`（**`e5c431d` と `51529fa` は未 push**）。`claude-work` はその先にこの HANDOFF の更新だけがある。
+- **現在**: `hatada` = `205326c`。`origin/hatada` = `13a29e1`（その先は全部未 push。push の前に全テスト）。`claude-work` はその先に上がるとげと名前の変更がある。
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Application.cpp`、`Tutorial2Layout*.txt`（調整中）、`TutorialStageLayout*.txt` / `.hierarchy.txt`、`assets/animation/custom/BuildSwing.clip.txt`、`assets/texture/Title_BG.png.png`、`Stage1Layout_old*.txt`、`DebugBootScene.txt` / `DebugStage.txt` / `PlayerProgress.txt`。
 
 ---
 
-## 1. 今回実装した内容（10/31。`hatada` に取り込み済み・未 push）
+## 1. 今回実装した内容
+
+- **上がるとげ**（11/07。`claude-work`・実機未確認）: `SPIKES … rise=1` で、床の下から周期で上がるとげ（下がって待つ → 予告 → 上がる → 上がって待つ → 下がる）。床・階段を置いたマスはその下で止まる。エディタのパレット「Rising Spikes」と Inspector。予告の音 `se_spike_warn.wav` は合成した仮の音。秒数の初めの値・予告の出る量（15%）・揺れ・音の聞こえる距離（6マス）は Claude が決めた値。まだどのステージにも置いていない。詳細は `docs/動く壁と上がるとげ_仕様書.md` §2。テスト `RisingSpikes`（分類 `spike`）。
+- **名前の変更: 迫る壁 → 動く壁**（11/07。`claude-work`）: 画面の文字（警告文・エディタ）と `Stage1Layout.objects.txt`（＋ `tests/` の写し）の文。
+
+### 以前の内容（10/31〜11/06）
 
 - **長押しの連続建築**（`e5c431d`）: 建築中に左クリックを押し続けると、プレビューが緑になるたびに置く。2個目まで 0.18 秒、以降 0.10 秒（`GameSceneBuild.cpp` の `kBuildHoldFirstDelaySeconds` / `kBuildHoldRepeatSeconds`。Claude が決めた値）。建築中に押し始めた時だけ続ける（編集・ポーズ・やられた後は解除）。長押し中は置けなくても音と警告を出さない。Enter は1回で1個のまま、ステージ作成モードでは続けない。
 - **俯瞰カメラ中は操作の UI を消す**（`51529fa`）: 演出カメラ（flyover / overhead）の間は照準・編集/こわすの札・操作ガイド・建築バーを描かない。11/02 の実機確認の指摘で**ハートと進行バーも消した**（`claude-work` のみ。`hatada` への取り込みは依頼者の OK 待ち）。ステージの文は残す。`CAMCUE style=turn` はそのまま。

@@ -1,0 +1,99 @@
+# ==== 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2。2026-11-07) ====
+# 実行: powershell -File tools/run_test.ps1 -Script RisingSpikesScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# チュートリアル1 のスタートの床(上面 90)の上に、上がるとげを置いて確かめる。
+#  範囲 x 0〜270・z 180〜360。高さ 150 なので、1段上の床(上面 180・下の面 178)に届く。
+LIFE_STOCK 9
+DEATH_FEEDBACK 0
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 500
+DEBUG_UI off
+OBJ_ADD SPIKES name=SP_R min=0,180 max=270,360 baseY=90 killY=135 radius=18 height=150 spacing=45 rise=1 downHold=1.5 warn=0.5 riseTime=0.15 upHold=1.0 lowerTime=0.5 startDelay=0
+ASSERT_OBJ_LINE_CONTAINS SP_R rise=1 downHold=1.5 warn=0.5 riseTime=0.15 upHold=1 lowerTime=0.5 startDelay=0
+# ---- 1. 下がっている間は普通の床として歩ける。予告の間もまだやられない ----
+WAIT_SPIKE_PHASE SP_R down 8000
+TELEPORT 135 90 270
+WAIT 100
+ASSERT_SPIKE_TIP SP_R 135 270 <= 90
+EXPECT_FAIL ASSERT_SPIKE_TIP SP_R 135 270 >= 100
+ASSERT_LIVES 9
+WAIT_SPIKE_PHASE SP_R warn 8000
+WAIT 150
+ASSERT_SPIKE_PHASE SP_R warn
+# 予告: 先が少し出ている(床から 0.15 × 150 = 22 ほど)
+ASSERT_SPIKE_TIP SP_R 135 270 >= 105
+ASSERT_SPIKE_TIP SP_R 135 270 <= 120
+SCREENSHOT rising_spike_1_warn
+ASSERT_LIVES 9
+# ---- 2. 上がったら、範囲の中にいるとやられる(死因はとげ) ----
+WAIT_SPIKE_PHASE SP_R up 4000
+WAIT 100
+ASSERT_LIVES 8
+ASSERT_DEATH_CAUSE spike
+WAIT 600
+# ---- 3. 1段上に床を置いたマスでは、とげが床の下で止まり、上に立っていてもやられない ----
+PLACE_GRID Floor 1 2 3 0 1 0 1
+ASSERT_PLAYER_PLACED_COUNT 1
+WAIT_SPIKE_PHASE SP_R down 8000
+TELEPORT 135 181 315
+WAIT_SPIKE_PHASE SP_R up 8000
+WAIT 200
+ASSERT_SPIKE_TIP SP_R 135 315 <= 178
+ASSERT_SPIKE_TIP SP_R 135 225 >= 235
+EXPECT_FAIL ASSERT_SPIKE_TIP SP_R 135 315 >= 200
+ASSERT_LIVES 8
+SCREENSHOT rising_spike_2_up_floor
+# ---- 4. 床の下にいると、床で止まったとげでもやられる ----
+WAIT_SPIKE_PHASE SP_R down 8000
+TELEPORT 135 90 315
+WAIT_SPIKE_PHASE SP_R up 8000
+WAIT 100
+ASSERT_LIVES 7
+ASSERT_DEATH_CAUSE spike
+WAIT 600
+# ---- 5. 上がっている途中に床を壊しても、そのマスは次に上がるまで止まったまま。次からはまた上まで上がる ----
+WAIT_SPIKE_PHASE SP_R up 8000
+DESTROY_AT Floor 1 2 3
+WAIT 100
+ASSERT_PLAYER_PLACED_COUNT 0
+ASSERT_SPIKE_TIP SP_R 135 315 <= 178
+WAIT_SPIKE_PHASE SP_R down 8000
+WAIT_SPIKE_PHASE SP_R up 8000
+WAIT 100
+ASSERT_SPIKE_TIP SP_R 135 315 >= 235
+# ---- 6. 上がっている途中に床を置くと、そのマスのとげはすぐ床の下まで下がる ----
+WAIT_SPIKE_PHASE SP_R down 8000
+WAIT_SPIKE_PHASE SP_R up 8000
+ASSERT_SPIKE_TIP SP_R 135 315 >= 235
+PLACE_GRID Floor 1 2 3 0 1 0 1
+WAIT 50
+ASSERT_SPIKE_TIP SP_R 135 315 <= 178
+# ---- 7. 復活した直後(とげで死なない2秒)は、上がったとげでもやられない ----
+# (無敵は、やられた時の演出がある時だけ付く)
+DEATH_FEEDBACK 1
+# 下がって 0.5秒の所でやられる → 約0.7秒で復活(無敵 2秒) → とげが上がるのは やられてから約1.9秒後(止まる 0.25秒を含む)
+WAIT_SPIKE_PHASE SP_R down 8000
+WAIT 500
+KILL_PLAYER fall
+ASSERT_LIVES 6
+WAIT 800
+ASSERT_RESPAWN_INVINCIBLE 1
+TELEPORT 225 90 270
+WAIT_SPIKE_PHASE SP_R up 4000
+WAIT 150
+ASSERT_RESPAWN_INVINCIBLE 1
+ASSERT_LIVES 6
+DEATH_FEEDBACK 0
+# ---- 8. 階段を置いたマスは、とげが出てこない ----
+TELEPORT 135 90 45
+WAIT_SPIKE_PHASE SP_R down 8000
+PLACE_GRID Stairs 0 1 2 0 1 0 1
+WAIT_SPIKE_PHASE SP_R up 8000
+WAIT 100
+ASSERT_SPIKE_TIP SP_R 45 225 <= 92
+ASSERT_LIVES 6
+# ---- 9. やり直すと、とげの時計は 0 に戻り、下がった所から始まる ----
+RESTART_FROM_RESULT
+WAIT 100
+ASSERT_SPIKE_PHASE SP_R down

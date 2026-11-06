@@ -352,6 +352,7 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::StageClear:    return "assets/sound/se/se_stage_clear.wav";
     case SeId::PlayerDown:    return "assets/sound/se/se_player_down.wav";
     case SeId::GameOver:      return "assets/sound/se/se_game_over.wav";
+    case SeId::SpikeWarn:     return "assets/sound/se/se_spike_warn.wav";
     }
     return "";
 }

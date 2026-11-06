@@ -1329,7 +1329,7 @@ void StageEditorController::DrawInspectorPanel()
             MarkChanged(m_selected, "Inspector", glass ? "Glass on" : "Glass off");
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", U8(u8"見た目だけ半透明にする。当たり判定・迫る壁が止まる・建築の判定は普通の壁と同じ。\n向こうが見えるが通れない壁(ステージの外周など)に使う。影は落とさない。"));
+            ImGui::SetTooltip("%s", U8(u8"見た目だけ半透明にする。当たり判定・動く壁が止まる・建築の判定は普通の壁と同じ。\n向こうが見えるが通れない壁(ステージの外周など)に使う。影は落とさない。"));
         }
     }
 
@@ -1588,7 +1588,7 @@ void StageEditorController::DrawApplyModal()
             ImGui::SetItemTooltip("%s", U8(u8"F で穴を開けられる壁/床。Play 中に建てた壁と開けた穴は保存しない"));
         }
         if (m_owner.UsesStageObjects()) {
-            const std::string label = std::string(U8(u8"ステージオブジェクト(迫る壁・とげ・テキストUI など)を保存する")) + (IsObjectsDirty() ? U8(u8"  [変更あり]") : "") + "##applyObjects";
+            const std::string label = std::string(U8(u8"ステージオブジェクト(動く壁・とげ・テキストUI など)を保存する")) + (IsObjectsDirty() ? U8(u8"  [変更あり]") : "") + "##applyObjects";
             ImGui::Checkbox(label.c_str(), &m_applyIncludeObjects);
             ImGui::SetItemTooltip("%s", U8(u8"<レイアウト名>.objects.txt へ書く。スタート/ゴールのマーカーの位置もここへ保存する"));
         }

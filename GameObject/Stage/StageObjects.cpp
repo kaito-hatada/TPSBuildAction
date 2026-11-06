@@ -210,7 +210,9 @@ bool Eq(const CrusherDef& a, const CrusherDef& b)
 bool Eq(const SpikeDef& a, const SpikeDef& b)
 {
     return a.name == b.name && a.minX == b.minX && a.minZ == b.minZ && a.maxX == b.maxX && a.maxZ == b.maxZ
-        && a.baseY == b.baseY && a.killY == b.killY && a.radius == b.radius && a.height == b.height && a.spacing == b.spacing;
+        && a.baseY == b.baseY && a.killY == b.killY && a.radius == b.radius && a.height == b.height && a.spacing == b.spacing
+        && a.rise == b.rise && a.downHold == b.downHold && a.warn == b.warn && a.riseTime == b.riseTime
+        && a.upHold == b.upHold && a.lowerTime == b.lowerTime && a.startDelay == b.startDelay;
 }
 bool Eq(const NoBuildDef& a, const NoBuildDef& b) { return a.name == b.name && Eq(a.min, b.min) && Eq(a.max, b.max); }
 bool Eq(const GuideDef& a, const GuideDef& b) { return a.order == b.order && Eq(a.pos, b.pos) && a.radius == b.radius; }
@@ -336,7 +338,10 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         if (kv.count("min")) ok = ok && ToVec2(kv["min"], d.minX, d.minZ);
         if (kv.count("max")) ok = ok && ToVec2(kv["max"], d.maxX, d.maxZ);
         ok = ok && GetF(kv, "baseY", d.baseY) && GetF(kv, "killY", d.killY) && GetF(kv, "radius", d.radius)
-            && GetF(kv, "height", d.height) && GetF(kv, "spacing", d.spacing);
+            && GetF(kv, "height", d.height) && GetF(kv, "spacing", d.spacing)
+            && GetB(kv, "rise", d.rise) && GetF(kv, "downHold", d.downHold) && GetF(kv, "warn", d.warn)
+            && GetF(kv, "riseTime", d.riseTime) && GetF(kv, "upHold", d.upHold) && GetF(kv, "lowerTime", d.lowerTime)
+            && GetF(kv, "startDelay", d.startDelay);
         if (d.minX > d.maxX) std::swap(d.minX, d.maxX);
         if (d.minZ > d.maxZ) std::swap(d.minZ, d.maxZ);
         if (ok) set.spikes.push_back(d);
@@ -495,7 +500,10 @@ std::string FormatSpike(const SpikeDef& d)
 {
     return "SPIKES name=" + d.name + " min=" + Num(d.minX) + "," + Num(d.minZ)
         + " max=" + Num(d.maxX) + "," + Num(d.maxZ) + " baseY=" + Num(d.baseY) + " killY=" + Num(d.killY)
-        + " radius=" + Num(d.radius) + " height=" + Num(d.height) + " spacing=" + Num(d.spacing);
+        + " radius=" + Num(d.radius) + " height=" + Num(d.height) + " spacing=" + Num(d.spacing)
+        + (d.rise ? " rise=1 downHold=" + Num(d.downHold) + " warn=" + Num(d.warn) + " riseTime=" + Num(d.riseTime)
+            + " upHold=" + Num(d.upHold) + " lowerTime=" + Num(d.lowerTime) + " startDelay=" + Num(d.startDelay)
+            : std::string());
 }
 
 std::string FormatNoBuild(const NoBuildDef& d)
