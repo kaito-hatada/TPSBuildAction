@@ -96,6 +96,11 @@ const Color kDeniedCellColor(0.95f, 0.20f, 0.18f, 0.95f);
 // 迫る壁の板を止めた壁の点滅(黄色。0.8 秒で2回)。
 constexpr float kStopFlashSeconds = 0.8f;
 const Color kStopFlashTintColor(1.0f, 0.86f, 0.15f, 0.65f);
+// 砲台の弾が当たった時の赤い光と、2発目からのひびの色(当たった数で濃くなる)。
+constexpr float kShotFlashSeconds = 0.18f;
+const Color kShotFlashTintColor(1.0f, 0.18f, 0.12f, 0.75f);
+const Color kShotCrackTintColor(0.55f, 0.10f, 0.05f, 0.0f);   // a は当たった数で決める
+constexpr float kShotCrackAlphaPerHit = 0.3f;
 // 練習場の目印の黄色(ゆっくり明るさが変わる)。濃さは使う所で分ける(docs/練習場と編集の直し_仕様書.md §3.3)。
 //   置く所の目印(ピース全体) … 中くらい
 //   開けるマス・編集していない時 … 薄く(壁の木目が見えるように)
@@ -316,6 +321,13 @@ void BuildingPieceComponent::FlashStopHighlight()
     m_stopFlashSeconds = kStopFlashSeconds;
 }
 
+int BuildingPieceComponent::AddShotHit()
+{
+    ++m_shotHits;
+    m_shotFlashSeconds = kShotFlashSeconds;
+    return m_shotHits;
+}
+
 #pragma endregion
 
 // -----------------------------
@@ -337,6 +349,9 @@ void BuildingPieceComponent::OnUpdate(uint64_t deltatime)
     }
     if (m_stopFlashSeconds > 0.0f) {
         m_stopFlashSeconds = std::max(0.0f, m_stopFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
+    }
+    if (m_shotFlashSeconds > 0.0f) {
+        m_shotFlashSeconds = std::max(0.0f, m_shotFlashSeconds - static_cast<float>(deltatime) / 1000000.0f);
     }
     // 目印・ホログラムの明るさの揺れ。
     m_hintPulse += static_cast<float>(deltatime) / 1000000.0f;
@@ -467,11 +482,19 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         else if (m_isPreview) {
             params.tint = kPreviewTintColor;
         }
+        else if (m_shotFlashSeconds > 0.0f) {
+            params.tint = kShotFlashTintColor;
+        }
         else if (stopFlashOn) {
             params.tint = kStopFlashTintColor;
         }
         else if (m_isAimed) {
             params.tint = kAimedTintColor;
+        }
+        else if (m_shotHits >= 2) {
+            Color crack = kShotCrackTintColor;
+            crack.w = std::min(0.85f, kShotCrackAlphaPerHit * static_cast<float>(m_shotHits));
+            params.tint = crack;
         }
         else if (m_customTint.w > 0.0f) {
             params.tint = m_customTint;

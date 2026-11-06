@@ -207,6 +207,7 @@
     <ClInclude Include="Component\Renderer\StaticMeshRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h" />
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h" />
+    <ClInclude Include="Component\Renderer\TurretRenderComponent.h" />
     <ClInclude Include="Component\Renderer\StageMarkerRenderComponent.h" />
     <ClInclude Include="Component\Renderer\GuideGroundArrowRenderComponent.h" />
     <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h" />
@@ -348,6 +349,7 @@
     <ClCompile Include="Component\Renderer\StaticMeshRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp" />
+    <ClCompile Include="Component\Renderer\TurretRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\StageMarkerRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\GuideGroundArrowRenderComponent.cpp" />
     <ClCompile Include="Component\Renderer\StageBoundaryRenderComponent.cpp" />

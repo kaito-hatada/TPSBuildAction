@@ -24,6 +24,7 @@
 #include "Component/Renderer/GoalFlagRenderComponent.h"
 #include "Component/Renderer/GroundRenderComponent.h"
 #include "Component/Renderer/SpikeFieldRenderComponent.h"
+#include "Component/Renderer/TurretRenderComponent.h"
 #include "Component/Transform/TransformComponent.h"
 #include "GameObject/Core/GameObject.h"
 #include "system/Camera/CameraFov.h"
@@ -81,6 +82,12 @@ constexpr float kRisingSpikeKillExposure = 15.0f;   // とげがこれ以上出�
 constexpr float kRisingSpikeKillMargin = 4.0f;      // 足元がとげの先よりこれだけ下ならやられる
 constexpr float kRisingSpikeKillBelow = 40.0f;      // 床よりずっと下にいる時(落ちている時)は数えない
 constexpr float kRisingSpikeHearCells = 6.0f;       // 予告の音が聞こえる距離(マス)
+
+// 砲台(docs/砲台_仕様書.md)。
+constexpr float kTurretBulletRadius = 9.0f;         // 弾の半径
+constexpr float kTurretWarnSeconds = 0.3f;          // 撃つ前に口が光る秒数
+constexpr float kTurretSubStep = 10.0f;             // キャラとの当たりを調べる刻み(速い弾がすり抜けないように)
+constexpr float kTurretHearCells = 8.0f;            // 撃つ音が聞こえる距離(マス)
 
 // 迫る壁の座標系。axis = 板が動く向きの座標、lat = もう一方の水平座標。
 struct CrusherFrame
@@ -248,6 +255,7 @@ void GameScene::DestroyStageObjectRuntime()
     m_stageObjectGameObjects.clear();
     m_crusherRuntime.clear();
     m_spikeRuntime.clear();
+    m_turretRuntime.clear();
     m_markerComponents.clear();
     m_markerObjects.clear();
     // 練習の目印(見た目は上で消した)。開ける目印の黄色いマスも外す。
@@ -264,6 +272,7 @@ void GameScene::RebuildStageObjectRuntime()
 {
     // 迫る壁の段階・テキストの表示状態は、数が変わらなければ引き継ぐ(Inspector で値を変えても止まらない)。
     const std::vector<CrusherRuntime> oldCrushers = m_crusherRuntime;
+    const std::vector<TurretRuntime> oldTurrets = m_turretRuntime;
     DestroyStageObjectRuntime();
     if (!m_stageObjectsActive) {
         m_textUiRuntime.clear();
@@ -368,6 +377,27 @@ void GameScene::RebuildStageObjectRuntime()
         }
     }
 
+    // ---- 砲台。撃った数は作り直しても引き継ぐ(Inspector で値を変えても、時計から撃つ数を求め直すだけ) ----
+    {
+        m_turretRuntime.assign(m_stageObjects.turrets.size(), TurretRuntime());
+        for (std::size_t i = 0; i < m_stageObjects.turrets.size(); ++i) {
+            const TurretDef& d = m_stageObjects.turrets[i];
+            if (oldTurrets.size() == m_turretRuntime.size()) {
+                m_turretRuntime[i].shotsFired = oldTurrets[i].shotsFired;
+                m_turretRuntime[i].bullets = oldTurrets[i].bullets;
+            }
+            if (GameObject* obj = CreateGameObject("Turret")) {
+                obj->GetTransform().SetPosition(d.pos);
+                if (auto* render = obj->AddComponent<TurretRenderComponent>()) {
+                    render->SetDirection(StageObjectsIO::TurretDirVector(d.dir));
+                    render->SetBulletRadius(kTurretBulletRadius);
+                    m_turretRuntime[i].render = render;
+                }
+                m_stageObjectGameObjects.push_back(obj);
+            }
+        }
+    }
+
     // ---- 目印(MARKER)。位置と出し入れは UpdateStageMarkers が毎フレーム決める ----
     for (std::size_t markerIndex = 0; markerIndex < m_stageObjects.markers.size(); ++markerIndex) {
         GameObject* obj = CreateGameObject("StageMarker");
@@ -469,6 +499,16 @@ void GameScene::ResetStageObjectState()
         r.caps.clear();
     }
     UpdateRisingSpikes(0.0f);
+    // 砲台も時計を 0 に戻し、飛んでいる弾を消す。
+    m_turretTime = 0.0f;
+    m_turretShotsTotal = 0;
+    m_turretPieceHitsTotal = 0;
+    m_turretPlayerHitsTotal = 0;
+    for (TurretRuntime& r : m_turretRuntime) {
+        r.shotsFired = 0;
+        r.bullets.clear();
+    }
+    UpdateTurrets(0.0f);
     StopStageCamCue();
     m_stageCuePlayed.assign(m_stageObjects.camCues.size(), false);
     m_stageCueSpawnPending = true;
@@ -1101,6 +1141,179 @@ void GameScene::UpdateRisingSpikes(float deltaSeconds)
             }
         }
     }
+}
+
+// =============================================================
+//  砲台(docs/砲台_仕様書.md)
+// =============================================================
+
+Vector3 GameScene::GetTurretMuzzlePosition(const TurretDef& d) const
+{
+    return d.pos + StageObjectsIO::TurretDirVector(d.dir)
+        * (TurretRenderComponent::kBaseSize * 0.5f + TurretRenderComponent::kBarrelLength + kTurretBulletRadius);
+}
+
+void GameScene::UpdateTurrets(float deltaSeconds)
+{
+    if (m_turretRuntime.empty()) {
+        return;
+    }
+    m_turretTime += std::max(0.0f, deltaSeconds);
+    const bool canHitPlayer = m_playerObject && !m_isDying && m_gameState == GameState::Playing;
+    const Vector3 playerPos = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, -1.0e6f, 0.0f);
+    const float playerReach = GetPlayerBodyRadius() + kTurretBulletRadius;
+    const float playerTop = std::max(m_playerHeadTopHeight, m_playerCollisionHeight);
+    const float hearRange = std::max(1.0f, m_buildGridSpacing) * kTurretHearCells;
+    bool playerShot = false;
+
+    for (std::size_t i = 0; i < m_turretRuntime.size() && i < m_stageObjects.turrets.size(); ++i) {
+        const TurretDef& d = m_stageObjects.turrets[i];
+        TurretRuntime& r = m_turretRuntime[i];
+        const Vector3 dir = StageObjectsIO::TurretDirVector(d.dir);
+        const float interval = std::max(0.1f, d.interval);
+
+        // ---- 撃つ。1発目は startDelay + interval(撃つ前に必ず口が光るように) ----
+        const float local = m_turretTime - std::max(0.0f, d.startDelay);
+        const int due = (local > 0.0f) ? static_cast<int>(std::floor(local / interval)) : 0;
+        if (due > r.shotsFired + 1) {
+            r.shotsFired = due - 1;   // 作り直しなどで遅れた分はまとめて撃たない
+        }
+        while (r.shotsFired < due) {
+            ++r.shotsFired;
+            TurretBullet b;
+            b.pos = GetTurretMuzzlePosition(d);
+            r.bullets.push_back(b);
+            ++m_turretShotsTotal;
+            if (deltaSeconds > 0.0f) {
+                const Vector3 toPlayer = playerPos - d.pos;
+                if (toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y + toPlayer.z * toPlayer.z <= hearRange * hearRange) {
+                    SoundManager::PlaySE(SeId::TurretFire);
+                }
+            }
+        }
+        // 予告: 次に撃つ kTurretWarnSeconds 秒前から口が光る。
+        const float nextShot = static_cast<float>(r.shotsFired + 1) * interval;
+        const float untilNext = nextShot - local;
+        const float glow = (untilNext <= kTurretWarnSeconds) ? 1.0f - std::max(0.0f, untilNext) / kTurretWarnSeconds : 0.0f;
+
+        // ---- 弾を進める ----
+        const float stepLength = std::max(1.0f, d.speed) * std::max(0.0f, deltaSeconds);
+        for (std::size_t b = 0; b < r.bullets.size();) {
+            TurretBullet& bullet = r.bullets[b];
+            float move = std::min(stepLength, std::max(0.0f, d.range - bullet.traveled));
+            bool remove = (bullet.traveled >= d.range);
+            // 先にピース・動く壁の板に当たるか。
+            float pieceDistance = move;
+            BuildingPieceComponent* hitPiece = (move > 0.0f)
+                ? m_buildingManager.FindBulletHit(bullet.pos, dir, move, kTurretBulletRadius, pieceDistance) : nullptr;
+            float crusherDistance = move;
+            const bool hitCrusher = (move > 0.0f)
+                && FindNearestCrusherHitDistance(bullet.pos, dir, move, kTurretBulletRadius, crusherDistance)
+                && (!hitPiece || crusherDistance < pieceDistance);
+            const float blockDistance = hitCrusher ? crusherDistance : (hitPiece ? pieceDistance : move);
+            // キャラに当たるか(速い弾がすり抜けないよう刻んで調べる)。
+            bool hitPlayer = false;
+            if (canHitPlayer && !playerShot && blockDistance > 0.0f) {
+                const int steps = std::max(1, static_cast<int>(std::ceil(blockDistance / kTurretSubStep)));
+                for (int s = 1; s <= steps && !hitPlayer; ++s) {
+                    const Vector3 p = bullet.pos + dir * (blockDistance * static_cast<float>(s) / static_cast<float>(steps));
+                    const float dx = p.x - playerPos.x;
+                    const float dz = p.z - playerPos.z;
+                    if (dx * dx + dz * dz <= playerReach * playerReach
+                        && p.y >= playerPos.y - kTurretBulletRadius && p.y <= playerPos.y + playerTop + kTurretBulletRadius) {
+                        hitPlayer = true;
+                    }
+                }
+            }
+            if (hitPlayer) {
+                playerShot = true;
+                remove = true;
+                ++m_turretPlayerHitsTotal;
+            }
+            else if (hitCrusher) {
+                remove = true;
+                SoundManager::PlaySE(SeId::TurretHit);
+            }
+            else if (hitPiece) {
+                remove = true;
+                OnBulletHitPiece(hitPiece, d.hits);
+            }
+            else {
+                bullet.pos += dir * move;
+                bullet.traveled += move;
+                if (bullet.traveled >= d.range) {
+                    remove = true;
+                }
+            }
+            if (remove) {
+                r.bullets.erase(r.bullets.begin() + static_cast<std::ptrdiff_t>(b));
+            }
+            else {
+                ++b;
+            }
+        }
+
+        if (r.render) {
+            r.render->SetGlow(glow);
+            std::vector<Vector3> positions;
+            positions.reserve(r.bullets.size());
+            for (const TurretBullet& bullet : r.bullets) {
+                positions.push_back(bullet.pos);
+            }
+            r.render->SetBullets(positions);
+        }
+    }
+
+    if (playerShot) {
+        KillPlayer(DeathCause::Shot, GetStageSpawnPosition());
+    }
+}
+
+void GameScene::OnBulletHitPiece(BuildingPieceComponent* piece, int hitsToBreak)
+{
+    const BuildingPieceRecord* record = m_buildingManager.FindRecordByComponent(piece);
+    if (!record) {
+        return;
+    }
+    ++m_turretPieceHitsTotal;
+    const bool breakable = piece->IsPlayerPlaced() || record->placement.isBreakable;
+    if (!breakable) {
+        SoundManager::PlaySE(SeId::TurretHit);
+        return;
+    }
+    if (piece->AddShotHit() < std::max(1, hitsToBreak)) {
+        SoundManager::PlaySE(SeId::TurretHit);
+        return;
+    }
+    // 壊れる。編集できないステージのピースは、やり直し・エディタの Stop で作り直せるよう控えておく
+    // (編集できるピースは RestoreEditablePiecesTo が作り直す)。
+    if (!piece->IsPlayerPlaced() && !record->placement.isEditable) {
+        BrokenStagePiece broken;
+        broken.placement = record->placement;
+        if (m_editor) {
+            broken.editorId = m_editor->ForgetPieceForBreak(piece);
+        }
+        m_brokenStagePieces.push_back(broken);
+    }
+    if (piece == m_editTargetWallComponent) {
+        CancelWallEdit();
+    }
+    if (m_buildingManager.RemovePiece(piece)) {
+        m_buildingManager.CollapseUnsupportedPieces();
+        RefreshWallPreview();
+        SoundManager::PlaySE(SeId::Destroy);
+    }
+}
+
+void GameScene::RestoreBrokenStagePieces()
+{
+    for (const BrokenStagePiece& broken : m_brokenStagePieces) {
+        BuildingPieceComponent* created = CreateStagePiece(broken.placement, broken.placement.isEditable);
+        if (created && m_editor && broken.editorId != 0) {
+            m_editor->AdoptRestoredPiece(created, broken.editorId);
+        }
+    }
+    m_brokenStagePieces.clear();
 }
 
 bool GameScene::IsPlacementBlockedByStageObjects(const BuildingPiecePlacement& placement) const
@@ -1952,6 +2165,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::size_t actual = 0;
         if (type == "crusher") actual = m_stageObjects.crushers.size();
         else if (type == "spikes") actual = m_stageObjects.spikes.size();
+        else if (type == "turrets") actual = m_stageObjects.turrets.size();
         else if (type == "nobuild") actual = m_stageObjects.noBuilds.size();
         else if (type == "guide") actual = m_stageObjects.guides.size();
         else if (type == "camcue") actual = m_stageObjects.camCues.size();
@@ -2211,6 +2425,137 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         else ok(command);
         return true;
     }
+    // ---- 砲台(docs/砲台_仕様書.md) ----
+    const auto parsePieceType = [](const std::string& n, BuildingType& t) {
+        if (n == "Wall") { t = BuildingType::Wall; return true; }
+        if (n == "Floor") { t = BuildingType::Floor; return true; }
+        if (n == "Stairs") { t = BuildingType::Stairs; return true; }
+        return false;
+    };
+    const auto compare = [](float actual, const std::string& op, float value) {
+        return (op == ">=") ? (actual >= value) : (op == "<=") ? (actual <= value) : (std::abs(actual - value) < 0.001f);
+    };
+    if (command == "ASSERT_TURRET_SHOTS") {
+        // ASSERT_TURRET_SHOTS >=|<=|== n: 撃った弾の合計(やり直しで 0)。
+        std::string op;
+        float value = 0.0f;
+        args >> op >> value;
+        if (compare(static_cast<float>(m_turretShotsTotal), op, value)) ok(command);
+        else fail(command + ": got " + std::to_string(m_turretShotsTotal) + " want " + op + " " + std::to_string(value));
+        return true;
+    }
+    if (command == "ASSERT_TURRET_PIECE_HITS" || command == "ASSERT_TURRET_PLAYER_HITS") {
+        // ASSERT_TURRET_PIECE_HITS >=|<=|== n: ピースに当たった弾の合計(やり直しで 0)。
+        // ASSERT_TURRET_PLAYER_HITS >=|<=|== n: キャラに当たった弾の合計(無敵で効かなかった分も。やり直しで 0)。
+        std::string op;
+        float value = 0.0f;
+        args >> op >> value;
+        const int actual = (command == "ASSERT_TURRET_PIECE_HITS") ? m_turretPieceHitsTotal : m_turretPlayerHitsTotal;
+        if (compare(static_cast<float>(actual), op, value)) ok(command);
+        else fail(command + ": got " + std::to_string(actual) + " want " + op + " " + std::to_string(value));
+        return true;
+    }
+    if (command == "WAIT_TURRET_SHOTS") {
+        // WAIT_TURRET_SHOTS n timeoutMs: 撃った弾の合計が n 以上になるまで待つ。
+        int want = 0;
+        float timeoutMs = 8000.0f;
+        args >> want >> timeoutMs;
+        static std::size_t s_waitLine = static_cast<std::size_t>(-1);
+        static std::chrono::steady_clock::time_point s_waitStart;
+        const auto now = std::chrono::steady_clock::now();
+        if (s_waitLine != m_debugScriptIndex) {
+            s_waitLine = m_debugScriptIndex;
+            s_waitStart = now;
+        }
+        if (m_turretShotsTotal >= want) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            ok(command);
+            return true;
+        }
+        if (std::chrono::duration<float, std::milli>(now - s_waitStart).count() > timeoutMs) {
+            s_waitLine = static_cast<std::size_t>(-1);
+            fail(command + ": shots " + std::to_string(m_turretShotsTotal) + " < " + std::to_string(want));
+            return true;
+        }
+        --m_debugScriptIndex;
+        m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
+        m_debugScriptStatus = command + ": waiting";
+        return true;
+    }
+    if (command == "ASSERT_BULLETS" || command == "ASSERT_TURRET_GLOW" || command == "ASSERT_BULLETS_ABOVE") {
+        // ASSERT_BULLETS name >=|<=|== n: その砲台の飛んでいる弾の数。
+        // ASSERT_TURRET_GLOW name 0|1: 口が光っているか(撃つ前の予告)。
+        std::string name;
+        args >> name;
+        int index = -1;
+        for (std::size_t k = 0; k < m_stageObjects.turrets.size(); ++k) {
+            if (m_stageObjects.turrets[k].name == name) index = static_cast<int>(k);
+        }
+        if (index < 0 || index >= static_cast<int>(m_turretRuntime.size())) { fail(command + ": no turret " + name); return true; }
+        const TurretRuntime& r = m_turretRuntime[static_cast<std::size_t>(index)];
+        if (command == "ASSERT_BULLETS_ABOVE") {
+            // ASSERT_BULLETS_ABOVE name y >=|<=|== n: その砲台の弾のうち、高さ y より上にある数(床を抜けたか)。
+            float y = 0.0f, value = 0.0f;
+            std::string op;
+            args >> y >> op >> value;
+            int count = 0;
+            for (const TurretBullet& b : r.bullets) {
+                if (b.pos.y > y) ++count;
+            }
+            if (compare(static_cast<float>(count), op, value)) ok(command);
+            else fail(command + ": " + name + " above " + std::to_string(count) + " want " + op + " " + std::to_string(value));
+            return true;
+        }
+        if (command == "ASSERT_BULLETS") {
+            std::string op;
+            float value = 0.0f;
+            args >> op >> value;
+            if (compare(static_cast<float>(r.bullets.size()), op, value)) ok(command);
+            else fail(command + ": " + name + " bullets " + std::to_string(r.bullets.size()) + " want " + op + " " + std::to_string(value));
+            return true;
+        }
+        int want = 0;
+        args >> want;
+        const TurretDef& d = m_stageObjects.turrets[static_cast<std::size_t>(index)];
+        const float local = m_turretTime - std::max(0.0f, d.startDelay);
+        const float untilNext = static_cast<float>(r.shotsFired + 1) * std::max(0.1f, d.interval) - local;
+        const bool glowing = untilNext <= kTurretWarnSeconds;
+        if (glowing == (want != 0)) ok(command);
+        else fail(command + ": " + name + " glow " + (glowing ? "1" : "0") + " untilNext " + std::to_string(untilNext));
+        return true;
+    }
+    if (command == "ASSERT_PIECE_SHOT_HITS" || command == "SET_PIECE_BREAKABLE") {
+        // ASSERT_PIECE_SHOT_HITS type gx gy gz n: そのピースに当たった弾の数。
+        // SET_PIECE_BREAKABLE type gx gy gz 0|1: ステージのピースに「弾で壊れる」印を付ける/外す(テスト用)。
+        std::string typeName;
+        BuildingGridCoord grid;
+        int value = 0;
+        BuildingType type = BuildingType::Wall;
+        if (!(args >> typeName >> grid.x >> grid.y >> grid.z >> value) || !parsePieceType(typeName, type)) {
+            fail(command + ": bad args");
+            return true;
+        }
+        const BuildingPieceRecord* record = m_buildingManager.FindPieceAtGrid(type, grid);
+        if (!record || !record->component) { fail(command + ": no piece"); return true; }
+        if (command == "SET_PIECE_BREAKABLE") {
+            BuildingPiecePlacement p = record->placement;
+            p.isBreakable = (value != 0);
+            m_buildingManager.UpdatePiecePlacement(record->component, p);
+            ok(command);
+            return true;
+        }
+        if (record->component->GetShotHits() == value) ok(command);
+        else fail(command + ": got " + std::to_string(record->component->GetShotHits()) + " want " + std::to_string(value));
+        return true;
+    }
+    if (command == "ASSERT_BROKEN_STAGE_PIECES") {
+        // ASSERT_BROKEN_STAGE_PIECES n: 弾で壊れて、やり直しで作り直す予定のステージのピースの数。
+        std::size_t want = 0;
+        args >> want;
+        if (m_brokenStagePieces.size() == want) ok(command);
+        else fail(command + ": got " + std::to_string(m_brokenStagePieces.size()) + " want " + std::to_string(want));
+        return true;
+    }
     if (command == "WAIT_SPIKE_PHASE" || command == "ASSERT_SPIKE_PHASE" || command == "ASSERT_SPIKE_TIP") {
         // 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。
         //  WAIT_SPIKE_PHASE name down|warn|rising|up|lowering timeoutMs: その段階になるまで待つ。
@@ -2447,7 +2792,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string actual = "none";
         if (m_hasDiedSinceRestart) {
             actual = (m_lastDeathCause == DeathCause::Spike) ? "spike"
-                : (m_lastDeathCause == DeathCause::Fall) ? "fall" : "crush";
+                : (m_lastDeathCause == DeathCause::Fall) ? "fall"
+                : (m_lastDeathCause == DeathCause::Shot) ? "shot" : "crush";
         }
         if (actual != want) fail(command + ": want " + want + " got " + actual);
         else ok(command);
@@ -2519,6 +2865,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string line;
         for (const auto& d : m_stageObjects.crushers) if (d.name == name) line = StageObjectsIO::FormatCrusher(d);
         for (const auto& d : m_stageObjects.spikes) if (d.name == name) line = StageObjectsIO::FormatSpike(d);
+        for (const auto& d : m_stageObjects.turrets) if (d.name == name) line = StageObjectsIO::FormatTurret(d);
         for (const auto& d : m_stageObjects.noBuilds) if (d.name == name) line = StageObjectsIO::FormatNoBuild(d);
         for (const auto& d : m_stageObjects.camCues) if (d.name == name) line = StageObjectsIO::FormatCamCue(d);
         for (const auto& d : m_stageObjects.texts) if (d.name == name) line = StageObjectsIO::FormatText(d);

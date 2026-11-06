@@ -50,6 +50,7 @@ class StageBoundaryRenderComponent;
 class StageMarkerRenderComponent;
 class GuideGroundArrowRenderComponent;
 class SpikeFieldRenderComponent;
+class TurretRenderComponent;
 
 #pragma endregion
 
@@ -82,6 +83,7 @@ public:
         Spike,  // とげ
         Fall,   // 落下
         Crush,  // 迫る壁に押しつぶされた
+        Shot,   // 砲台の弾に撃たれた(docs/砲台_仕様書.md)
         Count
     };
 
@@ -1404,6 +1406,36 @@ private:
     static void EvaluateRisingSpike(const SpikeDef& d, float time, int& phase, float& fraction);
     // 上がるとげの、(x, z) でとげの先が届いてよい一番上の高さ(上に床・階段があればその下の面)。
     float GetRisingSpikeTipCap(std::size_t index, float x, float z) const;
+    // 砲台(docs/砲台_仕様書.md)。m_turretTime(やり直しで 0)から、決まった間隔で撃つ。
+    struct TurretBullet
+    {
+        Vector3 pos = Vector3(0.0f, 0.0f, 0.0f);
+        float traveled = 0.0f;   // 飛んだ距離(range を超えたら消す)
+    };
+    struct TurretRuntime
+    {
+        TurretRenderComponent* render = nullptr;
+        int shotsFired = 0;      // 撃った数(時計から求めた「撃つはずの数」との差で撃つ)
+        std::vector<TurretBullet> bullets;
+    };
+    std::vector<TurretRuntime> m_turretRuntime;
+    float m_turretTime = 0.0f;
+    int m_turretShotsTotal = 0;      // 撃った弾の合計(自走検証用。やり直しで 0)
+    int m_turretPieceHitsTotal = 0;  // ピースに当たった弾の合計(自走検証用)
+    int m_turretPlayerHitsTotal = 0; // キャラに当たった弾の合計(無敵で効かなかった分も。自走検証用)
+    void UpdateTurrets(float deltaSeconds);
+    // 弾の出る所(筒の先)。
+    Vector3 GetTurretMuzzlePosition(const TurretDef& d) const;
+    // 弾で壊れたステージのピース(編集できない物)。やり直し・エディタの Stop で作り直す。
+    struct BrokenStagePiece
+    {
+        BuildingPiecePlacement placement;
+        int editorId = 0;        // エディタのピースの番号(エディタの時だけ。作り直した物に付け直す)
+    };
+    std::vector<BrokenStagePiece> m_brokenStagePieces;
+    void RestoreBrokenStagePieces();
+    // 弾がピースに当たった時。壊せる物(プレイヤーが建てた物・BREAKABLE)なら数え、hits 発で壊す。
+    void OnBulletHitPiece(BuildingPieceComponent* piece, int hitsToBreak);
     struct TextUiRuntime
     {
         int state = 0;          // 0=待ち 1=フェードイン 2=表示中 3=フェードアウト 4=済み

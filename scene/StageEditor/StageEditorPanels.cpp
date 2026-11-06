@@ -1333,6 +1333,21 @@ void StageEditorController::DrawInspectorPanel()
         }
     }
 
+    // ステージの壁・床だけ: 砲台の弾で壊れる印(docs/砲台_仕様書.md §3)。
+    if ((placement.type == BuildingType::Wall || placement.type == BuildingType::Floor) && !isMarkerPiece) {
+        bool breakable = placement.isBreakable;
+        if (ImGui::Checkbox(U8(u8"弾で壊れる (Breakable)"), &breakable)) {
+            PushUndo();
+            BuildingPiecePlacement p = placement;
+            p.isBreakable = breakable;
+            m_owner.m_buildingManager.UpdatePiecePlacement(m_selected, p);
+            MarkChanged(m_selected, "Inspector", breakable ? "Breakable on" : "Breakable off");
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", U8(u8"砲台の弾が何発か当たると壊れる(何発かは砲台の Hits)。\n印の無いステージのピースは壊れない。壊れた物は、やり直し・Stop で元に戻る。"));
+        }
+    }
+
     ImGui::Separator();
     if (ImGui::Button("Snap To Grid")) {
         PushUndo();

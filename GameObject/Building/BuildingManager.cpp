@@ -1170,6 +1170,42 @@ bool BuildingManager::FindNearestPieceHitDistance(
     return found;
 }
 
+BuildingPieceComponent* BuildingManager::FindBulletHit(const Vector3& origin, const Vector3& direction, float maxDistance,
+    float radius, float& outDistance) const
+{
+    BuildingPieceComponent* hit = nullptr;
+    float nearest = maxDistance;
+    for (const BuildingPieceRecord& record : m_pieces) {
+        if (!record.gameObject || record.gameObject->IsDestroyRequested() || !record.component
+            || record.placement.isMarker || record.placement.isRespawnZone) {
+            continue;
+        }
+        if (record.placement.type == BuildingType::Stairs) {
+            float stairsHit = nearest;
+            bool insideOrigin = false;
+            if (TryGetStairsSlabHitDistance(record.placement, origin, direction, nearest, radius, stairsHit, insideOrigin)) {
+                nearest = stairsHit;
+                hit = record.component;
+            }
+            continue;
+        }
+        for (CollisionRect rect : MakeActiveCollisionRects(record.placement)) {
+            rect.halfX += radius;
+            rect.halfY += radius;
+            rect.halfZ += radius;
+            float d = nearest;
+            if (TryGetRayHitDistance(rect, origin, direction, nearest, d)) {
+                nearest = d;
+                hit = record.component;
+            }
+        }
+    }
+    if (hit) {
+        outDistance = nearest;
+    }
+    return hit;
+}
+
 bool BuildingManager::UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement)
 {
     BuildingPieceRecord* record = FindRecordByComponent(component);

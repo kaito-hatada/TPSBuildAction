@@ -78,6 +78,10 @@ struct BuildingPiecePlacement
     // trueの場合、半透明(ガラス)の見た目で描くステージの壁(10/4 依頼者指定: ステージの外周の壁)。
     // 当たり判定・迫る壁が止まる・建築の判定は普通の壁と同じで、変わるのは見た目だけ(影も落とさない)。
     bool isGlass = false;
+
+    // trueの場合、砲台の弾で壊れるステージのピース(壁と床。docs/砲台_仕様書.md §3)。
+    // 印の無いステージのピースは弾が当たっても壊れない。プレイヤーが建てた物は印が無くても壊れる。
+    bool isBreakable = false;
 };
 
 #pragma endregion

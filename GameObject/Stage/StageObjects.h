@@ -72,6 +72,20 @@ struct SpikeDef
     float startDelay = 0.0f;
 };
 
+// 砲台(docs/砲台_仕様書.md)。決まった向きへ、来る前から一定の間隔で弾を撃ち続ける(キャラは狙わない)。
+enum class TurretDir { North, South, East, West, Up, Down };   // North = +Z / South = -Z / East = +X / West = -X
+struct TurretDef
+{
+    std::string name;
+    Vector3 pos = Vector3(0.0f, 0.0f, 0.0f);   // 砲台の中心(弾はここから dir の向きへ出る)
+    TurretDir dir = TurretDir::North;
+    float interval = 1.5f;        // 撃つ間隔(秒)
+    float startDelay = 0.0f;      // 最初に撃つまでの待ち(秒。並べた時に順番に撃つように)
+    float speed = 270.0f;         // 弾の速さ(/秒。初めは1秒に約3マス)
+    float range = 1800.0f;        // 弾が飛ぶ距離(初めは20マス)
+    int hits = 3;                 // 壊せるピースが何発で壊れるか
+};
+
 struct NoBuildDef
 {
     std::string name;
@@ -199,6 +213,7 @@ struct StageObjectSet
 
     std::vector<CrusherDef> crushers;
     std::vector<SpikeDef> spikes;
+    std::vector<TurretDef> turrets;
     std::vector<NoBuildDef> noBuilds;
     std::vector<GuideDef> guides;
     std::vector<CamCueDef> camCues;
@@ -228,6 +243,10 @@ namespace StageObjectsIO
     // 1オブジェクトを1行へ(Save と同じ書式)。
     std::string FormatCrusher(const CrusherDef& d);
     std::string FormatSpike(const SpikeDef& d);
+    std::string FormatTurret(const TurretDef& d);
+    const char* TurretDirName(TurretDir dir);
+    // 砲台の向きの単位ベクトル。
+    Vector3 TurretDirVector(TurretDir dir);
     std::string FormatNoBuild(const NoBuildDef& d);
     std::string FormatGuide(const GuideDef& d);
     std::string FormatCamCue(const CamCueDef& d);

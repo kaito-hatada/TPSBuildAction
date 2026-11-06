@@ -366,6 +366,9 @@
     <ClInclude Include="Component\Renderer\GroundRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="Component\Renderer\TurretRenderComponent.h">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="Component\Renderer\SpikeFieldRenderComponent.h">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClInclude>
@@ -708,6 +711,9 @@
       <Filter>ソース ファイル\Component\Transform</Filter>
     </ClCompile>
     <ClCompile Include="Component\Renderer\GroundRenderComponent.cpp">
+      <Filter>ソース ファイル\Component\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Component\Renderer\TurretRenderComponent.cpp">
       <Filter>ソース ファイル\Component\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="Component\Renderer\SpikeFieldRenderComponent.cpp">

@@ -225,6 +225,7 @@ void GameScene::UpdateGameStateSystem(uint64_t deltatime)
         if (!deathFreeze) {
             UpdateCrushers(deltaSeconds);
             UpdateRisingSpikes(deltaSeconds);
+            UpdateTurrets(deltaSeconds);
             UpdateTextUi(deltaSeconds);
         }
         if (UpdateDeathSequence(deltaSeconds)) {
@@ -326,6 +327,10 @@ void GameScene::RequestClearScreenGlyphs()
     for (const char* text : { kClearTextNextOpen, kClearTextNextClose, kClearTextRetry, kClearTextStageSelect,
              kClearTextTitle, kClearTextLife, kClearTextHint, kClearTextUnapplied }) {
         ImGuiSystem::RequestHudGlyphs(text);
+    }
+    // やられた時の死因の文も先に焼く(初めて撃たれた時に止まらないように)。
+    for (const DeathCauseInfo& info : kDeathCauseInfos) {
+        ImGuiSystem::RequestHudGlyphs(info.message);
     }
     ImGuiSystem::RequestHudGlyphs(GetStageDisplayName(m_currentStageId));
     StageId next = StageId::Tutorial;
@@ -819,6 +824,8 @@ void GameScene::RestartStage()
     // カメラ演出は再生中なら止め、やり直し後にもう一度1回だけ再生できるようにする。
     StopTutorialCameraCue();
     m_cameraCuePlayed = false;
+    // 砲台の弾で壊れたステージのピースを作り直す(エディタの Stop もここを通る)。
+    RestoreBrokenStagePieces();
     ResetStageObjectState();
     ResetPlayerPosition();
     // ゴールの方向の矢印の音: 始めてすぐは鳴らさない(docs/できない理由とゴール矢印_仕様書.md §3.3)。
@@ -903,8 +910,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     if (m_isDying || m_gameState != GameState::Playing || !m_playerObject) {
         return;
     }
-    // 復活直後の無敵中は、とげではやられない(落下は無敵でも防げないので対象外)。
-    if (cause == DeathCause::Spike && IsRespawnInvincible()) {
+    // 復活直後の無敵中は、とげ・砲台の弾ではやられない(落下は無敵でも防げないので対象外)。
+    if ((cause == DeathCause::Spike || cause == DeathCause::Shot) && IsRespawnInvincible()) {
         return;
     }
 

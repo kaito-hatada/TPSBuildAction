@@ -214,6 +214,11 @@ bool Eq(const SpikeDef& a, const SpikeDef& b)
         && a.rise == b.rise && a.downHold == b.downHold && a.warn == b.warn && a.riseTime == b.riseTime
         && a.upHold == b.upHold && a.lowerTime == b.lowerTime && a.startDelay == b.startDelay;
 }
+bool Eq(const TurretDef& a, const TurretDef& b)
+{
+    return a.name == b.name && Eq(a.pos, b.pos) && a.dir == b.dir && a.interval == b.interval
+        && a.startDelay == b.startDelay && a.speed == b.speed && a.range == b.range && a.hits == b.hits;
+}
 bool Eq(const NoBuildDef& a, const NoBuildDef& b) { return a.name == b.name && Eq(a.min, b.min) && Eq(a.max, b.max); }
 bool Eq(const GuideDef& a, const GuideDef& b) { return a.order == b.order && Eq(a.pos, b.pos) && a.radius == b.radius; }
 bool Eq(const CamCueDef& a, const CamCueDef& b)
@@ -265,7 +270,7 @@ bool StageObjectSet::operator==(const StageObjectSet& o) const
         && hasGoal == o.hasGoal && Eq(goalPos, o.goalPos) && goalRadius == o.goalRadius
         && goalPole == o.goalPole && goalClothYaw == o.goalClothYaw
         && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY
-        && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(noBuilds, o.noBuilds)
+        && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(turrets, o.turrets) && EqList(noBuilds, o.noBuilds)
         && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts)
         && EqList(markers, o.markers) && EqList(lessons, o.lessons) && EqList(steps, o.steps) && EqList(ghosts, o.ghosts);
 }
@@ -345,6 +350,22 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         if (d.minX > d.maxX) std::swap(d.minX, d.maxX);
         if (d.minZ > d.maxZ) std::swap(d.minZ, d.maxZ);
         if (ok) set.spikes.push_back(d);
+    }
+    else if (type == "TURRET") {
+        TurretDef d;
+        d.name = GetS(kv, "name", "Turret");
+        const std::string dir = GetS(kv, "dir", "north");
+        bool dirOk = false;
+        for (int k = 0; k < 6; ++k) {
+            if (dir == TurretDirName(static_cast<TurretDir>(k))) { d.dir = static_cast<TurretDir>(k); dirOk = true; }
+        }
+        ok = dirOk && GetV3(kv, "pos", d.pos) && GetF(kv, "interval", d.interval) && GetF(kv, "startDelay", d.startDelay)
+            && GetF(kv, "speed", d.speed) && GetF(kv, "range", d.range) && GetF(kv, "hits", d.hits);
+        d.interval = std::max(0.1f, d.interval);
+        d.speed = std::max(1.0f, d.speed);
+        d.range = std::max(1.0f, d.range);
+        d.hits = std::max(1, d.hits);
+        if (ok) set.turrets.push_back(d);
     }
     else if (type == "NOBUILD") {
         NoBuildDef d;
@@ -506,6 +527,39 @@ std::string FormatSpike(const SpikeDef& d)
             : std::string());
 }
 
+const char* TurretDirName(TurretDir dir)
+{
+    switch (dir) {
+    case TurretDir::North: return "north";
+    case TurretDir::South: return "south";
+    case TurretDir::East:  return "east";
+    case TurretDir::West:  return "west";
+    case TurretDir::Up:    return "up";
+    case TurretDir::Down:  return "down";
+    }
+    return "north";
+}
+
+Vector3 TurretDirVector(TurretDir dir)
+{
+    switch (dir) {
+    case TurretDir::North: return Vector3(0.0f, 0.0f, 1.0f);
+    case TurretDir::South: return Vector3(0.0f, 0.0f, -1.0f);
+    case TurretDir::East:  return Vector3(1.0f, 0.0f, 0.0f);
+    case TurretDir::West:  return Vector3(-1.0f, 0.0f, 0.0f);
+    case TurretDir::Up:    return Vector3(0.0f, 1.0f, 0.0f);
+    case TurretDir::Down:  return Vector3(0.0f, -1.0f, 0.0f);
+    }
+    return Vector3(0.0f, 0.0f, 1.0f);
+}
+
+std::string FormatTurret(const TurretDef& d)
+{
+    return "TURRET name=" + d.name + " pos=" + V3(d.pos) + " dir=" + TurretDirName(d.dir)
+        + " interval=" + Num(d.interval) + " startDelay=" + Num(d.startDelay) + " speed=" + Num(d.speed)
+        + " range=" + Num(d.range) + " hits=" + std::to_string(d.hits);
+}
+
 std::string FormatNoBuild(const NoBuildDef& d)
 {
     return "NOBUILD name=" + d.name + " box=" + Box(d.min, d.max);
@@ -624,6 +678,7 @@ bool Save(const std::string& path, const StageObjectSet& set)
     }
     for (const auto& d : set.crushers) file << FormatCrusher(d) << '\n';
     for (const auto& d : set.spikes) file << FormatSpike(d) << '\n';
+    for (const auto& d : set.turrets) file << FormatTurret(d) << '\n';
     for (const auto& d : set.noBuilds) file << FormatNoBuild(d) << '\n';
     for (const auto& d : set.guides) file << FormatGuide(d) << '\n';
     for (const auto& d : set.camCues) file << FormatCamCue(d) << '\n';
@@ -658,7 +713,7 @@ int Uniq(std::vector<T>& list)
 
 int MakeNamesUnique(StageObjectSet& set)
 {
-    return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts)
+    return Uniq(set.crushers) + Uniq(set.spikes) + Uniq(set.turrets) + Uniq(set.noBuilds) + Uniq(set.camCues) + Uniq(set.texts)
         + Uniq(set.markers) + Uniq(set.lessons) + Uniq(set.ghosts);
 }
 

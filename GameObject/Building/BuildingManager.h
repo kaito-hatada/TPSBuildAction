@@ -215,6 +215,12 @@ public:
         bool forCamera = false,
         CameraProbeDebugInfo* outDebug = nullptr) const;
 
+    // 砲台の弾(半径 radius の球)が origin から direction へ maxDistance 進む間に、最初に当たるピース。
+    // 壁・床は閉じているマスだけ(編集で開けたマスは通り抜ける)。階段は斜めの板。目印・リスポーンゾーンは除く。
+    // docs/砲台_仕様書.md §3
+    BuildingPieceComponent* FindBulletHit(const Vector3& origin, const Vector3& direction, float maxDistance,
+        float radius, float& outDistance) const;
+
     bool UpdatePiecePlacement(BuildingPieceComponent* component, const BuildingPiecePlacement& placement);
     const BuildingPieceRecord* FindPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord) const;
 

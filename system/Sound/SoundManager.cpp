@@ -353,6 +353,8 @@ std::string SoundManager::GetSeFilePath(SeId id)
     case SeId::PlayerDown:    return "assets/sound/se/se_player_down.wav";
     case SeId::GameOver:      return "assets/sound/se/se_game_over.wav";
     case SeId::SpikeWarn:     return "assets/sound/se/se_spike_warn.wav";
+    case SeId::TurretFire:    return "assets/sound/se/se_turret_fire.wav";
+    case SeId::TurretHit:     return "assets/sound/se/se_turret_hit.wav";
     }
     return "";
 }

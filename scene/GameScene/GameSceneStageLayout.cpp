@@ -37,6 +37,10 @@ bool GameScene::WriteStageLayoutPlacements(const std::vector<BuildingPiecePlacem
         if (placement.isGlass) {
             file << " GLASS";
         }
+        //  BREAKABLE          … 砲台の弾で壊れるステージの壁/床(docs/砲台_仕様書.md §3)
+        if (placement.isBreakable && !placement.isRespawnZone) {
+            file << " BREAKABLE";
+        }
         file << '\n';
     }
 
@@ -175,6 +179,9 @@ bool GameScene::LoadStageLayout()
             }
             else if (extraTag == "GLASS") {
                 placement.isGlass = true;
+            }
+            else if (extraTag == "BREAKABLE") {
+                placement.isBreakable = true;
             }
             else if (extraTag == "RESPAWNZONE") {
                 Vector3 respawnPoint;

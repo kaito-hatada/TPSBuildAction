@@ -56,6 +56,10 @@ public:
     // Clear/GameOver からのリトライ時に GameScene::RestartStage から呼ぶ。
     // Play 中に開けた壁の穴・建てた壁を Play 開始時点の状態へ戻す(authored 形状ピースは触らない)。
     void RestartEditableToPlayStart();
+    // 砲台の弾でステージのピースが壊れる時(docs/砲台_仕様書.md)。番号を外して返す。
+    int ForgetPieceForBreak(BuildingPieceComponent* piece);
+    // 壊れたピースを作り直した時に、元の番号を付け直す(同じ番号のピースがもうあれば、作り直した方を消す)。
+    void AdoptRestoredPiece(BuildingPieceComponent* piece, int id);
 
     // -----------------------------
     //  スクリプト駆動フック(EditorScript.txt / TPS_ENABLE_EDITOR_SCRIPT=1 の時のみ使用)。
@@ -586,7 +590,7 @@ private:
     //  実装は scene/StageEditorObjects.cpp。仕様: docs/チュートリアルステージ_実装仕様書.md §5
     // =============================================================
     // Lesson / Step / Ghost = 練習のやることリスト・その行・目印(docs/練習場と編集の直し_仕様書.md §3.6)。
-    enum class ObjKind { None, Crusher, CrusherTrap, Spikes, NoBuild, Guide, CamCue, Text, Marker, Lesson, Step, Ghost, RisingSpikes };
+    enum class ObjKind { None, Crusher, CrusherTrap, Spikes, NoBuild, Guide, CamCue, Text, Marker, Lesson, Step, Ghost, RisingSpikes, Turret };
     ObjKind m_objKind = ObjKind::None;   // 選択中の種類(CrusherTrap / RisingSpikes はパレット用。選択は Crusher / Spikes)
     int m_objIndex = -1;
     // Pause 中に Inspector / GameView で変えた値を、Stop で戻さずに残すか(既定 ON)。

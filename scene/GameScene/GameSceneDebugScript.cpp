@@ -2541,6 +2541,38 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
     };
     auto& catalog = EditPatterns::Get();
 
+    if (command == "SET_PIECE_CELLS") {
+        // SET_PIECE_CELLS Wall|Floor gx gy gz <形>: 編集の手順を通さずに、ピースのマスをその形にする(# 残す・. 開ける)。
+        // 砲台のテストで「床に穴が開いている / リセットしてふさいだ」を作る用(docs/砲台_仕様書.md)。
+        std::string typeName, shape;
+        BuildingGridCoord grid;
+        if (!(args >> typeName >> grid.x >> grid.y >> grid.z >> shape) || (typeName != "Wall" && typeName != "Floor")) {
+            fail("SET_PIECE_CELLS: bad args");
+            return true;
+        }
+        const bool isFloor = (typeName == "Floor");
+        const BuildingPieceRecord* record = m_buildingManager.FindPieceAtGrid(isFloor ? BuildingType::Floor : BuildingType::Wall, grid);
+        std::uint16_t mask = 0;
+        if (!record || !record->component) {
+            fail("SET_PIECE_CELLS: no piece");
+            return true;
+        }
+        if (!EditPatterns::Catalog::ParseShape(isFloor ? EditPatterns::Kind::Floor : EditPatterns::Kind::Wall, shape, mask)) {
+            fail("SET_PIECE_CELLS: bad shape " + shape);
+            return true;
+        }
+        BuildingPiecePlacement placement = record->placement;
+        if (isFloor) {
+            for (std::size_t i = 0; i < placement.floorCells.size(); ++i) placement.floorCells[i] = ((mask >> i) & 1u) == 0;
+        }
+        else {
+            for (std::size_t i = 0; i < placement.wallCells.size(); ++i) placement.wallCells[i] = ((mask >> i) & 1u) == 0;
+        }
+        m_buildingManager.UpdatePiecePlacement(record->component, placement);
+        m_debugScriptStatus = "SET_PIECE_CELLS: OK";
+        return true;
+    }
+
     // ---- 宙に浮く編集・ホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md)----
     if (command == "ASSERT_EDIT_FLOATING") {
         // ASSERT_EDIT_FLOATING <形> 0|1 … 編集中のピースをその形にした時、宙に浮く塊ができるか(形は変えない)

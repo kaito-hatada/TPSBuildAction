@@ -107,6 +107,10 @@ public:
     void FlashDeniedEditCells(const std::array<bool, 9>& cells);
     // 迫る壁の板を止めた時に、ピース全体を黄色く2回点滅させる(docs/迫る壁の見本と1枚化_仕様書.md §2.3)。
     void FlashStopHighlight();
+    // 砲台の弾が当たった(docs/砲台_仕様書.md §3)。当たるたびに赤く光り、2発目からひびの色を濃くする。
+    // 当たった数を返す(壊すかどうかは呼ぶ側が決める)。
+    int AddShotHit();
+    int GetShotHits() const { return m_shotHits; }
     // 練習場の「ここを開けよう」のマスを黄色く見せる(編集していない時も。docs/練習場と編集の直し_仕様書.md §3)。
     void SetHintCells(const std::array<bool, 9>& cells, bool active);
     bool IsHintActive() const { return m_hintActive; }
@@ -191,6 +195,9 @@ private:
     std::array<bool, 9> m_deniedEditCells{};
     float m_deniedFlashSeconds = 0.0f;
     float m_stopFlashSeconds = 0.0f;
+    // 砲台の弾が当たった数と、当たった時の赤い光の残り秒数。
+    int m_shotHits = 0;
+    float m_shotFlashSeconds = 0.0f;
     // 練習場の目印(開けるマス)と、明るさの揺れの時間。
     std::array<bool, 9> m_hintCells{};
     bool m_hintActive = false;

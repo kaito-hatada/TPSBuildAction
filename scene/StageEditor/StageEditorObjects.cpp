@@ -202,6 +202,7 @@ void StageEditorController::SyncObjectSelection()
     switch (m_objKind) {
     case ObjKind::Crusher: count = s.crushers.size(); break;
     case ObjKind::Spikes: count = s.spikes.size(); break;
+    case ObjKind::Turret: count = s.turrets.size(); break;
     case ObjKind::NoBuild: count = s.noBuilds.size(); break;
     case ObjKind::Guide: count = s.guides.size(); break;
     case ObjKind::CamCue: count = s.camCues.size(); break;
@@ -224,6 +225,7 @@ std::string StageEditorController::ObjectDisplayName(ObjKind kind, int index) co
     switch (kind) {
     case ObjKind::Crusher:  return (index >= 0 && index < static_cast<int>(s.crushers.size())) ? s.crushers[index].name : "?";
     case ObjKind::Spikes:   return (index >= 0 && index < static_cast<int>(s.spikes.size())) ? s.spikes[index].name : "?";
+    case ObjKind::Turret:   return (index >= 0 && index < static_cast<int>(s.turrets.size())) ? s.turrets[index].name : "?";
     case ObjKind::NoBuild:  return (index >= 0 && index < static_cast<int>(s.noBuilds.size())) ? s.noBuilds[index].name : "?";
     case ObjKind::Guide:    return (index >= 0 && index < static_cast<int>(s.guides.size())) ? ("G" + std::to_string(s.guides[index].order)) : "?";
     case ObjKind::CamCue:   return (index >= 0 && index < static_cast<int>(s.camCues.size())) ? s.camCues[index].name : "?";
@@ -256,6 +258,10 @@ bool StageEditorController::GetObjectAnchor(ObjKind kind, int index, Vector3& ou
     case ObjKind::Crusher:
         if (index < 0 || index >= static_cast<int>(s.crushers.size())) return false;
         out = s.crushers[index].center;
+        return true;
+    case ObjKind::Turret:
+        if (index < 0 || index >= static_cast<int>(s.turrets.size())) return false;
+        out = s.turrets[index].pos;
         return true;
     case ObjKind::Spikes:
         if (index < 0 || index >= static_cast<int>(s.spikes.size())) return false;
@@ -312,6 +318,13 @@ bool StageEditorController::GetObjectFocusBounds(ObjKind kind, int index, Vector
         const SpikeDef& p = s.spikes[index];
         lo = Vector3(p.minX, p.baseY, p.minZ);
         hi = Vector3(p.maxX, p.baseY + p.height, p.maxZ);
+        break;
+    }
+    case ObjKind::Turret: {
+        if (index < 0 || index >= static_cast<int>(s.turrets.size())) return false;
+        const Vector3 half(90.0f, 90.0f, 90.0f);
+        lo = s.turrets[index].pos - half;
+        hi = s.turrets[index].pos + half;
         break;
     }
     case ObjKind::NoBuild:
@@ -397,6 +410,7 @@ void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Ve
         p.baseY += d.y; p.killY += d.y;
         break;
     }
+    case ObjKind::Turret: s.turrets[index].pos += d; break;
     case ObjKind::NoBuild: s.noBuilds[index].min += d; s.noBuilds[index].max += d; break;
     case ObjKind::Guide: s.guides[index].pos += d; break;
     case ObjKind::CamCue: {
@@ -510,6 +524,15 @@ void StageEditorController::PaletteAddObject(ObjKind kind)
         s.spikes.push_back(d);
         selectKind = ObjKind::Spikes;
         selectIndex = static_cast<int>(s.spikes.size()) - 1;
+        break;
+    }
+    case ObjKind::Turret: {
+        // 床の上に台を置く(台の中心は床の上面から台の半分の高さ)。向きは北(+Z)。
+        TurretDef d;
+        d.name = "Turret";
+        d.pos = Vector3(pos.x, floorY + 30.0f, pos.z);
+        s.turrets.push_back(d);
+        selectIndex = static_cast<int>(s.turrets.size()) - 1;
         break;
     }
     case ObjKind::NoBuild: {
@@ -626,6 +649,7 @@ void StageEditorController::DeleteSelectedObject()
     switch (m_objKind) {
     case ObjKind::Crusher: s.crushers.erase(s.crushers.begin() + i); break;
     case ObjKind::Spikes:  s.spikes.erase(s.spikes.begin() + i); break;
+    case ObjKind::Turret:  s.turrets.erase(s.turrets.begin() + i); break;
     case ObjKind::NoBuild: s.noBuilds.erase(s.noBuilds.begin() + i); break;
     case ObjKind::Guide:   s.guides.erase(s.guides.begin() + i); break;
     case ObjKind::CamCue:  s.camCues.erase(s.camCues.begin() + i); break;
@@ -660,6 +684,7 @@ void StageEditorController::DuplicateSelectedObject()
     switch (m_objKind) {
     case ObjKind::Crusher: s.crushers.push_back(s.crushers[i]); newIndex = static_cast<int>(s.crushers.size()) - 1; break;
     case ObjKind::Spikes:  s.spikes.push_back(s.spikes[i]); newIndex = static_cast<int>(s.spikes.size()) - 1; break;
+    case ObjKind::Turret:  s.turrets.push_back(s.turrets[i]); newIndex = static_cast<int>(s.turrets.size()) - 1; break;
     case ObjKind::NoBuild: s.noBuilds.push_back(s.noBuilds[i]); newIndex = static_cast<int>(s.noBuilds.size()) - 1; break;
     case ObjKind::Guide:   s.guides.push_back(s.guides[i]); s.guides.back().order += 1; newIndex = static_cast<int>(s.guides.size()) - 1; break;
     case ObjKind::CamCue:  s.camCues.push_back(s.camCues[i]); newIndex = static_cast<int>(s.camCues.size()) - 1; break;
@@ -718,6 +743,8 @@ void StageEditorController::DrawObjectPalette()
     ImGui::SetItemTooltip("%s", U8(u8"とげの範囲。範囲内で killY より下に来たらやられる"));
     if (ImGui::Button(U8(u8"Rising Spikes (上がるとげ)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::RisingSpikes); }
     ImGui::SetItemTooltip("%s", U8(u8"ふだんは床の下に隠れていて、決まった間隔で上がるとげ。床はステージのピースで作っておく。上に床・階段を置くとその下で止まる"));
+    if (ImGui::Button(U8(u8"Turret (砲台)"), ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::Turret); }
+    ImGui::SetItemTooltip("%s", U8(u8"決まった向きへ、一定の間隔で弾を撃ち続ける。撃つ少し前に口が光る。\n当たるとやられる。プレイヤーの建築と「弾で壊れる」印のピースは何発かで壊れる"));
     if (ImGui::Button("No Build Zone", ImVec2(-1, 0))) { if (GuardEditDuringPlay()) PaletteAddObject(ObjKind::NoBuild); }
     ImGui::SetItemTooltip("%s", U8(u8"建築禁止の範囲。近道・抜け道を塞ぐ"));
     ImGui::SeparatorText("UI");
@@ -765,12 +792,13 @@ void StageEditorController::DrawObjectHierarchy()
         ImGui::PopID();
     };
 
-    const bool anyGimmick = !s.crushers.empty() || !s.spikes.empty() || !s.noBuilds.empty();
+    const bool anyGimmick = !s.crushers.empty() || !s.spikes.empty() || !s.turrets.empty() || !s.noBuilds.empty();
     if (ImGui::TreeNodeEx("Gimmicks##hObjGim", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
         for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) {
             row(ObjKind::Crusher, i, s.crushers[i].name + (s.crushers[i].mode == CrusherMode::Trap ? U8(u8"  (動く壁(わな))") : U8(u8"  (動く壁)")));
         }
-        for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) row(ObjKind::Spikes, i, s.spikes[i].name + U8(u8"  (とげ)"));
+        for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) row(ObjKind::Spikes, i, s.spikes[i].name + (s.spikes[i].rise ? U8(u8"  (上がるとげ)") : U8(u8"  (とげ)")));
+        for (int i = 0; i < static_cast<int>(s.turrets.size()); ++i) row(ObjKind::Turret, i, s.turrets[i].name + U8(u8"  (砲台)"));
         for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) row(ObjKind::NoBuild, i, s.noBuilds[i].name + U8(u8"  (建築禁止)"));
         if (!anyGimmick) ImGui::TextDisabled("%s", U8(u8"(なし)"));
         ImGui::TreePop();
@@ -825,6 +853,7 @@ void StageEditorController::DrawObjectHierarchy()
             switch (m_objKind) {
             case ObjKind::Crusher: s.crushers[m_objIndex].name = name; break;
             case ObjKind::Spikes:  s.spikes[m_objIndex].name = name; break;
+            case ObjKind::Turret:  s.turrets[m_objIndex].name = name; break;
             case ObjKind::NoBuild: s.noBuilds[m_objIndex].name = name; break;
             case ObjKind::CamCue:  s.camCues[m_objIndex].name = name; break;
             case ObjKind::Text:    s.texts[m_objIndex].name = name; break;
@@ -1033,6 +1062,31 @@ void StageEditorController::DrawObjectInspector()
         floatField("Spacing", u8"とげの間隔(広いと本数が減って軽くなる)", d.spacing, 10.0f, 200.0f, "%.0f");
         if (d.minX > d.maxX) std::swap(d.minX, d.maxX);
         if (d.minZ > d.maxZ) std::swap(d.minZ, d.maxZ);
+        break;
+    }
+    case ObjKind::Turret: {
+        TurretDef& d = s.turrets[i];
+        ImGui::Text("%s", U8(u8"種類 : 砲台"));
+        nameField(d.name);
+        vecField("Pos", u8"砲台の台の中心", d.pos, -1000.0f, 5000.0f);
+        static const char* kDirLabels[] = { "North (+Z)", "South (-Z)", "East (+X)", "West (-X)", "Up", "Down" };
+        int dir = static_cast<int>(d.dir);
+        if (ImGui::Combo("Dir", &dir, kDirLabels, IM_ARRAYSIZE(kDirLabels))) {
+            PushObjectEditUndo();
+            d.dir = static_cast<TurretDir>(std::clamp(dir, 0, 5));
+            changed = true;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"撃つ向き(キャラは狙わない)。床の下から上へ撃つ時は Up"));
+        floatField("Interval", u8"撃つ間隔(秒)", d.interval, 0.1f, 10.0f, "%.2f");
+        floatField("Start Delay", u8"最初に撃つまでをずらす秒数(並べた時に順番に撃つように)", d.startDelay, 0.0f, 10.0f, "%.2f");
+        floatField("Speed", u8"弾の速さ(1秒に進む距離。90 = 1マス)", d.speed, 30.0f, 2000.0f, "%.0f");
+        floatField("Range", u8"弾が飛ぶ距離(何にも当たらなければここで消える。90 = 1マス)", d.range, 90.0f, 9000.0f, "%.0f");
+        float hits = static_cast<float>(d.hits);
+        floatField("Hits", u8"プレイヤーの建築・「弾で壊れる」印のピースが、何発で壊れるか", hits, 1.0f, 10.0f, "%.0f");
+        d.hits = std::max(1, static_cast<int>(std::lround(hits)));
+        d.interval = std::max(0.1f, d.interval);
+        d.speed = std::max(1.0f, d.speed);
+        d.range = std::max(1.0f, d.range);
         break;
     }
     case ObjKind::NoBuild: {
@@ -1463,6 +1517,14 @@ void StageEditorController::DrawSceneViewObjects() const
         const float topY = d.rise ? d.baseY + d.height : d.killY;
         DrawWireBox3D(Vector3(d.minX, d.baseY, d.minZ), Vector3(d.maxX, topY, d.maxZ), KindColor(3, on), on ? 3.0f : 1.5f);
     }
+    for (int i = 0; i < static_cast<int>(s.turrets.size()); ++i) {
+        // 砲台: 台の枠と、弾が飛ぶ線(range まで)。
+        const TurretDef& d = s.turrets[i];
+        const bool on = sel(ObjKind::Turret, i);
+        const Vector3 half(32.0f, 32.0f, 32.0f);
+        DrawWireBox3D(d.pos - half, d.pos + half, KindColor(3, on), on ? 3.0f : 1.5f);
+        DrawLine3D(d.pos, d.pos + StageObjectsIO::TurretDirVector(d.dir) * d.range, KindColor(3, on), on ? 2.5f : 1.0f);
+    }
     for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) {
         const NoBuildDef& d = s.noBuilds[i];
         const bool on = sel(ObjKind::NoBuild, i);
@@ -1722,6 +1784,7 @@ bool StageEditorController::HandleSceneViewObjectInput(const Matrix4x4& view, co
     };
     add(ObjKind::Crusher, s.crushers.size());
     add(ObjKind::Spikes, s.spikes.size());
+    add(ObjKind::Turret, s.turrets.size());
     add(ObjKind::NoBuild, s.noBuilds.size());
     add(ObjKind::Guide, s.guides.size());
     add(ObjKind::CamCue, s.camCues.size());
@@ -2141,6 +2204,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         if (n == "CrusherTrap") return ObjKind::CrusherTrap;
         if (n == "SpikeField" || n == "Spikes") return ObjKind::Spikes;
         if (n == "RisingSpikes") return ObjKind::RisingSpikes;
+        if (n == "Turret") return ObjKind::Turret;
         if (n == "NoBuildZone" || n == "NoBuild") return ObjKind::NoBuild;
         if (n == "TextUI" || n == "Text") return ObjKind::Text;
         if (n == "GuidePoint" || n == "Guide") return ObjKind::Guide;
@@ -2154,6 +2218,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         const StageObjectSet& s = m_owner.m_stageObjects;
         for (int i = 0; i < static_cast<int>(s.crushers.size()); ++i) if (s.crushers[i].name == name) { kind = ObjKind::Crusher; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.spikes.size()); ++i) if (s.spikes[i].name == name) { kind = ObjKind::Spikes; index = i; return true; }
+        for (int i = 0; i < static_cast<int>(s.turrets.size()); ++i) if (s.turrets[i].name == name) { kind = ObjKind::Turret; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.noBuilds.size()); ++i) if (s.noBuilds[i].name == name) { kind = ObjKind::NoBuild; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.camCues.size()); ++i) if (s.camCues[i].name == name) { kind = ObjKind::CamCue; index = i; return true; }
         for (int i = 0; i < static_cast<int>(s.texts.size()); ++i) if (s.texts[i].name == name) { kind = ObjKind::Text; index = i; return true; }
@@ -2214,6 +2279,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         switch (m_objKind) {
         case ObjKind::Crusher: line = StageObjectsIO::FormatCrusher(s.crushers[i]); break;
         case ObjKind::Spikes:  line = StageObjectsIO::FormatSpike(s.spikes[i]); break;
+        case ObjKind::Turret:  line = StageObjectsIO::FormatTurret(s.turrets[i]); break;
         case ObjKind::NoBuild: line = StageObjectsIO::FormatNoBuild(s.noBuilds[i]); break;
         case ObjKind::Guide:   line = StageObjectsIO::FormatGuide(s.guides[i]); break;
         case ObjKind::CamCue:  line = StageObjectsIO::FormatCamCue(s.camCues[i]); break;
@@ -2231,6 +2297,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         switch (m_objKind) {
         case ObjKind::Crusher: s.crushers[i] = temp.crushers.front(); break;
         case ObjKind::Spikes:  s.spikes[i] = temp.spikes.front(); break;
+        case ObjKind::Turret:  s.turrets[i] = temp.turrets.front(); break;
         case ObjKind::NoBuild: s.noBuilds[i] = temp.noBuilds.front(); break;
         case ObjKind::Guide:   s.guides[i] = temp.guides.front(); break;
         case ObjKind::CamCue:  s.camCues[i] = temp.camCues.front(); break;

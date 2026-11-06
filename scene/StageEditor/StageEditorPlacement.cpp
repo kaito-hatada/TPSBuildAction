@@ -638,6 +638,28 @@ int StageEditorController::PieceId(BuildingPieceComponent* piece) const
     return (it == m_pieceIds.end()) ? 0 : it->second;
 }
 
+int StageEditorController::ForgetPieceForBreak(BuildingPieceComponent* piece)
+{
+    const int id = PieceId(piece);
+    m_pieceIds.erase(piece);
+    if (m_selected == piece) {
+        m_selected = nullptr;
+    }
+    return id;
+}
+
+void StageEditorController::AdoptRestoredPiece(BuildingPieceComponent* piece, int id)
+{
+    if (!piece || id == 0) {
+        return;
+    }
+    if (PieceById(id)) {
+        m_owner.RemoveStagePiece(piece);   // 控え(Undo など)から先に作り直されていた
+        return;
+    }
+    m_pieceIds[piece] = id;
+}
+
 BuildingPieceComponent* StageEditorController::PieceById(int id) const
 {
     if (id == 0) {
