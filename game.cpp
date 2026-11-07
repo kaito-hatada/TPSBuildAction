@@ -14,6 +14,7 @@
 #endif
 
 #include    "system/CDirectInput.h"
+#include    "system/GamepadInput.h"
 #include	"system/Scene/SceneManager.h"
 #include	"system/CameraManager.h"
 #include	"system/Sound/SoundManager.h"
@@ -134,6 +135,7 @@ void gameupdate(uint64_t deltatime)
 {
 	CDirectInput::GetInstance().GetKeyBuffer();		// キーボードの状態を取得
 	CDirectInput::GetInstance().GetMouseState();	// マウスの状態を取得
+	GamepadInput::GetInstance().Update();			// コントローラー(XInput)の状態を取得
 
 	// シーンマネージャの更新
 	SceneManager::Update(deltatime);

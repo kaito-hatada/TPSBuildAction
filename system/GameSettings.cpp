@@ -256,6 +256,39 @@ void GameSettings::Load()
             continue;
         }
 
+        // ---- コントローラー ----
+        if (key == "PadBind") {
+            std::string actionName, buttonName;
+            if (stream >> actionName >> buttonName) {
+                const auto action = ActionFromName(actionName);
+                if (action) {
+                    m_padBindings[ToIndex(*action)] = GamepadInput::ButtonFromName(buttonName);
+                }
+            }
+            continue;
+        }
+        if (key == "StickSensitivity") {
+            int value = 0;
+            if (stream >> value) {
+                SetStickSensitivityPercent(value);
+            }
+            continue;
+        }
+        if (key == "StickInvertY") {
+            int value = 0;
+            if (stream >> value) {
+                m_stickInvertY = (value != 0);
+            }
+            continue;
+        }
+        if (key == "PadDeadZone") {
+            int left = 0, right = 0;
+            if (stream >> left >> right) {
+                SetDeadZones(left, right);
+            }
+            continue;
+        }
+
         if (key == "Bind") {
             std::string actionName;
             std::string deviceName;
@@ -296,6 +329,14 @@ bool GameSettings::Save() const
         file << "Bind " << GetActionName(action) << ' '
             << BindingDeviceName(binding.device) << ' ' << binding.code << '\n';
     }
+    // コントローラー(docs/コントローラー対応_仕様書.md)。
+    for (std::size_t i = 0; i < m_padBindings.size(); ++i) {
+        file << "PadBind " << GetActionName(static_cast<InputAction>(i)) << ' '
+            << GamepadInput::GetButtonName(m_padBindings[i]) << '\n';
+    }
+    file << "StickSensitivity " << m_stickSensitivityPercent << '\n';
+    file << "StickInvertY " << (m_stickInvertY ? 1 : 0) << '\n';
+    file << "PadDeadZone " << m_leftDeadZone << ' ' << m_rightDeadZone << '\n';
     return true;
 }
 
@@ -303,11 +344,15 @@ void GameSettings::ResetToDefault()
 {
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
         m_bindings[i] = DefaultBinding(static_cast<InputAction>(i));
+        m_padBindings[i] = DefaultPadBinding(static_cast<InputAction>(i));
     }
     m_difficulty = GameDifficulty::Beginner;
     m_mouseSensitivityXPercent = 35;
     m_mouseSensitivityYPercent = 35;
     m_editMode = EditInputMode::Cells;
+    m_stickSensitivityPercent = 100;
+    m_stickInvertY = false;
+    SetDeadZones(GamepadInput::kDefaultLeftDeadZone, GamepadInput::kDefaultRightDeadZone);
 }
 
 GameSettingsSnapshot GameSettings::CreateSnapshot() const
@@ -318,6 +363,11 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.mouseSensitivityXPercent = m_mouseSensitivityXPercent;
     snapshot.mouseSensitivityYPercent = m_mouseSensitivityYPercent;
     snapshot.editMode = m_editMode;
+    snapshot.padBindings = m_padBindings;
+    snapshot.stickSensitivityPercent = m_stickSensitivityPercent;
+    snapshot.stickInvertY = m_stickInvertY;
+    snapshot.leftDeadZone = m_leftDeadZone;
+    snapshot.rightDeadZone = m_rightDeadZone;
     return snapshot;
 }
 
@@ -326,6 +376,7 @@ GameSettingsSnapshot GameSettings::CreateDefaultSnapshot()
     GameSettingsSnapshot snapshot;
     for (std::size_t i = 0; i < snapshot.bindings.size(); ++i) {
         snapshot.bindings[i] = DefaultBinding(static_cast<InputAction>(i));
+        snapshot.padBindings[i] = DefaultPadBinding(static_cast<InputAction>(i));
     }
     snapshot.difficulty = GameDifficulty::Beginner;
     snapshot.mouseSensitivityXPercent = 35;
@@ -340,6 +391,88 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     m_mouseSensitivityXPercent = ClampPercent(snapshot.mouseSensitivityXPercent);
     m_mouseSensitivityYPercent = ClampPercent(snapshot.mouseSensitivityYPercent);
     m_editMode = snapshot.editMode;
+    m_padBindings = snapshot.padBindings;
+    SetStickSensitivityPercent(snapshot.stickSensitivityPercent);
+    m_stickInvertY = snapshot.stickInvertY;
+    SetDeadZones(snapshot.leftDeadZone, snapshot.rightDeadZone);
+}
+
+// -----------------------------
+//  コントローラー(docs/コントローラー対応_仕様書.md §2)。
+// -----------------------------
+PadButton GameSettings::DefaultPadBinding(InputAction action)
+{
+    switch (action) {
+    case InputAction::Jump:       return PadButton::A;
+    case InputAction::Sprint:     return PadButton::LStick;
+    case InputAction::BuildWall:  return PadButton::RT;
+    case InputAction::BuildFloor: return PadButton::RB;
+    case InputAction::BuildStair: return PadButton::LT;
+    case InputAction::Edit:       return PadButton::Y;
+    case InputAction::ConfirmEdit: return PadButton::RT;   // 編集中: 押したまま照準でマスをなぞる
+    case InputAction::ResetEdit:  return PadButton::LT;    // 編集中: 選んでいるマスを元に戻す(ZL の位置)
+    case InputAction::Destroy:    return PadButton::X;
+    case InputAction::UndoBuild:  return PadButton::View;
+    case InputAction::Pause:      return PadButton::Menu;
+    default:                      return PadButton::None;
+    }
+}
+
+bool GameSettings::IsPadSharedAction(InputAction action)
+{
+    switch (action) {
+    case InputAction::Jump:
+    case InputAction::Edit:
+    case InputAction::Destroy:
+    case InputAction::UndoBuild:
+    case InputAction::Pause:
+    case InputAction::Climb:
+        return true;
+    default:
+        return false;
+    }
+}
+
+PadButton GameSettings::GetPadBinding(InputAction action) const
+{
+    return IsValidAction(action) ? m_padBindings[ToIndex(action)] : PadButton::None;
+}
+
+void GameSettings::SetPadBinding(InputAction action, PadButton button)
+{
+    if (IsValidAction(action)) {
+        m_padBindings[ToIndex(action)] = button;
+    }
+}
+
+bool GameSettings::IsPadActionPressed(InputAction action) const
+{
+    const PadButton button = GetPadBinding(action);
+    return !m_inputSuppressed && button != PadButton::None && GamepadInput::GetInstance().IsDown(button);
+}
+
+bool GameSettings::IsPadActionTriggered(InputAction action) const
+{
+    const PadButton button = GetPadBinding(action);
+    return !m_inputSuppressed && button != PadButton::None && GamepadInput::GetInstance().IsTriggered(button);
+}
+
+bool GameSettings::IsPadActionReleased(InputAction action) const
+{
+    const PadButton button = GetPadBinding(action);
+    return !m_inputSuppressed && button != PadButton::None && GamepadInput::GetInstance().IsReleased(button);
+}
+
+void GameSettings::SetStickSensitivityPercent(int value)
+{
+    m_stickSensitivityPercent = std::clamp(value, 10, 300);
+}
+
+void GameSettings::SetDeadZones(int left, int right)
+{
+    m_leftDeadZone = std::clamp(left, 0, 30000);
+    m_rightDeadZone = std::clamp(right, 0, 30000);
+    GamepadInput::GetInstance().SetDeadZones(m_leftDeadZone, m_rightDeadZone, GamepadInput::kDefaultTriggerDeadZone);
 }
 
 bool GameSettings::IsActionPressed(InputAction action) const
@@ -347,7 +480,8 @@ bool GameSettings::IsActionPressed(InputAction action) const
     if (m_inputSuppressed || !IsValidAction(action)) {
         return false;
     }
-    return IsBindingPressed(m_bindings[ToIndex(action)]);
+    return IsBindingPressed(m_bindings[ToIndex(action)])
+        || (IsPadSharedAction(action) && IsPadActionPressed(action));
 }
 
 bool GameSettings::IsActionTriggered(InputAction action) const
@@ -355,7 +489,8 @@ bool GameSettings::IsActionTriggered(InputAction action) const
     if (m_inputSuppressed || !IsValidAction(action)) {
         return false;
     }
-    return IsBindingTriggered(m_bindings[ToIndex(action)]);
+    return IsBindingTriggered(m_bindings[ToIndex(action)])
+        || (IsPadSharedAction(action) && IsPadActionTriggered(action));
 }
 
 const InputBinding& GameSettings::GetBinding(InputAction action) const

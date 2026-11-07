@@ -27,6 +27,8 @@ namespace
 {
 constexpr float kPlayerVisualYawOffset = 3.14159265358979323846f;
 constexpr float kDegreesToRadians = PI / 180.0f;
+// コントローラーの左スティックを少しだけ倒した時の、歩く速さの下限(倍率)。
+constexpr float kPadMinMoveScale = 0.3f;
 
 // -----------------------------
 //  長さがあるVectorだけ正規化する。
@@ -197,6 +199,24 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     const Vector3 moveDirection = CalculateCameraRelativeMove();
     const bool isMoving = moveDirection.LengthSquared() > 0.000001f;
 
+    // コントローラーの左スティックで歩く時は、倒した量で速さが変わる(キーボードで動いている時は 1)。
+    // 左スティックの押し込みのダッシュは、止まる(スティックを戻す)まで続ける。
+    float padMoveScale = 1.0f;
+    {
+        auto& pad = GamepadInput::GetInstance();
+        auto& padSettings = GameSettings::GetInstance();
+        const float stickAmount = std::min(1.0f, std::sqrt(pad.GetLeftX() * pad.GetLeftX() + pad.GetLeftY() * pad.GetLeftY()));
+        if (padSettings.IsPadActionTriggered(InputAction::Sprint)) {
+            m_padDashLatched = true;
+        }
+        if (!isMoving) {
+            m_padDashLatched = false;
+        }
+        if (isMoving && !IsKeyboardMoveInput() && stickAmount > 0.0f) {
+            padMoveScale = std::clamp(stickAmount, kPadMinMoveScale, 1.0f);
+        }
+    }
+
     // カメラ方向への追従は移動入力の有無に関わらず毎フレーム判定する(立ち止まって
     // カメラだけ回した場合でも追従する)。移動中は"遊び"を挟まずカメラ方向へ即座に
     // 向ける(歩いている向きと見た目の正面がズレて見える問題を防ぐ)。
@@ -217,7 +237,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 
     auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
-    m_isDashing = settings.IsActionPressed(InputAction::Sprint);
+    m_isDashing = settings.IsActionPressed(InputAction::Sprint) || m_padDashLatched;
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
         m_isDashing = true;   // 自走検証用: WALK の dash 指定
@@ -230,7 +250,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     }
 #endif
 
-    const float speed = GetCurrentMoveSpeed() * CalculateDirectionSpeedScale(moveDirection);
+    const float speed = GetCurrentMoveSpeed() * CalculateDirectionSpeedScale(moveDirection) * padMoveScale;
     transform.SetPosition(transform.GetPosition() + moveDirection * (speed * deltaSeconds));
 
     // キーを離した時に備えて、今の向きと速さを控えておく。
@@ -293,8 +313,24 @@ Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
         move -= right;
     }
 
+    // キーボードで動いていない時は、コントローラーの左スティック(上 = 前)。
+    if (move.LengthSquared() <= 0.000001f && !settings.IsInputSuppressed()) {
+        const auto& pad = GamepadInput::GetInstance();
+        move = right * pad.GetLeftX() + flatForward * pad.GetLeftY();
+    }
+
     // 斜め移動が直進より速くならないよう正規化して返す。
     return NormalizeOrZero(move);
+}
+
+// -----------------------------
+//  キーボード(WASD)で動いているか(コントローラーの倒した量の速さを掛けるかの判定)。
+// -----------------------------
+bool PlayerControllerComponent::IsKeyboardMoveInput() const
+{
+    auto& settings = GameSettings::GetInstance();
+    return settings.IsActionPressed(InputAction::MoveForward) || settings.IsActionPressed(InputAction::MoveBackward)
+        || settings.IsActionPressed(InputAction::MoveRight) || settings.IsActionPressed(InputAction::MoveLeft);
 }
 
 // -----------------------------

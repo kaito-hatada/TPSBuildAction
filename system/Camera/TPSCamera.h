@@ -103,6 +103,7 @@ public:
 
 private:
     void UpdateRotationByMouse();
+    void UpdateRotationByStick(float deltaSeconds);
     void UpdateArmFraction(float deltaSeconds);
     void UpdatePivotFollow(float deltaSeconds);
     void RefreshCameraTransform();

@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/GamepadInput.h"
 #include "system/ImGuiSystem.h"
 #include "system/Scene/SceneManager.h"
 #include "system/Sound/SoundManager.h"
@@ -88,18 +89,21 @@ void TitleScene::OnDispose()
 void TitleScene::UpdateMenuInput()
 {
     auto& input = CDirectInput::GetInstance();
+    // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
+    const auto& pad = GamepadInput::GetInstance();
 
     const int itemCount = static_cast<int>(MenuItem::Count);
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp()) {
         m_selectedIndex = (m_selectedIndex + itemCount - 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown()) {
         m_selectedIndex = (m_selectedIndex + 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
 
-    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
+    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE)
+        || pad.MenuConfirm();
     if (!confirmPressed) {
         return;
     }

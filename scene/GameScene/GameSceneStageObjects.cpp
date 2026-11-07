@@ -1596,7 +1596,7 @@ void GameScene::UpdateStageCamCues(float deltaSeconds)
         // Space / 左クリックで④(戻る)へ飛ばす(自走検証では本物の入力を読まないので、台本の SKIP_CUE で確かめる)。
         if (q.skip && m_stageCueElapsed < m_stageCueHoldEnd) {
             auto& input = CDirectInput::GetInstance();
-            if (input.CheckKeyBufferTrigger(DIK_SPACE) || input.GetMouseLButtonTrigger()) {
+            if (input.CheckKeyBufferTrigger(DIK_SPACE) || input.GetMouseLButtonTrigger() || GamepadInput::GetInstance().IsTriggered(PadButton::A)) {
                 SkipStageCamCue();
             }
         }

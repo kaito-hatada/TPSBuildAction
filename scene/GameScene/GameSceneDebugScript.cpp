@@ -2633,6 +2633,105 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         else m_debugScriptStatus = "ASSERT_PLAYER_PLACED_MIN: OK actual " + std::to_string(actual);
         return true;
     }
+    // ---- コントローラー(docs/コントローラー対応_仕様書.md §6.1)。読み取った値を差し替える(次のフレームから効く)----
+    if (command == "PAD_CONNECT" || command == "PAD_BUTTON" || command == "PAD_STICK" || command == "PAD_TRIGGER"
+        || command == "PAD_RELEASE") {
+        auto& pad = GamepadInput::GetInstance();
+        if (command == "PAD_CONNECT") {
+            // PAD_CONNECT 0|1 … つながっている/外れた
+            int on = 1;
+            args >> on;
+            pad.SetInjectedConnected(on != 0);
+        }
+        else if (command == "PAD_BUTTON") {
+            // PAD_BUTTON <A|B|X|Y|LB|RB|LT|RT|View|Menu|LS|RS|DPadUp|DPadDown|DPadLeft|DPadRight> down|up
+            std::string name, state;
+            args >> name >> state;
+            const PadButton button = GamepadInput::ButtonFromName(name);
+            if (button == PadButton::None || (state != "down" && state != "up")) {
+                fail("PAD_BUTTON: bad args " + name + " " + state);
+                return true;
+            }
+            pad.SetInjectedButton(button, state == "down");
+        }
+        else if (command == "PAD_STICK") {
+            // PAD_STICK L|R <x> <y> … -1〜1(上が +y)
+            std::string side;
+            float x = 0.0f, y = 0.0f;
+            if (!(args >> side >> x >> y) || (side != "L" && side != "R")) { fail("PAD_STICK: bad args"); return true; }
+            pad.SetInjectedStick(side == "L", x, y);
+        }
+        else if (command == "PAD_TRIGGER") {
+            // PAD_TRIGGER L|R <0〜1>
+            std::string side;
+            float v = 0.0f;
+            if (!(args >> side >> v) || (side != "L" && side != "R")) { fail("PAD_TRIGGER: bad args"); return true; }
+            pad.SetInjectedTrigger(side == "L", v);
+        }
+        else {
+            pad.ClearInjected();
+        }
+        m_debugScriptStatus = command + ": OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_STICK") {
+        // ASSERT_PAD_STICK L|R <x> <y> [誤差] … デッドゾーンを掛けた後の値
+        std::string side;
+        float x = 0.0f, y = 0.0f, tolerance = 0.02f;
+        args >> side >> x >> y >> tolerance;
+        const auto& pad = GamepadInput::GetInstance();
+        const float ax = (side == "L") ? pad.GetLeftX() : pad.GetRightX();
+        const float ay = (side == "L") ? pad.GetLeftY() : pad.GetRightY();
+        if (std::abs(ax - x) > tolerance || std::abs(ay - y) > tolerance) {
+            fail("ASSERT_PAD_STICK: " + side + " got " + std::to_string(ax) + "," + std::to_string(ay));
+        }
+        else m_debugScriptStatus = "ASSERT_PAD_STICK: OK";
+        return true;
+    }
+    if (command == "ASSERT_INPUT_DEVICE") {
+        // ASSERT_INPUT_DEVICE pad|keyboard … 最後に触った方(画面の札の切り替え)
+        std::string want;
+        args >> want;
+        const std::string actual = GamepadInput::GetInstance().IsLastUsedPad() ? "pad" : "keyboard";
+        if (actual != want) fail("ASSERT_INPUT_DEVICE: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_INPUT_DEVICE: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAUSED") {
+        // ASSERT_PAUSED 0|1 … ポーズの画面を開いているか
+        int want = 0;
+        args >> want;
+        const bool paused = m_pauseUiState != PauseUiState::Gameplay;
+        if (paused != (want != 0)) fail("ASSERT_PAUSED: want " + std::to_string(want) + " got " + (paused ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_PAUSED: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_SENSITIVITY") {
+        // ASSERT_PAD_SENSITIVITY n … 右スティックの感度(設定に適用された値)
+        int want = 0;
+        args >> want;
+        const int actual = GameSettings::GetInstance().GetStickSensitivityPercent();
+        if (actual != want) fail("ASSERT_PAD_SENSITIVITY: want " + std::to_string(want) + " got " + std::to_string(actual));
+        else m_debugScriptStatus = "ASSERT_PAD_SENSITIVITY: OK";
+        return true;
+    }
+    if (command == "ASSERT_DASHING") {
+        // ASSERT_DASHING 0|1 … 今ダッシュで動いているか
+        int want = 0;
+        args >> want;
+        const bool dashing = m_playerControllerComponent && m_playerControllerComponent->IsDashing();
+        if (dashing != (want != 0)) fail("ASSERT_DASHING: want " + std::to_string(want) + " got " + (dashing ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_DASHING: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_EDIT_CURSOR") {
+        // ASSERT_PAD_EDIT_CURSOR 0|1 … 編集中にコントローラーの仮のカーソルを使っているか
+        int want = 0;
+        args >> want;
+        if (m_padEditCursorActive != (want != 0)) fail("ASSERT_PAD_EDIT_CURSOR: got " + std::string(m_padEditCursorActive ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_PAD_EDIT_CURSOR: OK";
+        return true;
+    }
     if (command == "ASSERT_BUILD_MODE") {
         // ASSERT_BUILD_MODE Wall|Floor|Stairs|none … 今建築しようとしている物(none = 建築モードでない)
         std::string want;

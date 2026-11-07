@@ -5,9 +5,14 @@
 
 #include "Component/Transform/TransformComponent.h"
 #include "system/CDirectInput.h"
+#include "system/GameSettings.h"
+#include "system/GamepadInput.h"
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
+// 右スティックを一番奥まで倒した時に、1秒で回る角度(rad。感度 100% の時)。
+constexpr float kStickYawSpeed = 3.2f;
+constexpr float kStickPitchSpeed = 2.0f;
 // 見下ろし / 見上げを ±80 度で対称にする(docs/カメラ_仕様書.md §2)。
 //  旧値は見下ろし -0.15rad(=8.6度)しか無く、45度の斜面を下る時にカメラを
 //  背後の斜面より上へ逃がすことが幾何的に不可能だった。これが
@@ -27,6 +32,7 @@ void TPSCamera::Update(uint64_t deltatime)
 {
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     UpdateRotationByMouse();
+    UpdateRotationByStick(deltaSeconds);
     UpdateArmFraction(deltaSeconds);
     UpdatePivotFollow(deltaSeconds);
     RefreshCameraTransform();
@@ -152,6 +158,36 @@ void TPSCamera::UpdateRotationByMouse()
     m_pitch -= static_cast<float>(input.GetMouseMoveY()) * m_mouseSensitivityY;
     m_pitch = std::clamp(m_pitch, kPitchMin, kPitchMax);
 
+    if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
+        m_yaw = std::fmod(m_yaw, kPi * 2.0f);
+    }
+}
+
+// -----------------------------
+//  コントローラーの右スティックでカメラを回す(docs/コントローラー対応_仕様書.md §2.1)。
+//  マウスと同じく、操作できる時(m_mouseLookEnabled)だけ。倒した量の2乗で回す(少し倒すと細かく狙える)。
+// -----------------------------
+void TPSCamera::UpdateRotationByStick(float deltaSeconds)
+{
+    if (!m_mouseLookEnabled || m_requiresRightMouseButton) {
+        return;
+    }
+    const auto& settings = GameSettings::GetInstance();
+    if (settings.IsInputSuppressed()) {
+        return;
+    }
+    const auto& pad = GamepadInput::GetInstance();
+    const float x = pad.GetRightX();
+    const float y = pad.GetRightY();
+    if (x == 0.0f && y == 0.0f) {
+        return;
+    }
+    const float scale = static_cast<float>(settings.GetStickSensitivityPercent()) / 100.0f;
+    const float curvedX = x * std::abs(x);
+    const float curvedY = y * std::abs(y);
+    m_yaw += curvedX * kStickYawSpeed * scale * deltaSeconds;
+    m_pitch += (settings.IsStickInvertY() ? -curvedY : curvedY) * kStickPitchSpeed * scale * deltaSeconds;
+    m_pitch = std::clamp(m_pitch, kPitchMin, kPitchMax);
     if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
         m_yaw = std::fmod(m_yaw, kPi * 2.0f);
     }

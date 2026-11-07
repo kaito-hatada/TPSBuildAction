@@ -214,11 +214,18 @@ void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement)
     Vector3 screenPos{};
     DirectX::XMStoreFloat3(&screenPos, projected);
 
+    // コントローラーの仮のカーソルも、始めは画面の真ん中(壁が見えていれば壁の中心)に置く。
+    m_padEditCursorX = vpX + vpW * 0.5f;
+    m_padEditCursorY = vpY + vpH * 0.5f;
+    m_padEditCursorActive = GamepadInput::GetInstance().IsLastUsedPad();
+
     if (screenPos.x < 0.0f || screenPos.x > vpW
         || screenPos.y < 0.0f || screenPos.y > vpH) {
         // 壁の中心が画面外(カメラの裏側等)の場合は、無理にカーソルを動かさない。
         return;
     }
+    m_padEditCursorX = screenPos.x + vpX;
+    m_padEditCursorY = screenPos.y + vpY;
 
     // パネル原点を足してウィンドウクライアント座標へ戻す。
     POINT clientPoint{
@@ -228,6 +235,38 @@ void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement)
     if (!CDirectInput::IsAutomationLaunch()) {   // 自走検証中は依頼者のマウスを動かさない
         SetCursorPos(clientPoint.x, clientPoint.y);
     }
+}
+
+// -----------------------------
+//  編集中に右スティックで仮のカーソルを動かす(docs/コントローラー対応_仕様書.md §2.1)。
+//  マウスが動いたら本物のカーソルへ戻す。
+// -----------------------------
+void GameScene::UpdatePadEditCursor()
+{
+    const auto& pad = GamepadInput::GetInstance();
+    const auto& input = CDirectInput::GetInstance();
+    if (input.GetMouseMoveX() != 0 || input.GetMouseMoveY() != 0) {
+        m_padEditCursorActive = false;
+    }
+    const float x = pad.GetRightX();
+    const float y = pad.GetRightY();
+    if (x == 0.0f && y == 0.0f) {
+        return;
+    }
+    if (!m_padEditCursorActive) {
+        // マウスからコントローラーへ持ち替えた時は、今のマウスの位置から動かし始める。
+        m_padEditCursorX = static_cast<float>(input.GetMousePosX());
+        m_padEditCursorY = static_cast<float>(input.GetMousePosY());
+        m_padEditCursorActive = true;
+    }
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+    // 一番奥まで倒すと、1秒で画面の高さの 1.1 倍ほど動く(倒した量の2乗。少し倒すと細かく動く)。
+    const float scale = static_cast<float>(GameSettings::GetInstance().GetStickSensitivityPercent()) / 100.0f;
+    const float speed = vpH * kPadEditCursorScreensPerSecond * scale * m_cameraFrameSeconds;
+    m_padEditCursorX = std::clamp(m_padEditCursorX + x * std::abs(x) * speed, vpX, vpX + vpW);
+    m_padEditCursorY = std::clamp(m_padEditCursorY - y * std::abs(y) * speed, vpY, vpY + vpH);
 }
 
 void GameScene::CancelWallEdit()
@@ -389,8 +428,11 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     Matrix4x4 view, projection;
     GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
 
-    const float mouseX = static_cast<float>(CDirectInput::GetInstance().GetMousePosX()) - vpX;
-    const float mouseY = static_cast<float>(CDirectInput::GetInstance().GetMousePosY()) - vpY;
+    // コントローラーで編集している時は、右スティックで動かす仮のカーソルで狙う。
+    const float mouseX = (m_padEditCursorActive ? m_padEditCursorX
+        : static_cast<float>(CDirectInput::GetInstance().GetMousePosX())) - vpX;
+    const float mouseY = (m_padEditCursorActive ? m_padEditCursorY
+        : static_cast<float>(CDirectInput::GetInstance().GetMousePosY())) - vpY;
     m_debugEditMouseX = mouseX;
     m_debugEditMouseY = mouseY;
     m_debugEditPlaneHit = false;

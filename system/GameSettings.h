@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include "system/GamepadInput.h"
+
 enum class InputAction
 {
     MoveForward,
@@ -78,6 +80,12 @@ struct GameSettingsSnapshot
     int mouseSensitivityXPercent = 35;
     int mouseSensitivityYPercent = 35;
     EditInputMode editMode = EditInputMode::Cells;
+    // コントローラー(docs/コントローラー対応_仕様書.md)。
+    std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> padBindings{};
+    int stickSensitivityPercent = 100;   // 右スティックでカメラが回る速さ(100 = 標準)
+    bool stickInvertY = false;           // 右スティックの上下を逆にする
+    int leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
+    int rightDeadZone = GamepadInput::kDefaultRightDeadZone;
 };
 
 class GameSettings
@@ -119,6 +127,26 @@ public:
     float GetMouseSensitivityXScale() const;
     float GetMouseSensitivityYScale() const;
 
+    // ---- コントローラー(docs/コントローラー対応_仕様書.md) ----
+    // ボタンの割り当て(アクションごとに1つ)。ジャンプ・編集・壊す・戻す・ポーズ・よじ登りは、
+    // キーボードと同じように IsActionPressed/Triggered でも読める。建築・編集のなぞる/リセット・ダッシュは
+    // 使う場所で意味が変わる(押した瞬間に置く・押し込みで走り続ける)ので、IsPadAction* で読む。
+    PadButton GetPadBinding(InputAction action) const;
+    void SetPadBinding(InputAction action, PadButton button);
+    bool IsPadActionPressed(InputAction action) const;
+    bool IsPadActionTriggered(InputAction action) const;
+    bool IsPadActionReleased(InputAction action) const;
+    static PadButton DefaultPadBinding(InputAction action);
+    // キーボードと同じ読み方をするアクションか(上の説明)。
+    static bool IsPadSharedAction(InputAction action);
+    int GetStickSensitivityPercent() const { return m_stickSensitivityPercent; }
+    void SetStickSensitivityPercent(int value);
+    bool IsStickInvertY() const { return m_stickInvertY; }
+    void SetStickInvertY(bool invert) { m_stickInvertY = invert; }
+    int GetLeftDeadZone() const { return m_leftDeadZone; }
+    int GetRightDeadZone() const { return m_rightDeadZone; }
+    void SetDeadZones(int left, int right);
+
     static const char* GetActionName(InputAction action);
     static const char* GetActionDisplayName(InputAction action);
     static const char* GetActionCategoryName(InputAction action);
@@ -144,4 +172,9 @@ private:
     int m_mouseSensitivityYPercent = 35;
     EditInputMode m_editMode = EditInputMode::Cells;
     bool m_inputSuppressed = false;
+    std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> m_padBindings{};
+    int m_stickSensitivityPercent = 100;
+    bool m_stickInvertY = false;
+    int m_leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
+    int m_rightDeadZone = GamepadInput::kDefaultRightDeadZone;
 };

@@ -204,6 +204,9 @@
     <ClInclude Include="system\BuildConfig.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\GamepadInput.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\GameSettings.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -543,6 +546,9 @@
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\DebugFreeCamera.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
+    <ClCompile Include="system\GamepadInput.cpp">
       <Filter>ソース ファイル\system</Filter>
     </ClCompile>
     <ClCompile Include="system\GameSettings.cpp">

@@ -72,6 +72,31 @@ void GameScene::UpdateBuildingSystem()
         toggleBuildPiece(BuildPieceMode::PlainStairs);
     }
 
+    // コントローラー: 壁(RT)・床(RB)・階段(LT)のボタンは、押した瞬間にその種類で置く(ビルダープロの考え方)。
+    // 押し続けると続けて置く。B で建築をやめて素手に戻る(docs/コントローラー対応_仕様書.md §2.1)。
+    bool padPlaceTriggered = false;
+    if (!m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
+        const std::pair<InputAction, BuildPieceMode> padBuilds[] = {
+            { InputAction::BuildWall, BuildPieceMode::EditableWall },
+            { InputAction::BuildFloor, BuildPieceMode::EditableFloor },
+            { InputAction::BuildStair, BuildPieceMode::PlainStairs },
+        };
+        for (const auto& entry : padBuilds) {
+            if (settings.IsPadActionTriggered(entry.first)) {
+                ActivateBuildPieceMode(entry.second);
+                m_padBuildHoldAction = entry.first;
+                padPlaceTriggered = true;
+            }
+        }
+        if (GamepadInput::GetInstance().IsTriggered(PadButton::B) && m_isBuildingMode) {
+            m_isBuildingMode = false;
+            m_padBuildHoldAction = InputAction::Count;
+        }
+    }
+    if (m_padBuildHoldAction != InputAction::Count && !settings.IsPadActionPressed(m_padBuildHoldAction)) {
+        m_padBuildHoldAction = InputAction::Count;
+    }
+
     // マウスホイールでも 壁 → 床 → 階段 → 壁 … と切り替える(建築中だけ。手前へ回すと次、奥へ回すと前)。
     // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §2
     {
@@ -139,8 +164,9 @@ void GameScene::UpdateBuildingSystem()
     // 建築中に押し始めた時だけ続ける(編集の決定やメニューのクリックを押したままでは置かない)。
     constexpr float kBuildHoldFirstDelaySeconds = 0.18f;   // 普通のクリックで2つ置かないための間
     constexpr float kBuildHoldRepeatSeconds = 0.10f;       // 続けて置く間隔
-    const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered;
-    const bool placeHeld = settings.IsActionPressed(InputAction::ConfirmEdit) || m_debugHoldPlace;
+    const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered || padPlaceTriggered;
+    const bool placeHeld = settings.IsActionPressed(InputAction::ConfirmEdit) || m_debugHoldPlace
+        || m_padBuildHoldAction != InputAction::Count;
     m_buildHoldCooldown = std::max(0.0f, m_buildHoldCooldown - m_cameraFrameSeconds);
     if (!m_isBuildingMode || m_isCreateStageMode || !placeHeld) {
         m_buildHoldArmed = false;
@@ -177,10 +203,19 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
 
     // 編集のやり方は1つ: マスをなぞる＋形のお手本(docs/練習場と編集の直し_仕様書.md §2)。
 
-    if (settings.IsActionTriggered(InputAction::ResetEdit)) {
+    auto& pad = GamepadInput::GetInstance();
+    UpdatePadEditCursor();
+
+    if (settings.IsActionTriggered(InputAction::ResetEdit) || settings.IsPadActionTriggered(InputAction::ResetEdit)) {
         if (ResetCurrentEditTarget()) {
             CancelWallEdit();
         }
+        return;
+    }
+
+    // コントローラーの B: 編集をやめる(決めずに抜ける)。
+    if (!m_isSelectingEditCells && pad.IsTriggered(PadButton::B)) {
+        CancelWallEdit();
         return;
     }
 
@@ -196,10 +231,10 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         const int count = static_cast<int>(EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind)).size());
         int index = m_editPatternIndex[kind];
         const int wheel = input.GetMouseWheelDelta() + injectedWheel;
-        if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP)) {
+        if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP) || pad.IsTriggered(PadButton::DPadUp)) {
             index -= 1;
         }
-        else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN)) {
+        else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN) || pad.IsTriggered(PadButton::DPadDown)) {
             index += 1;
         }
         const int numberKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9 };
@@ -222,9 +257,11 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         }
     }
 
+    // RT を押したまま右スティックでなぞる(離すと決定)。
     const bool selectingEditCell =
         settings.IsActionPressed(InputAction::ConfirmEdit)
-        || input.GetMouseLButtonCheck();
+        || input.GetMouseLButtonCheck()
+        || settings.IsPadActionPressed(InputAction::ConfirmEdit);
 
     if (selectingEditCell) {
         if (!m_isSelectingEditCells) {

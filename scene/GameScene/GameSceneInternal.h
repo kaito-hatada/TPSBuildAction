@@ -47,6 +47,7 @@
 #include "GameObject/Building/EditPatterns.h"
 #include "system/CDirectInput.h"
 #include "system/GameSettings.h"
+#include "system/GamepadInput.h"
 #include "system/Scene/SceneManager.h"
 #include "system/ShadowMap.h"
 #include "system/SkyRenderer.h"
@@ -185,6 +186,8 @@ constexpr float kDeathIrisOpenSeconds = 0.4f;
 constexpr float kDeathIrisCenterHeight = 40.0f;   // 丸の中心にする、足元からの高さ(体の真ん中あたり)
 // 建築カーソル(照準)の半分の大きさ(ピクセル。HUD の倍率を掛ける)。絵だった時と同じ大きさ。
 constexpr float kBuildCursorHalfSize = 18.0f;
+// コントローラーで編集する時の仮のカーソル: 一番奥まで倒すと、1秒で画面の高さの何倍動くか(感度 100% の時)。
+constexpr float kPadEditCursorScreensPerSecond = 1.1f;
 // やられた時のカメラ(D1 案A): やられた所の真上へ上がり、今のカメラの方へ水平に引いて見下ろす。
 constexpr float kDeathCameraFocusHeight = 30.0f;  // 見る所(足元からの高さ)
 constexpr float kDeathCameraRise = 200.0f;        // 真上へ上がる高さ(天井があればその手前まで)

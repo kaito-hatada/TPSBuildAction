@@ -143,7 +143,9 @@ void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
 
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    // コントローラーでの ImGui の操作は使わない(ポーズ・確認・設定の CONTROLLER タブは GameScene が自分で
+    // コントローラーを読む。ImGui にも渡すと A が二重に効き、別の項目まで押される。docs/コントローラー対応_仕様書.md)。
+    // この印が無いと、ImGui の Win32 の部品は XInput を読まない(自走検証で本物のコントローラーも読まない)。
 
     ImGui::StyleColorsDark();
 

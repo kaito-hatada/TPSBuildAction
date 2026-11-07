@@ -195,6 +195,8 @@ private:
     //  WASD入力をCamera基準の移動ベクトルへ変換する。
     // -----------------------------
     Vector3 CalculateCameraRelativeMove() const;
+    // キーボード(WASD)で動いているか(コントローラーの倒した量の速さを掛けるかの判定)。
+    bool IsKeyboardMoveInput() const;
 
     // -----------------------------
     //  Active Cameraの水平な向き(Y=0に正規化した前方向)を求める。
@@ -261,6 +263,8 @@ private:
 
     // このフレームにダッシュ入力があるか。
     bool m_isDashing = false;
+    // コントローラーの左スティック押し込みのダッシュ(1回押すと、止まるまで走り続ける)。
+    bool m_padDashLatched = false;
     float m_localMoveAngle = 0.0f;
 
     // このフレームにジャンプが開始されたか。

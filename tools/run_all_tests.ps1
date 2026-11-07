@@ -12,7 +12,7 @@ param(
     [switch]$List
 )
 # 分類: core=動き全般 / ground=足場・落下・段差 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
-#       editor=ステージエディタ / flow=ステージの流れ / death=やられた時 / spike=とげ / turret=砲台 / t1,t2,t3,s1,tutorial,prototype=ステージ
+#       editor=ステージエディタ / flow=ステージの流れ / death=やられた時 / spike=とげ / turret=砲台 / pad=コントローラー / t1,t2,t3,s1,tutorial,prototype=ステージ
 $tagMap = @{
     DebugScript = 'core,ground,build,edit'; TutorialScript = 'tutorial,build,edit,crusher'; TutorialPlaythrough = 'tutorial,flow'
     PrototypeScript = 'prototype'; TutorialEditorScript = 'tutorial,editor'; EditorScript = 'editor,ground'
@@ -21,7 +21,7 @@ $tagMap = @{
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
-    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'
+    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -90,7 +90,9 @@ $suites = @(
     # 砲台(docs/砲台_仕様書.md)。決まった間隔で撃つ・当たるとやられる・壁で止まり3発で壊れる・印の無いステージの壁は壊れない・床の穴だけ抜ける。
     @{ Name = "Turret";               Args = @{ Mode = "debug";  Script = "TurretScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
     # 動く壁に乗る(docs/動く壁に乗る_仕様書.md)。板の上に立てる・押されない・引っ込むと落ちる・上には置けない・壊せるステージの壁。
-    @{ Name = "CrusherRide";          Args = @{ Mode = "debug";  Script = "CrusherRideScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } }
+    @{ Name = "CrusherRide";          Args = @{ Mode = "debug";  Script = "CrusherRideScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    # コントローラー(docs/コントローラー対応_仕様書.md §6.1)。読み取った値を台本で差し替えて、割り当て・デッドゾーン・建築・編集・ポーズ・設定を確かめる。
+    @{ Name = "Pad";                  Args = @{ Mode = "debug";  Script = "PadScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

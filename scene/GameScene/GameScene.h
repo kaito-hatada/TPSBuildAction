@@ -128,7 +128,8 @@ public:
         Game,
         Audio,
         Mouse,
-        KeyboardControls
+        KeyboardControls,
+        Controller   // コントローラー(docs/コントローラー対応_仕様書.md §3・§5)
     };
 
     enum class MouseSensitivityAxis
@@ -985,6 +986,9 @@ private:
     void DrawPauseMenuUI();
     void DrawSettingsUI();
     void DrawMouseSettingsUI();
+    void DrawControllerSettingsUI();
+    // 設定画面の CONTROLLER タブで、コントローラーが選んでいる行。
+    int m_controllerSettingsRow = 0;
     void DrawKeyboardControlsUI();
     void DrawKeyboardBindingRow(InputAction action);
     void DrawConfirmDialogUI();
@@ -1335,6 +1339,19 @@ private:
     // 長押しで続けて置く: 建築中に押し始めた時だけ true。次に置けるまでの残り秒。
     bool m_buildHoldArmed = false;
     float m_buildHoldCooldown = 0.0f;
+    // コントローラー(docs/コントローラー対応_仕様書.md)。
+    //  m_padBuildHoldAction: 建築ボタン(RT/RB/LT)で置いた時、押し続けている間に続けて置くアクション。
+    //  m_padEditCursor*: 編集中に右スティックで動かす仮のカーソル(ウィンドウのクライアント座標)。
+    //   マウスが動いたら本物のカーソルへ戻す。
+    InputAction m_padBuildHoldAction = InputAction::Count;
+    // ポーズのメニューでコントローラーが選んでいる項目と、そのフレームの A をメニューで使ったか(確認の窓で続けて使わない)。
+    int m_pauseMenuIndex = 0;
+    bool m_padConfirmConsumed = false;
+    mutable bool m_padEditCursorActive = false;
+    mutable float m_padEditCursorX = 0.0f;
+    mutable float m_padEditCursorY = 0.0f;
+    void UpdatePadEditCursor();
+    void DrawPadEditCursor();
     // 自走検証の HOLD_PLACE on/off(本物の左クリックの長押しの代わり)。
     bool m_debugHoldPlace = false;
     bool m_debugHoldPlacePrev = false;

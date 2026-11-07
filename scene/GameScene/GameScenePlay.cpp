@@ -370,15 +370,16 @@ void GameScene::UpdateClearScreen(float deltaSeconds)
 
     auto& input = CDirectInput::GetInstance();
     const int itemCount = static_cast<int>(m_clearMenuItems.size());
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || GamepadInput::GetInstance().MenuUp()) {
         m_clearMenuIndex = (m_clearMenuIndex + itemCount - 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || GamepadInput::GetInstance().MenuDown()) {
         m_clearMenuIndex = (m_clearMenuIndex + 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    if (input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE)) {
+    // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
+    if (input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE) || GamepadInput::GetInstance().MenuConfirm()) {
         SoundManager::PlaySE(SeId::UiSelect);
         ConfirmResultScreen();
     }
@@ -638,13 +639,17 @@ void GameScene::UpdatePauseUiInput()
     }
 
     if (m_pauseUiState == PauseUiState::Gameplay) {
-        if (m_gameState == GameState::Playing && settings.IsActionTriggered(InputAction::Pause)) {
+        // 遊んでいる途中でコントローラーが外れた時もポーズにする(docs/コントローラー対応_仕様書.md §3)。
+        // エディタの Play はキーボードとマウスで操作するので対象外。
+        const bool padLost = GamepadInput::GetInstance().JustDisconnected() && !m_isStageEditorEditor;
+        if (m_gameState == GameState::Playing && (settings.IsActionTriggered(InputAction::Pause) || padLost)) {
             OpenPauseMenu();
         }
         return;
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause)) {
+    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause)
+        || GamepadInput::GetInstance().MenuBack()) {
         StepBackPauseUi();
     }
 }
@@ -653,6 +658,7 @@ void GameScene::OpenPauseMenu()
 {
     m_pauseUiState = PauseUiState::PauseMenu;
     m_confirmDialog = PauseConfirmDialog::None;
+    m_pauseMenuIndex = 0;   // コントローラーで選ぶ項目は、開くたびに一番上(CONTINUE)から
     m_waitingForInputAction = InputAction::Count;
     m_waitingForBindingMouseRelease = false;
     m_ignoreNextMouseLeftBinding = false;
@@ -675,7 +681,8 @@ void GameScene::OpenSettings()
 {
     m_editingSettings = GameSettings::GetInstance().CreateSnapshot();
     m_hasEditingSettings = true;
-    m_settingsTab = SettingsTab::Mouse;
+    // コントローラーで開いた時は CONTROLLER タブから(マウス・キーボードの設定はコントローラーでは使わないため)。
+    m_settingsTab = GamepadInput::GetInstance().IsLastUsedPad() ? SettingsTab::Controller : SettingsTab::Mouse;
     m_pauseUiState = PauseUiState::Settings;
     m_keyConfigMessage.clear();
 }

@@ -297,6 +297,52 @@ std::string GetHudKeyLabel(const InputBinding& binding)
     return name;
 }
 
+// ---- コントローラーの札(docs/コントローラー対応_仕様書.md §4) ----
+// 札の文字の先頭に印(\x01)を付けると、DrawHudKeyCap がキーキャップではなくボタンの形で描く。
+constexpr char kPadKeyMark = '\x01';
+
+std::string PadKeyLabel(const char* name)
+{
+    return std::string(1, kPadKeyMark) + name;
+}
+
+std::string PadKeyLabel(PadButton button)
+{
+    switch (button) {
+    case PadButton::DPadUp:
+    case PadButton::DPadDown:
+    case PadButton::DPadLeft:
+    case PadButton::DPadRight:
+        return PadKeyLabel("DPad");
+    default:
+        return PadKeyLabel(GamepadInput::GetButtonName(button));
+    }
+}
+
+bool IsPadKeyLabel(const std::string& key)
+{
+    return !key.empty() && key[0] == kPadKeyMark;
+}
+
+// 最後に触ったのがコントローラーなら、札をコントローラーのボタンにする。
+bool UsePadHudLabels()
+{
+    return GamepadInput::GetInstance().IsLastUsedPad();
+}
+
+// アクションの札(コントローラーを使っていて、そのアクションにボタンがあればボタン。無ければキー)。
+std::string HudActionKey(InputAction action)
+{
+    const auto& settings = GameSettings::GetInstance();
+    if (UsePadHudLabels()) {
+        const PadButton button = settings.GetPadBinding(action);
+        if (button != PadButton::None) {
+            return PadKeyLabel(button);
+        }
+    }
+    return GetHudKeyLabel(settings.GetBinding(action));
+}
+
 // 「キーキャップ(白地に黒文字) + 動詞」の札1枚。
 struct HudKeyChip
 {
@@ -326,7 +372,54 @@ void DrawHudFlashFrame(ImDrawList* drawList, const ImVec2& p0, const ImVec2& p1)
 
 float CalcHudKeyCapWidth(const std::string& key)
 {
+    if (IsPadKeyLabel(key)) {
+        const std::string name = key.substr(1);
+        if (name == "A" || name == "B" || name == "X" || name == "Y" || name == "DPad") {
+            return HudPx(26.0f);   // 丸いボタン・十字ボタンは正方形
+        }
+        return std::max(HudPx(30.0f), std::ceil(CalcHudTextSize(HudFont::Small, name.c_str()).x) + HudPx(16.0f));
+    }
     return std::max(HudPx(26.0f), std::ceil(CalcHudTextSize(HudFont::Small, key.c_str()).x) + HudPx(14.0f));
+}
+
+// コントローラーのボタンの形を描く(A・B・X・Y は丸に色の文字、肩・トリガー・小さいボタンは角の丸い札、十字ボタンは十字)。
+void DrawHudPadButton(ImDrawList* drawList, const ImVec2& p0, float width, float height, const std::string& name)
+{
+    const ImU32 dark = IM_COL32(28, 30, 38, 255);
+    const ImU32 edge = IM_COL32(235, 238, 245, 255);
+    const ImVec2 center(p0.x + width * 0.5f, p0.y + height * 0.5f);
+    if (name == "A" || name == "B" || name == "X" || name == "Y") {
+        ImU32 letter = IM_COL32(110, 200, 80, 255);            // A = 緑
+        if (name == "B") letter = IM_COL32(235, 75, 65, 255);   // B = 赤
+        if (name == "X") letter = IM_COL32(70, 145, 240, 255);  // X = 青
+        if (name == "Y") letter = IM_COL32(245, 200, 40, 255);  // Y = 黄
+        const float r = std::min(width, height) * 0.5f;
+        drawList->AddCircleFilled(center, r, dark, 32);
+        drawList->AddCircle(center, r - 0.5f, edge, 32, HudPx(1.5f));
+        const ImVec2 textSize = CalcHudTextSize(HudFont::Small, name.c_str());
+        DrawHudText(drawList, HudFont::Small, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), letter, name.c_str(), false);
+        return;
+    }
+    const ImVec2 p1(p0.x + width, p0.y + height);
+    if (name == "DPad") {
+        drawList->AddRectFilled(p0, p1, dark, HudPx(5.0f));
+        const float arm = height * 0.36f;
+        const float thick = height * 0.14f;
+        drawList->AddRectFilled(ImVec2(center.x - thick, center.y - arm), ImVec2(center.x + thick, center.y + arm), edge, HudPx(1.5f));
+        drawList->AddRectFilled(ImVec2(center.x - arm, center.y - thick), ImVec2(center.x + arm, center.y + thick), edge, HudPx(1.5f));
+        return;
+    }
+    // 肩(LB/RB)・トリガー(LT/RT)は上の角を大きく丸め、トリガーは少し明るい色にする。
+    const bool trigger = (name == "LT" || name == "RT");
+    const bool shoulder = trigger || name == "LB" || name == "RB";
+    const ImU32 fill = trigger ? IM_COL32(58, 62, 74, 255) : dark;
+    drawList->AddRectFilled(p0, p1, fill, shoulder ? HudPx(9.0f) : HudPx(5.0f),
+        shoulder ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll);
+    drawList->AddRect(p0, p1, edge, shoulder ? HudPx(9.0f) : HudPx(5.0f),
+        shoulder ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll, HudPx(1.5f));
+    const ImVec2 textSize = CalcHudTextSize(HudFont::Small, name.c_str());
+    DrawHudText(drawList, HudFont::Small, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
+        IM_COL32(255, 255, 255, 255), name.c_str(), false);
 }
 
 float CalcHudKeyChipWidth(const HudKeyChip& chip)
@@ -352,6 +445,10 @@ void DrawHudKeyCap(ImDrawList* drawList, const ImVec2& topLeft, float height, co
 {
     const float width = CalcHudKeyCapWidth(key);
     const ImVec2 p0(std::floor(topLeft.x), std::floor(topLeft.y));
+    if (IsPadKeyLabel(key)) {
+        DrawHudPadButton(drawList, p0, width, height, key.substr(1));
+        return;
+    }
     const ImVec2 p1(p0.x + width, p0.y + height);
     drawList->AddRectFilled(p0, p1, IM_COL32(242, 244, 248, 255), HudPx(5.0f));
     const ImVec2 textSize = CalcHudTextSize(HudFont::Small, key.c_str());
@@ -421,6 +518,7 @@ void GameScene::DrawGameUI()
             DrawLifeUI();
             DrawStageProgressBar();
             DrawBuildCursor();
+            DrawPadEditCursor();
             DrawEditPrompt();
             DrawDestroyPrompt();
             DrawControlGuide(DrawBuildBar());
@@ -593,6 +691,7 @@ void GameScene::DrawPauseAndSettingsUI()
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
+    m_padConfirmConsumed = false;
 
     constexpr ImGuiWindowFlags shellFlags =
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
@@ -637,16 +736,48 @@ void GameScene::DrawPauseMenuUI()
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(24.0f, 14.0f));
 
-    if (ImGui::Button("CONTINUE", ImVec2(330.0f, 52.0f))) {
+    // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
+    // 選んでいる項目は明るい色にする(コントローラーを使っている時だけ)。
+    const auto& pad = GamepadInput::GetInstance();
+    constexpr int kPauseItemCount = 4;
+    if (m_confirmDialog == PauseConfirmDialog::None) {
+        if (pad.MenuUp()) {
+            m_pauseMenuIndex = (m_pauseMenuIndex + kPauseItemCount - 1) % kPauseItemCount;
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+        else if (pad.MenuDown()) {
+            m_pauseMenuIndex = (m_pauseMenuIndex + 1) % kPauseItemCount;
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+    }
+    const bool padConfirm = m_confirmDialog == PauseConfirmDialog::None && pad.MenuConfirm();
+    const bool showPadSelection = pad.IsLastUsedPad();
+    const auto menuButton = [&](const char* label, int index) {
+        const bool selected = showPadSelection && index == m_pauseMenuIndex;
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.72f, 0.18f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.08f, 0.12f, 1.0f));
+        }
+        bool pressed = ImGui::Button(label, ImVec2(330.0f, 52.0f));
+        if (selected) {
+            ImGui::PopStyleColor(2);
+        }
+        if (padConfirm && index == m_pauseMenuIndex) {
+            pressed = true;
+            m_padConfirmConsumed = true;   // 同じフレームに開く確認の窓で、続けて「はい」にしない
+        }
+        return pressed;
+    };
+    if (menuButton("CONTINUE", 0)) {
         ResumeGameplay();
     }
-    if (ImGui::Button("SETTINGS", ImVec2(330.0f, 52.0f))) {
+    if (menuButton("SETTINGS", 1)) {
         OpenSettings();
     }
-    if (ImGui::Button("RESTART", ImVec2(330.0f, 52.0f))) {
+    if (menuButton("RESTART", 2)) {
         m_confirmDialog = PauseConfirmDialog::Restart;
     }
-    if (ImGui::Button("RETURN TO TITLE", ImVec2(330.0f, 52.0f))) {
+    if (menuButton("RETURN TO TITLE", 3)) {
         m_confirmDialog = PauseConfirmDialog::ReturnToTitle;
     }
 
@@ -670,7 +801,27 @@ void GameScene::DrawSettingsUI()
         { SettingsTab::Audio, "AUDIO" },
         { SettingsTab::Mouse, "MOUSE" },
         { SettingsTab::KeyboardControls, "KEYBOARD CONTROLS" },
+        { SettingsTab::Controller, "CONTROLLER" },
     };
+
+    // コントローラー: LB / RB でタブを切り替え、X で適用(B で戻るは UpdatePauseUiInput)。
+    {
+        const auto& pad = GamepadInput::GetInstance();
+        const int tabCount = static_cast<int>(std::size(tabs));
+        int tabIndex = 0;
+        for (int i = 0; i < tabCount; ++i) {
+            if (tabs[i].tab == m_settingsTab) tabIndex = i;
+        }
+        if (pad.IsTriggered(PadButton::LB) || pad.IsTriggered(PadButton::RB)) {
+            tabIndex = (tabIndex + (pad.IsTriggered(PadButton::RB) ? 1 : tabCount - 1)) % tabCount;
+            m_settingsTab = tabs[tabIndex].tab;
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+        if (pad.IsTriggered(PadButton::X) && m_confirmDialog == PauseConfirmDialog::None) {
+            ApplyEditedSettings();
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+    }
 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
     for (const TabDef& tab : tabs) {
@@ -695,11 +846,15 @@ void GameScene::DrawSettingsUI()
     ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::Text("%s", m_settingsTab == SettingsTab::KeyboardControls ? "KEYBOARD CONTROLS" :
-        (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME")));
+        (m_settingsTab == SettingsTab::Controller ? "CONTROLLER" :
+        (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME"))));
     ImGui::PopFont();
 
     if (m_settingsTab == SettingsTab::Mouse) {
         DrawMouseSettingsUI();
+    }
+    else if (m_settingsTab == SettingsTab::Controller) {
+        DrawControllerSettingsUI();
     }
     else if (m_settingsTab == SettingsTab::KeyboardControls) {
         DrawKeyboardControlsUI();
@@ -774,6 +929,100 @@ void GameScene::DrawGameSettingsUI()
     ImGui::EndChild();
 }
 
+
+// -----------------------------
+//  設定画面の CONTROLLER タブ(docs/コントローラー対応_仕様書.md §3・§5)。
+//  右スティックの感度・上下の反転・デッドゾーンと、ボタンの割り当て。マウスでも、コントローラー
+//  (上下で行を選び、左右で値を変える)でも変えられる。APPLY を押すまでは m_editingSettings の中だけが変わる。
+// -----------------------------
+void GameScene::DrawControllerSettingsUI()
+{
+    struct BindRow { InputAction action; const char* name; };
+    static const BindRow kBindRows[] = {
+        { InputAction::Jump, "Jump" }, { InputAction::Sprint, "Dash (toggle)" },
+        { InputAction::BuildWall, "Build Wall" }, { InputAction::BuildFloor, "Build Floor" },
+        { InputAction::BuildStair, "Build Stairs" }, { InputAction::Edit, "Edit / Confirm" },
+        { InputAction::ConfirmEdit, "Edit: Trace cells" }, { InputAction::ResetEdit, "Edit: Reset" },
+        { InputAction::Destroy, "Destroy" }, { InputAction::UndoBuild, "Undo build" }, { InputAction::Pause, "Pause" },
+    };
+    constexpr int kValueRows = 4;   // 感度・上下の反転・左右のデッドゾーン
+    const int rowCount = kValueRows + static_cast<int>(std::size(kBindRows));
+    GameSettingsSnapshot& s = m_editingSettings;
+
+    // ---- コントローラーでの操作: 上下で行、左右で値 ----
+    const auto& pad = GamepadInput::GetInstance();
+    const bool usePad = pad.IsLastUsedPad();
+    if (m_confirmDialog == PauseConfirmDialog::None) {
+        if (pad.MenuUp()) m_controllerSettingsRow = (m_controllerSettingsRow + rowCount - 1) % rowCount;
+        if (pad.MenuDown()) m_controllerSettingsRow = (m_controllerSettingsRow + 1) % rowCount;
+        const int step = (pad.MenuRight() ? 1 : 0) - (pad.MenuLeft() ? 1 : 0);
+        if (step != 0) {
+            const int row = m_controllerSettingsRow;
+            if (row == 0) s.stickSensitivityPercent = std::clamp(s.stickSensitivityPercent + step * 10, 10, 300);
+            else if (row == 1) s.stickInvertY = !s.stickInvertY;
+            else if (row == 2) s.leftDeadZone = std::clamp(s.leftDeadZone + step * 500, 0, 20000);
+            else if (row == 3) s.rightDeadZone = std::clamp(s.rightDeadZone + step * 500, 0, 20000);
+            else {
+                // ボタンの割り当て: 無し → A → B → … → 十字ボタン右 → 無し と順に回す。
+                PadButton& b = s.padBindings[static_cast<std::size_t>(kBindRows[row - kValueRows].action)];
+                const int count = static_cast<int>(PadButton::Count) + 1;   // +1 = 無し
+                int index = (b == PadButton::None) ? 0 : static_cast<int>(b) + 1;
+                index = (index + step + count) % count;
+                b = (index == 0) ? PadButton::None : static_cast<PadButton>(index - 1);
+            }
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+    }
+
+    ImGui::SetCursorPos(ImVec2(120.0f, 160.0f));
+    ImGui::BeginChild("##ControllerSettingsList", ImVec2(760.0f, 420.0f), false);
+    const auto rowLabel = [&](int row, const char* text) {
+        const bool selected = usePad && row == m_controllerSettingsRow;
+        if (selected) {
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.2f, 1.0f), "> %s", text);
+        }
+        else {
+            ImGui::Text("  %s", text);
+        }
+        ImGui::SameLine(300.0f);
+        ImGui::PushItemWidth(380.0f);
+    };
+    rowLabel(0, "Right stick sensitivity");
+    ImGui::SliderInt("##PadSensitivity", &s.stickSensitivityPercent, 10, 300, "%d%%");
+    ImGui::PopItemWidth();
+    rowLabel(1, "Invert Y (right stick)");
+    ImGui::Checkbox("##PadInvertY", &s.stickInvertY);
+    ImGui::PopItemWidth();
+    rowLabel(2, "Dead zone (left stick)");
+    ImGui::SliderInt("##PadDeadZoneL", &s.leftDeadZone, 0, 20000);
+    ImGui::PopItemWidth();
+    rowLabel(3, "Dead zone (right stick)");
+    ImGui::SliderInt("##PadDeadZoneR", &s.rightDeadZone, 0, 20000);
+    ImGui::PopItemWidth();
+    ImGui::Separator();
+    for (int i = 0; i < static_cast<int>(std::size(kBindRows)); ++i) {
+        rowLabel(kValueRows + i, kBindRows[i].name);
+        PadButton& b = s.padBindings[static_cast<std::size_t>(kBindRows[i].action)];
+        const std::string id = std::string("##PadBind") + std::to_string(i);
+        if (ImGui::BeginCombo(id.c_str(), b == PadButton::None ? "(none)" : GamepadInput::GetButtonName(b))) {
+            if (ImGui::Selectable("(none)", b == PadButton::None)) b = PadButton::None;
+            for (int k = 0; k < static_cast<int>(PadButton::Count); ++k) {
+                const PadButton candidate = static_cast<PadButton>(k);
+                if (ImGui::Selectable(GamepadInput::GetButtonName(candidate), b == candidate)) b = candidate;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::PopItemWidth();
+    }
+    if (usePad) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("Up/Down: select   Left/Right: change   LB/RB: tab   X: apply   B: back");
+    }
+    ImGui::EndChild();
+    s.stickSensitivityPercent = std::clamp(s.stickSensitivityPercent, 10, 300);
+    s.leftDeadZone = std::clamp(s.leftDeadZone, 0, 20000);
+    s.rightDeadZone = std::clamp(s.rightDeadZone, 0, 20000);
+}
 
 void GameScene::DrawMouseSettingsUI()
 {
@@ -918,39 +1167,46 @@ void GameScene::DrawConfirmDialogUI()
         return;
     }
 
+    // コントローラー: A ではい(置き換える)、B でいいえ(やめる)。
+    const auto& pad = GamepadInput::GetInstance();
+    const bool padYes = pad.MenuConfirm() && !m_padConfirmConsumed;
+    const bool padNo = pad.MenuBack();
+    const auto yesButton = [&](const char* label) { return ImGui::Button(label, ImVec2(120.0f, 38.0f)) || padYes; };
+    const auto noButton = [&](const char* label) { return ImGui::Button(label, ImVec2(120.0f, 38.0f)) || padNo; };
+
     if (m_confirmDialog == PauseConfirmDialog::Restart) {
         ImGui::Text("%s", kUiRestartConfirm);
-        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+        if (yesButton("YES")) {
             m_confirmDialog = PauseConfirmDialog::None;
             ResumeGameplay();
             RestartFromResultScreen();
         }
         ImGui::SameLine();
-        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+        if (noButton("NO")) {
             m_confirmDialog = PauseConfirmDialog::None;
         }
     }
     else if (m_confirmDialog == PauseConfirmDialog::ReturnToTitle) {
         ImGui::Text("%s", kUiReturnToTitleConfirm);
-        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+        if (yesButton("YES")) {
             m_confirmDialog = PauseConfirmDialog::None;
             // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
             SceneManager::RequestSceneChange("TitleScene");
         }
         ImGui::SameLine();
-        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+        if (noButton("NO")) {
             m_confirmDialog = PauseConfirmDialog::None;
         }
     }
     else if (m_confirmDialog == PauseConfirmDialog::ResetBindings) {
         ImGui::Text("%s", kUiResetBindingsConfirm);
-        if (ImGui::Button("YES", ImVec2(120.0f, 38.0f))) {
+        if (yesButton("YES")) {
             m_editingSettings = GameSettings::CreateDefaultSnapshot();
             m_keyConfigMessage = kUiBindingsReset;
             m_confirmDialog = PauseConfirmDialog::None;
         }
         ImGui::SameLine();
-        if (ImGui::Button("NO", ImVec2(120.0f, 38.0f))) {
+        if (noButton("NO")) {
             m_confirmDialog = PauseConfirmDialog::None;
         }
     }
@@ -959,11 +1215,11 @@ void GameScene::DrawConfirmDialogUI()
         ImGui::Text(kUiBindingConflictFormat,
             GameSettings::GetBindingDisplayName(m_pendingBinding),
             GameSettings::GetActionDisplayName(m_conflictingBindingAction));
-        if (ImGui::Button("REPLACE", ImVec2(120.0f, 38.0f))) {
+        if (yesButton("REPLACE")) {
             CommitPendingBinding(true);
         }
         ImGui::SameLine();
-        if (ImGui::Button("CANCEL", ImVec2(120.0f, 38.0f))) {
+        if (noButton("CANCEL")) {
             m_pendingBindingAction = InputAction::Count;
             m_conflictingBindingAction = InputAction::Count;
             m_confirmDialog = PauseConfirmDialog::None;
@@ -1578,6 +1834,23 @@ void GameScene::DrawTimerUI()
 //  IsWallPlacementAllowed()の結果をそのまま使う(Rayが何かに当たっただけでは
 //  白にしない)。
 // -----------------------------
+// -----------------------------
+//  コントローラーで編集している時の仮のカーソル(白い丸と点)。
+// -----------------------------
+void GameScene::DrawPadEditCursor()
+{
+#if GAME_ENABLE_GAME_UI
+    if (!m_isWallEditMode || !m_padEditCursorActive) {
+        return;
+    }
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const ImVec2 c(m_padEditCursorX, m_padEditCursorY);
+    const float r = HudPx(12.0f);
+    drawList->AddCircle(c, r + 1.5f, IM_COL32(0, 0, 0, 160), 32, 4.0f);
+    drawList->AddCircle(c, r, IM_COL32(255, 255, 255, 240), 32, 2.5f);
+    drawList->AddCircleFilled(c, HudPx(2.5f), IM_COL32(255, 255, 255, 240), 12);
+#endif
+}
 void GameScene::DrawBuildCursor()
 {
     const bool placeable = IsCurrentCursorPlacementValid();
@@ -1651,7 +1924,7 @@ void GameScene::DrawEditPrompt()
     float vpX, vpY, screenWidth, screenHeight;
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
 
-    HudKeyChip chip{ GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Edit)), kHudTextEdit };
+    HudKeyChip chip{ HudActionKey(InputAction::Edit), kHudTextEdit };
     chip.flash = IsLessonKeyFlashing("edit");
     const float width = CalcHudKeyChipWidth(chip);
     // カーソル本体(半径18px)と重ならないよう、照準の上へ表示する。
@@ -1687,7 +1960,7 @@ void GameScene::DrawDestroyPrompt()
     GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
 
     const HudKeyChip chip{
-        GetHudKeyLabel(GameSettings::GetInstance().GetBinding(InputAction::Destroy)),
+        HudActionKey(InputAction::Destroy),
         kHudTextDestroy,
         IM_COL32(255, 150, 150, 255) };
     const float width = CalcHudKeyChipWidth(chip);
@@ -1715,7 +1988,34 @@ void GameScene::DrawControlGuide(float buildBarLeft)
     };
 
     std::vector<HudKeyChip> chips;
-    if (m_isWallEditMode) {
+    const ImU32 white = IM_COL32(255, 255, 255, 255);
+    if (UsePadHudLabels()) {
+        // コントローラー(docs/コントローラー対応_仕様書.md §2.1・§4)。
+        const auto padOf = [&settings](InputAction action) { return PadKeyLabel(settings.GetPadBinding(action)); };
+        if (m_isWallEditMode) {
+            chips.push_back({ padOf(InputAction::ConfirmEdit), kHudTextEditDrag });
+            chips.push_back({ PadKeyLabel("DPad"), kHudTextEditPattern, white, IsLessonKeyFlashing("wheel") });
+            chips.push_back({ padOf(InputAction::Edit), kHudTextEditConfirmExit, white, IsLessonKeyFlashing("confirm") });
+            chips.push_back({ padOf(InputAction::ResetEdit), kHudTextResetEdit });
+        }
+        else if (m_isBuildingMode) {
+            // 建築ボタンは押した瞬間に置く(押し続けると続けて置く)。B で素手に戻る。
+            InputAction pieceAction = InputAction::BuildWall;
+            if (m_buildPieceMode == BuildPieceMode::EditableFloor) {
+                pieceAction = InputAction::BuildFloor;
+            }
+            else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
+                pieceAction = InputAction::BuildStair;
+            }
+            chips.push_back({ padOf(pieceAction), kHudTextPlace, white, IsLessonKeyFlashing("place") });
+            chips.push_back({ PadKeyLabel(PadButton::B), kHudTextQuit });
+        }
+        else {
+            chips.push_back({ padOf(InputAction::Jump), kHudTextJump });
+            chips.push_back({ padOf(InputAction::Sprint), kHudTextDash });
+        }
+    }
+    else if (m_isWallEditMode) {
         // 編集中: なぞって離すと決定。ホイールで形のお手本。F で決定(何も変えていなければやめる)。
         // (docs/練習場と編集の直し_仕様書.md §2.7)
         const InputBinding drag = settings.GetBinding(InputAction::ConfirmEdit);
@@ -1953,7 +2253,7 @@ float GameScene::DrawBuildBar()
 
         // キーキャップ(左上の角に重ねる)
         DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
-            GetHudKeyLabel(settings.GetBinding(slot.action)));
+            HudActionKey(slot.action));
         // 練習のやることリストで今使う種類(§3.4)。
         static const char* const kSlotKeys[] = { "wall", "floor", "stairs" };
         if (IsLessonKeyFlashing(kSlotKeys[i])) {
@@ -1961,7 +2261,7 @@ float GameScene::DrawBuildBar()
         }
     }
     // 建築中は、ホイールでも切り替えられることを小さく出す(UpdateBuildingSystem の CanSwitchBuildPieceByWheel)。
-    if (m_isBuildingMode && !m_isWallEditMode && !m_isCreateStageMode) {
+    if (m_isBuildingMode && !m_isWallEditMode && !m_isCreateStageMode && !UsePadHudLabels()) {
         const ImVec2 hintSize = CalcHudTextSize(HudFont::Small, kHudTextWheelSwitch);
         const ImVec2 hintPos(std::floor(left + (barWidth - hintSize.x) * 0.5f), std::floor(top - HudPx(14.0f) - hintSize.y));
         const bool hintFlash = IsLessonKeyFlashing("wheel");

@@ -8,6 +8,7 @@
 #include "Application.h"
 #include "scene/LoadingScene.h"
 #include "system/CDirectInput.h"
+#include "system/GamepadInput.h"
 #include "system/GameSettings.h"
 #include "system/ImGuiSystem.h"
 #include "system/Scene/SceneManager.h"
@@ -180,12 +181,14 @@ void StageSelectScene::OnDispose()
 void StageSelectScene::UpdateSelectionInput()
 {
     auto& input = CDirectInput::GetInstance();
+    // コントローラー: 上下でステージ、左右で難易度、A で決定、B で戻る(docs/コントローラー対応_仕様書.md §2.2)。
+    const auto& pad = GamepadInput::GetInstance();
 
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W)) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp()) {
         m_selectedIndex = (m_selectedIndex + kStageCount - 1) % kStageCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S)) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown()) {
         m_selectedIndex = (m_selectedIndex + 1) % kStageCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
@@ -194,27 +197,28 @@ void StageSelectScene::UpdateSelectionInput()
     auto& settings = GameSettings::GetInstance();
     const int difficultyCount = static_cast<int>(GameDifficulty::Count);
     int difficultyIndex = static_cast<int>(settings.GetDifficulty());
-    if (input.CheckKeyBufferTrigger(DIK_A) || input.CheckKeyBufferTrigger(DIK_LEFT)) {
+    if (input.CheckKeyBufferTrigger(DIK_A) || input.CheckKeyBufferTrigger(DIK_LEFT) || pad.MenuLeft()) {
         difficultyIndex = (difficultyIndex + difficultyCount - 1) % difficultyCount;
         settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
         settings.Save();
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_D) || input.CheckKeyBufferTrigger(DIK_RIGHT)) {
+    else if (input.CheckKeyBufferTrigger(DIK_D) || input.CheckKeyBufferTrigger(DIK_RIGHT) || pad.MenuRight()) {
         difficultyIndex = (difficultyIndex + 1) % difficultyCount;
         settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
         settings.Save();
         SoundManager::PlaySE(SeId::UiSelect);
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_ESCAPE)) {
+    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || pad.MenuBack()) {
         SoundManager::PlaySE(SeId::UiSelect);
         // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
         SceneManager::RequestSceneChange("TitleScene");
         return;
     }
 
-    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE);
+    const bool confirmPressed = input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE)
+        || pad.MenuConfirm();
     if (!confirmPressed) {
         return;
     }
