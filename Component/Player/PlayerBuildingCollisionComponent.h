@@ -87,6 +87,9 @@ protected:
 
 private:
 
+    // このフレームに歩いた動きを細かく分けて壁で押し返す(1フレームで大きく進んでも壁を抜けない)。
+    bool ResolveWallsAlongMove(GameObject& owner, Vector3& position) const;
+
 // -----------------------------
 //  クラスが保持するメンバー変数をまとめる。
 // -----------------------------

@@ -171,6 +171,7 @@ float PlayerControllerComponent::GetCurrentMoveSpeed() const
 void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 {
     ResetFrameInputState();
+    m_hasFrameStartPosition = false;
 
     // DebugFreeCamera使用中は同じWASD入力でPlayerが動かないようにする。
     if (!m_controlCameraName.empty() && !CameraManager::IsActiveCamera(m_controlCameraName)) {
@@ -189,6 +190,9 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     // fpscontrolのdelta timeはマイクロ秒なので、秒へ変換して大きすぎるフレーム差を丸める。
     const float deltaSeconds = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, 0.1f);
     TransformComponent& transform = owner->GetTransform();
+    // 壁の当たり判定が「このフレームに歩いた動き」を細かく分けて調べるために、動かす前の位置を控える。
+    m_frameStartPosition = transform.GetPosition();
+    m_hasFrameStartPosition = true;
 
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugMoveSeconds > 0.0f) {

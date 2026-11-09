@@ -6,6 +6,9 @@
 #include "Component/Player/PlayerBuildingCollisionComponent.h"
 
 #include <algorithm>
+#include <cmath>
+
+#include "Component/Player/PlayerControllerComponent.h"
 
 #include "Component/Player/PlayerGroundCollisionComponent.h"
 #include "Component/Transform/TransformComponent.h"
@@ -44,6 +47,65 @@ void PlayerBuildingCollisionComponent::SetGroundCollision(const PlayerGroundColl
 #pragma endregion
 
 // -----------------------------
+//  壁の押し返し(11/09 当たり判定の見直し 段1。docs/当たり判定の見直し_分析.md §5.4)。
+//  押し返しは「動いた後の位置」で重なりを見るだけなので、1フレームで体の半径＋壁の厚さの半分(約14)
+//  より多く進むと、壁の向こう側へ押し出されていた(前へのダッシュで FPS が約 23 を下回ると、どの壁も抜けた)。
+//  このフレームに歩いた動き(PlayerControllerComponent が動かす前の位置 → 今の位置)を、1回が体の半径の
+//  半分以下になるよう細かく分け、分けた所ごとに押し返してから次へ進む。
+//  角で押した先が別の壁の中にならないよう、押し返しは重ならなくなるまで数回くり返す。
+//  壁の形・種類ごとの例外(ResolvePlayerCollision の中身)は変えない。
+// -----------------------------
+bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, Vector3& position) const
+{
+    constexpr int kMaxPasses = 3;
+    const auto resolveAt = [this](Vector3& p) {
+        bool any = false;
+        for (int pass = 0; pass < kMaxPasses; ++pass) {
+            if (!m_buildingManager->ResolvePlayerCollision(p, m_bodyShape)) {
+                break;
+            }
+            any = true;
+        }
+        return any;
+    };
+
+    Vector3 start;
+    const auto* controller = owner.GetComponent<PlayerControllerComponent>();
+    if (!controller || !controller->TryGetFrameStartPosition(start)) {
+        return resolveAt(position);
+    }
+
+    const float moveX = position.x - start.x;
+    const float moveZ = position.z - start.z;
+    const float moveLength = std::sqrt(moveX * moveX + moveZ * moveZ);
+    const float maxStep = std::max(2.0f, m_bodyShape.BodyRadius() * 0.5f);
+    if (moveLength <= maxStep) {
+        return resolveAt(position);
+    }
+
+    // 高さは足場の判定(PlayerGroundCollisionComponent)が先に決めているので、途中は高さもなめらかにつなぐ。
+    constexpr int kMaxSteps = 64;
+    const int steps = std::clamp(static_cast<int>(std::ceil(moveLength / maxStep)), 2, kMaxSteps);
+    const Vector3 target = position;
+    Vector3 current = start;
+    bool any = false;
+    for (int i = 1; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        current.x += moveX / static_cast<float>(steps);
+        current.z += moveZ / static_cast<float>(steps);
+        current.y = start.y + (target.y - start.y) * t;
+        any |= resolveAt(current);
+    }
+    if (!any) {
+        return false;   // どこにも当たらなかった(position はそのまま。足し算の誤差を残さない)
+    }
+    position.x = current.x;
+    position.z = current.z;
+    position.y = target.y;
+    return true;
+}
+
+// -----------------------------
 //  Component基底クラスから呼ばれる更新処理。
 // -----------------------------
 void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
@@ -61,7 +123,7 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
     }
 
     Vector3 position = owner->GetTransform().GetPosition();
-    bool resolved = m_buildingManager->ResolvePlayerCollision(position, m_bodyShape);
+    bool resolved = ResolveWallsAlongMove(*owner, position);
 
     // 頭の円が床の板に入る位置へは進めないようにする(9/17 依頼者確定: 階段の上に置いた床を
     // すり抜けない・頭がめり込まない)。めり込んでから押し出すとキャラとカメラが震えるため、

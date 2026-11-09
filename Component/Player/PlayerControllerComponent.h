@@ -92,6 +92,17 @@ public:
     void SetGroundCollision(PlayerGroundCollisionComponent* groundCollisionComponent);
 
     // -----------------------------
+    //  このフレームで動かし始める前の位置(11/09 当たり判定の段1)。
+    //  壁の当たり判定は、ここから今の位置までの「歩いた動き」だけを細かく分けて調べる。
+    //  TELEPORT・復活など外から位置を変えた分は含まない(壁の向こうへのワープを止めないため)。
+    // -----------------------------
+    bool TryGetFrameStartPosition(Vector3& outPosition) const
+    {
+        outPosition = m_frameStartPosition;
+        return m_hasFrameStartPosition;
+    }
+
+    // -----------------------------
     //  Camera(移動入力)方向への追従を始めるまでの"遊び"角度(度)を設定する。
     //  この範囲内は現在の向きを維持し、超えた時だけ目標方向へ回転を始める。
     // -----------------------------
@@ -257,6 +268,10 @@ private:
 
     // 接地状態と縦方向速度を扱うComponent。所有権はGameObject側に残す。
     PlayerGroundCollisionComponent* m_groundCollisionComponent = nullptr;
+
+    // このフレームで動かし始める前の位置(TryGetFrameStartPosition)。
+    Vector3 m_frameStartPosition = Vector3(0.0f, 0.0f, 0.0f);
+    bool m_hasFrameStartPosition = false;
 
     // このフレームに移動入力があるか。
     bool m_isMoving = false;
