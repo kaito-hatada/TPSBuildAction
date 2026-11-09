@@ -182,11 +182,13 @@ void TPSCamera::UpdateRotationByStick(float deltaSeconds)
     if (x == 0.0f && y == 0.0f) {
         return;
     }
-    const float scale = static_cast<float>(settings.GetStickSensitivityPercent()) / 100.0f;
+    // 横(yaw)と縦(pitch)で別の感度(11/09)。
+    const float scaleX = static_cast<float>(settings.GetStickSensitivityXPercent()) / 100.0f;
+    const float scaleY = static_cast<float>(settings.GetStickSensitivityYPercent()) / 100.0f;
     const float curvedX = x * std::abs(x);
     const float curvedY = y * std::abs(y);
-    m_yaw += curvedX * kStickYawSpeed * scale * deltaSeconds;
-    m_pitch += (settings.IsStickInvertY() ? -curvedY : curvedY) * kStickPitchSpeed * scale * deltaSeconds;
+    m_yaw += curvedX * kStickYawSpeed * scaleX * deltaSeconds;
+    m_pitch += (settings.IsStickInvertY() ? -curvedY : curvedY) * kStickPitchSpeed * scaleY * deltaSeconds;
     m_pitch = std::clamp(m_pitch, kPitchMin, kPitchMax);
     if (m_yaw > kPi * 2.0f || m_yaw < -kPi * 2.0f) {
         m_yaw = std::fmod(m_yaw, kPi * 2.0f);

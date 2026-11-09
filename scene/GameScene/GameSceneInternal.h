@@ -90,6 +90,18 @@ inline const char* const kClearTextTitle = reinterpret_cast<const char*>(u8"タ�
 inline const char* const kClearTextLife = reinterpret_cast<const char*>(u8"残りハート");
 inline const char* const kClearTextHint = reinterpret_cast<const char*>(u8"W/S: 選択      Enter / Space: 決定");
 inline const char* const kClearTextUnapplied = reinterpret_cast<const char*>(u8"※ Apply To Stage していない編集は、次のステージへ進むと消えます");
+
+// 設定画面のコントローラーのタブで、ボタンを割り当てられる操作(この順に並べる。docs/コントローラー対応_仕様書.md §8)。
+inline constexpr InputAction kPadSettingsBindActions[] = {
+    InputAction::Jump, InputAction::Sprint,
+    InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::Destroy, InputAction::UndoBuild,
+    InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit,
+    InputAction::Pause,
+};
+// コントローラーのボタンの画面に出す名前(日本語)。
+const char* GetPadButtonDisplayNameJp(PadButton button);
+// 設定画面で HUD のフォントを使う字を、先に焼くよう頼む(ステージに入る時)。
+void RequestSettingsScreenGlyphs();
 namespace GameSceneInternal
 {
 

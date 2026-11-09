@@ -337,6 +337,8 @@ void GameScene::RequestClearScreenGlyphs()
     if (TryGetNextStageId(m_currentStageId, next)) {
         ImGuiSystem::RequestHudGlyphs(GetStageDisplayName(next));
     }
+    // 設定画面の見出し・ボタンの割り当て待ちの文も(ポーズの途中で焼き直して止まらないように)。
+    RequestSettingsScreenGlyphs();
 }
 
 void GameScene::UpdateClearScreen(float deltaSeconds)
@@ -579,6 +581,12 @@ void GameScene::UpdatePauseUiInput()
     auto& input = CDirectInput::GetInstance();
     auto& settings = GameSettings::GetInstance();
 
+    // コントローラーのボタンの割り当てを待っている間は、ほかの操作(戻る・タブ)をしない。
+    if (m_waitingPadBindAction != InputAction::Count) {
+        UpdatePadBindWait();
+        return;
+    }
+
     if (m_waitingForInputAction != InputAction::Count) {
         if (input.CheckKeyBufferTrigger(DIK_ESCAPE)) {
             m_waitingForInputAction = InputAction::Count;
@@ -685,13 +693,33 @@ void GameScene::OpenSettings()
     m_settingsTab = GamepadInput::GetInstance().IsLastUsedPad() ? SettingsTab::Controller : SettingsTab::Mouse;
     m_pauseUiState = PauseUiState::Settings;
     m_keyConfigMessage.clear();
+    m_controllerSettingsRow = 0;
+    m_controllerSettingsColumn = 0;
+    m_controllerSettingsScrollToRow = true;
+}
+
+// 保存していない変更があるか(開いた時の設定と比べる。元に戻せば無くなる)。
+bool GameScene::HasUnsavedSettings() const
+{
+    return m_hasEditingSettings && !(m_editingSettings == GameSettings::GetInstance().CreateSnapshot());
+}
+
+void GameScene::LeaveSettingsToPauseMenu()
+{
+    CancelEditedSettings();
+    m_hasEditingSettings = false;
+    m_pauseUiState = PauseUiState::PauseMenu;
 }
 
 void GameScene::StepBackPauseUi()
 {
     if (m_pauseUiState == PauseUiState::Settings) {
-        CancelEditedSettings();
-        m_pauseUiState = PauseUiState::PauseMenu;
+        // 保存していない変更がある時は、捨ててよいか聞く(11/09 依頼者指摘)。
+        if (HasUnsavedSettings()) {
+            m_confirmDialog = PauseConfirmDialog::LeaveUnsaved;
+            return;
+        }
+        LeaveSettingsToPauseMenu();
         return;
     }
 
@@ -719,7 +747,79 @@ void GameScene::CancelEditedSettings()
     m_confirmDialog = PauseConfirmDialog::None;
     m_pendingBindingAction = InputAction::Count;
     m_conflictingBindingAction = InputAction::Count;
+    m_waitingPadBindAction = InputAction::Count;
+    m_pendingPadBindAction = InputAction::Count;
+    m_pendingPadBindButton = PadButton::None;
     m_keyConfigMessage.clear();
+}
+
+// -----------------------------
+//  コントローラーのボタンの割り当て(Fortnite と同じ流れ。11/09 依頼者の録画)。
+//  行を選んで A(またはクリック)→「どれかボタンを押してください」→ 押したボタンにする。B / Esc でやめる。
+//  ほかの操作にも割り当ててあるボタンなら確かめる(決定すると同じボタンで両方の操作をする)。
+// -----------------------------
+void GameScene::BeginPadBindWait(InputAction action)
+{
+    m_waitingPadBindAction = action;
+    m_waitingPadBindReleased = false;
+    m_keyConfigMessage.clear();
+}
+
+void GameScene::UpdatePadBindWait()
+{
+    const auto& pad = GamepadInput::GetInstance();
+    m_settingsPadConsumed = true;   // 待っている間のコントローラーの入力は、設定画面の操作に使わない
+
+    if (CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_ESCAPE)) {
+        m_waitingPadBindAction = InputAction::Count;
+        return;
+    }
+    // 始めた時の A を離すまでは、次のボタンを読まない。
+    if (!m_waitingPadBindReleased) {
+        bool anyDown = false;
+        for (int b = 0; b < static_cast<int>(PadButton::Count); ++b) {
+            anyDown = anyDown || pad.IsDown(static_cast<PadButton>(b));
+        }
+        m_waitingPadBindReleased = !anyDown;
+        return;
+    }
+    if (pad.IsTriggered(PadButton::B)) {
+        m_waitingPadBindAction = InputAction::Count;
+        SoundManager::PlaySE(SeId::UiSelect);
+        return;
+    }
+    for (int b = 0; b < static_cast<int>(PadButton::Count); ++b) {
+        const PadButton button = static_cast<PadButton>(b);
+        if (button == PadButton::B || !pad.IsTriggered(button)) {
+            continue;
+        }
+        const InputAction action = m_waitingPadBindAction;
+        m_waitingPadBindAction = InputAction::Count;
+        SoundManager::PlaySE(SeId::UiSelect);
+        // 同じボタンを使っている、ほかの操作があるか。
+        for (InputAction other : kPadSettingsBindActions) {
+            if (other != action && m_editingSettings.padBindings[static_cast<std::size_t>(other)] == button) {
+                m_pendingPadBindAction = action;
+                m_pendingPadBindButton = button;
+                m_confirmDialog = PauseConfirmDialog::PadBindConflict;
+                return;
+            }
+        }
+        CommitPadBinding(action, button);
+        return;
+    }
+}
+
+void GameScene::CommitPadBinding(InputAction action, PadButton button)
+{
+    const std::size_t index = static_cast<std::size_t>(action);
+    if (index >= m_editingSettings.padBindings.size()) {
+        return;
+    }
+    m_editingSettings.padBindings[index] = button;
+    m_keyConfigMessage = std::string(GameSettings::GetPadActionDisplayName(action)) + " = " + GetPadButtonDisplayNameJp(button);
+    m_pendingPadBindAction = InputAction::Count;
+    m_pendingPadBindButton = PadButton::None;
 }
 
 void GameScene::BeginBindingWait(InputAction action)

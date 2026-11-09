@@ -999,6 +999,9 @@ void GameScene::DrawPauseAndSettingsUI()
 
     DrawConfirmDialogUI();
     ImGui::End();
+    DrawPadBindWaitOverlay();
+    // 更新(UpdatePauseUiInput)でコントローラーの入力を使った印は、このフレームの描画まで。
+    m_settingsPadConsumed = false;
 }
 
 void GameScene::DrawPauseMenuUI()
@@ -1063,6 +1066,101 @@ void GameScene::DrawPauseMenuUI()
     ImGui::EndGroup();
 }
 
+// 設定画面の文字(日本語。11/09 依頼者指摘で英語から直した)。
+#define SETTINGS_JP(text) reinterpret_cast<const char*>(u8##text)
+
+namespace
+{
+// コントローラーのタブの行の名前(右の説明欄の見出しは HUD のフォントなので、ステージに入る時に字を焼く)。
+const char* const kPadRowSensitivityX = SETTINGS_JP("右スティックの感度(横)");
+const char* const kPadRowSensitivityY = SETTINGS_JP("右スティックの感度(縦)");
+const char* const kPadRowInvertY = SETTINGS_JP("右スティックの上下を逆にする");
+const char* const kPadRowDeadZoneLeft = SETTINGS_JP("左スティックの効き始め");
+const char* const kPadRowDeadZoneRight = SETTINGS_JP("右スティックの効き始め");
+const char* const kPadRowReset = SETTINGS_JP("コントローラーの設定を初めに戻す");
+
+// 設定画面の色。選んでいる行の枠はポーズの選んでいる項目と同じ黄色。
+constexpr ImU32 kSettingsRowFill = IM_COL32(255, 255, 255, 14);
+constexpr ImU32 kSettingsRowSelectedFill = IM_COL32(18, 26, 46, 235);
+constexpr ImU32 kSettingsRowFrame = IM_COL32(255, 214, 60, 255);
+constexpr ImU32 kSettingsLabel = IM_COL32(200, 206, 222, 255);
+constexpr ImU32 kSettingsLabelSelected = IM_COL32(255, 255, 255, 255);
+
+// 割り当てたボタンの形を描く(十字ボタンは押す向きの腕を黄色くする)。None は「なし」。
+void DrawSettingsPadGlyph(ImDrawList* drawList, const ImVec2& center, float height, PadButton button, ImU32 noneColor)
+{
+    if (button == PadButton::None) {
+        const char* text = SETTINGS_JP("なし");
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        drawList->AddText(ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f), noneColor, text);
+        return;
+    }
+    const std::string name = GamepadInput::GetButtonName(button);
+    const bool dpad = name.rfind("DPad", 0) == 0;
+    const bool round = (name == "A" || name == "B" || name == "X" || name == "Y");
+    const float width = (round || dpad) ? height
+        : std::max(height * 1.3f, std::ceil(CalcHudTextSize(HudFont::Small, name.c_str()).x) + HudPx(16.0f));
+    const ImVec2 p0(std::floor(center.x - width * 0.5f), std::floor(center.y - height * 0.5f));
+    DrawHudPadButton(drawList, p0, width, height, dpad ? "DPad" : name);
+    if (dpad) {
+        const ImU32 yellow = IM_COL32(255, 214, 40, 255);
+        const float arm = height * 0.36f;
+        const float thick = height * 0.14f;
+        if (button == PadButton::DPadUp) drawList->AddRectFilled(ImVec2(center.x - thick, center.y - arm), ImVec2(center.x + thick, center.y - thick), yellow);
+        if (button == PadButton::DPadDown) drawList->AddRectFilled(ImVec2(center.x - thick, center.y + thick), ImVec2(center.x + thick, center.y + arm), yellow);
+        if (button == PadButton::DPadLeft) drawList->AddRectFilled(ImVec2(center.x - arm, center.y - thick), ImVec2(center.x - thick, center.y + thick), yellow);
+        if (button == PadButton::DPadRight) drawList->AddRectFilled(ImVec2(center.x + thick, center.y - thick), ImVec2(center.x + arm, center.y + thick), yellow);
+    }
+}
+
+// ボタンの左にコントローラーのボタンの形を添える(コントローラーを使っている時だけ)。
+bool SettingsButtonWithPadGlyph(const char* label, const char* id, const ImVec2& size, const char* padName, bool showPad)
+{
+    const std::string text = std::string(showPad ? "      " : "") + label + "###" + id;
+    const bool clicked = ImGui::Button(text.c_str(), size);
+    if (showPad && padName) {
+        const ImVec2 itemMin = ImGui::GetItemRectMin();
+        const ImVec2 itemMax = ImGui::GetItemRectMax();
+        const float h = std::min(26.0f, (itemMax.y - itemMin.y) - 12.0f);
+        const ImVec2 center(itemMin.x + 14.0f + h * 0.5f, (itemMin.y + itemMax.y) * 0.5f);
+        DrawSettingsPadGlyph(ImGui::GetWindowDrawList(), center, h, GamepadInput::ButtonFromName(padName), kSettingsLabel);
+    }
+    return clicked;
+}
+}
+
+const char* GetPadButtonDisplayNameJp(PadButton button)
+{
+    switch (button) {
+    case PadButton::View: return SETTINGS_JP("ビュー");
+    case PadButton::Menu: return SETTINGS_JP("メニュー");
+    case PadButton::LStick: return SETTINGS_JP("左スティック押し込み");
+    case PadButton::RStick: return SETTINGS_JP("右スティック押し込み");
+    case PadButton::DPadUp: return SETTINGS_JP("十字ボタン上");
+    case PadButton::DPadDown: return SETTINGS_JP("十字ボタン下");
+    case PadButton::DPadLeft: return SETTINGS_JP("十字ボタン左");
+    case PadButton::DPadRight: return SETTINGS_JP("十字ボタン右");
+    case PadButton::None: return SETTINGS_JP("なし");
+    default: return GamepadInput::GetButtonName(button);
+    }
+}
+
+void RequestSettingsScreenGlyphs()
+{
+    for (const char* text : {
+             SETTINGS_JP("ゲーム サウンド マウス キーボード コントローラー"),
+             SETTINGS_JP("移動 建築 編集 全般 そのほか スティック ボタンの割り当て"),
+             SETTINGS_JP("どれかボタンを押してください"),
+             SETTINGS_JP("に割り当てます でやめる"),
+             SETTINGS_JP("保存していない変更があります"),
+             kPadRowSensitivityX, kPadRowSensitivityY, kPadRowInvertY, kPadRowDeadZoneLeft, kPadRowDeadZoneRight, kPadRowReset }) {
+        ImGuiSystem::RequestHudGlyphs(text);
+    }
+    for (InputAction action : kPadSettingsBindActions) {
+        ImGuiSystem::RequestHudGlyphs(GameSettings::GetPadActionDisplayName(action));
+    }
+}
+
 void GameScene::DrawSettingsUI()
 {
     if (!m_hasEditingSettings) {
@@ -1075,15 +1173,17 @@ void GameScene::DrawSettingsUI()
         SettingsTab tab;
         const char* label;
     } tabs[] = {
-        { SettingsTab::Game, "GAME" },
-        { SettingsTab::Audio, "AUDIO" },
-        { SettingsTab::Mouse, "MOUSE" },
-        { SettingsTab::KeyboardControls, "KEYBOARD CONTROLS" },
-        { SettingsTab::Controller, "CONTROLLER" },
+        { SettingsTab::Game, SETTINGS_JP("ゲーム") },
+        { SettingsTab::Audio, SETTINGS_JP("サウンド") },
+        { SettingsTab::Mouse, SETTINGS_JP("マウス") },
+        { SettingsTab::KeyboardControls, SETTINGS_JP("キーボード") },
+        { SettingsTab::Controller, SETTINGS_JP("コントローラー") },
     };
 
-    // コントローラー: LB / RB でタブを切り替え、X で適用(B で戻るは UpdatePauseUiInput)。
-    {
+    // コントローラー: LB / RB でタブ、Y で保存、X でキャンセル(B で戻るは UpdatePauseUiInput)。
+    const bool padFree = m_confirmDialog == PauseConfirmDialog::None
+        && m_waitingPadBindAction == InputAction::Count && !m_settingsPadConsumed;
+    if (padFree) {
         const auto& pad = GamepadInput::GetInstance();
         const int tabCount = static_cast<int>(std::size(tabs));
         int tabIndex = 0;
@@ -1095,8 +1195,13 @@ void GameScene::DrawSettingsUI()
             m_settingsTab = tabs[tabIndex].tab;
             SoundManager::PlaySE(SeId::UiSelect);
         }
-        if (pad.IsTriggered(PadButton::X) && m_confirmDialog == PauseConfirmDialog::None) {
-            ApplyEditedSettings();
+        if (pad.IsTriggered(PadButton::Y)) {
+            if (HasUnsavedSettings()) m_confirmDialog = PauseConfirmDialog::SaveSettings;
+            else m_keyConfigMessage = SETTINGS_JP("変更はありません。");
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+        else if (pad.IsTriggered(PadButton::X) && HasUnsavedSettings()) {
+            m_confirmDialog = PauseConfirmDialog::DiscardEdits;
             SoundManager::PlaySE(SeId::UiSelect);
         }
     }
@@ -1111,7 +1216,7 @@ void GameScene::DrawSettingsUI()
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
         }
-        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::KeyboardControls ? 230.0f : 110.0f, 42.0f))) {
+        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::Controller ? 170.0f : 130.0f, 42.0f))) {
             m_settingsTab = tab.tab;
         }
         if (selected) {
@@ -1119,13 +1224,24 @@ void GameScene::DrawSettingsUI()
         }
     }
     ImGui::PopStyleVar();
+    // コントローラーの時は、タブの両側に LB / RB の札を出す。
+    if (GamepadInput::GetInstance().IsLastUsedPad()) {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 groupMin = ImGui::GetItemRectMin();
+        const ImVec2 groupMax = ImGui::GetItemRectMax();
+        const float y = (groupMin.y + groupMax.y) * 0.5f;
+        DrawSettingsPadGlyph(drawList, ImVec2(ImGui::GetWindowPos().x + 40.0f, y), 24.0f, PadButton::LB, kSettingsLabel);
+        DrawSettingsPadGlyph(drawList, ImVec2(groupMax.x + 34.0f, y), 24.0f, PadButton::RB, kSettingsLabel);
+    }
     ImGui::EndGroup();
 
+    const char* heading = SETTINGS_JP("ゲーム");
+    for (const TabDef& tab : tabs) {
+        if (tab.tab == m_settingsTab) heading = tab.label;
+    }
     ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
-    ImGui::Text("%s", m_settingsTab == SettingsTab::KeyboardControls ? "KEYBOARD CONTROLS" :
-        (m_settingsTab == SettingsTab::Controller ? "CONTROLLER" :
-        (m_settingsTab == SettingsTab::Mouse ? "MOUSE" : (m_settingsTab == SettingsTab::Audio ? "AUDIO" : "GAME"))));
+    ImGui::Text("%s", heading);
     ImGui::PopFont();
 
     if (m_settingsTab == SettingsTab::Mouse) {
@@ -1145,26 +1261,56 @@ void GameScene::DrawSettingsUI()
         ImGui::TextDisabled("%s", kUiNoSettingsInTab);
     }
 
+    DrawSettingsFooterUI();
+}
+
+// -----------------------------
+//  設定画面の下: 保存 / キャンセル / 戻る(11/09 依頼者指摘)。
+//  保存 … 確かめてから、変えた値を決めてファイルへ書く。
+//  キャンセル … 確かめてから、変えた値を捨てて保存してある値へ戻す(画面はそのまま)。
+//  戻る … ポーズへ。保存していない変更があれば「保存して戻る / 保存せずに戻る / やめる」を聞く。
+// -----------------------------
+void GameScene::DrawSettingsFooterUI()
+{
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
-    ImGui::SetCursorPos(ImVec2(screenWidth - 470.0f, screenHeight - 72.0f));
-    if (ImGui::Button("APPLY", ImVec2(130.0f, 44.0f))) {
-        ApplyEditedSettings();
+    const bool showPad = GamepadInput::GetInstance().IsLastUsedPad();
+    const bool dirty = HasUnsavedSettings();
+    const ImVec2 buttonSize(170.0f, 46.0f);
+    const float gap = 10.0f;
+    const float top = screenHeight - 76.0f;
+    const float left = screenWidth - 64.0f - buttonSize.x * 3.0f - gap * 2.0f;
+
+    // 左に、保存していない変更があることか、直前の操作の結果を出す。
+    ImGui::SetCursorPos(ImVec2(96.0f, top + 12.0f));
+    if (dirty) {
+        ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.24f, 1.0f), "%s", SETTINGS_JP("保存していない変更があります"));
     }
-    ImGui::SameLine();
-    if (ImGui::Button("CANCEL", ImVec2(130.0f, 44.0f))) {
-        CancelEditedSettings();
-        m_pauseUiState = PauseUiState::PauseMenu;
+    else if (!m_keyConfigMessage.empty() && m_settingsTab != SettingsTab::KeyboardControls) {
+        ImGui::TextDisabled("%s", m_keyConfigMessage.c_str());
     }
-    ImGui::SameLine();
-    if (ImGui::Button("BACK", ImVec2(130.0f, 44.0f))) {
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::SetCursorPos(ImVec2(left, top));
+    ImGui::BeginDisabled(!dirty);
+    if (SettingsButtonWithPadGlyph(SETTINGS_JP("保存"), "SettingsSave", buttonSize, "Y", showPad)) {
+        m_confirmDialog = PauseConfirmDialog::SaveSettings;
+    }
+    ImGui::SameLine(0.0f, gap);
+    if (SettingsButtonWithPadGlyph(SETTINGS_JP("キャンセル"), "SettingsCancel", buttonSize, "X", showPad)) {
+        m_confirmDialog = PauseConfirmDialog::DiscardEdits;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, gap);
+    if (SettingsButtonWithPadGlyph(SETTINGS_JP("戻る"), "SettingsBack", buttonSize, "B", showPad)) {
         StepBackPauseUi();
     }
+    ImGui::PopStyleVar();
 }
 
 // -----------------------------
 //  設定画面の GAME タブ。ゲームモード(難易度)を選ぶ。
-//  APPLY を押すまでは m_editingSettings の中だけが変わる(他の設定と同じ流儀)。
+//  保存を押すまでは m_editingSettings の中だけが変わる(他の設定と同じ流儀)。
 //  仕様: docs/ゲームモード_仕様.md
 // -----------------------------
 void GameScene::DrawGameSettingsUI()
@@ -1209,97 +1355,336 @@ void GameScene::DrawGameSettingsUI()
 
 
 // -----------------------------
-//  設定画面の CONTROLLER タブ(docs/コントローラー対応_仕様書.md §3・§5)。
-//  右スティックの感度・上下の反転・デッドゾーンと、ボタンの割り当て。マウスでも、コントローラー
-//  (上下で行を選び、左右で値を変える)でも変えられる。APPLY を押すまでは m_editingSettings の中だけが変わる。
+//  設定画面のコントローラーのタブ(docs/コントローラー対応_仕様書.md §8。11/09 依頼者指摘で作り直し)。
+//  ・選んでいる行は黄色い枠で囲う(マウスを乗せた行も選ぶ)。
+//  ・右スティックの感度は横(X)と縦(Y)で分ける。
+//  ・ボタンの割り当ては Fortnite と同じ流れ: 行を選んで A(クリック)→「どれかボタンを押してください」→ 押したボタン。
+//    行の右の × で外す(コントローラーは右へ動かして A)。
+//  保存を押すまでは m_editingSettings の中だけが変わる。
 // -----------------------------
 void GameScene::DrawControllerSettingsUI()
 {
-    struct BindRow { InputAction action; const char* name; };
-    static const BindRow kBindRows[] = {
-        { InputAction::Jump, "Jump" }, { InputAction::Sprint, "Dash (toggle)" },
-        { InputAction::BuildWall, "Build Wall" }, { InputAction::BuildFloor, "Build Floor" },
-        { InputAction::BuildStair, "Build Stairs" }, { InputAction::Edit, "Edit / Confirm" },
-        { InputAction::ConfirmEdit, "Edit: Trace cells" }, { InputAction::ResetEdit, "Edit: Reset" },
-        { InputAction::Destroy, "Destroy" }, { InputAction::UndoBuild, "Undo build" }, { InputAction::Pause, "Pause" },
-    };
-    constexpr int kValueRows = 4;   // 感度・上下の反転・左右のデッドゾーン
-    const int rowCount = kValueRows + static_cast<int>(std::size(kBindRows));
+    enum class RowKind { SensitivityX, SensitivityY, InvertY, DeadZoneLeft, DeadZoneRight, Bind, Reset };
+    struct Row { RowKind kind; InputAction action; };
+    static const std::vector<Row> kRows = [] {
+        std::vector<Row> rows = {
+            { RowKind::SensitivityX, InputAction::Count }, { RowKind::SensitivityY, InputAction::Count },
+            { RowKind::InvertY, InputAction::Count },
+            { RowKind::DeadZoneLeft, InputAction::Count }, { RowKind::DeadZoneRight, InputAction::Count },
+        };
+        for (InputAction action : kPadSettingsBindActions) {
+            rows.push_back({ RowKind::Bind, action });
+        }
+        rows.push_back({ RowKind::Reset, InputAction::Count });
+        return rows;
+    }();
+    const int rowCount = static_cast<int>(kRows.size());
     GameSettingsSnapshot& s = m_editingSettings;
+    m_controllerSettingsRow = std::clamp(m_controllerSettingsRow, 0, rowCount - 1);
 
-    // ---- コントローラーでの操作: 上下で行、左右で値 ----
+    const auto rowLabel = [](const Row& row) -> const char* {
+        switch (row.kind) {
+        case RowKind::SensitivityX: return kPadRowSensitivityX;
+        case RowKind::SensitivityY: return kPadRowSensitivityY;
+        case RowKind::InvertY: return kPadRowInvertY;
+        case RowKind::DeadZoneLeft: return kPadRowDeadZoneLeft;
+        case RowKind::DeadZoneRight: return kPadRowDeadZoneRight;
+        case RowKind::Bind: return GameSettings::GetPadActionDisplayName(row.action);
+        default: return kPadRowReset;
+        }
+    };
+    const auto padBinding = [&](InputAction action) -> PadButton& {
+        return s.padBindings[static_cast<std::size_t>(action)];
+    };
+    const auto clearBinding = [&](InputAction action) {
+        padBinding(action) = PadButton::None;
+        m_keyConfigMessage = std::string(GameSettings::GetPadActionDisplayName(action)) + SETTINGS_JP(" の割り当てを外しました。");
+    };
+
+    // ---- コントローラーでの操作: 上下で行、左右で値(割り当ての行は ボタンの欄 / ×)、A で決定 ----
     const auto& pad = GamepadInput::GetInstance();
-    const bool usePad = pad.IsLastUsedPad();
-    if (m_confirmDialog == PauseConfirmDialog::None) {
-        if (pad.MenuUp()) m_controllerSettingsRow = (m_controllerSettingsRow + rowCount - 1) % rowCount;
-        if (pad.MenuDown()) m_controllerSettingsRow = (m_controllerSettingsRow + 1) % rowCount;
+    const bool padFree = m_confirmDialog == PauseConfirmDialog::None
+        && m_waitingPadBindAction == InputAction::Count && !m_settingsPadConsumed;
+    if (padFree) {
+        if (pad.MenuUp() || pad.MenuDown()) {
+            m_controllerSettingsRow = (m_controllerSettingsRow + (pad.MenuDown() ? 1 : rowCount - 1)) % rowCount;
+            m_controllerSettingsColumn = 0;
+            m_controllerSettingsScrollToRow = true;
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+        const Row& row = kRows[static_cast<std::size_t>(m_controllerSettingsRow)];
         const int step = (pad.MenuRight() ? 1 : 0) - (pad.MenuLeft() ? 1 : 0);
         if (step != 0) {
-            const int row = m_controllerSettingsRow;
-            if (row == 0) s.stickSensitivityPercent = std::clamp(s.stickSensitivityPercent + step * 10, 10, 300);
-            else if (row == 1) s.stickInvertY = !s.stickInvertY;
-            else if (row == 2) s.leftDeadZone = std::clamp(s.leftDeadZone + step * 500, 0, 20000);
-            else if (row == 3) s.rightDeadZone = std::clamp(s.rightDeadZone + step * 500, 0, 20000);
-            else {
-                // ボタンの割り当て: 無し → A → B → … → 十字ボタン右 → 無し と順に回す。
-                PadButton& b = s.padBindings[static_cast<std::size_t>(kBindRows[row - kValueRows].action)];
-                const int count = static_cast<int>(PadButton::Count) + 1;   // +1 = 無し
-                int index = (b == PadButton::None) ? 0 : static_cast<int>(b) + 1;
-                index = (index + step + count) % count;
-                b = (index == 0) ? PadButton::None : static_cast<PadButton>(index - 1);
+            switch (row.kind) {
+            case RowKind::SensitivityX: s.stickSensitivityXPercent += step * 10; break;
+            case RowKind::SensitivityY: s.stickSensitivityYPercent += step * 10; break;
+            case RowKind::InvertY: s.stickInvertY = !s.stickInvertY; break;
+            case RowKind::DeadZoneLeft: s.leftDeadZone += step * 500; break;
+            case RowKind::DeadZoneRight: s.rightDeadZone += step * 500; break;
+            case RowKind::Bind: m_controllerSettingsColumn = (step > 0) ? 1 : 0; break;
+            default: break;
+            }
+            SoundManager::PlaySE(SeId::UiSelect);
+        }
+        if (pad.MenuConfirm()) {
+            if (row.kind == RowKind::InvertY) {
+                s.stickInvertY = !s.stickInvertY;
+            }
+            else if (row.kind == RowKind::Bind) {
+                if (m_controllerSettingsColumn == 0) BeginPadBindWait(row.action);
+                else clearBinding(row.action);
+            }
+            else if (row.kind == RowKind::Reset) {
+                m_confirmDialog = PauseConfirmDialog::ResetPadSettings;
+                m_padConfirmConsumed = true;
             }
             SoundManager::PlaySE(SeId::UiSelect);
         }
     }
 
-    ImGui::SetCursorPos(ImVec2(120.0f, 160.0f));
-    ImGui::BeginChild("##ControllerSettingsList", ImVec2(760.0f, 420.0f), false);
-    const auto rowLabel = [&](int row, const char* text) {
-        const bool selected = usePad && row == m_controllerSettingsRow;
-        if (selected) {
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.2f, 1.0f), "> %s", text);
-        }
-        else {
-            ImGui::Text("  %s", text);
-        }
-        ImGui::SameLine(300.0f);
-        ImGui::PushItemWidth(380.0f);
-    };
-    rowLabel(0, "Right stick sensitivity");
-    ImGui::SliderInt("##PadSensitivity", &s.stickSensitivityPercent, 10, 300, "%d%%");
-    ImGui::PopItemWidth();
-    rowLabel(1, "Invert Y (right stick)");
-    ImGui::Checkbox("##PadInvertY", &s.stickInvertY);
-    ImGui::PopItemWidth();
-    rowLabel(2, "Dead zone (left stick)");
-    ImGui::SliderInt("##PadDeadZoneL", &s.leftDeadZone, 0, 20000);
-    ImGui::PopItemWidth();
-    rowLabel(3, "Dead zone (right stick)");
-    ImGui::SliderInt("##PadDeadZoneR", &s.rightDeadZone, 0, 20000);
-    ImGui::PopItemWidth();
-    ImGui::Separator();
-    for (int i = 0; i < static_cast<int>(std::size(kBindRows)); ++i) {
-        rowLabel(kValueRows + i, kBindRows[i].name);
-        PadButton& b = s.padBindings[static_cast<std::size_t>(kBindRows[i].action)];
-        const std::string id = std::string("##PadBind") + std::to_string(i);
-        if (ImGui::BeginCombo(id.c_str(), b == PadButton::None ? "(none)" : GamepadInput::GetButtonName(b))) {
-            if (ImGui::Selectable("(none)", b == PadButton::None)) b = PadButton::None;
-            for (int k = 0; k < static_cast<int>(PadButton::Count); ++k) {
-                const PadButton candidate = static_cast<PadButton>(k);
-                if (ImGui::Selectable(GamepadInput::GetButtonName(candidate), b == candidate)) b = candidate;
+    // ---- 左: 行の一覧 ----
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    const ImVec2 listPos(110.0f, 150.0f);
+    const ImVec2 listSize(std::min(780.0f, screenWidth * 0.55f), std::max(240.0f, screenHeight - listPos.y - 100.0f));
+    ImGui::SetCursorPos(listPos);
+    ImGui::BeginChild("##ControllerSettingsList", listSize, false);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool mouseMoved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
+    const bool mouseFree = m_confirmDialog == PauseConfirmDialog::None && m_waitingPadBindAction == InputAction::Count;
+    const float rowWidth = ImGui::GetContentRegionAvail().x - 6.0f;
+    const float rowHeight = 44.0f;
+    const float valueOffset = std::min(360.0f, rowWidth * 0.48f);
+    const float frameHeight = ImGui::GetFrameHeight();
+
+    const char* lastSection = "";
+    for (int i = 0; i < rowCount; ++i) {
+        const Row& row = kRows[static_cast<std::size_t>(i)];
+        // 見出し(スティック / 移動 / 建築 / 編集 / 全般)。
+        const char* section = (row.kind == RowKind::Bind) ? GameSettings::GetActionCategoryName(row.action)
+            : (row.kind == RowKind::Reset ? "" : SETTINGS_JP("スティック"));
+        if (std::string(section) != lastSection) {
+            if (*section) {
+                ImGui::Dummy(ImVec2(0.0f, i == 0 ? 0.0f : 8.0f));
+                ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
+                ImGui::Text("%s", section);
+                ImGui::PopFont();
             }
-            ImGui::EndCombo();
+            else {
+                ImGui::Dummy(ImVec2(0.0f, 14.0f));
+            }
+            lastSection = section;
+        }
+
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const ImVec2 p1(p0.x + rowWidth, p0.y + rowHeight);
+        const float valueX = p0.x + valueOffset;
+        const float valueWidth = rowWidth - valueOffset - 14.0f;
+        const float clearWidth = 52.0f;
+        const float controlY = p0.y + (rowHeight - frameHeight) * 0.5f;
+
+        // マウスを乗せた行を選ぶ(マウスを動かした時だけ。コントローラーで選んだ行を勝手に変えない)。
+        const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p0, p1);
+        if (hovered && mouseMoved && mouseFree) {
+            m_controllerSettingsRow = i;
+            m_controllerSettingsColumn = (row.kind == RowKind::Bind && io.MousePos.x >= valueX + valueWidth - clearWidth) ? 1 : 0;
+        }
+        const bool selected = (i == m_controllerSettingsRow);
+
+        drawList->AddRectFilled(p0, p1, selected ? kSettingsRowSelectedFill : kSettingsRowFill, 8.0f);
+        const char* label = rowLabel(row);
+        drawList->AddText(ImVec2(p0.x + 18.0f, p0.y + (rowHeight - ImGui::GetFontSize()) * 0.5f),
+            selected ? kSettingsLabelSelected : kSettingsLabel, label);
+
+        ImGui::PushID(i);
+        ImGui::SetCursorScreenPos(ImVec2(valueX, controlY));
+        ImGui::PushItemWidth(valueWidth);
+        switch (row.kind) {
+        case RowKind::SensitivityX:
+        case RowKind::SensitivityY: {
+            int& value = (row.kind == RowKind::SensitivityX) ? s.stickSensitivityXPercent : s.stickSensitivityYPercent;
+            ImGui::SliderInt("##Sensitivity", &value, GameSettings::kStickSensitivityMin, GameSettings::kStickSensitivityMax, "%d%%");
+            break;
+        }
+        case RowKind::InvertY:
+            if (ImGui::Button(s.stickInvertY ? SETTINGS_JP("オン") : SETTINGS_JP("オフ"), ImVec2(140.0f, frameHeight))) {
+                s.stickInvertY = !s.stickInvertY;
+            }
+            break;
+        case RowKind::DeadZoneLeft:
+            ImGui::SliderInt("##DeadZoneL", &s.leftDeadZone, 0, 20000);
+            break;
+        case RowKind::DeadZoneRight:
+            ImGui::SliderInt("##DeadZoneR", &s.rightDeadZone, 0, 20000);
+            break;
+        case RowKind::Bind: {
+            // ボタンの欄(押すと割り当て待ち)と、外す ×。
+            const float fieldWidth = valueWidth - clearWidth - 8.0f;
+            const float fieldHeight = rowHeight - 10.0f;
+            const ImVec2 f0(valueX, p0.y + 5.0f);
+            const ImVec2 f1(valueX + fieldWidth, f0.y + fieldHeight);
+            ImGui::SetCursorScreenPos(f0);
+            if (ImGui::InvisibleButton("##BindField", ImVec2(fieldWidth, fieldHeight)) && mouseFree) {
+                m_controllerSettingsRow = i;
+                m_controllerSettingsColumn = 0;
+                BeginPadBindWait(row.action);
+            }
+            const bool waiting = (m_waitingPadBindAction == row.action);
+            const bool fieldFocused = selected && m_controllerSettingsColumn == 0;
+            const ImU32 fieldFill = waiting ? IM_COL32(255, 230, 70, 255)
+                : (fieldFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255));
+            drawList->AddRectFilled(f0, f1, fieldFill, 6.0f);
+            DrawSettingsPadGlyph(drawList, ImVec2((f0.x + f1.x) * 0.5f, (f0.y + f1.y) * 0.5f), fieldHeight - 8.0f,
+                padBinding(row.action), IM_COL32(60, 66, 84, 255));
+
+            const ImVec2 c0(f1.x + 8.0f, f0.y);
+            const ImVec2 c1(c0.x + clearWidth, f1.y);
+            ImGui::SetCursorScreenPos(c0);
+            if (ImGui::InvisibleButton("##BindClear", ImVec2(clearWidth, fieldHeight)) && mouseFree) {
+                m_controllerSettingsRow = i;
+                m_controllerSettingsColumn = 1;
+                clearBinding(row.action);
+            }
+            const bool clearFocused = selected && m_controllerSettingsColumn == 1;
+            drawList->AddRectFilled(c0, c1, clearFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255), 6.0f);
+            const ImVec2 cc((c0.x + c1.x) * 0.5f, (c0.y + c1.y) * 0.5f);
+            const float r = fieldHeight * 0.22f;
+            drawList->AddLine(ImVec2(cc.x - r, cc.y - r), ImVec2(cc.x + r, cc.y + r), IM_COL32(210, 40, 50, 255), 3.0f);
+            drawList->AddLine(ImVec2(cc.x - r, cc.y + r), ImVec2(cc.x + r, cc.y - r), IM_COL32(210, 40, 50, 255), 3.0f);
+            if (clearFocused) {
+                drawList->AddRect(ImVec2(c0.x - 2.0f, c0.y - 2.0f), ImVec2(c1.x + 2.0f, c1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+            }
+            else if (fieldFocused) {
+                drawList->AddRect(ImVec2(f0.x - 2.0f, f0.y - 2.0f), ImVec2(f1.x + 2.0f, f1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+            }
+            break;
+        }
+        default:
+            if (ImGui::Button(SETTINGS_JP("初めに戻す"), ImVec2(std::min(220.0f, valueWidth), frameHeight))) {
+                m_controllerSettingsRow = i;
+                m_confirmDialog = PauseConfirmDialog::ResetPadSettings;
+            }
+            break;
+        }
+        // スライダーなどをマウスで動かしている行も選ぶ。
+        if (ImGui::IsItemActive()) {
+            m_controllerSettingsRow = i;
         }
         ImGui::PopItemWidth();
+        ImGui::PopID();
+
+        // 選んでいる行を枠で囲う(11/09 依頼者指摘: どの項目を調整しているか分かるように)。
+        if (selected) {
+            drawList->AddRect(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f), kSettingsRowFrame, 9.0f, 0, 3.0f);
+        }
+
+        ImGui::SetCursorScreenPos(p0);
+        ImGui::Dummy(ImVec2(rowWidth, rowHeight));
+        if (selected && m_controllerSettingsScrollToRow) {
+            ImGui::SetScrollHereY(0.5f);
+        }
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
     }
-    if (usePad) {
-        ImGui::Spacing();
-        ImGui::TextDisabled("Up/Down: select   Left/Right: change   LB/RB: tab   X: apply   B: back");
-    }
+    m_controllerSettingsScrollToRow = false;
     ImGui::EndChild();
-    s.stickSensitivityPercent = std::clamp(s.stickSensitivityPercent, 10, 300);
+    s.stickSensitivityXPercent = std::clamp(s.stickSensitivityXPercent, GameSettings::kStickSensitivityMin, GameSettings::kStickSensitivityMax);
+    s.stickSensitivityYPercent = std::clamp(s.stickSensitivityYPercent, GameSettings::kStickSensitivityMin, GameSettings::kStickSensitivityMax);
     s.leftDeadZone = std::clamp(s.leftDeadZone, 0, 20000);
     s.rightDeadZone = std::clamp(s.rightDeadZone, 0, 20000);
+
+    // ---- 右: 選んでいる項目の説明 ----
+    const Row& current = kRows[static_cast<std::size_t>(m_controllerSettingsRow)];
+    const float helpX = listPos.x + listSize.x + 40.0f;
+    ImGui::SetCursorPos(ImVec2(helpX, listPos.y + 6.0f));
+    ImGui::BeginChild("##ControllerSettingsHelp", ImVec2(std::max(200.0f, screenWidth - helpX - 60.0f), listSize.y), false);
+    ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
+    ImGui::TextWrapped("%s", rowLabel(current));
+    ImGui::PopFont();
+    ImGui::Spacing();
+    const char* description = "";
+    switch (current.kind) {
+    case RowKind::SensitivityX:
+        description = SETTINGS_JP("右スティックを横に倒した時に、カメラが回る速さです。編集中のカーソルの横の速さにも効きます。(標準 100%)");
+        break;
+    case RowKind::SensitivityY:
+        description = SETTINGS_JP("右スティックを縦に倒した時に、カメラが上下を向く速さです。編集中のカーソルの縦の速さにも効きます。(標準 100%)");
+        break;
+    case RowKind::InvertY:
+        description = SETTINGS_JP("オンにすると、右スティックを上に倒した時にカメラが下を向きます。");
+        break;
+    case RowKind::DeadZoneLeft:
+        description = SETTINGS_JP("左スティックをこれより小さく倒した時は動きません。触っていないのに歩き出す時は大きくします。(標準 7849)");
+        break;
+    case RowKind::DeadZoneRight:
+        description = SETTINGS_JP("右スティックをこれより小さく倒した時は動きません。触っていないのにカメラが回る時は大きくします。(標準 8689)");
+        break;
+    case RowKind::Bind:
+        description = GameSettings::GetPadActionDescription(current.action);
+        break;
+    default:
+        description = SETTINGS_JP("ボタンの割り当て・感度・上下の逆・効き始めを、初めの値に戻します。保存するまでは決まりません。");
+        break;
+    }
+    ImGui::TextWrapped("%s", description);
+    if (current.kind == RowKind::Bind) {
+        // 今の割り当てを大きく出す。
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", SETTINGS_JP("今の割り当て"));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(120.0f, 52.0f));
+        DrawSettingsPadGlyph(ImGui::GetWindowDrawList(), ImVec2(at.x + 40.0f, at.y + 26.0f), 40.0f,
+            padBinding(current.action), kSettingsLabel);
+    }
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", SETTINGS_JP("十字ボタン・左スティックの上下: 項目を選ぶ"));
+    ImGui::TextDisabled("%s", current.kind == RowKind::Bind
+        ? SETTINGS_JP("左右: ボタンの欄 / ×(割り当てを外す)")
+        : SETTINGS_JP("左右: 値を変える"));
+    ImGui::TextDisabled("%s", current.kind == RowKind::Bind
+        ? SETTINGS_JP("A: ボタンを変える(押したボタンにする)")
+        : SETTINGS_JP("A: 決定"));
+    ImGui::TextDisabled("%s", SETTINGS_JP("LB / RB: タブを切り替える"));
+    ImGui::EndChild();
+}
+
+// ボタンの割り当て待ちの間、画面を暗くして「どれかボタンを押してください」を出す(Fortnite と同じ)。
+void GameScene::DrawPadBindWaitOverlay()
+{
+    if (m_waitingPadBindAction == InputAction::Count) {
+        return;
+    }
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(screenWidth, screenHeight), IM_COL32(4, 8, 20, 200));
+
+    const char* title = SETTINGS_JP("どれかボタンを押してください");
+    const ImVec2 titleSize = CalcHudTextSize(HudFont::Large, title);
+    const float centerY = screenHeight * 0.45f;
+    // 文字の後ろに帯を敷く(後ろの行と重なって読みにくくならないように)。
+    const float panelHalfWidth = std::max(titleSize.x * 0.5f + 60.0f, 300.0f);
+    drawList->AddRectFilled(ImVec2(screenWidth * 0.5f - panelHalfWidth, centerY - titleSize.y - 36.0f),
+        ImVec2(screenWidth * 0.5f + panelHalfWidth, centerY + 130.0f), IM_COL32(12, 20, 40, 245), 12.0f);
+    drawList->AddRect(ImVec2(screenWidth * 0.5f - panelHalfWidth, centerY - titleSize.y - 36.0f),
+        ImVec2(screenWidth * 0.5f + panelHalfWidth, centerY + 130.0f), IM_COL32(255, 214, 60, 200), 12.0f, 0, 2.0f);
+    DrawHudText(drawList, HudFont::Large, ImVec2((screenWidth - titleSize.x) * 0.5f, centerY - titleSize.y), IM_COL32(255, 255, 255, 255), title, true);
+
+    const std::string target = std::string(SETTINGS_JP("「")) + GameSettings::GetPadActionDisplayName(m_waitingPadBindAction) + SETTINGS_JP("」に割り当てます");
+    const ImVec2 targetSize = CalcHudTextSize(HudFont::Body, target.c_str());
+    DrawHudText(drawList, HudFont::Body, ImVec2((screenWidth - targetSize.x) * 0.5f, centerY + 14.0f), IM_COL32(255, 220, 90, 255), target.c_str(), true);
+
+    // 「(B) でやめる」。キーボードの Esc でもやめられる。
+    const char* cancel = SETTINGS_JP("でやめる (Esc)");
+    const ImVec2 cancelSize = CalcHudTextSize(HudFont::Body, cancel);
+    const float glyph = 28.0f;
+    const float rowWidth = glyph + 8.0f + cancelSize.x;
+    const float x = (screenWidth - rowWidth) * 0.5f;
+    const float y = centerY + 14.0f + targetSize.y + 18.0f;
+    DrawSettingsPadGlyph(drawList, ImVec2(x + glyph * 0.5f, y + cancelSize.y * 0.5f), glyph, PadButton::B, kSettingsLabel);
+    DrawHudText(drawList, HudFont::Body, ImVec2(x + glyph + 8.0f, y), IM_COL32(220, 226, 240, 255), cancel, true);
 }
 
 void GameScene::DrawMouseSettingsUI()
@@ -1310,7 +1695,7 @@ void GameScene::DrawMouseSettingsUI()
     int sensitivityX = m_editingSettings.mouseSensitivityXPercent;
     int sensitivityY = m_editingSettings.mouseSensitivityYPercent;
 
-    ImGui::Text("Camera Sensitivity X");
+    ImGui::Text("%s", SETTINGS_JP("カメラの感度(横)"));
     ImGui::PushItemWidth(420.0f);
     if (ImGui::SliderInt("##CameraSensitivityX", &sensitivityX, 0, 100, "%d%%")) {
         m_editingSettings.mouseSensitivityXPercent = std::clamp(sensitivityX, 0, 100);
@@ -1320,7 +1705,7 @@ void GameScene::DrawMouseSettingsUI()
     }
 
     ImGui::Spacing();
-    ImGui::Text("Camera Sensitivity Y");
+    ImGui::Text("%s", SETTINGS_JP("カメラの感度(縦)"));
     if (ImGui::SliderInt("##CameraSensitivityY", &sensitivityY, 0, 100, "%d%%")) {
         m_editingSettings.mouseSensitivityYPercent = std::clamp(sensitivityY, 0, 100);
     }
@@ -1350,8 +1735,10 @@ void GameScene::DrawMouseSettingsUI()
 void GameScene::DrawKeyboardControlsUI()
 {
     ImGui::SetCursorPos(ImVec2(110.0f, 152.0f));
-    ImGui::BeginChild("##KeyboardBindings", ImVec2(760.0f, 520.0f), false);
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    ImGui::BeginChild("##KeyboardBindings", ImVec2(760.0f, std::max(240.0f, screenHeight - 152.0f - 100.0f)), false);
 
+    // 見出しが同じ所にまとまるよう、建築の物(壊す・戻す)を編集より前に並べる。
     const InputAction actions[] = {
         InputAction::MoveForward,
         InputAction::MoveBackward,
@@ -1364,11 +1751,11 @@ void GameScene::DrawKeyboardControlsUI()
         InputAction::BuildWall,
         InputAction::BuildFloor,
         InputAction::BuildStair,
+        InputAction::Destroy,
+        InputAction::UndoBuild,
         InputAction::Edit,
         InputAction::ConfirmEdit,
         InputAction::ResetEdit,
-        InputAction::Destroy,
-        InputAction::UndoBuild,
         InputAction::Pause,
     };
 
@@ -1386,7 +1773,7 @@ void GameScene::DrawKeyboardControlsUI()
     }
 
     ImGui::Spacing();
-    if (ImGui::Button("RESET TO DEFAULT", ImVec2(220.0f, 42.0f))) {
+    if (ImGui::Button(SETTINGS_JP("初めの設定に戻す"), ImVec2(220.0f, 42.0f))) {
         m_confirmDialog = PauseConfirmDialog::ResetBindings;
     }
     ImGui::EndChild();
@@ -1427,7 +1814,7 @@ void GameScene::DrawKeyboardBindingRow(InputAction action)
         BeginBindingWait(action);
     }
     ImGui::SameLine();
-    if (ImGui::Button("X", ImVec2(44.0f, 36.0f))) {
+    if (ImGui::Button(SETTINGS_JP("×"), ImVec2(44.0f, 36.0f))) {
         m_editingSettings.bindings[index] = InputBinding{};
         m_keyConfigMessage = std::string(GameSettings::GetActionDisplayName(action)) + kUiBindingCleared;
     }
@@ -1436,56 +1823,72 @@ void GameScene::DrawKeyboardBindingRow(InputAction action)
 
 void GameScene::DrawConfirmDialogUI()
 {
+    // 出した最初のフレームは、開いた時に押したボタン(A・B・Y など)で続けて決めない。
+    const bool justOpened = (m_confirmDialog != m_lastDrawnConfirmDialog);
+    m_lastDrawnConfirmDialog = m_confirmDialog;
     if (m_confirmDialog == PauseConfirmDialog::None) {
         return;
     }
 
-    ImGui::OpenPopup("CONFIRM");
-    if (!ImGui::BeginPopupModal("CONFIRM", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::OpenPopup("###CONFIRM");
+    if (!ImGui::BeginPopupModal(SETTINGS_JP("確認###CONFIRM"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
     }
 
-    // コントローラー: A ではい(置き換える)、B でいいえ(やめる)。
+    // コントローラー: A ではい(決める)、B でいいえ(やめる)。3つある窓は X が真ん中。
     const auto& pad = GamepadInput::GetInstance();
-    const bool padYes = pad.MenuConfirm() && !m_padConfirmConsumed;
-    const bool padNo = pad.MenuBack();
-    const auto yesButton = [&](const char* label) { return ImGui::Button(label, ImVec2(120.0f, 38.0f)) || padYes; };
-    const auto noButton = [&](const char* label) { return ImGui::Button(label, ImVec2(120.0f, 38.0f)) || padNo; };
+    const bool padReady = !justOpened && !m_settingsPadConsumed;
+    const bool padYes = padReady && pad.MenuConfirm() && !m_padConfirmConsumed;
+    const bool padNo = padReady && pad.MenuBack();
+    const bool padAlt = padReady && pad.IsTriggered(PadButton::X);
+    const bool showPad = pad.IsLastUsedPad();
+    const ImVec2 buttonSize(showPad ? 200.0f : 170.0f, 40.0f);
+    const auto yesButton = [&](const char* label) {
+        return SettingsButtonWithPadGlyph(label, "DialogYes", buttonSize, "A", showPad) || padYes;
+    };
+    const auto noButton = [&](const char* label) {
+        return SettingsButtonWithPadGlyph(label, "DialogNo", buttonSize, "B", showPad) || padNo;
+    };
+    const auto altButton = [&](const char* label) {
+        return SettingsButtonWithPadGlyph(label, "DialogAlt", buttonSize, "X", showPad) || padAlt;
+    };
+    const auto closeDialog = [&]() { m_confirmDialog = PauseConfirmDialog::None; };
 
     if (m_confirmDialog == PauseConfirmDialog::Restart) {
         ImGui::Text("%s", kUiRestartConfirm);
-        if (yesButton("YES")) {
-            m_confirmDialog = PauseConfirmDialog::None;
+        if (yesButton(SETTINGS_JP("はい"))) {
+            closeDialog();
             ResumeGameplay();
             RestartFromResultScreen();
         }
         ImGui::SameLine();
-        if (noButton("NO")) {
-            m_confirmDialog = PauseConfirmDialog::None;
+        if (noButton(SETTINGS_JP("いいえ"))) {
+            closeDialog();
         }
     }
     else if (m_confirmDialog == PauseConfirmDialog::ReturnToTitle) {
         ImGui::Text("%s", kUiReturnToTitleConfirm);
-        if (yesButton("YES")) {
-            m_confirmDialog = PauseConfirmDialog::None;
+        if (yesButton(SETTINGS_JP("はい"))) {
+            closeDialog();
             // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
             SceneManager::RequestSceneChange("TitleScene");
         }
         ImGui::SameLine();
-        if (noButton("NO")) {
-            m_confirmDialog = PauseConfirmDialog::None;
+        if (noButton(SETTINGS_JP("いいえ"))) {
+            closeDialog();
         }
     }
     else if (m_confirmDialog == PauseConfirmDialog::ResetBindings) {
+        // キーボードのタブの「初めの設定に戻す」。キーの割り当てだけを戻す(感度やコントローラーは変えない)。
         ImGui::Text("%s", kUiResetBindingsConfirm);
-        if (yesButton("YES")) {
-            m_editingSettings = GameSettings::CreateDefaultSnapshot();
+        if (yesButton(SETTINGS_JP("はい"))) {
+            m_editingSettings.bindings = GameSettings::CreateDefaultSnapshot().bindings;
             m_keyConfigMessage = kUiBindingsReset;
-            m_confirmDialog = PauseConfirmDialog::None;
+            closeDialog();
         }
         ImGui::SameLine();
-        if (noButton("NO")) {
-            m_confirmDialog = PauseConfirmDialog::None;
+        if (noButton(SETTINGS_JP("いいえ"))) {
+            closeDialog();
         }
     }
     else if (m_confirmDialog == PauseConfirmDialog::ReplaceBinding) {
@@ -1493,20 +1896,105 @@ void GameScene::DrawConfirmDialogUI()
         ImGui::Text(kUiBindingConflictFormat,
             GameSettings::GetBindingDisplayName(m_pendingBinding),
             GameSettings::GetActionDisplayName(m_conflictingBindingAction));
-        if (yesButton("REPLACE")) {
+        if (yesButton(SETTINGS_JP("置き換える"))) {
             CommitPendingBinding(true);
         }
         ImGui::SameLine();
-        if (noButton("CANCEL")) {
+        if (noButton(SETTINGS_JP("やめる"))) {
             m_pendingBindingAction = InputAction::Count;
             m_conflictingBindingAction = InputAction::Count;
-            m_confirmDialog = PauseConfirmDialog::None;
+            closeDialog();
             m_keyConfigMessage = kUiKeyChangeCanceled;
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::SaveSettings) {
+        ImGui::Text("%s", SETTINGS_JP("変更した設定を保存しますか？"));
+        ImGui::Spacing();
+        if (yesButton(SETTINGS_JP("保存する"))) {
+            ApplyEditedSettings();
+            closeDialog();
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("やめる"))) {
+            closeDialog();
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::DiscardEdits) {
+        ImGui::Text("%s", SETTINGS_JP("変更を取り消して、保存してある設定に戻しますか？"));
+        ImGui::Spacing();
+        if (yesButton(SETTINGS_JP("取り消す"))) {
+            m_editingSettings = GameSettings::GetInstance().CreateSnapshot();
+            m_keyConfigMessage = SETTINGS_JP("変更を取り消しました。");
+            closeDialog();
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("やめる"))) {
+            closeDialog();
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::LeaveUnsaved) {
+        ImGui::Text("%s", SETTINGS_JP("保存していない変更があります。"));
+        ImGui::Text("%s", SETTINGS_JP("保存してから戻りますか？"));
+        ImGui::Spacing();
+        if (yesButton(SETTINGS_JP("保存して戻る"))) {
+            ApplyEditedSettings();
+            closeDialog();
+            LeaveSettingsToPauseMenu();
+        }
+        ImGui::SameLine();
+        if (altButton(SETTINGS_JP("保存せずに戻る"))) {
+            closeDialog();
+            LeaveSettingsToPauseMenu();
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("やめる"))) {
+            closeDialog();
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ResetPadSettings) {
+        ImGui::Text("%s", SETTINGS_JP("コントローラーの設定を初めの値に戻しますか？"));
+        ImGui::TextDisabled("%s", SETTINGS_JP("(保存するまでは決まりません)"));
+        ImGui::Spacing();
+        if (yesButton(SETTINGS_JP("初めに戻す"))) {
+            GameSettings::ResetPadSettings(m_editingSettings);
+            m_keyConfigMessage = SETTINGS_JP("コントローラーの設定を初めの値にしました。");
+            closeDialog();
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("やめる"))) {
+            closeDialog();
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::PadBindConflict) {
+        // Fortnite と同じく、決定すると同じボタンで両方の操作をする(使う場面が違えばそのままでよい。例: RT の壁となぞる)。
+        ImGui::Text("%s", SETTINGS_JP("ボタンはすでに割り当てられています"));
+        ImGui::Spacing();
+        ImGui::Text("%s%s", GetPadButtonDisplayNameJp(m_pendingPadBindButton), SETTINGS_JP(" は、次の操作にも使っています。"));
+        for (InputAction other : kPadSettingsBindActions) {
+            if (other != m_pendingPadBindAction
+                && m_editingSettings.padBindings[static_cast<std::size_t>(other)] == m_pendingPadBindButton) {
+                ImGui::BulletText("%s", GameSettings::GetPadActionDisplayName(other));
+            }
+        }
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", SETTINGS_JP("決定すると、同じボタンで両方の操作をします。"));
+        ImGui::Spacing();
+        if (yesButton(SETTINGS_JP("決定"))) {
+            CommitPadBinding(m_pendingPadBindAction, m_pendingPadBindButton);
+            closeDialog();
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("キャンセル"))) {
+            m_pendingPadBindAction = InputAction::Count;
+            m_pendingPadBindButton = PadButton::None;
+            closeDialog();
         }
     }
 
     ImGui::EndPopup();
 }
+
+#undef SETTINGS_JP
 
 // -----------------------------
 //  残り時間タイマーUI(画面上部中央、横約50%・縦約13%)を描画する。ゲーム本編の

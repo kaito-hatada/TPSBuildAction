@@ -263,10 +263,13 @@ void GameScene::UpdatePadEditCursor()
     Matrix4x4 view, projection;
     GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
     // 一番奥まで倒すと、1秒で画面の高さの 1.1 倍ほど動く(倒した量の2乗。少し倒すと細かく動く)。
-    const float scale = static_cast<float>(GameSettings::GetInstance().GetStickSensitivityPercent()) / 100.0f;
-    const float speed = vpH * kPadEditCursorScreensPerSecond * scale * m_cameraFrameSeconds;
-    m_padEditCursorX = std::clamp(m_padEditCursorX + x * std::abs(x) * speed, vpX, vpX + vpW);
-    m_padEditCursorY = std::clamp(m_padEditCursorY - y * std::abs(y) * speed, vpY, vpY + vpH);
+    // 感度は横と縦で別(カメラと同じ値)。
+    const auto& settings = GameSettings::GetInstance();
+    const float baseSpeed = vpH * kPadEditCursorScreensPerSecond * m_cameraFrameSeconds;
+    const float speedX = baseSpeed * static_cast<float>(settings.GetStickSensitivityXPercent()) / 100.0f;
+    const float speedY = baseSpeed * static_cast<float>(settings.GetStickSensitivityYPercent()) / 100.0f;
+    m_padEditCursorX = std::clamp(m_padEditCursorX + x * std::abs(x) * speedX, vpX, vpX + vpW);
+    m_padEditCursorY = std::clamp(m_padEditCursorY - y * std::abs(y) * speedY, vpY, vpY + vpH);
 }
 
 void GameScene::CancelWallEdit()

@@ -82,10 +82,15 @@ struct GameSettingsSnapshot
     EditInputMode editMode = EditInputMode::Cells;
     // コントローラー(docs/コントローラー対応_仕様書.md)。
     std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> padBindings{};
-    int stickSensitivityPercent = 100;   // 右スティックでカメラが回る速さ(100 = 標準)
+    // 右スティックでカメラが回る速さ(100 = 標準)。横(X)と縦(Y)で分ける(11/09 依頼者指摘)。
+    int stickSensitivityXPercent = 100;
+    int stickSensitivityYPercent = 100;
     bool stickInvertY = false;           // 右スティックの上下を逆にする
     int leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
     int rightDeadZone = GamepadInput::kDefaultRightDeadZone;
+
+    // 設定画面で「保存していない変更があるか」を比べるため。
+    bool operator==(const GameSettingsSnapshot&) const = default;
 };
 
 class GameSettings
@@ -139,8 +144,16 @@ public:
     static PadButton DefaultPadBinding(InputAction action);
     // キーボードと同じ読み方をするアクションか(上の説明)。
     static bool IsPadSharedAction(InputAction action);
-    int GetStickSensitivityPercent() const { return m_stickSensitivityPercent; }
-    void SetStickSensitivityPercent(int value);
+    int GetStickSensitivityXPercent() const { return m_stickSensitivityXPercent; }
+    int GetStickSensitivityYPercent() const { return m_stickSensitivityYPercent; }
+    void SetStickSensitivityPercent(int x, int y);
+    static constexpr int kStickSensitivityMin = 10;
+    static constexpr int kStickSensitivityMax = 300;
+    // コントローラーの設定(割り当て・感度・反転・デッドゾーン)だけを初めの値に戻す。
+    static void ResetPadSettings(GameSettingsSnapshot& snapshot);
+    // コントローラーの設定画面に出す名前と説明(日本語)。
+    static const char* GetPadActionDisplayName(InputAction action);
+    static const char* GetPadActionDescription(InputAction action);
     bool IsStickInvertY() const { return m_stickInvertY; }
     void SetStickInvertY(bool invert) { m_stickInvertY = invert; }
     int GetLeftDeadZone() const { return m_leftDeadZone; }
@@ -173,7 +186,8 @@ private:
     EditInputMode m_editMode = EditInputMode::Cells;
     bool m_inputSuppressed = false;
     std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> m_padBindings{};
-    int m_stickSensitivityPercent = 100;
+    int m_stickSensitivityXPercent = 100;
+    int m_stickSensitivityYPercent = 100;
     bool m_stickInvertY = false;
     int m_leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
     int m_rightDeadZone = GamepadInput::kDefaultRightDeadZone;

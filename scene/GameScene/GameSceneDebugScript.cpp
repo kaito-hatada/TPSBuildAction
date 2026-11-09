@@ -761,6 +761,12 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         else if (tab == "GAME") {
             m_settingsTab = SettingsTab::Game;
         }
+        else if (tab == "CONTROLLER") {
+            m_settingsTab = SettingsTab::Controller;
+        }
+        else if (tab == "MOUSE") {
+            m_settingsTab = SettingsTab::Mouse;
+        }
         m_debugScriptStatus = "OPEN_SETTINGS: " + tab;
     }
     else if (command == "ANIM_STRAFE_FORCE") {
@@ -2737,12 +2743,91 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         return true;
     }
     if (command == "ASSERT_PAD_SENSITIVITY") {
-        // ASSERT_PAD_SENSITIVITY n … 右スティックの感度(設定に適用された値)
+        // ASSERT_PAD_SENSITIVITY <横> [縦] … 右スティックの感度(設定に適用された値。縦を省くと横と同じ)
+        int wantX = 0;
+        args >> wantX;
+        int wantY = wantX;
+        args >> wantY;
+        const auto& settings = GameSettings::GetInstance();
+        const int x = settings.GetStickSensitivityXPercent();
+        const int y = settings.GetStickSensitivityYPercent();
+        if (x != wantX || y != wantY) {
+            fail("ASSERT_PAD_SENSITIVITY: want " + std::to_string(wantX) + "," + std::to_string(wantY)
+                + " got " + std::to_string(x) + "," + std::to_string(y));
+        }
+        else m_debugScriptStatus = "ASSERT_PAD_SENSITIVITY: OK";
+        return true;
+    }
+    if (command == "SET_PAD_SENSITIVITY") {
+        // SET_PAD_SENSITIVITY <横> <縦> … 今の設定の感度を変える(ファイルには書かない)。テストの前提をそろえる。
+        int x = 100, y = 100;
+        args >> x >> y;
+        GameSettings::GetInstance().SetStickSensitivityPercent(x, y);
+        m_debugScriptStatus = "SET_PAD_SENSITIVITY: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_BIND") {
+        // ASSERT_PAD_BIND <操作> <ボタン|None> [edit] … ボタンの割り当て(edit = 設定画面で変えている途中の値)
+        std::string actionName, buttonName, where;
+        args >> actionName >> buttonName >> where;
+        InputAction action = InputAction::Count;
+        for (int i = 0; i < static_cast<int>(InputAction::Count); ++i) {
+            if (actionName == GameSettings::GetActionName(static_cast<InputAction>(i))) action = static_cast<InputAction>(i);
+        }
+        if (action == InputAction::Count) {
+            fail("ASSERT_PAD_BIND: unknown action " + actionName);
+            return true;
+        }
+        const PadButton actual = (where == "edit")
+            ? m_editingSettings.padBindings[static_cast<std::size_t>(action)]
+            : GameSettings::GetInstance().GetPadBinding(action);
+        const std::string actualName = GamepadInput::GetButtonName(actual);
+        if (actualName != buttonName) fail("ASSERT_PAD_BIND: " + actionName + " want " + buttonName + " got " + actualName);
+        else m_debugScriptStatus = "ASSERT_PAD_BIND: OK";
+        return true;
+    }
+    if (command == "ASSERT_SETTINGS_DIRTY") {
+        // ASSERT_SETTINGS_DIRTY 0|1 … 設定画面に保存していない変更があるか
         int want = 0;
         args >> want;
-        const int actual = GameSettings::GetInstance().GetStickSensitivityPercent();
-        if (actual != want) fail("ASSERT_PAD_SENSITIVITY: want " + std::to_string(want) + " got " + std::to_string(actual));
-        else m_debugScriptStatus = "ASSERT_PAD_SENSITIVITY: OK";
+        const bool dirty = HasUnsavedSettings();
+        if (dirty != (want != 0)) fail(std::string("ASSERT_SETTINGS_DIRTY: got ") + (dirty ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_SETTINGS_DIRTY: OK";
+        return true;
+    }
+    if (command == "ASSERT_CONFIRM_DIALOG") {
+        // ASSERT_CONFIRM_DIALOG none|save|discard|leave|resetpad|padconflict … 出している確認の窓
+        std::string want;
+        args >> want;
+        std::string actual = "other";
+        switch (m_confirmDialog) {
+        case PauseConfirmDialog::None: actual = "none"; break;
+        case PauseConfirmDialog::SaveSettings: actual = "save"; break;
+        case PauseConfirmDialog::DiscardEdits: actual = "discard"; break;
+        case PauseConfirmDialog::LeaveUnsaved: actual = "leave"; break;
+        case PauseConfirmDialog::ResetPadSettings: actual = "resetpad"; break;
+        case PauseConfirmDialog::PadBindConflict: actual = "padconflict"; break;
+        default: break;
+        }
+        if (actual != want) fail("ASSERT_CONFIRM_DIALOG: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_CONFIRM_DIALOG: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_BIND_WAIT") {
+        // ASSERT_PAD_BIND_WAIT 0|1 … ボタンの割り当てを待っているか(「どれかボタンを押してください」)
+        int want = 0;
+        args >> want;
+        const bool waiting = m_waitingPadBindAction != InputAction::Count;
+        if (waiting != (want != 0)) fail(std::string("ASSERT_PAD_BIND_WAIT: got ") + (waiting ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_PAD_BIND_WAIT: OK";
+        return true;
+    }
+    if (command == "ASSERT_SETTINGS_ROW") {
+        // ASSERT_SETTINGS_ROW n … 設定画面のコントローラーのタブで選んでいる行(枠で囲っている行)
+        int want = 0;
+        args >> want;
+        if (m_controllerSettingsRow != want) fail("ASSERT_SETTINGS_ROW: got " + std::to_string(m_controllerSettingsRow));
+        else m_debugScriptStatus = "ASSERT_SETTINGS_ROW: OK";
         return true;
     }
     if (command == "ASSERT_DASHING") {

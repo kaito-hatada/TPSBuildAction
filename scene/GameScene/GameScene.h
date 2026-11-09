@@ -144,7 +144,13 @@ public:
         Restart,
         ReturnToTitle,
         ResetBindings,
-        ReplaceBinding
+        ReplaceBinding,
+        // 設定画面(11/09 依頼者指摘: 保存・キャンセル・戻る。保存する時は確かめる)。
+        SaveSettings,        // 保存しますか？
+        DiscardEdits,        // キャンセル: 変更を取り消しますか？
+        LeaveUnsaved,        // 戻る: 保存していない変更がある時
+        ResetPadSettings,    // コントローラーの設定を初めに戻しますか？
+        PadBindConflict      // そのボタンは別の操作にも割り当ててある
     };
 
 #pragma endregion
@@ -1028,8 +1034,8 @@ private:
     void DrawSettingsUI();
     void DrawMouseSettingsUI();
     void DrawControllerSettingsUI();
-    // 設定画面の CONTROLLER タブで、コントローラーが選んでいる行。
-    int m_controllerSettingsRow = 0;
+    void DrawSettingsFooterUI();
+    void DrawPadBindWaitOverlay();
     void DrawKeyboardControlsUI();
     void DrawKeyboardBindingRow(InputAction action);
     void DrawConfirmDialogUI();
@@ -1408,6 +1414,26 @@ private:
     // ポーズのメニューでコントローラーが選んでいる項目と、そのフレームの A をメニューで使ったか(確認の窓で続けて使わない)。
     int m_pauseMenuIndex = 0;
     bool m_padConfirmConsumed = false;
+    // 設定画面のコントローラーのタブで選んでいる行(枠で囲う)と列(0 = 値/ボタン、1 = 割り当てを外す ×)。
+    int m_controllerSettingsRow = 0;
+    int m_controllerSettingsColumn = 0;
+    bool m_controllerSettingsScrollToRow = false;   // コントローラーで行を動かした時だけ、その行が見える所までずらす
+    // ボタンの割り当て(Fortnite と同じ流れ: 行を選んで A → 「ボタンを押してください」→ 押したボタン)。
+    InputAction m_waitingPadBindAction = InputAction::Count;
+    bool m_waitingPadBindReleased = false;          // 始めた時の A を離すまで待つ
+    InputAction m_pendingPadBindAction = InputAction::Count;
+    PadButton m_pendingPadBindButton = PadButton::None;
+    // このフレームのコントローラーの入力を、設定画面の更新(UpdatePauseUiInput)で使ったか(描画の側で二重に使わない)。
+    bool m_settingsPadConsumed = false;
+    // 前のフレームに出していた確認の窓(出した最初のフレームは、開いた時のボタンで続けて決めない)。
+    PauseConfirmDialog m_lastDrawnConfirmDialog = PauseConfirmDialog::None;
+    // 設定画面から出てポーズへ戻る(保存していない変更は捨てる)。
+    void LeaveSettingsToPauseMenu();
+    bool HasUnsavedSettings() const;
+    // ボタンの割り当て待ち(UpdatePauseUiInput から)。
+    void UpdatePadBindWait();
+    void BeginPadBindWait(InputAction action);
+    void CommitPadBinding(InputAction action, PadButton button);
     mutable bool m_padEditCursorActive = false;
     mutable float m_padEditCursorX = 0.0f;
     mutable float m_padEditCursorY = 0.0f;
