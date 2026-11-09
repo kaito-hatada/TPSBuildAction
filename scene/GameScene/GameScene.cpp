@@ -350,6 +350,9 @@ bool GameScene::LoadDebugSettings()
             m_lifeStock = std::clamp(static_cast<int>(std::lround(value)), 1, kMaxLifeStock);
             m_livesRemaining = m_lifeStock;
         }
+        else if (key == "DeathHopStyle") {
+            m_deathHopStyle = std::clamp(static_cast<int>(std::lround(value)), 0, 2);
+        }
         else if (key == "EditorAutoPauseOnEdit") {
             m_editorAutoPauseOnEdit = value != 0.0f;
         }
@@ -502,6 +505,8 @@ std::string GameScene::BuildDebugSettingsText() const
         file << "ShadowEdgeFade " << shadow.edgeFade << '\n';
     }
     file << "LifeStock " << m_lifeStock << '\n';
+    // やられた時の ② の形(0 跳ねて落ちる / 1 その場で点滅 / 2 低く短く)。11/09 から Apply To Stage で保存する。
+    file << "DeathHopStyle " << m_deathHopStyle << '\n';
     file << "EditorAutoPauseOnEdit " << (m_editorAutoPauseOnEdit ? 1 : 0) << '\n';
     file << "CameraCueEnabled " << (m_cameraCueEnabled ? 1 : 0) << '\n';
     file << "CameraCueLockInput " << (m_cameraCueLockInput ? 1 : 0) << '\n';

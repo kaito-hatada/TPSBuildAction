@@ -1,0 +1,34 @@
+# ==== 壁に押し付けて走っている間は、ダッシュの前かがみの姿勢にしない(2026-11-09 依頼者指摘) ====
+# 実行: run_test.ps1 -Script DashWallScript.txt (自動テスト用の旧レイアウト。足場は PLACE_GRID で作る)
+# 前は、壁に押し付けたままダッシュのキーを押していると前かがみで走り続け、頭と胸が壁にめり込んでいた。
+DEBUG_UI off
+CAMERA_DISTANCE 150
+START_PLAYING
+WAIT 300
+PLACE_GRID Floor 29 0 25 0 0 1
+PLACE_GRID Floor 29 0 26 0 0 1
+PLACE_GRID Floor 29 0 27 0 0 1
+PLACE_GRID Floor 29 0 28 0 0 1
+PLACE_GRID Floor 29 0 29 0 0 1
+PLACE_GRID Floor 29 0 30 0 0 1
+PLACE_GRID Wall 29 0 31 0 0 0 1
+# 床の南の端(z 2260)から、北の壁(z 2790)へ向かってダッシュし続ける
+TELEPORT 2655 0 2260
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+WALK 0 1 4.0 1
+# ---- 1. 開けた所を走っている間 → 前かがみのダッシュの姿勢 ----
+WAIT 700
+ASSERT_DASHING 1
+ASSERT_ANIM_STATE Dash
+# ---- 2. 壁に着いて押し付けたまま走る → 歩きの姿勢になる ----
+WAIT 2200
+ASSERT_POS_RANGE z 2740 2790
+ASSERT_DASHING 1
+ASSERT_ANIM_STATE Walk
+EXPECT_FAIL ASSERT_ANIM_STATE Dash
+SCREENSHOT dash_wall_blocked
+WALK 0 0 0
+WAIT 500

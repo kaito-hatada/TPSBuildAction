@@ -1436,7 +1436,7 @@ void StageEditorController::DrawStageManagerInspector()
     }
     // 資料の Before/After 撮影用。OFF でやられた時の死因表示と待ち時間を無くす(従来どおり即座に戻る。保存しない)。
     ImGui::Checkbox(U8(u8"死因表示 / 待ち時間 (Before-After 撮影用)"), &m_owner.m_deathFeedbackEnabled);
-    // やられた時の ② の形を見比べる(D2。保存しない。決まったら初めの値にする)。
+    // やられた時の ② の形(D2。11/09 依頼者が「その場で点滅」に決定。Apply To Stage で設定値と一緒に保存する)。
     ImGui::Combo(U8(u8"やられた時の形"), &m_owner.m_deathHopStyle,
         U8(u8"跳ねて落ちる\0その場で点滅\0低く短く跳ねる\0"));
 

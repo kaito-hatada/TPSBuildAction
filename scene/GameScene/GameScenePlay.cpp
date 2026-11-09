@@ -955,15 +955,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     m_deathPosition = m_playerObject->GetTransform().GetPosition();
     m_playerDownHidden = false;
     m_respawnIrisElapsed = -1.0f;
+    // やられた時に向いていた向きのまま止める(カメラの方へは振り向かない。2026-11-09 依頼者指定)。
     m_deathFacingYaw = m_playerObject->GetTransform().GetRotation().y;
-    if (m_tpsCamera) {
-        // カメラの方を向く。キャラの向きは「見ている向き + π」で持っている(PlayerControllerComponent と同じ)ので、
-        // カメラの前の向きの反対(= カメラの方)を向く値は atan2(前の向き) になる。
-        const Vector3 forward = m_tpsCamera->GetForward();
-        if (forward.x * forward.x + forward.z * forward.z > 1.0e-4f) {
-            m_deathFacingYaw = std::atan2(forward.x, forward.z);
-        }
-    }
     if (m_deathFeedbackEnabled) {
         BeginDeathCamera();
     }
@@ -986,15 +979,19 @@ void GameScene::BeginDeathCamera()
     const Vector3 startLook = m_tpsCamera->GetLookat();
     const Vector3 focus = m_deathPosition + Vector3(0.0f, kDeathCameraFocusHeight, 0.0f);
     Vector3 endPos = startPos;
-    if (m_deathHop) {
-        constexpr float kProbeRadius = 6.0f;
+    constexpr float kProbeRadius = 6.0f;
+    // やられた所の上に天井(橋・床の板など)がある時は上がらず、今のカメラの位置のまま、やられた所を見るだけにする
+    // (天井のすぐ下まで上がって引くと、カメラが天井にぶつかったように見えた。2026-11-09 依頼者指摘)。
+    // 真上だけを細く調べる(太く調べると、橋の横の溝でやられた時に橋の端をかすめて「天井あり」になり、
+    // カメラが溝の低い所に残っていた)。
+    constexpr float kCeilingProbeRadius = 1.0f;
+    float ceilingHit = kDeathCameraRise;
+    const bool ceilingAbove = m_buildingManager.FindNearestPieceHitDistance(
+        focus, Vector3(0.0f, 1.0f, 0.0f), kDeathCameraRise, ceilingHit, kCeilingProbeRadius, true);
+    if (m_deathHop && !ceilingAbove) {
         constexpr float kMargin = 8.0f;
-        // ① 真上へ。天井(床の板など)があれば、その手前で止める(動く壁の板は上が開いているので見ない)。
-        float rise = kDeathCameraRise;
-        float hit = rise;
-        if (m_buildingManager.FindNearestPieceHitDistance(focus, Vector3(0.0f, 1.0f, 0.0f), rise, hit, kProbeRadius, true)) {
-            rise = std::max(0.0f, hit - kMargin);
-        }
+        // ① 真上へ(上に天井が無いことは確かめてある)。
+        const float rise = kDeathCameraRise;
         const Vector3 high = focus + Vector3(0.0f, rise, 0.0f);
         // ② 今のカメラのいる方へ水平に引く。壁・動く壁の板の手前で止める。
         Vector3 back = startPos - focus;
@@ -1014,11 +1011,6 @@ void GameScene::BeginDeathCamera()
             pull = std::min(pull, std::max(0.0f, crusherHit - kMargin));
         }
         endPos = high + back * pull;
-        // 動いた先のカメラの方を向く(真上から見下ろす時は、今の向きのまま)。
-        const Vector3 look = focus - endPos;
-        if (look.x * look.x + look.z * look.z > 1.0f) {
-            m_deathFacingYaw = std::atan2(look.x, look.z);
-        }
     }
     std::vector<CueCamera::Key> keys;
     keys.push_back({ startPos, startLook, 0.0f });

@@ -21,7 +21,7 @@ $tagMap = @{
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
-    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'
+    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'; CrusherOpening = 'crusher,death,t1'; DashWall = 'move,ground'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -94,7 +94,9 @@ $suites = @(
     # コントローラー(docs/コントローラー対応_仕様書.md §6.1)。読み取った値を台本で差し替えて、割り当て・デッドゾーン・建築・編集・ポーズ・設定を確かめる。
     @{ Name = "Pad";                  Args = @{ Mode = "debug";  Script = "PadScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
     @{ Name = "Presentation";         Args = @{ Mode = "debug";  Script = "PresentationScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "CrusherSqueeze";       Args = @{ Mode = "debug";  Script = "CrusherSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } }
+    @{ Name = "CrusherSqueeze";       Args = @{ Mode = "debug";  Script = "CrusherSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "CrusherOpening";       Args = @{ Mode = "debug";  Script = "CrusherOpeningScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "DashWall";             Args = @{ Mode = "debug";  Script = "DashWallScript.txt"; TimeoutSec = 90 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

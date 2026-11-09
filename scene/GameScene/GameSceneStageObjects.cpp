@@ -1021,7 +1021,20 @@ void GameScene::ResolvePlayerVsCrushers()
         const float l = LatOf(pos, f.axisX);
         const bool inLane = l >= latMin && l <= latMax
             && a >= faceA - (activeA ? tA : 0.0f) && a <= faceB + (activeB ? tB : 0.0f);
-        if (inLane && (faceB - faceA) < radius * 2.0f + kCrushMargin) {
+        const bool narrow = (faceB - faceA) < radius * 2.0f + kCrushMargin;
+        // 圧死にするのは、板が閉じてくる時と閉じて止まっている時だけ。開いていく途中・開いて待つ間に、
+        // まだ体より狭い隙間へ入ろうとした時は、入ってきたレーンの端の外へ押し返す(入れない。2026-11-09 依頼者指摘:
+        // 開いた瞬間にジャンプで進むと、開いているのに圧死していた)。
+        const bool crushingPhase = r.phase == CrusherPhase::Closing || r.phase == CrusherPhase::ClosedHold;
+        if (inLane && narrow && !crushingPhase) {
+            const float outLat = (l - latMin < latMax - l) ? latMin - radius : latMax + radius;
+            const Vector3 np = MakePoint(f.axisX, a, pos.y, outLat);
+            pos.x = np.x;
+            pos.z = np.z;
+            changed = true;
+            continue;
+        }
+        if (inLane && narrow) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
             }
@@ -3137,6 +3150,38 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         args >> want;
         const bool actual = IsCurrentCursorPlacementValid();
         if (actual != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_DEATH_FACING_KEPT") {
+        // ASSERT_DEATH_FACING_KEPT … やられた演出のキャラが、やられた時に向いていた向きのまま(カメラの方へ振り向かない。11/09)
+        const float facing = m_playerObject ? m_playerObject->GetTransform().GetRotation().y : 0.0f;
+        float diff = std::fmod(std::abs(m_deathFacingYaw - facing), 6.2831853f);
+        diff = std::min(diff, 6.2831853f - diff);
+        if (!m_isDying || diff > 0.01f) fail(command + ": diff " + std::to_string(diff) + (m_isDying ? "" : " (not dying)"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_DEATH_CAMERA_RISE") {
+        // ASSERT_DEATH_CAMERA_RISE <最小> <最大> … やられた時のカメラの行き先が、始めの位置よりどれだけ上か
+        //  (真上に天井がある時は動かない = 0。11/09)
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        if (!m_cueCamera || m_cueCamera->GetKeys().size() < 2 || !m_deathCameraActive) {
+            fail(command + ": no death camera");
+            return true;
+        }
+        const auto& keys = m_cueCamera->GetKeys();
+        const float rise = keys.back().position.y - keys.front().position.y;
+        if (rise < lo || rise > hi) fail(command + ": rise " + std::to_string(rise));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_DEATH_STYLE") {
+        // ASSERT_DEATH_STYLE <0|1|2> … 今のやられた時の ② の形(設定ファイルの DeathHopStyle を読んだ結果を確かめる)
+        int want = 0;
+        args >> want;
+        if (m_deathHopStyle != want) fail(command + ": got " + std::to_string(m_deathHopStyle));
         else ok(command);
         return true;
     }

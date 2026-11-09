@@ -612,6 +612,55 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
         m_ungroundedFallSeconds = 0.0f;
     }
 
+    // 実際に水平に動いた速さを測る。ダッシュ中でも壁に押し付けてほとんど進んでいない間は、
+    // 前かがみの姿勢をやめて歩きにする（頭と胸が壁にめり込むため。2026-11-09 依頼者指摘）。
+    // 切り替わりがちらつかないよう、止まったとみなす速さと動き出したとみなす速さを分ける。
+    // 1フレームごとの差だと、壁に押し付けた時の「進む → 押し戻される」の行ったり来たりを動いていると数えてしまうので、
+    // 少し前(約0.25秒前)の位置からどれだけ進んだかで測る。
+    if (GameObject* owner = GetGameObject()) {
+        const Vector3 position = owner->GetTransform().GetPosition();
+        m_speedSampleClock += deltaSeconds;
+        m_speedSamples[m_speedSampleHead] = { m_speedSampleClock, position };
+        m_speedSampleHead = (m_speedSampleHead + 1) % kSpeedSampleCount;
+        m_speedSampleCount = std::min(m_speedSampleCount + 1, kSpeedSampleCount);
+        constexpr float kSpeedWindowSeconds = 0.25f;
+        // 窓の中でいちばん古い記録(0.25秒より前なら、それより新しい中でいちばん古い物)と比べる。
+        int oldest = -1;
+        for (int k = 0; k < m_speedSampleCount; ++k) {
+            const int index = (m_speedSampleHead - 1 - k + kSpeedSampleCount * 2) % kSpeedSampleCount;
+            if (m_speedSampleClock - m_speedSamples[index].time > kSpeedWindowSeconds) {
+                break;
+            }
+            oldest = index;
+        }
+        if (oldest >= 0) {
+            const float span = m_speedSampleClock - m_speedSamples[oldest].time;
+            if (span > 0.05f) {
+                const float dx = position.x - m_speedSamples[oldest].position.x;
+                const float dz = position.z - m_speedSamples[oldest].position.z;
+                m_actualHorizontalSpeed = std::sqrt(dx * dx + dz * dz) / span;
+            }
+        }
+    }
+    constexpr float kDashBlockedSpeed = 50.0f;    // これより遅いと、壁で止まっているとみなす
+    constexpr float kDashUnblockedSpeed = 90.0f;  // これより速くなったら、また前かがみで走る
+    constexpr float kDashBlockedCheckDelay = 0.25f;  // ダッシュを始めてから、止まっているかを見始めるまでの秒数
+    const bool dashing = m_controllerComponent && m_controllerComponent->IsDashing() && m_controllerComponent->IsMoving();
+    if (!dashing) {
+        m_dashBlockedByWall = false;
+        m_dashHeldSeconds = 0.0f;
+    }
+    else {
+        m_dashHeldSeconds += deltaSeconds;
+        if (m_dashBlockedByWall) {
+            m_dashBlockedByWall = m_actualHorizontalSpeed < kDashUnblockedSpeed;
+        }
+        else if (m_dashHeldSeconds > kDashBlockedCheckDelay) {
+            // 走り出した直後(走り始めの姿勢を重ねる間・速さが上がり切っていない間)は止まっているとみなさない。
+            m_dashBlockedByWall = m_actualHorizontalSpeed < kDashBlockedSpeed;
+        }
+    }
+
     const PlayerAnimationState previousState = m_currentState;
     ChangeState(ResolveNextState());
 
@@ -2189,7 +2238,7 @@ PlayerAnimationState PlayerAnimationComponent::ResolveLocomotionState() const
         return PlayerAnimationState::WalkBack;
     }
 
-    return m_controllerComponent->IsDashing()
+    return (m_controllerComponent->IsDashing() && !m_dashBlockedByWall)
         ? PlayerAnimationState::Dash
         : PlayerAnimationState::Walk;
 }

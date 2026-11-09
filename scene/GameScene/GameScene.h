@@ -1167,7 +1167,7 @@ private:
     float GetDeathHopEndSeconds() const;
     float GetDeathHopSeconds() const;
     // ② の形(D2 の見比べ用。0 = 跳ねて落ちる、1 = 跳ねずにその場で点滅、2 = 低く短く跳ねる)。台本の DEATH_HOP_STYLE で変える。
-    int m_deathHopStyle = 0;
+    int m_deathHopStyle = 1;   // やられた時の ② の形。11/09 依頼者が「その場で点滅」に決定(GameSceneDebugSettings.txt の DeathHopStyle)
     // 検証用: やられた演出の間に、キャラが当たり判定の位置へそのまま描かれたフレームの数(残像。0 であるべき)。
     int m_debugDeathGhostFrames = 0;
     float GetDeathRespawnSeconds() const;

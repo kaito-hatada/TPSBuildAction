@@ -684,6 +684,22 @@ private:
     // 足が地面から離れて下へ動き続けている秒数（足場から落ちたかの判定用）。
     float m_ungroundedFallSeconds = 0.0f;
 
+    // 実際に水平に動いた速さ（前のフレームとの位置の差。少しならす）。ダッシュ中でも壁に押し付けて
+    // ほとんど進んでいない間は、前かがみのダッシュの姿勢をやめて歩きにする（頭が壁にめり込むため。2026-11-09）。
+    struct SpeedSample
+    {
+        float time = 0.0f;
+        Vector3 position = Vector3(0.0f, 0.0f, 0.0f);
+    };
+    static constexpr int kSpeedSampleCount = 64;   // 最近の位置の記録(約0.25秒分あれば足りる)
+    SpeedSample m_speedSamples[kSpeedSampleCount]{};
+    int m_speedSampleHead = 0;
+    int m_speedSampleCount = 0;
+    float m_speedSampleClock = 0.0f;
+    float m_actualHorizontalSpeed = 0.0f;
+    bool m_dashBlockedByWall = false;
+    float m_dashHeldSeconds = 0.0f;   // ダッシュを続けている秒数(始めてすぐは止まっているか見ない)
+
     // 横・斜めへ動く時に腰から下をひねっている角度（ラジアン。+ で右へ）。
     float m_strafeYaw = 0.0f;
     // 横歩きの足の運びの位置（0〜1。一歩ごとの肩の揺れに使う）と、腕の振りを抑えるための平均の姿勢。

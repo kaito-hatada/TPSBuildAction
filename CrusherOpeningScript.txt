@@ -1,0 +1,35 @@
+# ==== 開いていく動く壁では圧死しない(2026-11-09 依頼者指摘) ====
+# 実行: run_test.ps1 -Script CrusherOpeningScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# チュートリアル1 の CR_A(板2枚・X 方向に閉じる。レーン x 0〜270・z 1260〜1800)。
+# 前は、開き始めた直後のまだ体より狭い隙間へ飛び込むと、開いているのに圧死していた。
+# 今は、開いていく途中・開いて待つ間は狭い隙間へ入れず、レーンの端の外へ押し返す。圧死は閉じてくる時と閉じて止まっている時だけ。
+DEBUG_UI off
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 300
+# レーンの南の端の手前(安全な所)で待つ
+TELEPORT 135 90 1230
+WAIT_CRUSHER CR_A ClosedHold 15000
+WAIT_CRUSHER CR_A Opening 8000
+# ---- 1. 開き始めた直後(隙間はまだ体より狭い)にレーンの中へ入る → 圧死しない・端の外へ押し返される ----
+WAIT 100
+CLEAR_DEATH_CAUSE
+TELEPORT 135 90 1275
+WAIT 300
+ASSERT_DEATH_CAUSE none
+EXPECT_FAIL ASSERT_DEATH_CAUSE crush
+ASSERT_POS_RANGE z 1200 1252
+EXPECT_FAIL ASSERT_POS_RANGE z 1260 1300
+# ---- 2. 開き切ったら入れる ----
+WAIT_CRUSHER CR_A OpenHold 8000
+TELEPORT 135 90 1300
+WAIT 200
+ASSERT_POS_RANGE z 1290 1310
+ASSERT_DEATH_CAUSE none
+# ---- 3. 閉じてくる時は今までどおり圧死 ----
+WAIT_CRUSHER CR_A Closing 10000
+WAIT 2000
+ASSERT_DEATH_CAUSE crush

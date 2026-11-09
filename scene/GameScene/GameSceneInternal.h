@@ -169,8 +169,8 @@ constexpr DeathCauseInfo kDeathCauseInfos[] = {
 static_assert(std::size(kDeathCauseInfos) == static_cast<std::size_t>(GameScene::DeathCause::Count),
     "kDeathCauseInfos must have one entry per GameScene::DeathCause");
 // やられた時の共通の演出(2026-11-06 依頼者確定。どの死因でも同じ流れ。秒)。
-//  ① 止まる: 迫る壁などの動きとキャラを止め、キャラがカメラの方を向く
-//  ② 跳ねて落ちる: キャラ(の見た目)が上へ跳ねてから下へ落ちていく(落下でやられた時は飛ばす)
+//  ① 止まる: 迫る壁などの動きとキャラを止める(キャラはやられた時の向きのまま。11/09 からカメラの方へは振り向かない)
+//  ② その場で点滅(11/09 依頼者決定。m_deathHopStyle = 1)してから消す。0 = 跳ねて落ちる・2 = 低く短く跳ねる も残す(落下でやられた時は飛ばす)
 //  ③ 丸く閉じる: キャラに向かって黒い丸が閉じる → 真っ黒の間に復活地点へ → ④ 丸く開く
 //  ハートが尽きた時は ② の後に、丸を閉じずにゲームオーバー画面を出す。
 constexpr float kDeathFreezeSeconds = 0.25f;
