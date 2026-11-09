@@ -23,7 +23,7 @@
 
 ## 0. 審査会モード（11/09。`claude-work`・実機未確認）
 
-- Develop を `ShinsaMode.bat`（`--shinsa`）で起動 → タイトル → ステージセレクトはチュートリアル1 だけ → 1 → 2 → 3 → ステージ1。デバッグの窓は出さない。F2 で審査会パネル、F3 で一時停止。中身は `scene/GameScene/GameScenePresentation.cpp` と `system/PresentationMode.h`。
+- Develop を `ShinsaMode.bat`（`--shinsa`）で起動 → タイトル → ステージセレクトはチュートリアル1 だけ → 1 → 2 → 3 → ステージ1。デバッグの窓は出さない。F2 で審査会パネル（押す時は Alt）、F3 で一時停止、F4 で観察カメラ（エディタと同じ操作）。11/09 の実機確認で、開始の演出でステージ名の文も出す・ボタン名・パネルを出していてもカメラが動く、を直した。中身は `scene/GameScene/GameScenePresentation.cpp` と `system/PresentationMode.h`。
 - 当たり判定の見せ方は案C（依頼者が撮影を見て決定）。`COLLISION_VIEW 0|1` で台本からも出せる。
 - テスト `Presentation`（分類 `shinsa`）。関係する11本は通過。タイトル・ステージセレクト・F2/F3・マウスでのパネル操作・ゆっくり再生の見た目・エディタで開いて戻る流れは台本で確かめられないので実機で見る。
 - 依頼者が別に考えていること: Fortnite の面白さの一言（`docs/第2回審査会_話の整理.md` §5 の質問）。

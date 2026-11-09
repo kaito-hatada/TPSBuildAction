@@ -306,8 +306,9 @@ void GameScene::UpdateCursorCaptureState()
         return;
     }
 
-    // 審査会パネル(F2)を出している間は、パネルを押せるようカーソルを出して閉じ込めない。
-    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || PresentationMode::IsPanelVisible();
+    // 審査会の観察カメラ(F4)の間は、エディタと同じくマウスでカメラを動かすのでカーソルを出して閉じ込めない。
+    // (審査会パネルは Alt を押している間に押す。パネルを出しているだけではカーソルを出さない)
+    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || IsPresentationObserving();
     const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
     const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
     const bool shouldConfine = isPlaying && !altHeld;

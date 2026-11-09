@@ -659,14 +659,20 @@ void GameScene::DrawGameUI()
                 DrawLifeUI();
                 DrawStageProgressBar();
             }
-            DrawBuildCursor();
-            DrawPadEditCursor();
-            DrawEditPrompt();
-            DrawDestroyPrompt();
-            if (!hudHidden) {
+            // 審査会の観察カメラ(F4)の間は操作しないので、照準・札・操作ガイド・建築バーを出さない。
+            const bool observing = IsPresentationObserving();
+            if (!observing) {
+                DrawBuildCursor();
+                DrawPadEditCursor();
+                DrawEditPrompt();
+                DrawDestroyPrompt();
+            }
+            if (!hudHidden && !observing) {
                 DrawControlGuide(DrawBuildBar());
             }
-            DrawEditListUI();
+            if (!observing) {
+                DrawEditListUI();
+            }
         }
         DrawGoalArrow();
         DrawStageTextUi();

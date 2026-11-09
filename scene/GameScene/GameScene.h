@@ -202,6 +202,10 @@ public:
     void PresentationGoToTitle();
     void PresentationShowResult(bool gameOver);
     void PresentationOpenEditor();
+    // 観察カメラ(F4)。キャラのカメラとは別のカメラで、操作はステージエディタのカメラと同じ。
+    void PresentationSetObserving(bool on);
+    void UpdatePresentationObserveCamera();
+    bool IsPresentationObserving() const { return m_presentationObserving && !m_isStageEditorEditor; }
 
     // エディタの Play / Stop。GameObject更新の凍結解除・再凍結と、Playerのspawn復帰。
     void EnterEditorPlay();
@@ -1333,9 +1337,16 @@ private:
     bool m_showPlayerStepLine = false;
     // 審査会で見せる当たり判定(体の形＋周りの壁・床のマス。docs/審査会モード_仕様書.md)。
     bool m_showCollisionView = false;
-    // 審査会モード: パネルの一時停止(ステージを読み直すと解ける)と、「文をもう一度」で範囲に関係なく出している文の番号(-1=なし)。
+    // 審査会モード: パネルの一時停止(ステージを読み直すと解ける)と、「文をもう一度」「開始の演出」で範囲に関係なく出している文の番号。
     bool m_presentationPaused = false;
-    int m_forcedTextUiIndex = -1;
+    std::vector<int> m_forcedTextUiIndices;
+    // 審査会パネルの観察カメラ(キャラのカメラとは別。操作はステージエディタのカメラと同じ)。
+    bool m_presentationObserving = false;
+    CueCamera* m_observeCamera = nullptr;
+    Vector3 m_observeTarget = Vector3(0.0f, 0.0f, 0.0f);
+    float m_observeYaw = 0.0f;
+    float m_observePitch = 0.5f;
+    float m_observeDistance = 600.0f;
     // 審査会パネルで選んでいる演出・文・移動先の番号。
     int m_presentationCueIndex = 0;
     int m_presentationTextIndex = 0;

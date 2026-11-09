@@ -41,7 +41,7 @@ bool GameScene::IsPresentationPanelCapturingMouse() const
 #endif
 }
 
-// F2: パネルを出し入れ / F3: 一時停止と再開。審査会モードのゲーム中だけ。
+// F2: パネルを出し入れ / F3: 一時停止と再開 / F4: 観察カメラ。審査会モードのゲーム中だけ。
 void GameScene::UpdatePresentationInput()
 {
     if (!PresentationMode::IsActive() || m_isStageEditorEditor) {
@@ -54,6 +54,140 @@ void GameScene::UpdatePresentationInput()
     if (input.CheckKeyBufferTrigger(DIK_F3)) {
         PresentationSetPaused(!m_presentationPaused);
     }
+    if (input.CheckKeyBufferTrigger(DIK_F4)) {
+        PresentationSetObserving(!m_presentationObserving);
+    }
+    UpdatePresentationObserveCamera();
+}
+
+// -----------------------------
+//  観察カメラ(F4)。キャラのカメラとは別のカメラで、操作はステージエディタの SceneView と同じ
+//  (StageEditorPanels.cpp のカメラ操作に合わせる)。
+//    ホイール           : ズーム(寄り切るとそのまま前へ進む)
+//    Alt + 左ドラッグ   : 回す
+//    中ボタンドラッグ   : 注視点を上下左右へ
+//    右ドラッグ(上下)   : ズーム微調整
+//    Alt + WASD         : 注視点を動かす
+//  観察中はキャラを動かさず、建築・編集もしない(マウスとキーをカメラに使うため)。ゲームの時間は進む。
+// -----------------------------
+void GameScene::PresentationSetObserving(bool on)
+{
+#if GAME_ENABLE_DEBUG_UI
+    if (on == m_presentationObserving) {
+        return;
+    }
+    if (on) {
+        if (!PresentationMode::IsActive() || !m_tpsCamera || m_gameState != GameState::Playing) {
+            return;
+        }
+        // 観察カメラは初めて使う時に作る(位置と注視点を毎フレーム決めるだけなので、演出カメラと同じ型)。
+        if (!m_observeCamera) {
+            auto observeCamera = std::make_unique<CueCamera>();
+            CueCamera* raw = observeCamera.get();
+            if (!CameraManager::RegisterCamera("ObserveCamera", std::move(observeCamera))) {
+                return;
+            }
+            m_observeCamera = raw;
+        }
+        // 今のキャラのカメラの位置から始める(切り替えた瞬間に画面が飛ばないように)。
+        CancelWallEdit();
+        const Vector3 lookat = m_tpsCamera->GetLookat();
+        const Vector3 offset = m_tpsCamera->GetPosition() - lookat;
+        const float length = offset.Length();
+        m_observeTarget = lookat;
+        m_observeDistance = std::clamp(length, 60.0f, 30000.0f);
+        if (length > 0.001f) {
+            m_observeYaw = std::atan2(offset.x, offset.z);
+            m_observePitch = std::clamp(std::asin(std::clamp(offset.y / length, -1.0f, 1.0f)), -1.45f, 1.45f);
+        }
+        m_presentationObserving = true;
+        UpdatePresentationObserveCamera();
+        return;
+    }
+    m_presentationObserving = false;
+    GameSettings::GetInstance().SetInputSuppressed(false);
+    if (!IsStageCueCameraPlaying() && !m_isDying) {
+        CameraManager::SetActiveCamera("TPSCamera");
+    }
+#else
+    (void)on;
+#endif
+}
+
+void GameScene::UpdatePresentationObserveCamera()
+{
+#if GAME_ENABLE_DEBUG_UI
+    if (!IsPresentationObserving() || !m_observeCamera) {
+        return;
+    }
+    // クリア・ゲームオーバーの画面になったら終える(画面のメニューを選べるように)。
+    if (m_gameState != GameState::Playing) {
+        PresentationSetObserving(false);
+        return;
+    }
+    const float cp = std::cos(m_observePitch);
+    const float cy = std::cos(m_observeYaw);
+    const float sy = std::sin(m_observeYaw);
+    const Vector3 viewForward(-cp * sy, -std::sin(m_observePitch), -cp * cy);
+    const Vector3 right(cy, 0.0f, -sy);
+#if GAME_ENABLE_IMGUI
+    // パネルの上でのマウス操作はパネルに使う。
+    if (ImGui::GetCurrentContext() != nullptr && !ImGui::GetIO().WantCaptureMouse) {
+        const ImGuiIO& io = ImGui::GetIO();
+        constexpr float kDistanceMin = 10.0f;
+        constexpr float kDistanceMax = 30000.0f;
+        const auto zoomBy = [&](float exponent) {
+            exponent = std::clamp(exponent, -8.0f, 8.0f);
+            const float want = m_observeDistance * std::pow(0.85f, exponent);
+            if (want >= kDistanceMin) {
+                m_observeDistance = std::min(want, kDistanceMax);
+                return;
+            }
+            m_observeDistance = kDistanceMin;
+            if (exponent > 0.0f) {
+                const float step = std::max(40.0f, m_buildGridSpacing * 0.7f) * exponent;
+                m_observeTarget += viewForward * step;
+            }
+        };
+        if (io.MouseWheel != 0.0f) {
+            zoomBy(io.MouseWheel);
+        }
+        if (io.KeyAlt && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+            m_observeYaw += io.MouseDelta.x * 0.01f;
+            m_observePitch = std::clamp(m_observePitch + io.MouseDelta.y * 0.01f, -1.45f, 1.45f);
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+            const float panScale = std::max(m_observeDistance * 0.0016f, 0.25f);
+            m_observeTarget += right * (io.MouseDelta.x * panScale) + Vector3(0.0f, 1.0f, 0.0f) * (io.MouseDelta.y * panScale);
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f) && io.MouseDelta.y != 0.0f) {
+            zoomBy(-io.MouseDelta.y * 0.06f);
+        }
+        if (io.KeyAlt && !io.WantTextInput) {
+            Vector3 flatForward(viewForward.x, 0.0f, viewForward.z);
+            const float flatLen = flatForward.Length();
+            if (flatLen > 1e-4f) {
+                flatForward = flatForward * (1.0f / flatLen);
+            }
+            Vector3 move(0.0f, 0.0f, 0.0f);
+            if (ImGui::IsKeyDown(ImGuiKey_W)) move += flatForward;
+            if (ImGui::IsKeyDown(ImGuiKey_S)) move -= flatForward;
+            if (ImGui::IsKeyDown(ImGuiKey_D)) move -= right;
+            if (ImGui::IsKeyDown(ImGuiKey_A)) move += right;
+            m_observeTarget += move * std::max(m_observeDistance * 0.02f, 6.0f);
+        }
+    }
+#endif
+    const float cp2 = std::cos(m_observePitch);
+    const Vector3 dir(cp2 * std::sin(m_observeYaw), std::sin(m_observePitch), cp2 * std::cos(m_observeYaw));
+    m_observeCamera->SetPosition(m_observeTarget + dir * m_observeDistance);
+    m_observeCamera->SetLookat(m_observeTarget);
+    // キャラは動かさない。ステージの演出カメラ・やられた時のカメラの間はそちらを優先する。
+    GameSettings::GetInstance().SetInputSuppressed(true);
+    if (!IsStageCueCameraPlaying() && !m_isDying) {
+        CameraManager::SetActiveCamera("ObserveCamera");
+    }
+#endif
 }
 
 // -----------------------------
@@ -124,6 +258,8 @@ bool GameScene::PresentationReplayCue(int index)
         return false;
     }
     m_presentationPaused = false;
+    // 演出はキャラのカメラの位置から始まるので、観察カメラは終える。
+    PresentationSetObserving(false);
     StopStageCamCue();
     // その演出の間だけ出す文(cue=)も、もう一度出せるように戻す。
     const std::string& name = m_stageObjects.camCues[static_cast<std::size_t>(index)].name;
@@ -136,12 +272,31 @@ bool GameScene::PresentationReplayCue(int index)
     return m_stageCueActive == index;
 }
 
+// 開始の演出: ステージの最初と同じに、俯瞰カメラと一緒にスタートで出る文(ステージ名・説明)も出す。
 bool GameScene::PresentationReplayStartCue()
 {
     for (int i = 0; i < static_cast<int>(m_stageObjects.camCues.size()); ++i) {
-        if (m_stageObjects.camCues[static_cast<std::size_t>(i)].startOnSpawn) {
-            return PresentationReplayCue(i);
+        if (!m_stageObjects.camCues[static_cast<std::size_t>(i)].startOnSpawn) {
+            continue;
         }
+        if (!PresentationReplayCue(i)) {
+            return false;
+        }
+        // スタートの範囲に入った時に出る文(演出の間だけ出す文 cue= は、演出が出す)。
+        const Vector3 spawn = GetStageSpawnPosition();
+        for (int t = 0; t < static_cast<int>(m_stageObjects.texts.size()); ++t) {
+            const TextUiDef& d = m_stageObjects.texts[static_cast<std::size_t>(t)];
+            const Vector3 size = d.areaMax - d.areaMin;
+            const bool hasArea = size.x > 0.0f && size.y > 0.0f && size.z > 0.0f;
+            const bool atSpawn = hasArea
+                && spawn.x >= d.areaMin.x && spawn.x <= d.areaMax.x
+                && spawn.y >= d.areaMin.y && spawn.y <= d.areaMax.y
+                && spawn.z >= d.areaMin.z && spawn.z <= d.areaMax.z;
+            if (d.cue.empty() && atSpawn) {
+                PresentationReplayText(t);
+            }
+        }
+        return true;
     }
     return false;
 }
@@ -166,19 +321,23 @@ bool GameScene::PresentationReplayText(int index)
         m_textUiRuntime.resize(m_stageObjects.texts.size());
     }
     m_textUiRuntime[static_cast<std::size_t>(index)] = TextUiRuntime();
-    m_forcedTextUiIndex = index;
+    if (std::find(m_forcedTextUiIndices.begin(), m_forcedTextUiIndices.end(), index) == m_forcedTextUiIndices.end()) {
+        m_forcedTextUiIndices.push_back(index);
+    }
     return true;
 }
 
 void GameScene::PresentationRestartStage()
 {
     m_presentationPaused = false;
+    PresentationSetObserving(false);
     RestartFromResultScreen();
 }
 
 void GameScene::PresentationGoToStage(StageId stageId)
 {
     m_presentationPaused = false;
+    PresentationSetObserving(false);
     StageSelection::SetSelectedStageId(stageId);
     StageSelection::ClearStageEditorEditor();
     StageSelection::ClearStageEditerRuntime();
@@ -189,6 +348,7 @@ void GameScene::PresentationGoToStage(StageId stageId)
 void GameScene::PresentationGoToTitle()
 {
     m_presentationPaused = false;
+    PresentationSetObserving(false);
     PresentationMode::SetPanelVisible(false);
     PresentationMode::SetTimeScale(1.0f);
     PresentationMode::SetInfiniteLives(false);
@@ -203,6 +363,7 @@ void GameScene::PresentationShowResult(bool gameOver)
         return;
     }
     m_presentationPaused = false;
+    PresentationSetObserving(false);
     StopStageCamCue();
     CancelWallEdit();
     if (gameOver) {
@@ -217,6 +378,7 @@ void GameScene::PresentationShowResult(bool gameOver)
 void GameScene::PresentationOpenEditor()
 {
     m_presentationPaused = false;
+    PresentationSetObserving(false);
     PresentationMode::SetPanelVisible(false);
     StageSelection::EnterStageEditorEditor(m_currentStageId);
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
@@ -252,8 +414,14 @@ void GameScene::DrawPresentationPanel()
     ImGui::SetNextWindowPos(ImVec2(screenWidth - 16.0f, 16.0f), ImGuiCond_FirstUseEver, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.92f);
     // キーボードでボタンが押されないようにする(遊んでいる人の Space などでパネルが動かないように)。
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse
+    ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse
         | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
+    // パネルを押せるのは、Alt を押してカーソルを出している間と観察カメラの間だけ。
+    // それ以外はカーソルが隠れてキャラのカメラを回しているので、見えないカーソルでパネルが押されないようにする。
+    const bool interactive = IsAltCursorReleaseHeld() || IsPresentationObserving();
+    if (!interactive) {
+        flags |= ImGuiWindowFlags_NoInputs;
+    }
     bool open = true;
     if (!ImGui::Begin(U8(u8"審査会パネル（F2 で隠す）###PresentationPanel"), &open, flags)) {
         ImGui::End();
@@ -264,6 +432,8 @@ void GameScene::DrawPresentationPanel()
     }
 
     ImGui::Text(U8(u8"ステージ: %s"), GetStageDisplayName(m_currentStageId));
+    ImGui::TextDisabled("%s", interactive ? U8(u8"マウスで押せます")
+        : U8(u8"Alt を押している間、マウスで押せます"));
     const bool playing = m_gameState == GameState::Playing && !m_isDying;
 
     // ---- 時間 ----
@@ -370,7 +540,7 @@ void GameScene::DrawPresentationPanel()
         if (id == m_currentStageId) {
             currentOrder = i;
         }
-        const char* labels[] = { U8(u8"チュートリアル1"), U8(u8"2"), U8(u8"3"), U8(u8"ステージ1") };
+        const char* labels[] = { U8(u8"チュートリアル1"), U8(u8"チュートリアル2"), U8(u8"チュートリアル3"), U8(u8"ステージ1") };
         if (ImGui::Button(labels[i])) {
             PresentationGoToStage(id);
         }
@@ -389,6 +559,20 @@ void GameScene::DrawPresentationPanel()
 
     // ---- 見せ方 ----
     ImGui::SeparatorText(U8(u8"見せ方"));
+    bool observing = m_presentationObserving;
+    ImGui::BeginDisabled(!playing && !observing);
+    if (ImGui::Checkbox(U8(u8"観察カメラ（F4）"), &observing)) {
+        PresentationSetObserving(observing);
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", U8(u8"キャラのカメラとは別のカメラ（操作はステージエディタと同じ）。\n"
+            u8"ホイール: ズーム　Alt＋左ドラッグ: 回す　中ボタンドラッグ: 平行移動\n"
+            u8"右ドラッグ: ズーム　Alt＋WASD: 移動\n観察中はキャラを動かさず、建築もしません。"));
+    }
+    if (m_presentationObserving) {
+        ImGui::TextDisabled("%s", U8(u8"ホイール ズーム／Alt＋左ドラッグ 回す／中ドラッグ 平行移動／Alt＋WASD 移動"));
+    }
     bool collision = PresentationMode::IsCollisionViewOn();
     if (ImGui::Checkbox(U8(u8"当たり判定を見せる"), &collision)) {
         PresentationMode::SetCollisionView(collision);
@@ -438,7 +622,8 @@ void GameScene::DrawPresentationPanel()
 //  台本の命令(審査会モード)。
 //    PRESENTATION on|off                  … 審査会モードに入る/出る(自走検証用。起動の引数の代わり)
 //    PRESENTATION_ACTION pause|resume|speed <倍率>|startcue|cue <番号>|text <名前>|warp <番号>
-//                        |restart|lives on|off|collision on|off|hud on|off|clear|gameover|panel on|off
+//                        |restart|lives on|off|collision on|off|hud on|off|clear|gameover|panel on|off|observe on|off
+//    ASSERT_OBSERVING 0|1                 … 観察カメラ(F4)に切り替わっているか
 //    ASSERT_STAGE_UNLOCKED <ステージ名> 0|1 … ステージセレクトで選べるか
 //    ASSERT_PRESENTATION_FROZEN 0|1       … パネルの一時停止で止まっているか
 //    ASSERT_TEXT_SHOWING <名前> 0|1        … その文が今出ているか
@@ -486,6 +671,19 @@ bool GameScene::ExecutePresentationScriptCommand(const std::string& command, std
         else if (action == "panel") PresentationMode::SetPanelVisible(on);
         else if (action == "clear") PresentationShowResult(false);
         else if (action == "gameover") PresentationShowResult(true);
+        else if (action == "observe") {
+            PresentationSetObserving(on);
+            done = m_presentationObserving == on;
+        }
+        else if (action == "observe_orbit") {
+            // observe_orbit <回す(ラジアン)> <上下(ラジアン)> <距離の倍率> … マウスの代わりに観察カメラを動かす(撮影用)
+            float pitchDelta = 0.0f, distanceScale = 1.0f;
+            args >> pitchDelta >> distanceScale;
+            m_observeYaw += static_cast<float>(std::atof(value.c_str()));
+            m_observePitch = std::clamp(m_observePitch + pitchDelta, -1.45f, 1.45f);
+            m_observeDistance = std::clamp(m_observeDistance * std::max(0.05f, distanceScale), 10.0f, 30000.0f);
+            done = m_presentationObserving;
+        }
         else {
             fail("PRESENTATION_ACTION: unknown " + action);
             return true;
@@ -538,6 +736,17 @@ bool GameScene::ExecutePresentationScriptCommand(const std::string& command, std
             && m_textUiRuntime[static_cast<std::size_t>(index)].state <= 2;
         if (showing != (expected != 0)) {
             fail("ASSERT_TEXT_SHOWING: " + name + " got " + std::to_string(showing ? 1 : 0));
+            return true;
+        }
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_OBSERVING") {
+        int expected = 1;
+        args >> expected;
+        const bool observing = IsPresentationObserving() && CameraManager::IsActiveCamera("ObserveCamera");
+        if (observing != (expected != 0)) {
+            fail("ASSERT_OBSERVING: got " + std::to_string(observing ? 1 : 0));
             return true;
         }
         ok(command);

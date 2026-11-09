@@ -1134,10 +1134,10 @@ void GameScene::OnUpdate(uint64_t deltatime)
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("GameDebugFreeCamera");
 #endif
 
-    // 審査会パネル(F2)。出している間は Alt を押している時と同じく、カーソルを出して視点を回さない。
+    // 審査会パネル(F2)と観察カメラ(F4)。パネルを出していてもキャラのカメラは今までどおり動く
+    // (パネルを押す時は Alt を押している間だけカーソルが出る)。観察カメラの間はカーソルを出し、キャラの視点は回さない。
     UpdatePresentationInput();
-    const bool presentationPanelOpen = PresentationMode::IsPanelVisible() && !m_isStageEditorEditor;
-    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || presentationPanelOpen;
+    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || IsPresentationObserving();
     if (m_tpsCamera) {
         // エディタモードでは Play 中 かつ GameView パネルにフォーカスがある時だけカメラ操作を許可する
         // (Edit 中は上の非 Play 分岐で false 済み。ここへ来るのは Play 中のみ)。
@@ -1215,8 +1215,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
     RebuildStageBoundsIfNeeded();
 
     // Camera方向を使って、壁建築のプレビューと入力を更新する。
-    // 審査会パネルの上でクリックした時は、裏で建築・編集が動かないようにする。
-    if (!IsPresentationPanelCapturingMouse()) {
+    // 審査会パネルの上でクリックした時と、観察カメラの間(マウスはカメラの操作に使う)は、建築・編集を動かさない。
+    if (!IsPresentationPanelCapturingMouse() && !IsPresentationObserving()) {
         UpdateBuildingSystem();
     }
 
@@ -1288,6 +1288,17 @@ void GameScene::OnDispose()
     m_tpsCamera = nullptr;
     CameraManager::RemoveCamera("CueCamera");
     m_cueCamera = nullptr;
+#if GAME_ENABLE_DEBUG_UI
+    if (m_observeCamera) {
+        CameraManager::RemoveCamera("ObserveCamera");
+        m_observeCamera = nullptr;
+    }
+#endif
+    // 観察カメラの間に止めていたキャラの入力を戻す(次の Scene に残さない)。
+    if (m_presentationObserving) {
+        m_presentationObserving = false;
+        GameSettings::GetInstance().SetInputSuppressed(false);
+    }
 
 #if GAME_ENABLE_DEBUG_TOOLS
     // GameScene を出たら遠隔コマンドを受け付けない(サーバ自体は起動したまま残す)。

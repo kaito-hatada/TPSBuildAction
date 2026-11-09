@@ -494,7 +494,7 @@ void GameScene::ResetStageObjectState()
     for (TextUiRuntime& t : m_textUiRuntime) {
         t = TextUiRuntime();
     }
-    m_forcedTextUiIndex = -1;
+    m_forcedTextUiIndices.clear();
     // 上がるとげは時計を 0 に戻す(やり直すたびに同じ動きから始まる)。
     m_spikeTime = 0.0f;
     for (SpikeRuntime& r : m_spikeRuntime) {
@@ -1912,7 +1912,7 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         const Vector3 size = d.areaMax - d.areaMin;
         const bool alwaysInArea = size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f;
         // 審査会パネルの「文をもう一度」で選んだ文は、範囲に関係なく出す(表示の秒数が無い文は 4 秒で消す)。
-        const bool forced = static_cast<int>(i) == m_forcedTextUiIndex;
+        const bool forced = std::find(m_forcedTextUiIndices.begin(), m_forcedTextUiIndices.end(), static_cast<int>(i)) != m_forcedTextUiIndices.end();
         constexpr float kForcedTextSeconds = 4.0f;
         // cue= があれば、範囲の代わりに「その演出が注目先で止まっている間(③)」だけ出す。
         const bool inArea = forced || (!d.cue.empty() ? IsStageCueHolding(d.cue)
@@ -1962,7 +1962,7 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         }
         // 出し直した文が消え始めたら、範囲で出す普段の動きに戻す。
         if (forced && r.state >= 3) {
-            m_forcedTextUiIndex = -1;
+            m_forcedTextUiIndices.erase(std::remove(m_forcedTextUiIndices.begin(), m_forcedTextUiIndices.end(), static_cast<int>(i)), m_forcedTextUiIndices.end());
         }
     }
 }
