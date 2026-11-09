@@ -9,6 +9,8 @@ using namespace GameSceneInternal;
 
 #if GAME_ENABLE_DEBUG_UI
 #include <cmath>
+#include <chrono>
+#include <thread>
 #include "system/BoxDrawRecorder.h"
 #include "system/CAnimationClip.h"
 #include "system/CAnimationClipIO.h"
@@ -390,6 +392,11 @@ void GameScene::UpdateDebugScript(uint64_t deltatime)
         return;
     }
 
+    // FRAME_SLEEP: FPS が低い時の動きを確かめるため、毎フレーム決まった時間だけ待つ。
+    if (m_debugFrameSleepMs > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(m_debugFrameSleepMs));
+    }
+
     // TRACK_BEGIN 〜 TRACK_ASSERT の間は、毎フレームの位置を記録する(歩いている途中の
     // すり抜け・押し出し・ガタつきは、終わった後の位置だけを見ても分からないため)。
     if (m_debugTrackActive && m_playerObject && m_debugTrackPositions.size() < kDebugTrackMaxFrames) {
@@ -557,6 +564,20 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         int on = 0;
         stream >> on;
         m_showCollisionView = on != 0;
+    }
+    else if (command == "COLLISION_WIRE") {
+        // COLLISION_WIRE 0|1 [何マス以内(0=全部)] [透かす 0|1] … 建築ごとの当たり判定のワイヤフレーム。
+        int on = 0;
+        stream >> on;
+        m_showBuildingCollisionWire = on != 0;
+        int range = 0;
+        if (stream >> range) {   // 読めなかった時は今の値のまま(読み失敗で 0 にならないように)
+            m_buildingCollisionWireRange = std::clamp(range, 0, 50);
+            int xray = 0;
+            if (stream >> xray) {
+                m_buildingCollisionWireXray = xray != 0;
+            }
+        }
     }
     else if (command == "COLLISION_VISIBLE") {
         // 自走検証用: 当たり判定の可視化(体 / 足場判定の円 / 頭の円)を切り替える。

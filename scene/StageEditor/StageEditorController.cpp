@@ -322,6 +322,8 @@ void StageEditorController::RenderWorldInto(
     // どちらにも出す。ここで呼ばないと、エディタでは GameScene::OnDraw が早期 return
     // するためチェックを入れても何も出ない(9/18 依頼者指摘)。
     m_owner.DrawPlayerCollisionGizmos();
+    // 建築ごとの当たり判定の線(Inspector の Player の Building Collision Wire)。
+    m_owner.DrawBuildingCollisionWire();
 
     if (&target == &m_sceneTarget) {
         // ステージオブジェクトの範囲・レーン・復活地点の枠(SceneView だけ)。

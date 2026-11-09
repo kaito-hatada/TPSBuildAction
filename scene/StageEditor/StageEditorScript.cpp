@@ -165,6 +165,19 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         m_owner.m_showPlayerStepLine = stepLine != 0;
         return "";
     }
+    if (command == "COLLISION_WIRE") {
+        // 建築ごとの当たり判定のワイヤフレーム(DebugScript と同じ書式: 0|1 [何マス以内] [透かす])。
+        int on = 0;
+        args >> on;
+        m_owner.m_showBuildingCollisionWire = on != 0;
+        int range = 0;
+        if (args >> range) {
+            m_owner.m_buildingCollisionWireRange = std::clamp(range, 0, 50);
+            int xray = 0;
+            if (args >> xray) m_owner.m_buildingCollisionWireXray = xray != 0;
+        }
+        return "";
+    }
     if (command == "EDITOR_PLAYER_TELEPORT") {
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (!(args >> x >> y >> z)) return "EDITOR_PLAYER_TELEPORT: bad args";

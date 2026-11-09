@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/GameScene/GameSceneInternal.h"
+#include "system/LineDrawer.h"
 
 using namespace GameSceneInternal;
 
@@ -93,6 +94,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     GuideGroundArrowRenderComponent::DrawDeferredArrows();
     // 審査会で見せる当たり判定。キャラを描いた後に重ねる(先に描くと奥行きでキャラが隠れる)。
     DrawCollisionView3D();
+    // 建築ごとの当たり判定の線。壁・床より先に描くと上から塗られて消えるので、全部描いた後に描く。
+    DrawBuildingCollisionWire();
 }
 
 // -----------------------------
@@ -228,6 +231,131 @@ void GameScene::DrawCollisionViewLabels()
     drawTag(ImVec2(x, y), Color(1.0f, 0.25f, 0.2f, 1.0f), reinterpret_cast<const char*>(u8"赤い枠　当たるマス"));
     drawTag(ImVec2(x, y + fontPx * 1.9f), Color(0.3f, 1.0f, 0.45f, 1.0f), reinterpret_cast<const char*>(u8"緑の枠　編集で開けたマス（通れる）"));
     drawTag(ImVec2(x, y + fontPx * 3.8f), kCollisionTorsoColor, reinterpret_cast<const char*>(u8"キャラ　脚・胴は壁に、頭は床の板と天井に当たる"));
+}
+
+// -----------------------------
+//  建築ごとの当たり判定のワイヤフレーム(11/09 依頼者依頼。当たり判定の見直し用)。
+//  判定のコード(BuildingManager)が使っている形をそのまま線で描く。
+//   ・壁: マスごとの箱(9個)。床: マスごとの箱(4個)。編集で開けたマスは緑。
+//   ・階段: 歩く・進めるかの判定に使う斜面(踏み面)と、天井の判定に使う箱(真ん中の高さの平らな板)。
+//  隣り合うピースの境目が分かるよう、グリッドの座標の偶奇で色を2色に分ける。
+// -----------------------------
+void GameScene::DrawBuildingCollisionWire() const
+{
+    if (!m_showBuildingCollisionWire) {
+        return;
+    }
+
+    const bool hasCenter = m_playerObject != nullptr;
+    const Vector3 rangeCenter = hasCenter ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+    const float range = static_cast<float>(std::max(0, m_buildingCollisionWireRange)) * std::max(1.0f, m_buildGridSpacing);
+    const bool limitRange = hasCenter && m_buildingCollisionWireRange > 0;
+
+    SetLineWidth(1.0f);
+    const auto drawLine = [](const Vector3& a, const Vector3& b, const Color& color) {
+        Vector3 d = b - a;
+        const float length = d.Length();
+        if (length <= 0.0001f) {
+            return;
+        }
+        d = d * (1.0f / length);
+        LineDrawerDraw(length, a, d, color);
+    };
+    // 軸にそろった箱の12本の辺。隣のマスの線と重ならないよう、長い向きは inset だけ内側に縮める。
+    // 薄い向き(壁の厚さ 1・床の厚さ 2 など)は、縮めると線が壁の中に隠れるので逆に inset だけ外へ広げる。
+    const auto drawBox = [&](const Vector3& center, const Vector3& half, float inset, const Color& color) {
+        const auto fit = [inset](float v) { return (v < inset * 4.0f) ? v + inset : v - inset; };
+        const Vector3 h(fit(half.x), fit(half.y), fit(half.z));
+        Vector3 c[8];
+        for (int i = 0; i < 8; ++i) {
+            c[i] = center + Vector3((i & 1) ? h.x : -h.x, (i & 2) ? h.y : -h.y, (i & 4) ? h.z : -h.z);
+        }
+        static const int kEdges[12][2] = {
+            {0, 1}, {2, 3}, {4, 5}, {6, 7},   // X 方向
+            {0, 2}, {1, 3}, {4, 6}, {5, 7},   // Y 方向
+            {0, 4}, {1, 5}, {2, 6}, {3, 7},   // Z 方向
+        };
+        for (const auto& e : kEdges) {
+            drawLine(c[e[0]], c[e[1]], color);
+        }
+    };
+
+    // 色: 壁 = 赤/橙、床 = 青/水色、階段の斜面 = 紫/桃、階段の天井の箱 = 暗い紫、編集で開けたマス = 緑。
+    const Color wallColors[2] = { Color(1.0f, 0.3f, 0.2f, 1.0f), Color(1.0f, 0.72f, 0.15f, 1.0f) };
+    const Color floorColors[2] = { Color(0.25f, 0.55f, 1.0f, 1.0f), Color(0.35f, 0.95f, 1.0f, 1.0f) };
+    const Color stairsColors[2] = { Color(0.8f, 0.35f, 1.0f, 1.0f), Color(1.0f, 0.45f, 0.8f, 1.0f) };
+    const Color stairsCeilingColor(0.55f, 0.3f, 0.75f, 1.0f);
+    const Color openColor(0.3f, 1.0f, 0.45f, 1.0f);
+
+    if (m_buildingCollisionWireXray) {
+        Renderer::SetDepthEnable(false);
+    }
+
+    std::vector<Vector3> centers;
+    std::vector<Vector3> halves;
+    std::vector<bool> solids;
+    std::vector<Vector3> los;
+    std::vector<Vector3> his;
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        const BuildingPiecePlacement& p = record.placement;
+        if (!record.component || record.component->IsPreview() || p.isMarker
+            || !record.gameObject || record.gameObject->IsDestroyRequested()) {
+            continue;
+        }
+        if (limitRange) {
+            const Vector3 d = p.position - rangeCenter;
+            if (d.x * d.x + d.z * d.z > range * range) {
+                continue;
+            }
+        }
+        const int parity = ((p.gridCoord.x + p.gridCoord.y + p.gridCoord.z) % 2 + 2) % 2;
+
+        if (p.type == BuildingType::Wall || p.type == BuildingType::Floor) {
+            centers.clear();
+            halves.clear();
+            solids.clear();
+            BuildingManager::AppendCellBoxes(p, centers, halves, solids);
+            const Color& solidColor = (p.type == BuildingType::Wall) ? wallColors[parity] : floorColors[parity];
+            for (std::size_t i = 0; i < centers.size(); ++i) {
+                drawBox(centers[i], halves[i], 0.8f, solids[i] ? solidColor : openColor);
+            }
+            continue;
+        }
+
+        if (p.type == BuildingType::Stairs) {
+            // 斜面(踏み面)。BuildingManager::IsHeadInsideFloorSlab などと同じ「下端 = 中心 - 半マス、上端 = 中心 + 半マス」の対角線。
+            // 見た目の板(厚みの半分だけ上)に隠れないよう、線だけ少し上に描く。
+            const float halfSize = std::max(1.0f, p.gridSize) * 0.5f;
+            const Vector3 right = BuildingManager::GetWallRight(p.yawQuarterTurns);
+            const Vector3 forward = BuildingManager::GetWallForward(p.yawQuarterTurns);
+            const Vector3 lift(0.0f, std::max(1.0f, p.size.y) * 0.5f + 0.8f, 0.0f);
+            const Vector3 lowL = p.position - forward * halfSize - right * halfSize + Vector3(0.0f, -halfSize, 0.0f) + lift;
+            const Vector3 lowR = p.position - forward * halfSize + right * halfSize + Vector3(0.0f, -halfSize, 0.0f) + lift;
+            const Vector3 highL = p.position + forward * halfSize - right * halfSize + Vector3(0.0f, halfSize, 0.0f) + lift;
+            const Vector3 highR = p.position + forward * halfSize + right * halfSize + Vector3(0.0f, halfSize, 0.0f) + lift;
+            const Color& treadColor = stairsColors[parity];
+            drawLine(lowL, lowR, treadColor);
+            drawLine(highL, highR, treadColor);
+            drawLine(lowL, highL, treadColor);
+            drawLine(lowR, highR, treadColor);
+            // 斜面の中の段の線(4本)。上り方向が分かるように。
+            for (int k = 1; k <= 4; ++k) {
+                const float t = static_cast<float>(k) / 5.0f;
+                drawLine(lowL + (highL - lowL) * t, lowR + (highR - lowR) * t, treadColor);
+            }
+            // 天井の判定に使う箱(ResolvePlayerCeilingCollision。斜面ではなく平らな板)。
+            los.clear();
+            his.clear();
+            BuildingManager::AppendActiveCollisionBoxes(p, los, his);
+            for (std::size_t i = 0; i < los.size(); ++i) {
+                drawBox((los[i] + his[i]) * 0.5f, (his[i] - los[i]) * 0.5f, 0.8f, stairsCeilingColor);
+            }
+        }
+    }
+
+    if (m_buildingCollisionWireXray) {
+        Renderer::SetDepthEnable(true);
+    }
 }
 
 void GameScene::DrawPlayerCollisionGizmos() const

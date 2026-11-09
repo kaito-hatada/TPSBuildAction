@@ -171,6 +171,8 @@ public:
     // 通常のフルスクリーン描画と、StageEditer の SceneView / GameView の両方から呼ぶ
     // (エディタは OnDraw を早期 return するため、ここを呼ばないとチェックが効かない)。
     void DrawPlayerCollisionGizmos() const;
+    // 建築ごとの当たり判定をワイヤフレームで描く(判定のコードが使っている箱・斜面そのまま)。
+    void DrawBuildingCollisionWire() const;
     // 審査会で見せる当たり判定(m_showCollisionView)。3D の形と、画面の色の説明。
     void DrawCollisionView3D() const;
     void DrawCollisionViewLabels();
@@ -897,6 +899,8 @@ private:
     uint64_t m_debugScriptWaitRemainingMicroseconds = 0;
     // WAIT_CRUSHER / WAIT_GAME_STATE: 条件を満たすまで、このフレームは止めて次のフレームで同じ行を実行し直す。
     bool m_debugScriptYield = false;
+    // FRAME_SLEEP: 毎フレーム待つミリ秒(FPS を下げた時の当たり判定の調査用。0 = 待たない)。
+    int m_debugFrameSleepMs = 0;
     bool m_zfightCapturing = false;   // ZFIGHT_CHECK: 箱を記録している1フレームの間 true
     std::string m_debugScriptStatus;
     std::string m_pendingScreenshotName;
@@ -1337,6 +1341,10 @@ private:
     bool m_showPlayerStepLine = false;
     // 審査会で見せる当たり判定(体の形＋周りの壁・床のマス。docs/審査会モード_仕様書.md)。
     bool m_showCollisionView = false;
+    // 建築ごとの当たり判定のワイヤフレーム(11/09 依頼者依頼。当たり判定の見直し用。設定ファイルには保存しない)。
+    bool m_showBuildingCollisionWire = false;
+    bool m_buildingCollisionWireXray = false;   // 壁の向こうの線も透かして描く
+    int m_buildingCollisionWireRange = 4;       // キャラから何マス以内のピースを描くか(0 = 全部)
     // 審査会モード: パネルの一時停止(ステージを読み直すと解ける)と、「文をもう一度」「開始の演出」で範囲に関係なく出している文の番号。
     bool m_presentationPaused = false;
     std::vector<int> m_forcedTextUiIndices;

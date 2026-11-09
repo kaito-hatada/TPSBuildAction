@@ -2922,6 +2922,15 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         ok(command);
         return true;
     }
+    if (command == "FRAME_SLEEP") {
+        // FRAME_SLEEP <ミリ秒> … 毎フレームこの時間だけ待って FPS を下げる(0 で戻す)。
+        // FPS が低い時(1フレームで大きく進む時)の当たり判定のすり抜けを確かめる調査用(11/09)。
+        int ms = 0;
+        args >> ms;
+        m_debugFrameSleepMs = std::clamp(ms, 0, 200);
+        ok(command);
+        return true;
+    }
     if (command == "LOG_STATE") {
         // LOG_STATE <名前> … 止めずに、キャラの位置・接地・落ちる速さ・直近の接地面・アニメの状態を
         // debug_output/state_log.txt へ1行足す(調査用)。
