@@ -1,0 +1,41 @@
+# ==== 挟まれたら圧死(kill=0 の動く壁も。2026-11-09 依頼者指摘) ====
+# 実行: run_test.ps1 -Script CrusherSqueezeScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# チュートリアル2 の練習場の動く壁 CR_PRACTICE(kill=0・板1枚・北から南へ閉じる。レーン z 1800〜2070・x -1080〜-900)。
+# 前は押され続けてステージの南の壁を越えて外へ出され、落下でやられていた。
+DEBUG_UI off
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 300
+# ---- 1. レーンの真ん中・南の端(挟まれる側)に立つ → 圧死。落下ではない ----
+CLEAR_DEATH_CAUSE
+TELEPORT -990 90 1817
+WAIT 9000
+ASSERT_DEATH_CAUSE crush
+EXPECT_FAIL ASSERT_DEATH_CAUSE fall
+# 復活地点は練習場のスタート(ステージの中)
+ASSERT_POS_RANGE x -1260 0
+ASSERT_POS_RANGE z 1800 2070
+# ---- 2. レーンの西の端の内側でも圧死 ----
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 300
+CLEAR_DEATH_CAUSE
+TELEPORT -1075 90 1817
+WAIT 9000
+ASSERT_DEATH_CAUSE crush
+EXPECT_FAIL ASSERT_DEATH_CAUSE fall
+# ---- 3. レーンの横(板の端の外)に立つ → 押されるだけで、やられない・ステージの外へ出ない ----
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 300
+CLEAR_DEATH_CAUSE
+TELEPORT -888 90 1817
+WAIT 9000
+ASSERT_DEATH_CAUSE none
+ASSERT_POS_RANGE z 1800 2070
+ASSERT_POS_RANGE y 80 100

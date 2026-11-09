@@ -1015,11 +1015,13 @@ void GameScene::ResolvePlayerVsCrushers()
         if (activeB) pushOut(faceB, faceB + tB);
 
         // やられる判定: レーンの長さの内側で、左右の面の間隔が体の直径より狭い。
+        // kill=0(押されるだけ)の動く壁でも、逃げ場が無くなるほど挟まれたら圧死にする
+        // (押し続けると反対の面やステージの壁を越えて外へ出され、落下でやられていた。2026-11-09 依頼者指摘)。
         const float a = AxisOf(pos, f.axisX);
         const float l = LatOf(pos, f.axisX);
         const bool inLane = l >= latMin && l <= latMax
             && a >= faceA - (activeA ? tA : 0.0f) && a <= faceB + (activeB ? tB : 0.0f);
-        if (d.kill && inLane && (faceB - faceA) < radius * 2.0f + kCrushMargin) {
+        if (inLane && (faceB - faceA) < radius * 2.0f + kCrushMargin) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
             }
@@ -2904,6 +2906,23 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
     }
     if (command == "CLEAR_DEATH_CAUSE") {
         m_hasDiedSinceRestart = false;
+        ok(command);
+        return true;
+    }
+    if (command == "LOG_DEATH") {
+        // LOG_DEATH <名前> … 止めずに、今までの死因とキャラの位置を debug_output/death_log.txt へ1行足す(調査用)。
+        std::string label;
+        args >> label;
+        std::string cause = "none";
+        if (m_hasDiedSinceRestart) {
+            cause = (m_lastDeathCause == DeathCause::Spike) ? "spike"
+                : (m_lastDeathCause == DeathCause::Fall) ? "fall"
+                : (m_lastDeathCause == DeathCause::Shot) ? "shot" : "crush";
+        }
+        const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+        std::ofstream log("debug_output/death_log.txt", std::ios::app);
+        log << GetCurrentStageDebugName() << ' ' << label << ' ' << cause
+            << " pos " << p.x << ',' << p.y << ',' << p.z << '\n';
         ok(command);
         return true;
     }

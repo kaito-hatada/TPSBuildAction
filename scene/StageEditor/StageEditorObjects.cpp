@@ -1007,7 +1007,7 @@ void StageEditorController::DrawObjectInspector()
             floatField("Open Hold", u8"開き切ってから閉じ始めるまでの秒数", d.openHold, 0.0f, 10.0f, "%.2f");
             floatField("Start Delay", u8"最初に閉じ始めるまでの待ち(秒)。開始時の演出中に閉じないように", d.startDelay, 0.0f, 30.0f, "%.2f");
         }
-        boolField("Kill", u8"挟まれたらやられる(OFF なら押されるだけ)", d.kill);
+        boolField("Kill", u8"ON: やられる動く壁(このレーンの中ではチェックポイントを更新しない)。\n逃げ場が無くなるほど挟まれたら、ON/OFF に関係なく圧死になる(OFF でも押し出してステージの外へは出さない)", d.kill);
         vecField("Respawn", u8"やられた時の復活地点(通過したリスポーンゾーンがあればそちらが優先)", d.respawn, -1000.0f, 5000.0f);
         if (d.mode == CrusherMode::Trap) {
             ImGui::SeparatorText(U8(u8"わなの範囲"));
