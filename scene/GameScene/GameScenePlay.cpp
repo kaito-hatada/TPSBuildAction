@@ -817,7 +817,8 @@ void GameScene::EnterGameState(GameState newState)
         StageSelection::SetSelectedStageId(m_currentStageId);
         // チュートリアル3 は、初めのうちは 1 → 2 → 3 と続けて進まないと遊べない。
         // なので 3 をクリアした ＝ 1〜3 を通しでクリアした、として記録する(以後は 2・3 も選べる)。
-        if (m_currentStageId == StageId::Tutorial3 && !m_isStageEditerRuntime) {
+        // 審査会モードは記録を書かない(次の人も 1 から。docs/審査会モード_仕様書.md)。
+        if (m_currentStageId == StageId::Tutorial3 && !m_isStageEditerRuntime && !PresentationMode::IsActive()) {
             PlayerProgress::MarkTutorialCompleted();
         }
     }
@@ -927,7 +928,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     StopStageCamCue();
     // チェックポイント(リスポーンゾーン)を通過済みなら、死因ごとの既定の戻り先よりそちらを優先する。
     m_pendingRespawnPosition = m_hasCheckpoint ? m_checkpointRespawnPosition : respawnPosition;
-    if (UsesLives()) {
+    // 審査会パネルの「ハートが減らない」の間は減らさない(遊んでいる途中でゲームオーバーにしない)。
+    if (UsesLives() && !PresentationMode::IsInfiniteLives()) {
         m_livesRemaining = std::max(0, m_livesRemaining - 1);
     }
     StopTutorialCameraCue();

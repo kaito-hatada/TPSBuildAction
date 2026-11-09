@@ -213,6 +213,9 @@
     <ClInclude Include="system\PlayerProgress.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
+    <ClInclude Include="system\PresentationMode.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
     <ClInclude Include="system\DebugUI.h">
       <Filter>ソース ファイル\system</Filter>
     </ClInclude>
@@ -672,6 +675,9 @@
       <Filter>ソース ファイル\scene\GameScene</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneLesson.cpp">
+      <Filter>ソース ファイル\scene\GameScene</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\GameScene\GameScenePresentation.cpp">
       <Filter>ソース ファイル\scene\GameScene</Filter>
     </ClCompile>
     <ClCompile Include="scene\StageEditor\StageEditorPlacement.cpp">

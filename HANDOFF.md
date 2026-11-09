@@ -1,9 +1,10 @@
 # HANDOFF
 
-更新日: 2026-11-08
+更新日: 2026-11-09
 
 - 新チャットではまず `CLAUDE.md` とこの `HANDOFF.md` を読む。依頼者への返答・報告はすべて**日本語**。報告には「実機確認」の手順を付ける。
 - **今の状況**: 作業リスト 11/6〜11/8 と、そのあとの実装の順（① 名前の変更と上がるとげ → ② 砲台 → ③ 動く壁に乗る＋壊せるステージの壁 → ④ コントローラー）は**全部 `hatada` に取り込み済み**（`13eb532`）。**push はまだ**。依頼者が **11/09（月）に実機確認**する。やられた時の ② の形は「跳ねて落ちる」（style 0）で決定。
+- **11/09**: 第2回審査会（11/14 土）に向けて、話の整理（`docs/第2回審査会_話の整理.md`）と**審査会モード**（`docs/審査会モード_仕様書.md`）を作った。審査会モードは `claude-work` のみ（`hatada` への取り込みは依頼者の OK 待ち・実機未確認）。
 
 ## 作業フォルダ（詳細は `CLAUDE.md` §4.0）
 
@@ -19,6 +20,13 @@
 - 依頼者のフォルダの未コミット（触らない）: 設定ファイル4つ、`imgui.ini`、`Tutorial2Layout*.txt`（調整中）、`TutorialStageLayout*.txt` / `.hierarchy.txt`、`assets/animation/custom/BuildSwing.clip.txt`、`assets/texture/Title_BG.png.png`、`Stage1Layout_old*.txt`、`DebugBootScene.txt` / `DebugStage.txt` / `PlayerProgress.txt`。
 
 ---
+
+## 0. 審査会モード（11/09。`claude-work`・実機未確認）
+
+- Develop を `ShinsaMode.bat`（`--shinsa`）で起動 → タイトル → ステージセレクトはチュートリアル1 だけ → 1 → 2 → 3 → ステージ1。デバッグの窓は出さない。F2 で審査会パネル、F3 で一時停止。中身は `scene/GameScene/GameScenePresentation.cpp` と `system/PresentationMode.h`。
+- 当たり判定の見せ方は案C（依頼者が撮影を見て決定）。`COLLISION_VIEW 0|1` で台本からも出せる。
+- テスト `Presentation`（分類 `shinsa`）。関係する11本は通過。タイトル・ステージセレクト・F2/F3・マウスでのパネル操作・ゆっくり再生の見た目・エディタで開いて戻る流れは台本で確かめられないので実機で見る。
+- 依頼者が別に考えていること: Fortnite の面白さの一言（`docs/第2回審査会_話の整理.md` §5 の質問）。
 
 ## 1. 今回実装した内容（11/07〜11/08。すべて `hatada` に取り込み済み・実機未確認）
 

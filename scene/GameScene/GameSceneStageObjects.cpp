@@ -494,6 +494,7 @@ void GameScene::ResetStageObjectState()
     for (TextUiRuntime& t : m_textUiRuntime) {
         t = TextUiRuntime();
     }
+    m_forcedTextUiIndex = -1;
     // 上がるとげは時計を 0 に戻す(やり直すたびに同じ動きから始まる)。
     m_spikeTime = 0.0f;
     for (SpikeRuntime& r : m_spikeRuntime) {
@@ -1910,12 +1911,19 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         TextUiRuntime& r = m_textUiRuntime[i];
         const Vector3 size = d.areaMax - d.areaMin;
         const bool alwaysInArea = size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f;
+        // 審査会パネルの「文をもう一度」で選んだ文は、範囲に関係なく出す(表示の秒数が無い文は 4 秒で消す)。
+        const bool forced = static_cast<int>(i) == m_forcedTextUiIndex;
+        constexpr float kForcedTextSeconds = 4.0f;
         // cue= があれば、範囲の代わりに「その演出が注目先で止まっている間(③)」だけ出す。
-        const bool inArea = !d.cue.empty() ? IsStageCueHolding(d.cue)
-            : (alwaysInArea || InsideBox(p, d.areaMin, d.areaMax));
+        const bool inArea = forced || (!d.cue.empty() ? IsStageCueHolding(d.cue)
+            : (alwaysInArea || InsideBox(p, d.areaMin, d.areaMax)));
         if (!inArea) {
             r.armed = true;
         }
+        const auto timedOut = [&]() {
+            const float limit = d.seconds > 0.0f ? d.seconds : (forced ? kForcedTextSeconds : 0.0f);
+            return limit > 0.0f && r.sinceEnter >= limit;
+        };
         switch (r.state) {
         case 0:   // 待ち
             if (inArea && r.armed && !(d.once && r.shown) && !(d.cue.empty() && triggerCuePlaying)) {
@@ -1928,7 +1936,7 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         case 1:   // フェードイン
             r.sinceEnter += dt;
             r.alpha = (d.fadeIn > 0.0f) ? std::min(1.0f, r.alpha + dt / d.fadeIn) : 1.0f;
-            if (!inArea || (d.seconds > 0.0f && r.sinceEnter >= d.seconds)) {
+            if (!inArea || timedOut()) {
                 r.state = 3;
             }
             else if (r.alpha >= 1.0f) {
@@ -1938,7 +1946,7 @@ void GameScene::UpdateTextUi(float deltaSeconds)
         case 2:   // 表示中
             r.sinceEnter += dt;
             r.alpha = 1.0f;
-            if (!inArea || (d.seconds > 0.0f && r.sinceEnter >= d.seconds)) {
+            if (!inArea || timedOut()) {
                 r.state = 3;
             }
             break;
@@ -1951,6 +1959,10 @@ void GameScene::UpdateTextUi(float deltaSeconds)
             break;
         default:
             break;
+        }
+        // 出し直した文が消え始めたら、範囲で出す普段の動きに戻す。
+        if (forced && r.state >= 3) {
+            m_forcedTextUiIndex = -1;
         }
     }
 }

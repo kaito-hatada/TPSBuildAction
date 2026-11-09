@@ -12,7 +12,11 @@
 #include "system/ImGuiSystem.h"
 #include "system/Scene/SceneManager.h"
 #include "system/Sound/SoundManager.h"
+#include "system/PresentationMode.h"
 #include "system/imgui/imgui.h"
+#if GAME_ENABLE_DEBUG_UI
+#include "system/DebugUI.h"
+#endif
 
 #pragma endregion
 
@@ -39,6 +43,13 @@ void TitleScene::OnInit()
 {
     SceneManager::BeginFadeIn();
     m_selectedIndex = 0;
+#if GAME_ENABLE_DEBUG_UI
+    // 審査会モードでエディタから戻った時も、デバッグ用の窓(FPS など)は出さない。
+    if (PresentationMode::IsActive()) {
+        DebugUI::SetAllVisible(false);
+        DebugUI::SetInfoWindowVisible(false);
+    }
+#endif
 
     // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
     for (const char* label : kMenuLabels) {

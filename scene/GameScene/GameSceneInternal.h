@@ -49,6 +49,7 @@
 #include "system/GameSettings.h"
 #include "system/GamepadInput.h"
 #include "system/Scene/SceneManager.h"
+#include "system/PresentationMode.h"
 #include "system/ShadowMap.h"
 #include "system/SkyRenderer.h"
 #include "system/Sound/SoundManager.h"

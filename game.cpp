@@ -21,6 +21,7 @@
 #include	"scene/LoadingScene.h"
 #include	"Component/Player/PlayerAnimationComponent.h"
 #include	"scene/StageSelection.h"
+#include	"system/PresentationMode.h"
 #include	"fpscontrol.h"
 
 #if GAME_ENABLE_DEBUG_UI
@@ -93,6 +94,23 @@ void gameinit()
 			if (bootOverrideFile && std::getline(bootOverrideFile, overrideSceneName) && !overrideSceneName.empty()) {
 				LoadingScene::SetNextScene(overrideSceneName);
 			}
+		}
+
+		// 審査会モード(起動の引数 --shinsa。ShinsaMode.bat から起動する。docs/審査会モード_仕様書.md)。
+		// タイトルから始め、エディタは開かない。デバッグ用の窓は出さず、ゲーム中は F2 の審査会パネルだけ使う。
+		// 自走検証の時は台本の流れを優先する(台本の PRESENTATION on で入れる)。
+		bool shinsaArg = false;
+		for (int i = 1; i < __argc; ++i) {
+			if (__argv[i] != nullptr && std::string(__argv[i]) == "--shinsa") {
+				shinsaArg = true;
+			}
+		}
+		if (shinsaArg && !debugScriptEnabled) {
+			PresentationMode::SetActive(true);
+			startInStageEditor = false;
+			LoadingScene::SetNextScene("TitleScene");
+			DebugUI::SetAllVisible(false);
+			DebugUI::SetInfoWindowVisible(false);
 		}
 	}
 #endif

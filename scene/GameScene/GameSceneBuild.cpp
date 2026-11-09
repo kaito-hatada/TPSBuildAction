@@ -306,7 +306,8 @@ void GameScene::UpdateCursorCaptureState()
         return;
     }
 
-    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
+    // 審査会パネル(F2)を出している間は、パネルを押せるようカーソルを出して閉じ込めない。
+    const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || PresentationMode::IsPanelVisible();
     const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
     const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
     const bool shouldConfine = isPlaying && !altHeld;

@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "Application.h"
+#include "system/PresentationMode.h"
 #include "system/imgui/imgui.h"
 
 bool SceneManager::ChangeSceneNow(const std::string& sceneName)
@@ -154,7 +155,13 @@ void SceneManager::Update(uint64_t deltatime)
     ApplyPendingSceneChange();
 
     if (m_currentScene) {
-        m_currentScene->update(deltatime);
+        // 審査会モードの「ゆっくり再生」。ゲーム中だけ時間を遅くする(画面の切り替えのフェードは今の速さのまま)。
+        uint64_t sceneDeltatime = deltatime;
+        const float timeScale = PresentationMode::GetTimeScale();
+        if (timeScale < 1.0f && m_currentSceneName == "GameScene") {
+            sceneDeltatime = static_cast<uint64_t>(static_cast<double>(deltatime) * std::clamp(timeScale, 0.05f, 1.0f));
+        }
+        m_currentScene->update(sceneDeltatime);
     }
 
     if (m_fadeInElapsed >= 0.0f) {

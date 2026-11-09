@@ -75,6 +75,8 @@ void GameScene::OnDraw(uint64_t deltatime)
     // フェードは HUD・クリア画面より上に重ねる。
     DrawScreenFade();
 #endif
+    // 審査会パネル(F2。審査会モードの時だけ)。
+    DrawPresentationPanel();
 }
 
 // -----------------------------
@@ -89,6 +91,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     StageMarkerRenderComponent::DrawDeferredBeams();
     // ゴールの方向を指す足元の矢印(半透明)。
     GuideGroundArrowRenderComponent::DrawDeferredArrows();
+    // 審査会で見せる当たり判定。キャラを描いた後に重ねる(先に描くと奥行きでキャラが隠れる)。
+    DrawCollisionView3D();
 }
 
 // -----------------------------
@@ -96,6 +100,136 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
 //  ここを SceneView / GameView の描画からも呼ぶ(9/18 依頼者指摘: エディタで
 //  Collision の Visible にチェックを入れても何も出なかった)。
 // -----------------------------
+namespace
+{
+// 箱の枠だけを細い箱12本で描く(中のキャラや壁が見えるように)。center と half は当たり判定の箱そのまま。
+void DrawWireBox(const Vector3& center, const Vector3& half, float thickness, const Color& color)
+{
+    Box edge(1.0f, 1.0f, 1.0f);
+    const float t = thickness;
+    for (int a = -1; a <= 1; a += 2) {
+        for (int b = -1; b <= 1; b += 2) {
+            edge.SetSize(half.x * 2.0f + t, t, t);
+            edge.Draw(Matrix4x4::CreateTranslation(center + Vector3(0.0f, a * half.y, b * half.z)), color);
+            edge.SetSize(t, half.y * 2.0f + t, t);
+            edge.Draw(Matrix4x4::CreateTranslation(center + Vector3(a * half.x, 0.0f, b * half.z)), color);
+            edge.SetSize(t, t, half.z * 2.0f + t);
+            edge.Draw(Matrix4x4::CreateTranslation(center + Vector3(a * half.x, b * half.y, 0.0f)), color);
+        }
+    }
+}
+
+// 審査会の当たり判定の色(脚・胴・頭)。3D の形と画面の札で同じ色を使う。
+const Color kCollisionLegColor(0.35f, 0.95f, 0.35f, 0.3f);
+const Color kCollisionTorsoColor(1.0f, 0.82f, 0.1f, 0.3f);
+const Color kCollisionHeadColor(0.25f, 0.75f, 1.0f, 0.35f);
+}
+
+// -----------------------------
+//  審査会で見せる当たり判定(m_showCollisionView。11/09 依頼者が案C に決定)。
+//  キャラの体の形(脚・胴・頭)と、周りの壁のマス(当たる=赤・編集で開けた=緑)。
+//  床のマスは、編集で開けたマス(緑)と、キャラに接しているマス(赤)だけ(足元が赤い格子だらけにならないように)。
+// -----------------------------
+void GameScene::DrawCollisionView3D() const
+{
+    if (!IsCollisionViewOn() || !m_playerObject) {
+        return;
+    }
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const PlayerBodyShape shape = MakePlayerBodyShape();
+
+    Cylinder legs(shape.legRadius, shape.legTop);
+    legs.Draw(Matrix4x4::CreateTranslation(playerPosition), kCollisionLegColor);
+    const float torsoHeight = std::max(0.5f, shape.torsoTop - shape.legTop);
+    Cylinder torso(shape.torsoRadius, torsoHeight);
+    torso.Draw(Matrix4x4::CreateTranslation(playerPosition + Vector3(0.0f, shape.legTop, 0.0f)), kCollisionTorsoColor);
+    Sphere head(shape.headRadius);
+    head.Draw(Matrix4x4::CreateTranslation(Vector3(playerPosition.x, playerPosition.y + shape.headTop - shape.headRadius, playerPosition.z)),
+        kCollisionHeadColor);
+
+    // 周りの壁・床のマスの箱。キャラから水平に 2.5 マス以内の物だけ(画面が箱だらけにならないように)。
+    const float range = std::max(1.0f, m_buildGridSpacing) * 2.5f;
+    // 床のマスが「キャラに接している」か。体の円(太い方の半径)が上から見てマスに掛かり、
+    // 高さが足元の少し下〜頭のてっぺんの少し上に掛かっていれば接している(乗っている・頭が当たっている)。
+    const float bodyRadius = shape.BodyRadius();
+    constexpr float kTouchMargin = 4.0f;
+    const auto touchesPlayer = [&](const Vector3& center, const Vector3& half) {
+        const float outX = std::max(0.0f, std::abs(playerPosition.x - center.x) - half.x);
+        const float outZ = std::max(0.0f, std::abs(playerPosition.z - center.z) - half.z);
+        if (outX * outX + outZ * outZ > bodyRadius * bodyRadius) {
+            return false;
+        }
+        const float bottom = playerPosition.y - kTouchMargin;
+        const float top = playerPosition.y + shape.headTop + kTouchMargin;
+        return center.y + half.y >= bottom && center.y - half.y <= top;
+    };
+    const Color solidColor(1.0f, 0.25f, 0.2f, 0.9f);
+    const Color openColor(0.3f, 1.0f, 0.45f, 0.95f);
+    std::vector<Vector3> centers;
+    std::vector<Vector3> halves;
+    std::vector<bool> solids;
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!record.component || record.component->IsPreview()) {
+            continue;
+        }
+        const Vector3 d = record.placement.position - playerPosition;
+        if (d.x * d.x + d.z * d.z > range * range) {
+            continue;
+        }
+        centers.clear();
+        halves.clear();
+        solids.clear();
+        BuildingManager::AppendCellBoxes(record.placement, centers, halves, solids);
+        const bool isFloor = record.placement.type == BuildingType::Floor;
+        for (std::size_t i = 0; i < centers.size(); ++i) {
+            if (isFloor && solids[i] && !touchesPlayer(centers[i], halves[i])) {
+                continue;
+            }
+            // 枠が隣のマスと重なってチラつかないよう、少しだけ内側に縮める。
+            const Vector3 half(std::max(0.5f, halves[i].x - 0.6f), std::max(0.5f, halves[i].y - 0.6f), std::max(0.5f, halves[i].z - 0.6f));
+            DrawWireBox(centers[i], half, 1.2f, solids[i] ? solidColor : openColor);
+        }
+    }
+}
+
+void GameScene::DrawCollisionViewLabels()
+{
+    if (!IsCollisionViewOn() || !m_playerObject) {
+        return;
+    }
+    float vpX, vpY, vpW, vpH;
+    Matrix4x4 view, projection;
+    GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
+    if (vpW <= 1.0f || vpH <= 1.0f) {
+        return;
+    }
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float hud = ImGuiSystem::GetHudScale();
+    const float fontPx = std::round(17.0f * hud);
+    const auto toImColor = [](const Color& c) {
+        return IM_COL32(static_cast<int>(c.x * 255.0f), static_cast<int>(c.y * 255.0f), static_cast<int>(c.z * 255.0f), 255);
+    };
+    // 文字の後ろに紺の帯を敷き、左に段の色の四角を置く。
+    const auto drawTag = [&](const ImVec2& leftCenter, const Color& chip, const char* text) {
+        const ImVec2 size = font->CalcTextSizeA(fontPx, 10000.0f, 0.0f, text);
+        const float pad = fontPx * 0.4f;
+        const float chipW = fontPx * 0.7f;
+        const ImVec2 p0(leftCenter.x, leftCenter.y - size.y * 0.5f - pad * 0.5f);
+        const ImVec2 p1(leftCenter.x + chipW + pad * 3.0f + size.x, leftCenter.y + size.y * 0.5f + pad * 0.5f);
+        drawList->AddRectFilled(p0, p1, IM_COL32(16, 22, 38, 220), fontPx * 0.2f);
+        drawList->AddRectFilled(ImVec2(p0.x + pad, leftCenter.y - chipW * 0.5f), ImVec2(p0.x + pad + chipW, leftCenter.y + chipW * 0.5f), toImColor(chip), 2.0f);
+        drawList->AddText(font, fontPx, ImVec2(p0.x + pad * 2.0f + chipW, leftCenter.y - size.y * 0.5f), IM_COL32(255, 255, 255, 240), text);
+    };
+
+    // 色の意味は左の真ん中より少し下に出す(左上はハートとやることリスト、左下はゴールの方向の矢印が出るため)。
+    const float x = vpX + 24.0f * hud;
+    const float y = vpY + vpH * 0.56f;
+    drawTag(ImVec2(x, y), Color(1.0f, 0.25f, 0.2f, 1.0f), reinterpret_cast<const char*>(u8"赤い枠　当たるマス"));
+    drawTag(ImVec2(x, y + fontPx * 1.9f), Color(0.3f, 1.0f, 0.45f, 1.0f), reinterpret_cast<const char*>(u8"緑の枠　編集で開けたマス（通れる）"));
+    drawTag(ImVec2(x, y + fontPx * 3.8f), kCollisionTorsoColor, reinterpret_cast<const char*>(u8"キャラ　脚・胴は壁に、頭は床の板と天井に当たる"));
+}
+
 void GameScene::DrawPlayerCollisionGizmos() const
 {
     if (m_playerObject) {
@@ -501,6 +635,7 @@ void GameScene::DrawGameUI()
             DrawPauseAndSettingsUI();
             return;
         }
+        DrawCollisionViewLabels();
 
         // 左上はライフ表示用に空けておき、フリービルドの時だけモード名を出す。
         // 操作の案内は常時の文章ではなく、下中央のガイド・右下の建築バー・照準の近くの札で状況に応じて出す。
@@ -512,16 +647,25 @@ void GameScene::DrawGameUI()
         if (DoesCurrentStageUseTimeLimit()) {
             DrawTimerUI();
         }
-        DrawLessonUI();
+        // 審査会パネルの「HUD を隠す」の間は、やることリスト・ハート・進行バー・操作ガイド・建築バーを出さない
+        // (照準・編集の札・形のお手本は遊ぶのに要るので残す)。
+        const bool hudHidden = PresentationMode::IsHudHidden();
+        if (!hudHidden) {
+            DrawLessonUI();
+        }
         // 俯瞰カメラの間は操作できないので、ハート・進行バーと操作の UI(照準・札・操作ガイド・建築バー)を出さない。
         if (!IsStageCueCameraPlaying()) {
-            DrawLifeUI();
-            DrawStageProgressBar();
+            if (!hudHidden) {
+                DrawLifeUI();
+                DrawStageProgressBar();
+            }
             DrawBuildCursor();
             DrawPadEditCursor();
             DrawEditPrompt();
             DrawDestroyPrompt();
-            DrawControlGuide(DrawBuildBar());
+            if (!hudHidden) {
+                DrawControlGuide(DrawBuildBar());
+            }
             DrawEditListUI();
         }
         DrawGoalArrow();

@@ -552,6 +552,12 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             ApplyPlayerDebugParameters();
         }
     }
+    else if (command == "COLLISION_VIEW") {
+        // COLLISION_VIEW 0|1 … 審査会で見せる当たり判定(体の形＋周りの壁・床のマス)を出す/消す。
+        int on = 0;
+        stream >> on;
+        m_showCollisionView = on != 0;
+    }
     else if (command == "COLLISION_VISIBLE") {
         // 自走検証用: 当たり判定の可視化(体 / 足場判定の円 / 頭の円)を切り替える。
         int body = 0, support = 0, head = 0;
@@ -1249,6 +1255,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (ExecuteStageObjectScriptCommand(command, stream)) {
         // 迫る壁・テキストUI など、ステージオブジェクトの検証コマンド(GameSceneStageObjects.cpp)。
+    }
+    else if (ExecutePresentationScriptCommand(command, stream)) {
+        // 審査会モード(GameScenePresentation.cpp)。
     }
     else if (command.rfind("EDITOR_", 0) == 0
         || command == "ASSERT_EDITOR_PHASE" || command == "ASSERT_EDITOR_SELECTED"

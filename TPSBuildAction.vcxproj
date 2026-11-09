@@ -279,6 +279,7 @@
     <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\GamepadInput.h" />
     <ClInclude Include="system\PlayerProgress.h" />
+    <ClInclude Include="system\PresentationMode.h" />
     <ClInclude Include="system\Camera\TPSCamera.h" />
     <ClInclude Include="system\Camera\CueCamera.h" />
     <ClInclude Include="system\Sound\SoundManager.h" />
@@ -331,6 +332,7 @@
     <ClCompile Include="scene\GameScene\GameSceneRemoteControl.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneStageObjects.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneLesson.cpp" />
+    <ClCompile Include="scene\GameScene\GameScenePresentation.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorPlacement.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorGizmo.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorApply.cpp" />

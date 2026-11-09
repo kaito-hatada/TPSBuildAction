@@ -171,6 +171,37 @@ public:
     // 通常のフルスクリーン描画と、StageEditer の SceneView / GameView の両方から呼ぶ
     // (エディタは OnDraw を早期 return するため、ここを呼ばないとチェックが効かない)。
     void DrawPlayerCollisionGizmos() const;
+    // 審査会で見せる当たり判定(m_showCollisionView)。3D の形と、画面の色の説明。
+    void DrawCollisionView3D() const;
+    void DrawCollisionViewLabels();
+    bool IsCollisionViewOn() const { return m_showCollisionView || PresentationMode::IsCollisionViewOn(); }
+
+    // -----------------------------
+    //  審査会モード(GameScenePresentation.cpp。docs/審査会モード_仕様書.md)。
+    //  パネルのボタンと台本の PRESENTATION の両方から呼ぶ。
+    // -----------------------------
+    struct PresentationWarpPoint
+    {
+        std::string label;
+        Vector3 position;
+    };
+    std::vector<PresentationWarpPoint> GetPresentationWarpPoints() const;
+    // パネルを出している間、マウスがパネルの上にあるか(建築のクリックを止める)。
+    bool IsPresentationPanelCapturingMouse() const;
+    // F2 でパネルを出し入れ。審査会モードのゲーム中だけ。
+    void UpdatePresentationInput();
+    bool IsPresentationFrozen() const;
+    void DrawPresentationPanel();
+    void PresentationSetPaused(bool paused);
+    bool PresentationReplayCue(int index);
+    bool PresentationReplayStartCue();
+    bool PresentationReplayText(int index);
+    bool PresentationWarpTo(int index);
+    void PresentationRestartStage();
+    void PresentationGoToStage(StageId stageId);
+    void PresentationGoToTitle();
+    void PresentationShowResult(bool gameOver);
+    void PresentationOpenEditor();
 
     // エディタの Play / Stop。GameObject更新の凍結解除・再凍結と、Playerのspawn復帰。
     void EnterEditorPlay();
@@ -749,6 +780,8 @@ private:
 #if GAME_ENABLE_DEBUG_UI
     // 追加のスクリプトコマンド(OBJ_ADD / ASSERT_CRUSHER_PHASE など)。処理したら true。
     bool ExecuteStageObjectScriptCommand(const std::string& command, std::istringstream& args);
+    // 審査会モードの台本の命令(GameScenePresentation.cpp)。
+    bool ExecutePresentationScriptCommand(const std::string& command, std::istringstream& args);
 #endif
 
     // プレイヤーのデバッグ調整 UI 本体(ImGui ウィジェットのみ。Begin/End は呼ばない)。
@@ -1298,6 +1331,15 @@ private:
     bool m_showPlayerVisualHeightLine = false;
     // 直近の接地面と、階段を歩いて登れる段差の上限(接地面+30)の線を可視化する。
     bool m_showPlayerStepLine = false;
+    // 審査会で見せる当たり判定(体の形＋周りの壁・床のマス。docs/審査会モード_仕様書.md)。
+    bool m_showCollisionView = false;
+    // 審査会モード: パネルの一時停止(ステージを読み直すと解ける)と、「文をもう一度」で範囲に関係なく出している文の番号(-1=なし)。
+    bool m_presentationPaused = false;
+    int m_forcedTextUiIndex = -1;
+    // 審査会パネルで選んでいる演出・文・移動先の番号。
+    int m_presentationCueIndex = 0;
+    int m_presentationTextIndex = 0;
+    int m_presentationWarpIndex = 0;
     bool m_isWallPreviewPlaceable = false;
     // プレビューを出す場所があるか(床でカーソルの先に置ける場所が無い時は false で、プレビューを隠す)。
     bool m_wallPreviewHasTarget = true;

@@ -297,6 +297,24 @@ public:
             outHi.push_back(r.center + Vector3(r.halfX, r.halfY, r.halfZ));
         }
     }
+    // 当たり判定の見える化用: 壁・床のマスごとの箱(中心と半分の大きさ)と、当たるか(編集で開けたマスは false)。
+    // 壁・床以外(階段など)は何も足さない。
+    static void AppendCellBoxes(const BuildingPiecePlacement& placement,
+        std::vector<Vector3>& outCenter, std::vector<Vector3>& outHalf, std::vector<bool>& outSolid)
+    {
+        const bool isWall = placement.type == BuildingType::Wall;
+        const bool isFloor = placement.type == BuildingType::Floor;
+        if (!isWall && !isFloor) {
+            return;
+        }
+        const int count = isWall ? 9 : 4;
+        for (int i = 0; i < count; ++i) {
+            const CollisionRect r = isWall ? MakeCollisionRect(placement, i) : MakeFloorCellCollisionRect(placement, i);
+            outCenter.push_back(r.center);
+            outHalf.push_back(Vector3(r.halfX, r.halfY, r.halfZ));
+            outSolid.push_back(isWall ? placement.wallCells[i] : placement.floorCells[i]);
+        }
+    }
     // 壁・床を edited の形にした時、どこにも接していない(宙に浮く)塊があるか。outFloating に浮く塊のマス
     // (壁は wallCells、床は floorCells と同じ番号)。target 自身は「ほかの物」に数えない。
     // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §1

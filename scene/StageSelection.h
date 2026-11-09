@@ -3,6 +3,7 @@
 #include <string>
 
 #include "system/PlayerProgress.h"
+#include "system/PresentationMode.h"
 
 // -----------------------------
 //  Selected stage shared from StageSelectScene to GameScene.
@@ -78,6 +79,10 @@ inline bool TryGetNextStageId(StageId cleared, StageId& outNext)
 // (初めて遊ぶ人は必ずチュートリアル1 から順に遊ぶ)。
 inline bool IsStageUnlocked(StageId stageId)
 {
+    // 審査会モードは記録に関係なく、毎回チュートリアル1 だけ選べる(docs/審査会モード_仕様書.md)。
+    if (PresentationMode::IsActive()) {
+        return stageId == StageId::Tutorial1;
+    }
     if (stageId == StageId::Tutorial2 || stageId == StageId::Tutorial3) {
         return PlayerProgress::IsTutorialCompleted();
     }

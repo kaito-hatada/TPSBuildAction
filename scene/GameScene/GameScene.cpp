@@ -167,6 +167,14 @@ void GameScene::OnInit()
     }
 
 #if GAME_ENABLE_DEBUG_UI
+    // 審査会モード: ゲーム中はデバッグ用の窓を出さない(審査会パネルだけ)。
+    // パネルの「エディタで開く」でエディタに入った時は、ふだんのエディタと同じに出す。
+    if (PresentationMode::IsActive()) {
+        DebugUI::SetAllVisible(m_isStageEditorEditor);
+    }
+#endif
+
+#if GAME_ENABLE_DEBUG_UI
     // F13: エディタ自走検証スクリプト(TPS_ENABLE_EDITOR_SCRIPT=1 の時だけ)。
     LoadEditorScriptIfPresent();
 #endif
@@ -1118,14 +1126,18 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
 #if GAME_ENABLE_DEBUG_CAMERA
     // F1で本番用TPSCameraとDebugFreeCameraを切り替える。
-    if (CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_F1)) {
+    // 審査会モードでは自由カメラに入らない(遊んでいる人が押しても困らないように)。
+    if (!PresentationMode::IsActive() && CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_F1)) {
         const bool debugCameraActive = CameraManager::IsActiveCamera("GameDebugFreeCamera");
         CameraManager::SetActiveCamera(debugCameraActive ? "TPSCamera" : "GameDebugFreeCamera");
     }
     m_isDebugFreeCameraActive = CameraManager::IsActiveCamera("GameDebugFreeCamera");
 #endif
 
-    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime;
+    // 審査会パネル(F2)。出している間は Alt を押している時と同じく、カーソルを出して視点を回さない。
+    UpdatePresentationInput();
+    const bool presentationPanelOpen = PresentationMode::IsPanelVisible() && !m_isStageEditorEditor;
+    const bool altCursorReleaseHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || presentationPanelOpen;
     if (m_tpsCamera) {
         // エディタモードでは Play 中 かつ GameView パネルにフォーカスがある時だけカメラ操作を許可する
         // (Edit 中は上の非 Play 分岐で false 済み。ここへ来るのは Play 中のみ)。
@@ -1148,6 +1160,20 @@ void GameScene::OnUpdate(uint64_t deltatime)
             UpdateDebugScript(deltatime);
             UpdateRemoteCommands(deltatime);
         }
+#endif
+        return;
+    }
+
+    // 審査会パネルの一時停止。ゲームの時間(キャラ・動く壁・とげ・砲台・演出・文)を止め、描画とカメラだけ続ける。
+    // ポーズメニューは出さない(話しながら今の画面をそのまま見せるため)。
+    if (IsPresentationFrozen()) {
+        SetGameObjectUpdateEnabled(false);
+        m_buildHoldArmed = false;
+        CameraManager::Update(deltatime);
+        UpdateCursorCaptureState();
+#if GAME_ENABLE_DEBUG_UI
+        UpdateDebugScript(deltatime);
+        UpdateRemoteCommands(deltatime);
 #endif
         return;
     }
@@ -1189,7 +1215,10 @@ void GameScene::OnUpdate(uint64_t deltatime)
     RebuildStageBoundsIfNeeded();
 
     // Camera方向を使って、壁建築のプレビューと入力を更新する。
-    UpdateBuildingSystem();
+    // 審査会パネルの上でクリックした時は、裏で建築・編集が動かないようにする。
+    if (!IsPresentationPanelCapturingMouse()) {
+        UpdateBuildingSystem();
+    }
 
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
     UpdateGameStateSystem(deltatime);
