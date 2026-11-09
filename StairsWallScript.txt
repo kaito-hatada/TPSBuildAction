@@ -1,0 +1,62 @@
+# ==== 階段と壁の組み合わせ(2026-11-09 依頼者のコントローラーの実機確認で見つかった2つ) ====
+# 実行: run_test.ps1 -Script StairsWallScript.txt (自動テスト用の旧レイアウト。足場は PLACE_GRID で作る)
+# 1) 階段の中ほどから、階段の横に建てた壁へ歩くと、壁をすり抜けて外へ出ていた
+#    (階段に埋もれた壁のマスを押し返さない判定が、マスの下端で見ていたため)。
+# 2) 壁の上に置いた階段へ、下の階段から「30 まで登れる」高さの差でも乗れず、見えない壁で止まっていた
+#    (進めるかの判定が体の前の端で見ていた・足場の判定が 20 までしか持ち上げなかった)。
+DEBUG_UI off
+START_PLAYING
+WAIT 300
+CAMERA_YAW 0
+FACE_YAW 0
+# ---- 1. 階段の横の壁はすり抜けない ----
+PLACE_GRID Floor 30 0 29 0 0 1
+PLACE_GRID Floor 31 0 29 0 0 1
+PLACE_GRID Floor 31 0 30 0 0 1
+PLACE_GRID Floor 30 0 31 0 0 1
+PLACE_GRID Stairs 30 0 30 0 0 0 1
+PLACE_GRID Wall 31 0 30 1 0 0 1
+# 階段の中ほど(高さ約50)から横の壁(x 2790)へ
+TELEPORT 2745 60 2745
+CAMERA_SNAP
+WAIT 500
+WALK 1 0 1.5
+WAIT 1700
+ASSERT_POS_RANGE x 2760 2789
+EXPECT_FAIL ASSERT_POS_RANGE x 2791 3000
+ASSERT_POS_RANGE y 40 60
+# 階段の低い所(高さ約30)からも止まる(前から止まっていた)
+TELEPORT 2745 30 2725
+WAIT 500
+WALK 1 0 1.5
+WAIT 1700
+ASSERT_POS_RANGE x 2760 2789
+# ---- 2. 下の階段から、壁の上に置いた階段へ ----
+# 下の階段(-x へ上がる)・奥に壁3枚・壁の上に上の階段(+z へ上がる。下端は高さ 90)
+PLACE_GRID Floor 40 0 37 0 0 1
+PLACE_GRID Floor 39 0 38 0 0 1
+PLACE_GRID Floor 40 0 38 0 0 1
+PLACE_GRID Floor 41 0 38 0 0 1
+PLACE_GRID Floor 40 0 40 0 0 1
+PLACE_GRID Stairs 40 0 39 3 0 0 1
+PLACE_GRID Wall 39 0 40 0 0 0 1
+PLACE_GRID Wall 40 0 40 0 0 0 1
+PLACE_GRID Wall 41 0 40 0 0 0 1
+PLACE_GRID Stairs 40 1 40 0 0 0 1
+# 下の階段の高さ約65(上の階段の下端との差 25 = 登れる)から奥へ → 上の階段に乗って登る
+TELEPORT 3630 100 3580
+CAMERA_SNAP
+WAIT 500
+ASSERT_POS_RANGE y 60 70
+WALK 0 1 0.6
+WAIT 700
+ASSERT_POS_RANGE y 100 200
+EXPECT_FAIL ASSERT_POS_RANGE y 60 70
+# 高さ約45(差 45 = 登れない)からは、決まりどおり手前で止まる
+TELEPORT 3650 100 3580
+CAMERA_SNAP
+WAIT 500
+WALK 0 1 0.6
+WAIT 700
+ASSERT_POS_RANGE y 40 50
+ASSERT_POS_RANGE z 3580 3599

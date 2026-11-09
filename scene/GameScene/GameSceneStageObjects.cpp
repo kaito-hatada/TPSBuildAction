@@ -2922,6 +2922,24 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         ok(command);
         return true;
     }
+    if (command == "LOG_STATE") {
+        // LOG_STATE <名前> … 止めずに、キャラの位置・接地・落ちる速さ・直近の接地面・アニメの状態を
+        // debug_output/state_log.txt へ1行足す(調査用)。
+        std::string label;
+        args >> label;
+        const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+        std::ofstream log("debug_output/state_log.txt", std::ios::app);
+        log << label << " pos " << p.x << ',' << p.y << ',' << p.z;
+        if (m_playerGroundCollisionComponent) {
+            log << " grounded " << (m_playerGroundCollisionComponent->IsGrounded() ? 1 : 0)
+                << " vy " << m_playerGroundCollisionComponent->GetVerticalVelocity()
+                << " lastGroundY " << m_playerGroundCollisionComponent->GetLastGroundedY();
+        }
+        log << " anim " << (m_playerAnimationComponent ? m_playerAnimationComponent->GetCurrentStateName() : std::string("none"))
+            << '\n';
+        ok(command);
+        return true;
+    }
     if (command == "LOG_DEATH") {
         // LOG_DEATH <名前> … 止めずに、今までの死因とキャラの位置を debug_output/death_log.txt へ1行足す(調査用)。
         std::string label;

@@ -232,10 +232,12 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
             const float cellBottomY = rect.center.y - rect.halfY - verticalPadding;
             const float cellTopY = rect.center.y + rect.halfY + verticalPadding;
 
-            if (cellBottomY <= nearbyStairsSupportTopY + verticalPadding) {
-                // このWallセルの下端が、近くのStairsが今この位置で提供している
-                // 支持面以下にある(=階段の下に埋もれている)ため、登る妨げに
-                // ならないよう押し返しをスキップする。
+            if (rect.center.y + rect.halfY <= nearbyStairsSupportTopY + m_stairsStepUpHeight) {
+                // このWallセルの上端が、近くのStairsが今この位置で提供している支持面から
+                // 段差として登れる高さまでに収まっている(=階段の下に埋もれている・階段の頂上の
+                // 先の壁の上へ登る所)ため、登る妨げにならないよう押し返しをスキップする。
+                // 前は下端で見ていたので、階段の面より上へ突き出した壁のマス(階段の横に建てた壁)まで
+                // 素通りでき、階段の中ほどから横の壁をすり抜けて外へ出ていた(2026-11-09 依頼者指摘)。
                 continue;
             }
 
@@ -359,7 +361,13 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
                 && feetY >= treadTopY - kStairsLandingMargin) {
                 continue;
             }
-            if (along + stairsReach > clampedMin && along - stairsReach < clampedMax) {
+            // 体の中心の真下(斜面の外なら一番近い端)の踏み面が「登れる高さ」なら、体の前の端(stairsReach)
+            // ではなく中心で見る。前の端で見ると、45度の斜面は前の端の所でさらに stairsReach だけ高いので、
+            // 下端が登れる高さより stairsReach 低くないと乗れず、壁の上に置いた階段などへ「30 まで登れる」はずの
+            // 段差で見えない壁に止められていた(2026-11-09 依頼者指摘)。中心が乗れば接地で踏み面の高さへ上がる。
+            const float treadUnderCenterY = record.placement.position.y + std::clamp(along, -halfSize, halfSize);
+            const float frontReach = (treadUnderCenterY <= stepUpBaseY) ? 0.0f : stairsReach;
+            if (along + frontReach > clampedMin && along - stairsReach < clampedMax) {
                 return true;
             }
             continue;
@@ -566,7 +574,11 @@ bool BuildingManager::TryGetFloorSupportTopY(
             }
         }
 
-        if (position.y < topY - kStepTolerance) {
+        // 階段は「登れる高さ(30)」まで下から乗れる(進めるかの判定 IsHeadInsideFloorSlab と同じ高さ。
+        // 20 のままだと、差が 20〜30 の階段の下端へは進めるのに持ち上がらず、斜面の中で止まった。2026-11-09)。
+        const float stepTolerance = (record.placement.type == BuildingType::Stairs)
+            ? std::max(kStepTolerance, m_stairsStepUpHeight) : kStepTolerance;
+        if (position.y < topY - stepTolerance) {
             // Playerがこの床/階段よりかなり下にいる場合は、横から潜り込んでいるだけとみなす。
             continue;
         }
@@ -738,7 +750,10 @@ bool BuildingManager::TryGetFloorSupportTopYAlongMovement(
             continue;
         }
 
-        const bool currentlyNearOrAboveSupport = position.y >= topY - kStepTolerance;
+        // 階段は「登れる高さ(30)」まで下から乗れる(TryGetFloorSupportTopY と同じ。2026-11-09)。
+        const float stepTolerance = (record.placement.type == BuildingType::Stairs)
+            ? std::max(kStepTolerance, m_stairsStepUpHeight) : kStepTolerance;
+        const bool currentlyNearOrAboveSupport = position.y >= topY - stepTolerance;
         const bool crossedSupportTop = previousPosition.y >= topY && position.y <= topY;
         if (!currentlyNearOrAboveSupport && !crossedSupportTop) {
             continue;
