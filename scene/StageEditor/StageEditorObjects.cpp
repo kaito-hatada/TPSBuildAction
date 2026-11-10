@@ -1383,11 +1383,11 @@ void StageEditorController::DrawObjectInspector()
             ImGui::SetItemTooltip("%s", U8(u8"area: は範囲の数を Done へ直接書く(例 area:0,0,300..270,400,450)"));
         }
         {
-            static const char* const kKeys[] = { "", "wall", "floor", "stairs", "wheel", "place", "edit", "confirm" };
+            static const char* const kKeys[] = { "", "wall", "floor", "stairs", "wheel", "place", "edit", "confirm", "drag" };
             int current = 0;
-            for (int k = 0; k < 8; ++k) if (d.key == kKeys[k]) current = k;
+            for (int k = 0; k < 9; ++k) if (d.key == kKeys[k]) current = k;
             if (ImGui::BeginCombo("Key", current == 0 ? U8(u8"(なし)") : kKeys[current])) {
-                for (int k = 0; k < 8; ++k) {
+                for (int k = 0; k < 9; ++k) {
                     if (ImGui::Selectable(k == 0 ? U8(u8"(なし)") : kKeys[k], k == current) && k != current) {
                         PushObjectEditUndo();
                         d.key = kKeys[k];

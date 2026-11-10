@@ -2872,7 +2872,7 @@ void GameScene::DrawControlGuide(float buildBarLeft)
         // コントローラー(docs/コントローラー対応_仕様書.md §2.1・§4)。
         const auto padOf = [&settings](InputAction action) { return PadKeyLabel(settings.GetPadBinding(action)); };
         if (m_isWallEditMode) {
-            chips.push_back({ padOf(InputAction::ConfirmEdit), kHudTextEditDrag });
+            chips.push_back({ padOf(InputAction::ConfirmEdit), kHudTextEditDrag, white, IsLessonKeyFlashing("drag") });
             chips.push_back({ PadKeyLabel("DPad"), kHudTextEditPattern, white, IsLessonKeyFlashing("wheel") });
             chips.push_back({ padOf(InputAction::Edit), kHudTextEditConfirmExit, white, IsLessonKeyFlashing("confirm") });
             chips.push_back({ padOf(InputAction::ResetEdit), kHudTextResetEdit });
@@ -2899,7 +2899,7 @@ void GameScene::DrawControlGuide(float buildBarLeft)
         // (docs/練習場と編集の直し_仕様書.md §2.7)
         const InputBinding drag = settings.GetBinding(InputAction::ConfirmEdit);
         const bool leftMouse = drag.device == InputBindingDevice::MouseButton && drag.code == 0;
-        chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag });
+        chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("drag") });
         chips.push_back({ kHudTextMouseWheel, kHudTextEditPattern, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("wheel") });
         chips.push_back({ keyOf(InputAction::Edit), kHudTextEditConfirmExit, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("confirm") });
         chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
