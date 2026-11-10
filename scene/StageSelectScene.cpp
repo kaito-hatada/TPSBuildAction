@@ -117,7 +117,7 @@ void StageSelectScene::OnInit()
     // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
     ImGuiSystem::RequestHudGlyphs(kHighScoreLabel);
     ImGuiSystem::RequestHudGlyphs(kClearTimeLabel);
-    ImGuiSystem::RequestHudGlyphs(u8s(u8"上下: 選択 左右: モード 戻る 決定 選択"));
+    ImGuiSystem::RequestHudGlyphs(u8s(u8"上下: 選択 戻る 決定 選択"));
     ImGuiSystem::RequestHudGlyphs(kHintText);
     ImGuiSystem::RequestHudGlyphs(kDifficultyLabel);
     ImGuiSystem::RequestHudGlyphs(kDifficultyHint);
@@ -201,22 +201,8 @@ void StageSelectScene::UpdateSelectionInput()
         SoundManager::PlaySE(SeId::UiSelect);
     }
 
-    // A/D でゲームモード(難易度)を切り替える。選んだ内容は GameSettings.txt へ保存する。
-    auto& settings = GameSettings::GetInstance();
-    const int difficultyCount = static_cast<int>(GameDifficulty::Count);
-    int difficultyIndex = static_cast<int>(settings.GetDifficulty());
-    if (input.CheckKeyBufferTrigger(DIK_A) || input.CheckKeyBufferTrigger(DIK_LEFT) || pad.MenuLeft()) {
-        difficultyIndex = (difficultyIndex + difficultyCount - 1) % difficultyCount;
-        settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
-        settings.Save();
-        SoundManager::PlaySE(SeId::UiSelect);
-    }
-    else if (input.CheckKeyBufferTrigger(DIK_D) || input.CheckKeyBufferTrigger(DIK_RIGHT) || pad.MenuRight()) {
-        difficultyIndex = (difficultyIndex + 1) % difficultyCount;
-        settings.SetDifficulty(static_cast<GameDifficulty>(difficultyIndex));
-        settings.Save();
-        SoundManager::PlaySE(SeId::UiSelect);
-    }
+    // ゲームモード(難易度)の切り替え(A/D・左右)は、使わないため外した(2026-11-10 依頼者指示)。
+    // 難易度はポーズの設定の「ゲーム」タブで変える。
 
     if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || pad.MenuBack()) {
         SoundManager::PlaySE(SeId::UiSelect);
@@ -419,9 +405,8 @@ void StageSelectScene::DrawKeyHints() const
         { "DPad", "W/S", u8s(u8"選択"), u8s(u8"上下: 選択") },
         { "A", "Enter/Space", u8s(u8"決定"), nullptr },
         { "B", "Esc", u8s(u8"戻る"), nullptr },
-        { "DPad", "A/D", u8s(u8"モード"), u8s(u8"左右: モード") },
     };
-    const float rowWidth = SceneText::MeasureHintRow(kHintFontSize, items, 4, usePad);
+    const float rowWidth = SceneText::MeasureHintRow(kHintFontSize, items, 3, usePad);
     const float rowHeight = SceneText::Measure(kHintFontSize, items[0].label).y;
 
     constexpr float kMargin = 18.0f;
@@ -429,7 +414,7 @@ void StageSelectScene::DrawKeyHints() const
         screenWidth - kMargin - rowWidth,
         screenHeight - kMargin - rowHeight - (usePad ? kHintFontSize * 0.3f : 0.0f));
 
-    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), items, 4, usePad, 150);
+    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), items, 3, usePad, 150);
 
     // 今のゲームモード(難易度)。左下に出す。
     const GameDifficulty difficulty = GameSettings::GetInstance().GetDifficulty();

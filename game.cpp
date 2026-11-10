@@ -25,6 +25,12 @@
 #include	"fpscontrol.h"
 
 #if GAME_ENABLE_DEBUG_UI
+#if GAME_ENABLE_DEBUG_UI
+#include	<filesystem>
+#include	<wincodec.h>
+#include	<ScreenGrab.h>
+#include	<wrl/client.h>
+#endif
 #include	<cstdlib>
 #include	<fstream>
 #include	<string>
@@ -163,6 +169,45 @@ void gameupdate(uint64_t deltatime)
 
 }
 
+#if GAME_ENABLE_DEBUG_UI
+// 自走検証用: 環境変数 TPS_SCENE_SHOT=名前:フレーム数 を立てて起動すると、そのフレームで描き終えた画面を debug_output/名前.png へ保存する
+// (タイトル・ステージセレクトなど、台本が動かない画面の見た目の確認用)。TPS_SCENE_PAD=1 なら、コントローラーを最後に使った扱いにする。
+static void DebugSceneShot()
+{
+	static int frame = 0;
+	static bool done = false;
+	static std::string name;
+	static int target = -1;
+	if (done) { return; }
+	if (target < 0) {
+		char* value = nullptr;
+		std::size_t length = 0;
+		if (_dupenv_s(&value, &length, "TPS_SCENE_SHOT") == 0 && value != nullptr) {
+			const std::string text(value);
+			const std::size_t colon = text.find(':');
+			name = text.substr(0, colon);
+			target = (colon == std::string::npos) ? 60 : std::atoi(text.c_str() + colon + 1);
+		}
+		std::free(value);
+		if (target < 0) { done = true; return; }
+		char* pad = nullptr;
+		if (_dupenv_s(&pad, &length, "TPS_SCENE_PAD") == 0 && pad != nullptr && std::string(pad) == "1") {
+			GamepadInput::GetInstance().SetLastUsedPad(true);
+		}
+		std::free(pad);
+	}
+	if (++frame < target) { return; }
+	done = true;
+	std::filesystem::create_directories("debug_output");
+	Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+	IDXGISwapChain* swapChain = Renderer::GetSwapChain();
+	if (swapChain && SUCCEEDED(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+		const std::wstring path = std::filesystem::path("debug_output/" + name + ".png").wstring();
+		DirectX::SaveWICTextureToFile(Renderer::GetDeviceContext(), backBuffer.Get(), GUID_ContainerFormatPng, path.c_str());
+	}
+}
+#endif
+
 void gamedraw(uint64_t deltatime) 
 {
 	// レンダリング前処理
@@ -185,6 +230,9 @@ void gamedraw(uint64_t deltatime)
 	// ImGuiの描画を確定してDirectX11へ送る。
 #if GAME_ENABLE_IMGUI
 	ImGuiSystem::EndFrame();
+#endif
+#if GAME_ENABLE_DEBUG_UI
+	DebugSceneShot();
 #endif
 
 	// レンダリング後処理

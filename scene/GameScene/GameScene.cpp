@@ -83,6 +83,11 @@ void GameScene::OnInit()
     m_stageProgressTarget01 = 0.0f;
 
     GameSettings::GetInstance().Load();
+    // 審査会モードは、いつも初心者(ヒントが全部出る)で始める。ふだんに遊んで保存した難易度(上級者など)を持ち込まない
+    // (2026-11-10 依頼者指摘)。ファイルには書かない(設定画面で保存した時だけ書かれる)。
+    if (PresentationMode::IsActive()) {
+        GameSettings::GetInstance().SetDifficulty(GameDifficulty::Beginner);
+    }
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
     // 編集の形の決まり(EditPatterns.txt。docs/編集の見直し_仕様書.md §3)。

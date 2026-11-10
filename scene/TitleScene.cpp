@@ -28,8 +28,9 @@ const char* const kMenuLabels[] = {
 };
 
 // W/S(または上下キー): 選択   Enter/Space: 決定
-const char* const kHintSelect = "選択";                // 選択
-const char* const kHintConfirm = "決定";               // 決定
+// 日本語は u8 で書く(普通の文字列だと実行時の文字コードが CP932 になって化ける。2026-11-10 の化けの原因)。
+const char* const kHintSelect = reinterpret_cast<const char*>(u8"選択");
+const char* const kHintConfirm = reinterpret_cast<const char*>(u8"決定");
 const char* const kHintSelectPad = reinterpret_cast<const char*>(u8"上下: 選択");
 const char* const kHintText =
     "W/S: "
