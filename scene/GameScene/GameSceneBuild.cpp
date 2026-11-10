@@ -316,8 +316,10 @@ void GameScene::UpdateCursorCaptureState()
         const bool altHeld = IsAltCursorReleaseHeld();
         const bool controllingGameView = m_editor->IsPlaying() && m_editor->IsGameViewFocused();
         // 壁編集モード中は編集セル選択にマウスを使うのでカーソルを出す(通常プレイと同じ挙動)。
-        const bool hide = controllingGameView && !altHeld && !m_isWallEditMode;
+        // コントローラーを最後に使っている間は、編集中でも隠す(仮のカーソルを使うため。2026-11-10 依頼者指摘)。
+        const bool hide = controllingGameView && !altHeld && (!m_isWallEditMode || GamepadInput::GetInstance().IsLastUsedPad());
         const bool confine = controllingGameView && !altHeld;
+        m_cursorHideRequested = hide;
         input.UpdateCursorCapture(hide, confine);
         return;
     }
@@ -326,7 +328,10 @@ void GameScene::UpdateCursorCaptureState()
     // (審査会パネルは Alt を押している間に押す。パネルを出しているだけではカーソルを出さない)
     const bool altHeld = IsAltCursorReleaseHeld() || m_isStageEditerRuntime || IsPresentationObserving();
     const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
-    const bool shouldHide = isPlaying && !m_isWallEditMode && !altHeld;
+    // 編集中は、マウスでマスをなぞるためカーソルを出す。ただしコントローラーを最後に使っている間は隠す(仮のカーソルを使うため。
+    // マウスを動かすと「最後に使った」がマウスへ変わって、カーソルが出る。2026-11-10 依頼者指摘)。
+    const bool shouldHide = isPlaying && (!m_isWallEditMode || GamepadInput::GetInstance().IsLastUsedPad()) && !altHeld;
+    m_cursorHideRequested = shouldHide;
     const bool shouldConfine = isPlaying && !altHeld;
 
     input.UpdateCursorCapture(shouldHide, shouldConfine);

@@ -1414,6 +1414,8 @@ private:
     // ポーズのメニューでコントローラーが選んでいる項目と、そのフレームの A をメニューで使ったか(確認の窓で続けて使わない)。
     int m_pauseMenuIndex = 0;
     bool m_padConfirmConsumed = false;
+    // 実際のマウスカーソルを隠すよう頼んだか(自走検証ではカーソルを動かさないので、頼んだ値を台本で確かめる)。
+    bool m_cursorHideRequested = false;
     // 設定画面のコントローラーのタブで選んでいる行(枠で囲う)と列(0 = 値/ボタン、1 = 割り当てを外す ×)。
     int m_controllerSettingsRow = 0;
     int m_controllerSettingsColumn = 0;

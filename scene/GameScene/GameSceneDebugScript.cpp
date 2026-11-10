@@ -2839,6 +2839,14 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         else m_debugScriptStatus = "ASSERT_DASHING: OK";
         return true;
     }
+    if (command == "ASSERT_CURSOR_HIDDEN") {
+        // ASSERT_CURSOR_HIDDEN 0|1 … 実際のマウスカーソルを隠すよう頼んでいるか(編集中でもコントローラーなら隠す)
+        int want = 0;
+        args >> want;
+        if (m_cursorHideRequested != (want != 0)) fail("ASSERT_CURSOR_HIDDEN: got " + std::string(m_cursorHideRequested ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_CURSOR_HIDDEN: OK";
+        return true;
+    }
     if (command == "ASSERT_PAD_EDIT_CURSOR") {
         // ASSERT_PAD_EDIT_CURSOR 0|1 … 編集中にコントローラーの仮のカーソルを使っているか
         int want = 0;
