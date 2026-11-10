@@ -1072,11 +1072,11 @@ void GameScene::DrawPauseMenuUI()
 namespace
 {
 // コントローラーのタブの行の名前(右の説明欄の見出しは HUD のフォントなので、ステージに入る時に字を焼く)。
-const char* const kPadRowSensitivityX = SETTINGS_JP("右スティックの感度(横)");
-const char* const kPadRowSensitivityY = SETTINGS_JP("右スティックの感度(縦)");
+const char* const kPadRowSensitivityX = SETTINGS_JP("右スティックの感度(X)");
+const char* const kPadRowSensitivityY = SETTINGS_JP("右スティックの感度(Y)");
 const char* const kPadRowInvertY = SETTINGS_JP("右スティックの上下を逆にする");
-const char* const kPadRowDeadZoneLeft = SETTINGS_JP("左スティックの効き始め");
-const char* const kPadRowDeadZoneRight = SETTINGS_JP("右スティックの効き始め");
+const char* const kPadRowDeadZoneLeft = SETTINGS_JP("左スティックのデッドゾーン");
+const char* const kPadRowDeadZoneRight = SETTINGS_JP("右スティックのデッドゾーン");
 const char* const kPadRowReset = SETTINGS_JP("コントローラーの設定を初めに戻す");
 
 // 設定画面の色。選んでいる行の枠はポーズの選んでいる項目と同じ黄色。
@@ -1562,7 +1562,7 @@ void GameScene::DrawControllerSettingsUI()
         const Row& row = kRows[static_cast<std::size_t>(i)];
         // 見出し(スティック / 移動 / 建築 / 編集 / 全般)。
         const char* section = (row.kind == RowKind::Bind) ? GameSettings::GetActionCategoryName(row.action)
-            : (row.kind == RowKind::Reset ? "" : SETTINGS_JP("スティック"));
+            : (row.kind == RowKind::Reset ? "" : SETTINGS_JP("感度"));
         if (std::string(section) != lastSection) {
             if (*section) {
                 ImGui::Dummy(ImVec2(0.0f, i == 0 ? 0.0f : 8.0f));
