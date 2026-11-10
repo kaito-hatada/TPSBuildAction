@@ -1982,6 +1982,10 @@ void GameScene::UpdateTextUi(float deltaSeconds)
     }
 }
 
+// コントローラー版の練習の文(GameSceneDraw.cpp)。字を焼くために使う。
+std::string GetStepPadTemplate(const StepDef& step);
+std::string GetStepDisplayText(const StepDef& step);
+
 void GameScene::RequestTextUiGlyphs() const
 {
 #if GAME_ENABLE_IMGUI
@@ -1995,6 +1999,7 @@ void GameScene::RequestTextUiGlyphs() const
     }
     for (const StepDef& d : m_stageObjects.steps) {
         ImGuiSystem::RequestHudGlyphs(d.text.c_str());
+        ImGuiSystem::RequestHudGlyphs(GetStepPadTemplate(d).c_str());
     }
 #endif
 }
@@ -2405,6 +2410,23 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         if (actualName != name || actual != want) {
             fail(command + ": want " + name + " " + std::to_string(want) + " got " + actualName + " " + std::to_string(actual));
         }
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_STEP_TEXT") {
+        // ASSERT_STEP_TEXT <リスト名> <何行目> <含まれるはずの文字> … いま画面に出す文(コントローラーを使っていればコントローラー版)にその文字が入っているか
+        std::string name;
+        int order = 0;
+        args >> name >> order;
+        std::string want;
+        std::getline(args >> std::ws, want);
+        const StepDef* found = nullptr;
+        for (const StepDef& s : m_stageObjects.steps) {
+            if (s.lesson == name && s.order == order) found = &s;
+        }
+        if (!found) { fail(command + ": no step"); return true; }
+        const std::string text = GetStepDisplayText(*found);
+        if (text.find(want) == std::string::npos) fail(command + ": want [" + want + "] got [" + text + "]");
         else ok(command);
         return true;
     }

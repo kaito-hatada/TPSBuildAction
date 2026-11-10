@@ -182,6 +182,7 @@ struct StepDef
     std::string lesson;           // LESSON の名前
     int order = 1;                // 何行目か(小さい順)
     std::string text;             // 出す文(UTF-8)
+    std::string padText;          // コントローラーを使っている時の文(任意。無ければ text。{BuildWall} のように書くと、そのボタンの名前に置き換わる)
     std::string done;             // ✓ が付く条件(build:wall / ghost:名前 / area:箱 / edit:start|pattern|applied。| でどちらか)
     std::string key;              // この行の間、点滅させる札(wall / floor / stairs / wheel / place / edit / confirm。空なら無し)
 };

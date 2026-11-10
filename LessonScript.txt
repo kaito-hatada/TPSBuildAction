@@ -139,3 +139,28 @@ ASSERT_LESSON L_TEST 4
 SET_BUILD_MODE Off
 WAIT 700
 ASSERT_LESSON L_TEST 4
+# ---- コントローラー版の文(11/10 依頼者指示): 触ると文がボタンの名前になる。{操作名}・padtext=・内蔵の対応表 ----
+OBJ_ADD STEP lesson=L_TEST order=8 text="左クリックで壁を置こう" padtext="{BuildWall} をもう一度押そう" done=area:0,0,300..270,400,450
+OBJ_ADD STEP lesson=L_TEST order=9 text="{BuildFloor} で床に切り替えよう" done=area:0,0,300..270,400,450
+ASSERT_STEP_TEXT L_TEST 1 T を押して
+ASSERT_STEP_TEXT L_TEST 9 で床に切り替えよう
+EXPECT_FAIL ASSERT_STEP_TEXT L_TEST 9 {BuildFloor}
+EXPECT_FAIL ASSERT_STEP_TEXT L_TEST 1 RT を押して
+PAD_CONNECT 1
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 100
+ASSERT_INPUT_DEVICE pad
+DEBUG_UI off
+SCREENSHOT lesson_pad_text
+ASSERT_STEP_TEXT L_TEST 1 RT を押して、壁の建築モード
+ASSERT_STEP_TEXT L_TEST 8 RT をもう一度押そう
+ASSERT_STEP_TEXT L_TEST 9 RB で床に切り替えよう
+ASSERT_STEP_TEXT L_TEST 2 黄色い所に壁を置こう
+PAD_RELEASE
+MOUSE_MOVE 10 0
+WAIT 50
+ASSERT_INPUT_DEVICE keyboard
+ASSERT_STEP_TEXT L_TEST 1 T を押して
+PAD_CONNECT 0

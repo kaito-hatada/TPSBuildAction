@@ -102,6 +102,10 @@ inline constexpr InputAction kPadSettingsBindActions[] = {
 const char* GetPadButtonDisplayNameJp(PadButton button);
 // 設定画面で HUD のフォントを使う字を、先に焼くよう頼む(ステージに入る時)。
 void RequestSettingsScreenGlyphs();
+// ステージ内の練習の文(STEP)。コントローラーを使っている時の文(padtext、無ければ内蔵の対応表)と、{操作名} をキー/ボタンの名前に置き換える処理。
+std::string GetStepPadTemplate(const StepDef& step);
+std::string ExpandInputTokens(const std::string& text, bool pad);
+std::string GetStepDisplayText(const StepDef& step);
 namespace GameSceneInternal
 {
 

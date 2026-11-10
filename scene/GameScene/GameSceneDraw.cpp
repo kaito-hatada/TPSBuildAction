@@ -1129,6 +1129,103 @@ bool SettingsButtonWithPadGlyph(const char* label, const char* id, const ImVec2&
 }
 }
 
+// -----------------------------
+//  ステージ内の練習の文(STEP)のコントローラー版(11/10 依頼者指示)。
+//  文に「左クリック」「F を押そう」と書いてあると、コントローラーで遊ぶ人に合わない。
+//  ・STEP の padtext= があればそれを使う(依頼者がファイルに書く)。
+//  ・無ければ、下の対応表に今の文と同じ文があればその文を使う(ファイルを書き換えずに済ませるための仮の表)。
+//  ・{BuildWall} のような {操作名} は、キーボードの時はキーの名前、コントローラーの時はボタンの名前に置き換える。
+// -----------------------------
+namespace {
+struct StepPadText { const char8_t* keyboard; const char8_t* pad; };
+constexpr StepPadText kStepPadTexts[] = {
+    { u8"T を押して、壁の建築モードにしよう",
+      u8"{BuildWall} を押して、壁の建築モードにしよう" },
+    { u8"黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）",
+      u8"黄色い所を見て、もう一度 {BuildWall} を押して壁を置こう（動く壁が止まる）" },
+    { u8"マウスホイールを回して、床に切り替えよう（V でもOK）",
+      u8"{BuildFloor} を押して、床に切り替えよう" },
+    { u8"ホイールで階段に切り替えよう（R でもOK）",
+      u8"{BuildStair} を押して、階段に切り替えよう" },
+    { u8"木目の壁を見て F を押そう（灰色の壁は編集できない）",
+      u8"木目の壁を見て {Edit} を押そう（灰色の壁は編集できない）" },
+    { u8"ホイールで「形のお手本」を選んでみよう",
+      u8"十字ボタンの上下で「形のお手本」を選んでみよう" },
+    { u8"扉を開けよう（黄色いマスがお手本。なぞって離す ／ お手本なら F で決定）",
+      u8"扉を開けよう（黄色いマスがお手本。{ConfirmEdit} を押したままなぞって離す ／ お手本なら {Edit} で決定）" },
+    { u8"木目の床を見て F、黄色いマスを開けて下へ降りよう",
+      u8"木目の床を見て {Edit}、黄色いマスを開けて下へ降りよう" },
+};
+}
+
+std::string GetStepPadTemplate(const StepDef& step)
+{
+    if (!step.padText.empty()) {
+        return step.padText;
+    }
+    for (const StepPadText& entry : kStepPadTexts) {
+        if (step.text == reinterpret_cast<const char*>(entry.keyboard)) {
+            return reinterpret_cast<const char*>(entry.pad);
+        }
+    }
+    return std::string();
+}
+
+std::string ExpandInputTokens(const std::string& text, bool pad)
+{
+    const auto& settings = GameSettings::GetInstance();
+    std::string result;
+    for (std::size_t i = 0; i < text.size();) {
+        const std::size_t close = (text[i] == '{') ? text.find('}', i) : std::string::npos;
+        if (close == std::string::npos) {
+            result += text[i++];
+            continue;
+        }
+        const std::string name = text.substr(i + 1, close - i - 1);
+        InputAction action = InputAction::Count;
+        for (int a = 0; a < static_cast<int>(InputAction::Count); ++a) {
+            if (name == GameSettings::GetActionName(static_cast<InputAction>(a))) {
+                action = static_cast<InputAction>(a);
+            }
+        }
+        if (action == InputAction::Count) {
+            result += text.substr(i, close - i + 1);   // 知らない名前はそのまま
+        }
+        else if (pad) {
+            const PadButton button = settings.GetPadBinding(action);
+            if (button == PadButton::DPadUp || button == PadButton::DPadDown
+                || button == PadButton::DPadLeft || button == PadButton::DPadRight) {
+                result += reinterpret_cast<const char*>(u8"十字ボタン");
+            }
+            else if (button == PadButton::LStick || button == PadButton::RStick) {
+                result += (button == PadButton::LStick) ? reinterpret_cast<const char*>(u8"左スティック押し込み")
+                                                          : reinterpret_cast<const char*>(u8"右スティック押し込み");
+            }
+            else {
+                result += GamepadInput::GetButtonName(button);
+            }
+        }
+        else {
+            result += GetHudKeyLabel(settings.GetBinding(action));
+        }
+        i = close + 1;
+    }
+    return result;
+}
+
+// 今出す文: コントローラーを最後に使っていて、コントローラー版の文があればそれ。{操作名} は置き換える。
+std::string GetStepDisplayText(const StepDef& step)
+{
+    const bool pad = GamepadInput::GetInstance().IsLastUsedPad();
+    if (pad) {
+        const std::string padText = GetStepPadTemplate(step);
+        if (!padText.empty()) {
+            return ExpandInputTokens(padText, true);
+        }
+    }
+    return ExpandInputTokens(step.text, pad);
+}
+
 const char* GetPadButtonDisplayNameJp(PadButton button)
 {
     switch (button) {
@@ -1154,6 +1251,7 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("に割り当てます でやめる"),
              SETTINGS_JP("保存していない変更があります"),
              SETTINGS_JP("ポーズ つづける 設定 最初からやり直す タイトルへ戻る"),
+             SETTINGS_JP("十字ボタン 左右 スティック押し込み"),
              kPadRowSensitivityX, kPadRowSensitivityY, kPadRowInvertY, kPadRowDeadZoneLeft, kPadRowDeadZoneRight, kPadRowReset }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
@@ -2363,7 +2461,8 @@ void GameScene::DrawLessonUI()
         const bool done = i < runtime.doneCount;
         const bool current = !runtime.finished && i == runtime.doneCount;
         const HudFont font = current ? HudFont::Body : HudFont::Small;
-        const ImVec2 textSize = CalcHudTextSize(font, step.text.c_str());
+        const std::string stepText = GetStepDisplayText(step);
+        const ImVec2 textSize = CalcHudTextSize(font, stepText.c_str());
         const float rowHeight = textSize.y + (current ? HudPx(8.0f) : 0.0f);
         if (current) {
             // 今の行は青い帯で目立たせる。
@@ -2384,7 +2483,7 @@ void GameScene::DrawLessonUI()
             drawList->AddRect(m0, m1, current ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 200, 150), HudPx(2.0f), 0, lineWidth);
         }
         const ImU32 textColor = current ? IM_COL32(255, 255, 255, 255) : done ? IM_COL32(200, 205, 215, 150) : IM_COL32(220, 220, 220, 170);
-        DrawHudText(drawList, font, ImVec2(m1.x + markGap, textY), textColor, step.text.c_str(), true);
+        DrawHudText(drawList, font, ImVec2(m1.x + markGap, textY), textColor, stepText.c_str(), true);
         y += rowHeight + rowGap;
     }
     if (showDoneText) {

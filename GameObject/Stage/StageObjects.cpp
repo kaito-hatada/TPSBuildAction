@@ -440,6 +440,7 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         StepDef d;
         d.lesson = GetS(kv, "lesson", "");
         d.text = GetS(kv, "text", "");
+        d.padText = GetS(kv, "padtext", "");
         d.done = GetS(kv, "done", "");
         d.key = GetS(kv, "key", "");
         ok = GetF(kv, "order", d.order);
@@ -632,7 +633,7 @@ std::string FormatLesson(const LessonDef& d)
 std::string FormatStep(const StepDef& d)
 {
     return "STEP lesson=" + d.lesson + " order=" + std::to_string(d.order) + " text=" + Quote(d.text)
-        + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key);
+        + (d.padText.empty() ? std::string() : " padtext=" + Quote(d.padText)) + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key);
 }
 
 std::string FormatGhost(const GhostDef& d)
