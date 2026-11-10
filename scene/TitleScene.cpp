@@ -28,6 +28,9 @@ const char* const kMenuLabels[] = {
 };
 
 // W/S(または上下キー): 選択   Enter/Space: 決定
+const char* const kHintSelect = "選択";                // 選択
+const char* const kHintConfirm = "決定";               // 決定
+const char* const kHintSelectPad = reinterpret_cast<const char*>(u8"上下: 選択");
 const char* const kHintText =
     "W/S: "
     "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
@@ -56,6 +59,7 @@ void TitleScene::OnInit()
         ImGuiSystem::RequestHudGlyphs(label);
     }
     ImGuiSystem::RequestHudGlyphs(kHintText);
+    ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"上下: 選択"));
 
     // 背景画像。見つからない場合も従来の単色背景で起動できるようにする。
     m_background.Load("assets/texture/Title_BG.png");
@@ -232,15 +236,22 @@ void TitleScene::DrawKeyHints() const
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
+    // コントローラーを最後に使っている時は、ボタンの絵で案内する(11/10 依頼者指摘)。
     constexpr float kHintFontSize = 19.0f;
-    const ImVec2 textSize = SceneText::Measure(kHintFontSize, kHintText);
+    const bool usePad = GamepadInput::GetInstance().IsLastUsedPad();
+    const SceneText::HintItem items[] = {
+        { "DPad", "W/S", kHintSelect, kHintSelectPad },
+        { "A", "Enter/Space", kHintConfirm, nullptr },
+    };
+    const float rowWidth = SceneText::MeasureHintRow(kHintFontSize, items, 2, usePad);
+    const float rowHeight = SceneText::Measure(kHintFontSize, kHintSelect).y;
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
-        screenWidth - kMargin - textSize.x,
-        screenHeight - kMargin - textSize.y);
+        screenWidth - kMargin - rowWidth,
+        screenHeight - kMargin - rowHeight - (usePad ? kHintFontSize * 0.3f : 0.0f));
 
-    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), kHintText, 150);
+    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), items, 2, usePad, 150);
 }
 
 #pragma endregion

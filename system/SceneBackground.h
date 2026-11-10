@@ -70,6 +70,21 @@ ImVec2 Measure(float desiredSize, const char* text);
 // PickFont で選んだフォントを使って描く。shadowAlpha>0 なら先に影を敷く。
 void Draw(ImDrawList* drawList, float desiredSize, const ImVec2& position, ImU32 color,
           const char* text, int shadowAlpha = 0);
+
+// ---- 操作の案内(キーボードの文字 / コントローラーのボタンの絵) ----
+// 11/10 依頼者指摘: タイトル・ステージセレクト・クリア画面の案内がキーボードのままだったため、共通の部品にした。
+// コントローラーを最後に使っている時(usePad)は、ボタンの絵 + 文。そうでなければ「キー: 文」の文字。
+struct HintItem
+{
+    const char* pad;        // ボタンの名前("A" "B" "X" "Y" "LB" "RB" "LT" "RT" "Menu" "View" "DPad")。nullptr なら絵なし
+    const char* key;        // キーボードの表記("W/S" "Enter/Space" など)
+    const char* label;      // 動詞("選択" "決定" など)
+    const char* padLabel;   // コントローラーの時だけ違う文にしたい時(nullptr なら label)
+};
+float MeasureHintRow(float fontSize, const HintItem* items, int count, bool usePad);
+// position = 左上。alpha = 0〜255(クリア画面のフェード用)。
+void DrawHintRow(ImDrawList* drawList, float fontSize, const ImVec2& position, ImU32 color,
+                 const HintItem* items, int count, bool usePad, int shadowAlpha = 0, int alpha = 255);
 }
 
 // 文字の後ろに敷く帯(クリア画面の帯と同じ紺色)。斜めに切った形にして、左右に黄色の差し色を入れる。

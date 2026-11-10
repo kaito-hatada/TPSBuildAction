@@ -2189,8 +2189,20 @@ void GameScene::DrawClearScreen()
         const float hintPx = vpH * 0.021f;
         const ImVec2 hs = textSize(hintPx, hint);
         float nextY = boxMax.y + vpH * 0.025f;
-        drawText(hintPx, ImVec2(centerX - hs.x * 0.5f, nextY), IM_COL32(220, 228, 240, alphaOf(230, a)), hint);
-        nextY += hs.y + vpH * 0.012f;
+        if (UsePadHudLabels()) {
+            // コントローラーを最後に使っている時は、ボタンの絵で案内する(11/10 依頼者指摘)。
+            const SceneText::HintItem items[] = {
+                { "DPad", "W/S", reinterpret_cast<const char*>(u8"選択"), reinterpret_cast<const char*>(u8"上下: 選択") },
+                { "A", "Enter/Space", reinterpret_cast<const char*>(u8"決定"), nullptr },
+            };
+            const float rowW = SceneText::MeasureHintRow(hintPx, items, 2, true);
+            SceneText::DrawHintRow(drawList, hintPx, ImVec2(std::floor(centerX - rowW * 0.5f), nextY),
+                IM_COL32(220, 228, 240, 255), items, 2, true, 0, alphaOf(230, a));
+        }
+        else {
+            drawText(hintPx, ImVec2(centerX - hs.x * 0.5f, nextY), IM_COL32(220, 228, 240, alphaOf(230, a)), hint);
+        }
+        nextY += hs.y * 1.45f + vpH * 0.012f;
         // エディタの Play: 保存していない編集は、次のステージへ進むと消える。
         if (m_isStageEditorEditor && m_editor && m_editor->HadUnappliedChangesAtPlay()
             && !m_clearMenuItems.empty() && m_clearMenuItems.front() == ClearMenuItem::NextStage) {

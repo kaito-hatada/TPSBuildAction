@@ -328,6 +328,7 @@ void GameScene::RequestClearScreenGlyphs()
              kClearTextTitle, kClearTextLife, kClearTextHint, kClearTextUnapplied }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
+    ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"上下: 選択"));
     // やられた時の死因の文も先に焼く(初めて撃たれた時に止まらないように)。
     for (const DeathCauseInfo& info : kDeathCauseInfos) {
         ImGuiSystem::RequestHudGlyphs(info.message);

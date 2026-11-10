@@ -183,4 +183,121 @@ void Draw(ImDrawList* drawList, float desiredSize, const ImVec2& position, ImU32
     }
     drawList->AddText(font, desiredSize, position, color, text);
 }
+
+// -----------------------------
+//  操作の案内(HintItem)。コントローラーのボタンはコードで描く(絵のファイルは使わない)。
+// -----------------------------
+namespace {
+constexpr float kHintGlyphScale = 1.45f;   // ボタンの高さ = 文字の大きさ × この値
+constexpr float kHintGap = 28.0f;          // 項目と項目の間
+constexpr float kHintGlyphGap = 7.0f;      // 絵と文の間
+
+bool IsRoundPadButton(const std::string& name)
+{
+    return name == "A" || name == "B" || name == "X" || name == "Y";
+}
+
+float PadGlyphWidth(float fontSize, const std::string& name)
+{
+    const float h = fontSize * kHintGlyphScale;
+    if (IsRoundPadButton(name) || name == "DPad") {
+        return h;
+    }
+    return std::max(h * 1.25f, Measure(fontSize * 0.8f, name.c_str()).x + h * 0.7f);
+}
+
+void DrawPadGlyph(ImDrawList* drawList, float fontSize, const ImVec2& p0, const std::string& name, int alpha)
+{
+    const auto a = [alpha](int v) { return static_cast<ImU32>(std::clamp(v * alpha / 255, 0, 255)); };
+    const float h = fontSize * kHintGlyphScale;
+    const float w = PadGlyphWidth(fontSize, name);
+    const ImU32 dark = IM_COL32(28, 30, 38, a(255));
+    const ImU32 edge = IM_COL32(235, 238, 245, a(255));
+    const ImVec2 center(p0.x + w * 0.5f, p0.y + h * 0.5f);
+    const float thick = std::max(1.0f, h * 0.06f);
+    if (IsRoundPadButton(name)) {
+        // A = 緑 / B = 赤 / X = 青 / Y = 黄(ゲーム中の札と同じ色)。
+        ImU32 letter = IM_COL32(110, 200, 80, a(255));
+        if (name == "B") letter = IM_COL32(235, 75, 65, a(255));
+        if (name == "X") letter = IM_COL32(70, 145, 240, a(255));
+        if (name == "Y") letter = IM_COL32(245, 200, 40, a(255));
+        drawList->AddCircleFilled(center, h * 0.5f, dark, 32);
+        drawList->AddCircle(center, h * 0.5f - 0.5f, edge, 32, thick);
+        const ImVec2 ts = Measure(fontSize * 0.85f, name.c_str());
+        Draw(drawList, fontSize * 0.85f, ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f), letter, name.c_str());
+        return;
+    }
+    const ImVec2 p1(p0.x + w, p0.y + h);
+    if (name == "DPad") {
+        drawList->AddRectFilled(p0, p1, dark, h * 0.2f);
+        const float arm = h * 0.36f;
+        const float t = h * 0.14f;
+        drawList->AddRectFilled(ImVec2(center.x - t, center.y - arm), ImVec2(center.x + t, center.y + arm), edge, 1.5f);
+        drawList->AddRectFilled(ImVec2(center.x - arm, center.y - t), ImVec2(center.x + arm, center.y + t), edge, 1.5f);
+        return;
+    }
+    // 肩・トリガーは上の角を大きく丸める。
+    const bool shoulder = (name == "LB" || name == "RB" || name == "LT" || name == "RT");
+    const float round = shoulder ? h * 0.36f : h * 0.2f;
+    const ImDrawFlags flags = shoulder ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll;
+    const bool trigger = (name == "LT" || name == "RT");
+    drawList->AddRectFilled(p0, p1, trigger ? IM_COL32(58, 62, 74, a(255)) : dark, round, flags);
+    drawList->AddRect(p0, p1, edge, round, flags, thick);
+    const ImVec2 ts = Measure(fontSize * 0.8f, name.c_str());
+    Draw(drawList, fontSize * 0.8f, ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f), IM_COL32(255, 255, 255, a(255)), name.c_str());
+}
+
+std::string KeyboardHintText(const HintItem* items, int count)
+{
+    std::string text;
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) text += "   ";
+        text += items[i].key;
+        text += ": ";
+        text += items[i].label;
+    }
+    return text;
+}
+}
+
+float MeasureHintRow(float fontSize, const HintItem* items, int count, bool usePad)
+{
+    if (!usePad) {
+        return Measure(fontSize, KeyboardHintText(items, count).c_str()).x;
+    }
+    float width = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) width += kHintGap;
+        const char* label = items[i].padLabel ? items[i].padLabel : items[i].label;
+        if (items[i].pad) width += PadGlyphWidth(fontSize, items[i].pad) + kHintGlyphGap;
+        width += Measure(fontSize, label).x;
+    }
+    return width;
+}
+
+void DrawHintRow(ImDrawList* drawList, float fontSize, const ImVec2& position, ImU32 color,
+                 const HintItem* items, int count, bool usePad, int shadowAlpha, int alpha)
+{
+    const int a = std::clamp(alpha, 0, 255);
+    const ImU32 faded = (color & 0x00FFFFFF) | (static_cast<ImU32>((((color >> IM_COL32_A_SHIFT) & 0xFF) * a) / 255) << IM_COL32_A_SHIFT);
+    const int shadow = std::clamp(shadowAlpha * a / 255, 0, 255);
+    if (!usePad) {
+        Draw(drawList, fontSize, position, faded, KeyboardHintText(items, count).c_str(), shadow);
+        return;
+    }
+    const float glyphH = fontSize * kHintGlyphScale;
+    float x = position.x;
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) x += kHintGap;
+        const char* label = items[i].padLabel ? items[i].padLabel : items[i].label;
+        const ImVec2 textSize = Measure(fontSize, label);
+        const float rowH = std::max(glyphH, textSize.y);
+        if (items[i].pad) {
+            DrawPadGlyph(drawList, fontSize, ImVec2(x, position.y + (rowH - glyphH) * 0.5f), items[i].pad, a);
+            x += PadGlyphWidth(fontSize, items[i].pad) + kHintGlyphGap;
+        }
+        Draw(drawList, fontSize, ImVec2(x, position.y + (rowH - textSize.y) * 0.5f), faded, label, shadow);
+        x += textSize.x;
+    }
+}
 }

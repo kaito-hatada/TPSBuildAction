@@ -18,6 +18,10 @@
 #pragma endregion
 
 namespace {
+const char* u8s(const char8_t* text) { return reinterpret_cast<const char*>(text); }
+}
+
+namespace {
 // 情報パネルのラベルと操作案内。OnInitでフォントへ焼くよう頼むため、ここへまとめる。
 const char* const kHighScoreLabel = "\xE3\x83\x8F\xE3\x82\xA4\xE3\x82\xB9\xE3\x82\xB3\xE3\x82\xA2";  // ハイスコア
 const char* const kClearTimeLabel = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xA2\xE3\x82\xBF\xE3\x82\xA4\xE3\x83\xA0";  // クリアタイム
@@ -113,6 +117,7 @@ void StageSelectScene::OnInit()
     // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
     ImGuiSystem::RequestHudGlyphs(kHighScoreLabel);
     ImGuiSystem::RequestHudGlyphs(kClearTimeLabel);
+    ImGuiSystem::RequestHudGlyphs(u8s(u8"上下: 選択 左右: モード 戻る 決定 選択"));
     ImGuiSystem::RequestHudGlyphs(kHintText);
     ImGuiSystem::RequestHudGlyphs(kDifficultyLabel);
     ImGuiSystem::RequestHudGlyphs(kDifficultyHint);
@@ -407,16 +412,24 @@ void StageSelectScene::DrawKeyHints() const
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
+    // コントローラーを最後に使っている時は、ボタンの絵で案内する(11/10 依頼者指摘)。
     constexpr float kHintFontSize = 19.0f;
-    const std::string hintText = std::string(kHintText) + kDifficultyHint;
-    const ImVec2 textSize = SceneText::Measure(kHintFontSize, hintText.c_str());
+    const bool usePad = GamepadInput::GetInstance().IsLastUsedPad();
+    const SceneText::HintItem items[] = {
+        { "DPad", "W/S", u8s(u8"選択"), u8s(u8"上下: 選択") },
+        { "A", "Enter/Space", u8s(u8"決定"), nullptr },
+        { "B", "Esc", u8s(u8"戻る"), nullptr },
+        { "DPad", "A/D", u8s(u8"モード"), u8s(u8"左右: モード") },
+    };
+    const float rowWidth = SceneText::MeasureHintRow(kHintFontSize, items, 4, usePad);
+    const float rowHeight = SceneText::Measure(kHintFontSize, items[0].label).y;
 
     constexpr float kMargin = 18.0f;
     const ImVec2 textPos(
-        screenWidth - kMargin - textSize.x,
-        screenHeight - kMargin - textSize.y);
+        screenWidth - kMargin - rowWidth,
+        screenHeight - kMargin - rowHeight - (usePad ? kHintFontSize * 0.3f : 0.0f));
 
-    SceneText::Draw(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), hintText.c_str(), 150);
+    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), items, 4, usePad, 150);
 
     // 今のゲームモード(難易度)。左下に出す。
     const GameDifficulty difficulty = GameSettings::GetInstance().GetDifficulty();
