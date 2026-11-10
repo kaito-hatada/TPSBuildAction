@@ -20,7 +20,7 @@ $tagMap = @{
     Tutorial1Playthrough = 't1,flow,ground'; Tutorial2Playthrough = 't2,flow,lesson,ground'; Tutorial3Playthrough = 't3,flow,lesson,edit,ground'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
-    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'
+    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'; EditorPause = 'editor,pad,ui'
     DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'; CrusherOpening = 'crusher,death,t1'; DashWall = 'move,ground'; StairsWall = 'ground,build'; CollisionProbe = 'move,ground,build'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -83,6 +83,7 @@ $suites = @(
     @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } },
     # エディタの未保存の判定と、Apply To Stage で設定値もまとめて保存する。
     @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } },
+    @{ Name = "EditorPause";          Args = @{ Mode = "editor"; Script = "EditorPauseScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 90 } },
     # やられた時の共通の演出(止まる → 跳ねて落ちる → 丸く閉じる → 復活して丸く開く)と、ゲームオーバー画面。
     @{ Name = "DeathSequence";        Args = @{ Mode = "debug";  Script = "DeathSequenceScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     # 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。予告ではやられない・上がるとやられる・床の下で止まる・復活直後は無敵。

@@ -657,7 +657,12 @@ void GameScene::UpdatePauseUiInput()
         return;
     }
 
-    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause)
+    // ポーズのボタン(コントローラーの Menu)は、ゲームの入力が止まっていても読む。エディタの Play では、ポーズ画面を出すと
+    // ゲーム画面がフォーカスを失って入力が止まり(SetInputSuppressed)、IsActionTriggered(Pause) が常に false になって、
+    // Menu で戻れなかった(B と Esc は直接読むので効いていた。2026-11-10 依頼者指摘)。
+    const PadButton pausePadButton = settings.GetPadBinding(InputAction::Pause);
+    const bool pausePadTriggered = pausePadButton != PadButton::None && GamepadInput::GetInstance().IsTriggered(pausePadButton);
+    if (input.CheckKeyBufferTrigger(DIK_ESCAPE) || settings.IsActionTriggered(InputAction::Pause) || pausePadTriggered
         || GamepadInput::GetInstance().MenuBack()) {
         StepBackPauseUi();
     }
