@@ -783,14 +783,14 @@ void GameScene::UpdatePadBindWait()
         m_waitingPadBindReleased = !anyDown;
         return;
     }
-    if (pad.IsTriggered(PadButton::B)) {
+    if (pad.IsTriggered(PadButton::Menu)) {
         m_waitingPadBindAction = InputAction::Count;
         SoundManager::PlaySE(SeId::UiSelect);
         return;
     }
     for (int b = 0; b < static_cast<int>(PadButton::Count); ++b) {
         const PadButton button = static_cast<PadButton>(b);
-        if (button == PadButton::B || !pad.IsTriggered(button)) {
+        if (button == PadButton::Menu || !pad.IsTriggered(button)) {
             continue;
         }
         const InputAction action = m_waitingPadBindAction;

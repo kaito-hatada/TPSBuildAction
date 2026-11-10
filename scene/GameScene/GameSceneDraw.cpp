@@ -1009,7 +1009,7 @@ void GameScene::DrawPauseMenuUI()
     ImGui::SetCursorPos(ImVec2(96.0f, 92.0f));
     // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Large));
-    ImGui::Text("PAUSE");
+    ImGui::Text("%s", reinterpret_cast<const char*>(u8"ポーズ"));
     ImGui::PopFont();
 
     ImGui::SetCursorPos(ImVec2(96.0f, 170.0f));
@@ -1049,16 +1049,16 @@ void GameScene::DrawPauseMenuUI()
         }
         return pressed;
     };
-    if (menuButton("CONTINUE", 0)) {
+    if (menuButton(reinterpret_cast<const char*>(u8"つづける"), 0)) {
         ResumeGameplay();
     }
-    if (menuButton("SETTINGS", 1)) {
+    if (menuButton(reinterpret_cast<const char*>(u8"設定"), 1)) {
         OpenSettings();
     }
-    if (menuButton("RESTART", 2)) {
+    if (menuButton(reinterpret_cast<const char*>(u8"最初からやり直す"), 2)) {
         m_confirmDialog = PauseConfirmDialog::Restart;
     }
-    if (menuButton("RETURN TO TITLE", 3)) {
+    if (menuButton(reinterpret_cast<const char*>(u8"タイトルへ戻る"), 3)) {
         m_confirmDialog = PauseConfirmDialog::ReturnToTitle;
     }
 
@@ -1153,6 +1153,7 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("どれかボタンを押してください"),
              SETTINGS_JP("に割り当てます でやめる"),
              SETTINGS_JP("保存していない変更があります"),
+             SETTINGS_JP("ポーズ つづける 設定 最初からやり直す タイトルへ戻る"),
              kPadRowSensitivityX, kPadRowSensitivityY, kPadRowInvertY, kPadRowDeadZoneLeft, kPadRowDeadZoneRight, kPadRowReset }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
@@ -1676,15 +1677,16 @@ void GameScene::DrawPadBindWaitOverlay()
     const ImVec2 targetSize = CalcHudTextSize(HudFont::Body, target.c_str());
     DrawHudText(drawList, HudFont::Body, ImVec2((screenWidth - targetSize.x) * 0.5f, centerY + 14.0f), IM_COL32(255, 220, 90, 255), target.c_str(), true);
 
-    // 「(B) でやめる」。キーボードの Esc でもやめられる。
+    // 「(メニュー) でやめる」。キーボードの Esc でもやめられる(B は割り当てられるボタンなので、やめるには使わない)。
     const char* cancel = SETTINGS_JP("でやめる (Esc)");
     const ImVec2 cancelSize = CalcHudTextSize(HudFont::Body, cancel);
     const float glyph = 28.0f;
-    const float rowWidth = glyph + 8.0f + cancelSize.x;
+    const float glyphWidth = 72.0f;   // メニューボタンの札の幅
+    const float rowWidth = glyphWidth + 8.0f + cancelSize.x;
     const float x = (screenWidth - rowWidth) * 0.5f;
     const float y = centerY + 14.0f + targetSize.y + 18.0f;
-    DrawSettingsPadGlyph(drawList, ImVec2(x + glyph * 0.5f, y + cancelSize.y * 0.5f), glyph, PadButton::B, kSettingsLabel);
-    DrawHudText(drawList, HudFont::Body, ImVec2(x + glyph + 8.0f, y), IM_COL32(220, 226, 240, 255), cancel, true);
+    DrawSettingsPadGlyph(drawList, ImVec2(x + glyphWidth * 0.5f, y + cancelSize.y * 0.5f), glyph, PadButton::Menu, kSettingsLabel);
+    DrawHudText(drawList, HudFont::Body, ImVec2(x + glyphWidth + 8.0f, y), IM_COL32(220, 226, 240, 255), cancel, true);
 }
 
 void GameScene::DrawMouseSettingsUI()

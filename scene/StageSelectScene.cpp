@@ -101,9 +101,9 @@ void StageSelectScene::OnInit()
         GetStageDisplayName(StageId::FreeBuild),
         true,
         StageId::FreeBuild,
-        "No time limit. Ground-only stage for build/edit checks.",
-        "None",
-        "No Limit"
+        reinterpret_cast<const char*>(u8"制限時間なし。地面だけで建築・編集を確かめるステージです。"),
+        reinterpret_cast<const char*>(u8"なし"),
+        reinterpret_cast<const char*>(u8"制限なし")
     };
     // 通しのチュートリアル(StageId::Tutorial)は一覧に出さない(自動テストとエディタで使う)。
 
@@ -117,12 +117,15 @@ void StageSelectScene::OnInit()
     ImGuiSystem::RequestHudGlyphs(kDifficultyLabel);
     ImGuiSystem::RequestHudGlyphs(kDifficultyHint);
     ImGuiSystem::RequestHudGlyphs(kLockedMessage);
+    ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"ステージセレクト"));
     for (int i = 0; i < static_cast<int>(GameDifficulty::Count); ++i) {
         ImGuiSystem::RequestHudGlyphs(GetDifficultyDisplayName(static_cast<GameDifficulty>(i)));
     }
     for (const StageEntry& stage : m_stages) {
         ImGuiSystem::RequestHudGlyphs(stage.listLabel.c_str());
         ImGuiSystem::RequestHudGlyphs(stage.description.c_str());
+        ImGuiSystem::RequestHudGlyphs(stage.highScoreValueText.c_str());
+        ImGuiSystem::RequestHudGlyphs(stage.clearTimeValueText.c_str());
     }
 }
 
@@ -250,7 +253,7 @@ void StageSelectScene::DrawTitleText(float centerX) const
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     constexpr float kTitleFontSize = 40.0f;
-    const char* title = "StageSelect";
+    const char* title = reinterpret_cast<const char*>(u8"ステージセレクト");
     const ImVec2 titleSize = SceneText::Measure(kTitleFontSize, title);
     SceneText::Draw(
         drawList, kTitleFontSize,
