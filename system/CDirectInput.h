@@ -353,6 +353,10 @@ public:
 		// ï¿½Oï¿½ï¿½Ìï¿½Ô‚ï¿½Û‘ï¿½
 		memcpy(&m_oldkeybuffer,m_keybuffer,sizeof(m_keybuffer));
 		hr = m_dikeyboard->GetDeviceState(sizeof(m_keybuffer),(LPVOID)&m_keybuffer);
+			// Alt+TabE‘¼‚ÌƒEƒBƒ“ƒhƒE‚ÌƒNƒŠƒbƒN‚ÅƒtƒH[ƒJƒX‚ðŽ¸‚¤‚Æ“Ç‚ÝŽæ‚ê‚È‚­‚È‚èAÅŒã‚Ì‰Ÿ‰ºó‘Ô‚ªŽc‚é(Alt ‚ª‰Ÿ‚³‚ê‚½‚Ü‚Ü‚É‚È‚Á‚Ä‰EƒXƒeƒBƒbƒN‚ÌŽ‹“_‚ªŽ~‚Ü‚é)B“Ç‚ß‚È‚¢Žž‚Í‘S•”—£‚µ‚½ˆµ‚¢‚É‚·‚éB
+			if(FAILED(hr)){
+				memset(m_keybuffer, 0, sizeof(m_keybuffer));
+			}
 		if(hr == DIERR_INPUTLOST){
 			// ï¿½fï¿½oï¿½Cï¿½Xï¿½Ì”Fï¿½ï¿½
 			hr = m_dikeyboard->Acquire();
