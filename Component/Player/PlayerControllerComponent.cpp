@@ -431,12 +431,15 @@ void PlayerControllerComponent::UpdateJumpInput()
 {
     auto& settings = GameSettings::GetInstance();
 
-    m_climbRequested = settings.IsActionTriggered(InputAction::Climb);
-    if (m_climbRequested && m_groundCollisionComponent) {
-        // 空中でよじ登り条件(直近の接地面と届き先の中間より高い位置)を満たす時だけ、
-        // Componentの内部判定で実際に登らせる。条件を満たさない時は何もしない。
-        m_groundCollisionComponent->RequestClimb();
-    }
+    // 【一時的に無効】E キーでよじ登りアニメーションが出るため、よじ登りの入力を止めている(2026-11-10 依頼者指示)。
+    // 元に戻す時は、下の4行のコメントを外して、その下の m_climbRequested = false; を消す。
+    // m_climbRequested = settings.IsActionTriggered(InputAction::Climb);
+    // if (m_climbRequested && m_groundCollisionComponent) {
+    //     // 空中でよじ登り条件(直近の接地面と届き先の中間より高い位置)を満たす時だけ、
+    //     // Componentの内部判定で実際に登らせる。条件を満たさない時は何もしない。
+    //     m_groundCollisionComponent->RequestClimb();
+    // }
+    m_climbRequested = false;
 
     if (!settings.IsActionTriggered(InputAction::Jump)) {
         return;
