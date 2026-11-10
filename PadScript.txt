@@ -61,13 +61,18 @@ CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 200
-# ---- 5. RT で壁を、押した瞬間に置く(素手から) ----
+# ---- 5. RT を押すとプレビューに移り(置かない)、プレビュー中にもう一度押すと置く(キーボードと同じ流れ。11/10 依頼者指摘) ----
 ASSERT_BUILD_MODE none
 PAD_TRIGGER R 1
 WAIT 100
+PAD_TRIGGER R 0
+WAIT 100
 ASSERT_BUILD_MODE Wall
-ASSERT_PLAYER_PLACED_COUNT 1
+ASSERT_PLAYER_PLACED_COUNT 0
 SCREENSHOT pad_1_build
+PAD_TRIGGER R 1
+WAIT 100
+ASSERT_PLAYER_PLACED_COUNT 1
 PAD_TRIGGER R 0
 WAIT 100
 # ---- 6. View で最後に置いた物を戻す。もう一度 RT で置く ----

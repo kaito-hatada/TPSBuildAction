@@ -72,8 +72,10 @@ void GameScene::UpdateBuildingSystem()
         toggleBuildPiece(BuildPieceMode::PlainStairs);
     }
 
-    // コントローラー: 壁(RT)・床(RB)・階段(LT)のボタンは、押した瞬間にその種類で置く(ビルダープロの考え方)。
-    // 押し続けると続けて置く。B で建築をやめて素手に戻る(docs/コントローラー対応_仕様書.md §2.1)。
+    // コントローラー(11/10 依頼者指摘で、キーボードと同じ流れに直した): 壁・床・階段のボタンを押すと
+    // その種類の建築プレビューに移る(別の種類のボタンなら切り替える)。プレビューのまま、同じ種類のボタン
+    // (または「編集: マスをなぞる」のボタン)を押すと置く。押し続けると続けて置く。B で建築をやめて素手に戻る
+    // (docs/コントローラー対応_仕様書.md §2.1)。
     bool padPlaceTriggered = false;
     if (!m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
         const std::pair<InputAction, BuildPieceMode> padBuilds[] = {
@@ -81,12 +83,26 @@ void GameScene::UpdateBuildingSystem()
             { InputAction::BuildFloor, BuildPieceMode::EditableFloor },
             { InputAction::BuildStair, BuildPieceMode::PlainStairs },
         };
+        bool buildButtonPressed = false;
         for (const auto& entry : padBuilds) {
-            if (settings.IsPadActionTriggered(entry.first)) {
-                ActivateBuildPieceMode(entry.second);
+            if (!settings.IsPadActionTriggered(entry.first)) {
+                continue;
+            }
+            buildButtonPressed = true;
+            if (m_isBuildingMode && m_buildPieceMode == entry.second) {
+                // プレビュー中の同じ種類のボタン: 置く。
                 m_padBuildHoldAction = entry.first;
                 padPlaceTriggered = true;
             }
+            else {
+                // 素手から・別の種類から: プレビューに移る(まだ置かない)。
+                ActivateBuildPieceMode(entry.second);
+            }
+        }
+        // 「マスをなぞる」のボタン(キーボードの左クリック)でも、プレビュー中は置ける。
+        if (!buildButtonPressed && m_isBuildingMode && settings.IsPadActionTriggered(InputAction::ConfirmEdit)) {
+            m_padBuildHoldAction = InputAction::ConfirmEdit;
+            padPlaceTriggered = true;
         }
         if (GamepadInput::GetInstance().IsTriggered(PadButton::B) && m_isBuildingMode) {
             m_isBuildingMode = false;

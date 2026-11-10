@@ -2767,7 +2767,7 @@ void GameScene::DrawControlGuide(float buildBarLeft)
             chips.push_back({ padOf(InputAction::ResetEdit), kHudTextResetEdit });
         }
         else if (m_isBuildingMode) {
-            // 建築ボタンは押した瞬間に置く(押し続けると続けて置く)。B で素手に戻る。
+            // 建築ボタンを押すとプレビュー、プレビュー中にもう一度押すと置く(押し続けると続けて置く)。B で素手に戻る。
             InputAction pieceAction = InputAction::BuildWall;
             if (m_buildPieceMode == BuildPieceMode::EditableFloor) {
                 pieceAction = InputAction::BuildFloor;
