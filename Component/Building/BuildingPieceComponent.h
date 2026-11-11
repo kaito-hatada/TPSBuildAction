@@ -122,6 +122,8 @@ public:
     // 半透明(ガラス)の壁は、ほかの物を全部描いた後にまとめて描く(OnDraw では予約だけする)。
     // 先に描くと、後から描く向こう側の物にガラスの色が掛からないため。
     static void DrawDeferredGlass();
+    // 建築のプレビューも最後にまとめて薄く描く(奥行きを書かないので、後ろの目印やピースが透けて見える)。
+    static void DrawDeferredPreviews();
     // ガラスの濃さ(0〜1)。見た目の比較用。
     static void SetGlassAlpha(float alpha);
     static float GetGlassAlpha();

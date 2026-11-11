@@ -148,6 +148,18 @@ const Color kGlassFillColor(0.72f, 0.90f, 1.00f, 1.0f);      // 面の色(薄い
 const Color kGlassFrameColor(0.86f, 0.96f, 1.00f, 1.0f);     // 縁の色(面より明るく濃い)
 constexpr float kGlassFrameWidth = 3.0f;                     // 縁の太さ
 
+// 建築のプレビュー(置ける=水色 / 置けない=赤)。木目を貼らず、薄い面と縁の線だけで描き、
+// 奥行きを書かずに最後にまとめて描く(2026-11-12 依頼者指摘: 練習の黄色い目印と重なると見えなくなった。
+// Fortnite のように後ろが透けて見えるように)。濃さはここの値で変える。
+std::vector<BuildingPieceComponent*> g_deferredPreview;
+const Color kPreviewPlaceableColor(0.30f, 0.80f, 1.00f, 1.0f);
+const Color kPreviewBlockedColor(0.95f, 0.22f, 0.16f, 1.0f);
+constexpr float kPreviewFillAlpha = 0.16f;       // 面の濃さ
+constexpr float kPreviewFrameAlpha = 0.85f;      // 縁の濃さ
+constexpr float kPreviewGridAlpha = 0.45f;       // 中の線(壁 3x3・床 2x2 のマスの区切り)の濃さ
+constexpr float kPreviewFrameWidth = 3.0f;       // 縁の太さ
+constexpr float kPreviewGridWidth = 1.5f;        // 中の線の太さ
+
 #if GAME_ENABLE_DEBUG_UI
 // -----------------------------
 //  リスポーンゾーン(チェックポイント)の範囲を薄いワイヤーフレームで示す。
@@ -421,6 +433,71 @@ void BuildingPieceComponent::DrawDeferredGlass()
     g_deferredGlass.clear();
 }
 
+// -----------------------------
+//  建築のプレビューをまとめて描く。奥行きは比べるが書かないので、後ろの目印・ピースが透けて見える。
+//  薄い面の上に、縁と中の線(壁は 3x3、床は 2x2 のマスの区切り)を光を当てずに重ねる。
+//  ガラスの壁と一緒に、GameObject を全部描いた後(GameScene::OnDrawAfterGameObjects・エディタの RenderWorldInto)で呼ぶ。
+// -----------------------------
+void BuildingPieceComponent::DrawDeferredPreviews()
+{
+    if (g_deferredPreview.empty()) {
+        return;
+    }
+    Renderer::SetDepthReadOnly();
+    for (BuildingPieceComponent* piece : g_deferredPreview) {
+        GameObject* owner = piece ? piece->GetGameObject() : nullptr;
+        if (!owner || !piece->m_box) {
+            continue;
+        }
+        const BuildingPiecePlacement& p = piece->m_placement;
+        const Matrix4x4 world = owner->GetTransform().GetWorldMatrix();
+        // 階段は 45 度傾けて描くので、斜面の長さは足場の奥行きを cos45 で割った長さ(普段の描き方と同じ)。
+        const float depth = (p.type == BuildingType::Stairs) ? p.size.z / std::cos(PI * 0.25f) : p.size.z;
+        // 既存のピースと同じ位置に出る時に面が重ならないよう、普段のプレビューと同じだけ少し膨らませる。
+        constexpr float kInflate = 2.0f;
+        const Vector3 size(std::max(1.0f, p.size.x) + kInflate, std::max(1.0f, p.size.y) + kInflate,
+            std::max(1.0f, depth) + kInflate);
+        const bool blocked = piece->m_previewStyle == BuildingPreviewStyle::Blocked;
+        const Color base = blocked ? kPreviewBlockedColor : kPreviewPlaceableColor;
+
+        piece->m_box->SetSize(size.x, size.y, size.z);
+        piece->m_box->Draw(world, Color(base.x, base.y, base.z, kPreviewFillAlpha));
+
+        // 板の一番薄い向きを厚みとし、残りの2つの向き(板の面)に縁と中の線を引く。
+        // 壁 = 横(x)・縦(y)、床と階段 = 横(x)・奥(z)。
+        const bool thinY = size.y <= size.z;
+        const float spanA = size.x;                  // 面の1つ目の向き(いつも x)
+        const float spanB = thinY ? size.z : size.y; // 面の2つ目の向き
+        const float thick = (thinY ? size.y : size.z) + 0.6f;
+        const auto drawLine = [&](float offsetA, float offsetB, bool alongA, float width, float alpha) {
+            const float lenA = alongA ? spanA : width;
+            const float lenB = alongA ? width : spanB;
+            const Matrix4x4 scale = thinY
+                ? Matrix4x4::CreateScale(lenA, thick, lenB)
+                : Matrix4x4::CreateScale(lenA, lenB, thick);
+            const Matrix4x4 offset = thinY
+                ? Matrix4x4::CreateTranslation(offsetA, 0.0f, offsetB)
+                : Matrix4x4::CreateTranslation(offsetA, offsetB, 0.0f);
+            DrawUnlitEditMarker(scale * offset * world, Color(base.x, base.y, base.z, alpha));
+        };
+        const float fw = std::min(kPreviewFrameWidth, std::min(spanA, spanB) * 0.5f);
+        drawLine(0.0f, (spanB - fw) * 0.5f, true, fw, kPreviewFrameAlpha);
+        drawLine(0.0f, -(spanB - fw) * 0.5f, true, fw, kPreviewFrameAlpha);
+        drawLine((spanA - fw) * 0.5f, 0.0f, false, fw, kPreviewFrameAlpha);
+        drawLine(-(spanA - fw) * 0.5f, 0.0f, false, fw, kPreviewFrameAlpha);
+
+        // 中の線。壁は 3x3、床は 2x2(編集のマスと同じ区切り)。階段は線を引かない。
+        const int divisions = (p.type == BuildingType::Wall) ? 3 : (p.type == BuildingType::Floor) ? 2 : 1;
+        for (int i = 1; i < divisions; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(divisions) - 0.5f;
+            drawLine(t * spanA, 0.0f, false, kPreviewGridWidth, kPreviewGridAlpha);
+            drawLine(0.0f, t * spanB, true, kPreviewGridWidth, kPreviewGridAlpha);
+        }
+    }
+    Renderer::SetDepthEnable(true);
+    g_deferredPreview.clear();
+}
+
 void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
@@ -457,6 +534,14 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
     if (m_placement.isGlass && !m_isPreview && !m_placement.isEditable) {
         if (!ShadowMap::IsInPass()) {
             g_deferredGlass.push_back(this);
+        }
+        return;
+    }
+
+    // 建築のプレビュー(置ける・置けない)も後でまとめて薄く描く。影は落とさない。練習の黄色い目印(Hint)は今までどおり。
+    if (m_isPreview && m_previewStyle != BuildingPreviewStyle::Hint) {
+        if (!ShadowMap::IsInPass()) {
+            g_deferredPreview.push_back(this);
         }
         return;
     }
@@ -723,5 +808,6 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
 void BuildingPieceComponent::OnShutdown()
 {
     g_deferredGlass.erase(std::remove(g_deferredGlass.begin(), g_deferredGlass.end(), this), g_deferredGlass.end());
+    g_deferredPreview.erase(std::remove(g_deferredPreview.begin(), g_deferredPreview.end(), this), g_deferredPreview.end());
     m_box.reset();
 }

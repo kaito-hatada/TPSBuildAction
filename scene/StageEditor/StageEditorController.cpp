@@ -322,6 +322,7 @@ void StageEditorController::RenderWorldInto(
     BuildingPieceComponent::DrawDeferredGlass();   // 半透明(ガラス)の壁は最後にまとめて
     StageMarkerRenderComponent::DrawDeferredBeams();   // 目印の光の柱も同じく最後に
     GuideGroundArrowRenderComponent::DrawDeferredArrows();   // ゴールの方向を指す足元の矢印も
+    BuildingPieceComponent::DrawDeferredPreviews();   // 建築のプレビュー(薄い面と縁)も
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 
     // 当たり判定の可視化(Inspector の Collision の Visible 系)。SceneView / GameView の

@@ -2,11 +2,13 @@
 # 実行: run_test.ps1 -Mode editor -Script EditorPauseScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt -WorkOnCopy
 # エディタの Play では、ポーズ画面を出すとゲーム画面がフォーカスを失い、ゲームの入力が止まる(SetInputSuppressed)。
 # Menu をその入力の経路で読むと、ポーズから戻る時に効かなかった(B と Esc は直接読むので効いていた)。
-# 自走検証ではゲーム画面が最初からフォーカスを持たず入力が止まっているので、ポーズは命令で開き、閉じる側だけを確かめる。
+# ポーズは命令で開き、閉じる側だけを確かめる。
 ASSERT_EDITOR_PLAYING 0
 EDITOR_PLAY
 WAIT 300
 ASSERT_EDITOR_PLAYING 1
+# Play を始めたらゲーム画面が選ばれる(コントローラーだけで動かせる。2026-11-12 依頼者指摘)
+ASSERT_GAMEVIEW_FOCUSED 1
 SKIP_CUE
 WAIT 1200
 PAD_CONNECT 1
@@ -24,5 +26,14 @@ WAIT 80
 PAD_BUTTON Menu up
 WAIT 300
 ASSERT_PAUSED 0
+# Play 中にほかの所を選んでも、コントローラーを触るとゲーム画面に戻る
+EDITOR_CLEAR_FOCUS
+WAIT 200
+ASSERT_GAMEVIEW_FOCUSED 0
+PAD_BUTTON LB down
+WAIT 80
+PAD_BUTTON LB up
+WAIT 200
+ASSERT_GAMEVIEW_FOCUSED 1
 PAD_RELEASE
 PAD_CONNECT 0

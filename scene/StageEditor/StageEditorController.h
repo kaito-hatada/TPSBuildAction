@@ -432,6 +432,8 @@ private:
     bool m_playing = false;
     bool m_suppressGameInput = true;
     bool m_gameViewFocused = false;
+    bool m_focusGameViewRequested = false;   // Play を始めた時に GameView を選ぶ(次に描く時)
+    static bool IsGamepadTouchedThisFrame();  // コントローラーのボタン・スティック・トリガーを触ったか
 
     // 画面上のパネル矩形(ComputeLayout が毎フレーム更新)。
     struct PanelRect { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };

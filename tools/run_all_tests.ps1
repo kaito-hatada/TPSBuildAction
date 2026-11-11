@@ -21,7 +21,7 @@ $tagMap = @{
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
     CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'; EditorPause = 'editor,pad,ui'
-    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'; CrusherOpening = 'crusher,death,t1'; DashWall = 'move,ground'; StairsWall = 'ground,build'; CollisionProbe = 'move,ground,build'; CrusherWallSqueeze = 'crusher,death,t2'; FloatNeighbor = 'edit,build'; BuildLimit = 'build,ui'; FloorHoleFall = 'ground,edit'
+    DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'; CrusherOpening = 'crusher,death,t1'; DashWall = 'move,ground'; StairsWall = 'ground,build'; CollisionProbe = 'move,ground,build'; CrusherWallSqueeze = 'crusher,death,t2'; FloatNeighbor = 'edit,build'; BuildLimit = 'build,ui'; FloorHoleFall = 'ground,edit'; Tutorial2Gap = 't2,ground,lesson'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
@@ -103,6 +103,7 @@ $suites = @(
     @{ Name = "FloatNeighbor";        Args = @{ Mode = "debug";  Script = "FloatNeighborScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
     @{ Name = "BuildLimit";           Args = @{ Mode = "debug";  Script = "BuildLimitScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
     @{ Name = "FloorHoleFall";        Args = @{ Mode = "debug";  Script = "FloorHoleFallScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "Tutorial2Gap";         Args = @{ Mode = "debug";  Script = "Tutorial2GapScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 90 } },
     @{ Name = "CollisionProbe";       Args = @{ Mode = "debug";  Script = "CollisionProbeScript.txt"; TimeoutSec = 120 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。

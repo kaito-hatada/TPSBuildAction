@@ -1062,6 +1062,16 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         int n = 0; args >> n;
         return ((n != 0) == m_editorPaused) ? "" : "ASSERT_EDITOR_PAUSED: mismatch";
     }
+    // GameView が選ばれているか(選ばれていない間はゲームへ入力を渡さない)。2026-11-12
+    if (command == "ASSERT_GAMEVIEW_FOCUSED") {
+        int n = 0; args >> n;
+        return ((n != 0) == m_gameViewFocused) ? "" : "ASSERT_GAMEVIEW_FOCUSED: mismatch";
+    }
+    // どの窓も選んでいない状態にする(マウスでほかの所を押した時の代わり)。
+    if (command == "EDITOR_CLEAR_FOCUS") {
+        ImGui::SetWindowFocus(nullptr);
+        return "";
+    }
     if (command == "ASSERT_PANEL_MAXIMIZED") {
         std::string want; args >> want;
         const char* got = (m_maxPanel == MaxPanel::SceneView) ? "SceneView"

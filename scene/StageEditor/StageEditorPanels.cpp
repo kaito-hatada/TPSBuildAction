@@ -5,6 +5,7 @@
 
 #include "scene/StageEditor/StageEditorInternal.h"
 #include "Application.h"
+#include "system/GamepadInput.h"
 
 using namespace StageEditorInternal;
 
@@ -757,6 +758,24 @@ void StageEditorController::DrawSceneViewPanel()
     ImGui::End();
 }
 
+bool StageEditorController::IsGamepadTouchedThisFrame()
+{
+    const GamepadInput& pad = GamepadInput::GetInstance();
+    if (!pad.IsConnected()) {
+        return false;
+    }
+    for (int i = 0; i < static_cast<int>(PadButton::Count); ++i) {
+        if (pad.IsTriggered(static_cast<PadButton>(i))) {
+            return true;
+        }
+    }
+    // スティックとトリガーはデッドゾーンを引いた後の値なので、少しでも倒していれば触っている。
+    constexpr float kTouch = 0.2f;
+    return std::abs(pad.GetLeftX()) > kTouch || std::abs(pad.GetLeftY()) > kTouch
+        || std::abs(pad.GetRightX()) > kTouch || std::abs(pad.GetRightY()) > kTouch
+        || pad.GetLeftTrigger() > kTouch || pad.GetRightTrigger() > kTouch;
+}
+
 void StageEditorController::DrawGameViewPanel()
 {
     const PanelRect& rect = m_layout.gameView;
@@ -767,6 +786,18 @@ void StageEditorController::DrawGameViewPanel()
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("GameView###StageEditerGameView", nullptr, kPanelFlags);
+
+    // Play を始めた時と、Play 中にコントローラーを触った時は GameView を選ぶ。
+    // 選ばれていない間はゲームへ入力を渡さないので、コントローラーだけでは動かせず、
+    // マウスで GameView をクリックする必要があった(2026-11-12 依頼者指摘)。文字の入力中・確認の窓の間は奪わない。
+    if (m_playing && !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool popupOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        if (!io.WantTextInput && !popupOpen && (m_focusGameViewRequested || IsGamepadTouchedThisFrame())) {
+            ImGui::SetWindowFocus();
+        }
+    }
+    m_focusGameViewRequested = false;
 
     m_gameViewFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 

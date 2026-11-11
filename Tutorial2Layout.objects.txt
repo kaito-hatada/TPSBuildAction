@@ -17,10 +17,12 @@ LESSON name=L_BUILD title="建築の練習" area=-1260,0,1800..0,450,2070 doneTe
 STEP lesson=L_BUILD order=1 text="T を押して、壁の建築モードにしよう" done="build:wall" key=wall
 STEP lesson=L_BUILD order=2 text="黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）" done="ghost:G_WALL" key=place
 STEP lesson=L_BUILD order=3 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel
-STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-540,60,1800..-450,300,2070" key=place
+STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place
 STEP lesson=L_BUILD order=5 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
 STEP lesson=L_BUILD order=6 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
 GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:2
-GHOST name=G_FLOOR1 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:4
-GHOST name=G_FLOOR2 kind=floor grid=-7,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR3 kind=floor grid=-7,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR4 kind=floor grid=-6,1,21 yaw=0 step=L_BUILD:4
 GHOST name=G_STAIRS kind=stairs grid=-4,1,21 yaw=1 step=L_BUILD:6

@@ -1698,6 +1698,15 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
     if (IsRootAnchor(placement)) {
         return true;
     }
+    // 階段の真下のマス(同じ位置の1段下)に階段がある時は、どの向きでも支えが無い扱いにする。
+    // 下の階段の上で後ろを向いて置くと、逆向きの階段の低い端が下の階段の高い端(と壁の上端)に重なって
+    // 「支えあり」になり、V の字に宙へ張り出していた(2026-11-12 依頼者指摘。根本判定の見直しは審査会の後)。
+    if (placement.type == BuildingType::Stairs) {
+        const BuildingGridCoord below{ placement.gridCoord.x, placement.gridCoord.y - 1, placement.gridCoord.z };
+        if (FindPieceAtGrid(BuildingType::Stairs, below) != nullptr) {
+            return false;
+        }
+    }
     const std::vector<CollisionRect> candidateBounds = MakeSupportRects(placement);
     if (candidateBounds.empty()) {
         return false;

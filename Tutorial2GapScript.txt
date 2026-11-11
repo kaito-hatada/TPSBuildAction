@@ -1,0 +1,35 @@
+# ==== チュートリアル2 の床の練習の穴は、ジャンプダッシュでは渡れない(2026-11-12 依頼者指摘) ====
+# 実行: run_test.ps1 -Script Tutorial2GapScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 穴は x -810〜-450 の4マス(360)。手前と奥の床の上面は y=90、穴の底は y=0。
+# ジャンプダッシュは約 290 進むので、2マス(180)の時は渡れて、やることリストも ✓ になっていた。
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 2500
+# 手前の床の端(足元の円で立てる、いちばん端)から +x へダッシュしてすぐ跳ぶ = いちばん遠くまで届く跳び方
+TELEPORT -818 90 1935
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 400
+ASSERT_POS_RANGE y 89 91
+WALK 1 0 0.9 1
+WAIT 30
+JUMP
+WAIT 1600
+LOG_STATE gap_jump_dash
+# 奥の床(x -450 から先)には届かず、穴の底に落ちる
+ASSERT_POS_RANGE y -2 5
+ASSERT_POS_RANGE x -700 -455
+EXPECT_FAIL ASSERT_POS_RANGE y 85 95
+# 少し手前から走り込んで跳んでも同じ
+TELEPORT -880 90 1935
+CAMERA_SNAP
+WAIT 400
+WALK 1 0 0.9 1
+WAIT 230
+JUMP
+WAIT 1600
+LOG_STATE gap_run_up
+ASSERT_POS_RANGE y -2 5
+EXPECT_FAIL ASSERT_POS_RANGE y 85 95

@@ -485,6 +485,7 @@ void StageEditorController::RequestPlay()
     PushMarkerOverridesToGame();               // PlayerSpawn / Goal マーカーをゲームへ反映
     m_owner.EnterEditorPlay();
     m_playing = true;
+    m_focusGameViewRequested = true;   // コントローラーだけでもすぐ動かせるよう GameView を選ぶ
     m_editorPaused = false;
     m_stepFrames = 0;
     m_gizmoDrag.active = false;
