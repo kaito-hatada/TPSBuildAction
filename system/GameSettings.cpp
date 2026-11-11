@@ -214,12 +214,18 @@ void GameSettings::Load()
         return;
     }
 
+    int version = 1;
     std::string line;
     while (std::getline(file, line)) {
         std::istringstream stream(line);
         std::string key;
         stream >> key;
         if (key.empty() || key[0] == '#') {
+            continue;
+        }
+
+        if (key == "Version") {
+            stream >> version;
             continue;
         }
 
@@ -290,10 +296,19 @@ void GameSettings::Load()
             }
             continue;
         }
-        if (key == "PadDeadZone") {
+        if (key == "PadEditSensitivityX" || key == "PadEditSensitivityY") {
+            int value = 0;
+            if (stream >> value) {
+                if (key == "PadEditSensitivityX") SetEditSensitivityPercent(value, m_editSensitivityYPercent);
+                else SetEditSensitivityPercent(m_editSensitivityXPercent, value);
+            }
+            continue;
+        }
+        // 版1の PadDeadZone(XInput の生の値)は読まない(％の初めの値 10 にする。2026-11-11 依頼者確定)。
+        if (key == "PadDeadZonePercent") {
             int left = 0, right = 0;
             if (stream >> left >> right) {
-                SetDeadZones(left, right);
+                SetDeadZonePercents(left, right);
             }
             continue;
         }
@@ -318,6 +333,14 @@ void GameSettings::Load()
             }
         }
     }
+
+    // 版1の設定ファイル: コントローラーの建築・編集の流れが変わったので、編集(Y→B)・建築をやめる(Y)・
+    // 建築の切り替え(LB)は新しい初めの値にする(2026-11-11 依頼者確定。docs/コントローラー対応_仕様書.md §9)。
+    if (version < 2) {
+        for (InputAction action : { InputAction::Edit, InputAction::CancelBuild, InputAction::CycleBuild }) {
+            m_padBindings[ToIndex(action)] = DefaultPadBinding(action);
+        }
+    }
 }
 
 bool GameSettings::Save() const
@@ -327,7 +350,7 @@ bool GameSettings::Save() const
         return false;
     }
 
-    file << "Version 1\n";
+    file << "Version 2\n";
     file << "Difficulty " << GetDifficultySaveName(m_difficulty) << "\n";
     file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
@@ -345,8 +368,10 @@ bool GameSettings::Save() const
     }
     file << "StickSensitivityX " << m_stickSensitivityXPercent << '\n';
     file << "StickSensitivityY " << m_stickSensitivityYPercent << '\n';
+    file << "PadEditSensitivityX " << m_editSensitivityXPercent << '\n';
+    file << "PadEditSensitivityY " << m_editSensitivityYPercent << '\n';
     file << "StickInvertY " << (m_stickInvertY ? 1 : 0) << '\n';
-    file << "PadDeadZone " << m_leftDeadZone << ' ' << m_rightDeadZone << '\n';
+    file << "PadDeadZonePercent " << m_leftDeadZonePercent << ' ' << m_rightDeadZonePercent << '\n';
     return true;
 }
 
@@ -360,10 +385,13 @@ void GameSettings::ResetToDefault()
     m_mouseSensitivityXPercent = 35;
     m_mouseSensitivityYPercent = 35;
     m_editMode = EditInputMode::Cells;
-    m_stickSensitivityXPercent = 100;
-    m_stickSensitivityYPercent = 100;
+    const GameSettingsSnapshot defaults;
+    m_stickSensitivityXPercent = defaults.stickSensitivityXPercent;
+    m_stickSensitivityYPercent = defaults.stickSensitivityYPercent;
+    m_editSensitivityXPercent = defaults.editSensitivityXPercent;
+    m_editSensitivityYPercent = defaults.editSensitivityYPercent;
     m_stickInvertY = false;
-    SetDeadZones(GamepadInput::kDefaultLeftDeadZone, GamepadInput::kDefaultRightDeadZone);
+    SetDeadZonePercents(defaults.leftDeadZonePercent, defaults.rightDeadZonePercent);
 }
 
 GameSettingsSnapshot GameSettings::CreateSnapshot() const
@@ -377,9 +405,11 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.padBindings = m_padBindings;
     snapshot.stickSensitivityXPercent = m_stickSensitivityXPercent;
     snapshot.stickSensitivityYPercent = m_stickSensitivityYPercent;
+    snapshot.editSensitivityXPercent = m_editSensitivityXPercent;
+    snapshot.editSensitivityYPercent = m_editSensitivityYPercent;
     snapshot.stickInvertY = m_stickInvertY;
-    snapshot.leftDeadZone = m_leftDeadZone;
-    snapshot.rightDeadZone = m_rightDeadZone;
+    snapshot.leftDeadZonePercent = m_leftDeadZonePercent;
+    snapshot.rightDeadZonePercent = m_rightDeadZonePercent;
     return snapshot;
 }
 
@@ -405,8 +435,9 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     m_editMode = snapshot.editMode;
     m_padBindings = snapshot.padBindings;
     SetStickSensitivityPercent(snapshot.stickSensitivityXPercent, snapshot.stickSensitivityYPercent);
+    SetEditSensitivityPercent(snapshot.editSensitivityXPercent, snapshot.editSensitivityYPercent);
     m_stickInvertY = snapshot.stickInvertY;
-    SetDeadZones(snapshot.leftDeadZone, snapshot.rightDeadZone);
+    SetDeadZonePercents(snapshot.leftDeadZonePercent, snapshot.rightDeadZonePercent);
 }
 
 // -----------------------------
@@ -420,7 +451,9 @@ PadButton GameSettings::DefaultPadBinding(InputAction action)
     case InputAction::BuildWall:  return PadButton::RT;
     case InputAction::BuildFloor: return PadButton::RB;
     case InputAction::BuildStair: return PadButton::LT;
-    case InputAction::Edit:       return PadButton::Y;
+    case InputAction::Edit:       return PadButton::B;     // 素手・建築中に押すと編集を始め、編集中に押すと決める/やめる
+    case InputAction::CancelBuild: return PadButton::Y;
+    case InputAction::CycleBuild: return PadButton::LB;
     case InputAction::ConfirmEdit: return PadButton::RT;   // 編集中: 押したまま照準でマスをなぞる
     case InputAction::ResetEdit:  return PadButton::LT;    // 編集中: 選んでいるマスを元に戻す(ZL の位置)
     case InputAction::Destroy:    return PadButton::X;
@@ -489,16 +522,27 @@ void GameSettings::ResetPadSettings(GameSettingsSnapshot& snapshot)
     const GameSettingsSnapshot defaults;
     snapshot.stickSensitivityXPercent = defaults.stickSensitivityXPercent;
     snapshot.stickSensitivityYPercent = defaults.stickSensitivityYPercent;
+    snapshot.editSensitivityXPercent = defaults.editSensitivityXPercent;
+    snapshot.editSensitivityYPercent = defaults.editSensitivityYPercent;
     snapshot.stickInvertY = defaults.stickInvertY;
-    snapshot.leftDeadZone = defaults.leftDeadZone;
-    snapshot.rightDeadZone = defaults.rightDeadZone;
+    snapshot.leftDeadZonePercent = defaults.leftDeadZonePercent;
+    snapshot.rightDeadZonePercent = defaults.rightDeadZonePercent;
 }
 
-void GameSettings::SetDeadZones(int left, int right)
+void GameSettings::SetEditSensitivityPercent(int x, int y)
 {
-    m_leftDeadZone = std::clamp(left, 0, 30000);
-    m_rightDeadZone = std::clamp(right, 0, 30000);
-    GamepadInput::GetInstance().SetDeadZones(m_leftDeadZone, m_rightDeadZone, GamepadInput::kDefaultTriggerDeadZone);
+    m_editSensitivityXPercent = std::clamp(x, kStickSensitivityMin, kStickSensitivityMax);
+    m_editSensitivityYPercent = std::clamp(y, kStickSensitivityMin, kStickSensitivityMax);
+}
+
+void GameSettings::SetDeadZonePercents(int left, int right)
+{
+    m_leftDeadZonePercent = std::clamp(left, 0, kDeadZonePercentMax);
+    m_rightDeadZonePercent = std::clamp(right, 0, kDeadZonePercentMax);
+    // XInput のスティックの値は ±32767。％をその値へ直して渡す(トリガーは今までどおり固定)。
+    const auto toRaw = [](int percent) { return percent * 32767 / 100; };
+    GamepadInput::GetInstance().SetDeadZones(toRaw(m_leftDeadZonePercent), toRaw(m_rightDeadZonePercent),
+        GamepadInput::kDefaultTriggerDeadZone);
 }
 
 bool GameSettings::IsActionPressed(InputAction action) const
@@ -621,6 +665,8 @@ const char* GameSettings::GetActionName(InputAction action)
     case InputAction::UndoBuild: return "UndoBuild";
     case InputAction::Pause: return "Pause";
     case InputAction::SwitchEditMode: return "SwitchEditMode";
+    case InputAction::CancelBuild: return "CancelBuild";
+    case InputAction::CycleBuild: return "CycleBuild";
     default: return "Unknown";
     }
 }
@@ -649,6 +695,8 @@ const char* GameSettings::GetActionDisplayName(InputAction action)
     case InputAction::UndoBuild: return GS_JP("置いた物を戻す");
     case InputAction::Pause: return GS_JP("ポーズ");
     case InputAction::SwitchEditMode: return GS_JP("編集のやり方を切り替え");
+    case InputAction::CancelBuild: return GS_JP("建築をやめる");
+    case InputAction::CycleBuild: return GS_JP("建築の種類を切り替え");
     default: return "?";
     }
 }
@@ -668,6 +716,8 @@ const char* GameSettings::GetActionCategoryName(InputAction action)
     case InputAction::BuildWall:
     case InputAction::BuildFloor:
     case InputAction::BuildStair:
+    case InputAction::CycleBuild:
+    case InputAction::CancelBuild:
     case InputAction::Destroy:
     case InputAction::UndoBuild:
         return GS_JP("建築");
@@ -699,10 +749,12 @@ const char* GameSettings::GetPadActionDescription(InputAction action)
     switch (action) {
     case InputAction::Jump: return GS_JP("ジャンプします。");
     case InputAction::Sprint: return GS_JP("押すと走り出し、止まるまで走り続けます。");
-    case InputAction::BuildWall: return GS_JP("押した瞬間に壁を置きます。押し続けると続けて置きます。");
-    case InputAction::BuildFloor: return GS_JP("押した瞬間に床を置きます。押し続けると続けて置きます。");
-    case InputAction::BuildStair: return GS_JP("押した瞬間に階段を置きます。押し続けると続けて置きます。");
-    case InputAction::Edit: return GS_JP("狙っている壁・床の編集を始めます。編集中にもう一度押すと決めます。");
+    case InputAction::BuildWall: return GS_JP("壁のプレビューを出します。壁のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
+    case InputAction::BuildFloor: return GS_JP("床のプレビューを出します。床のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
+    case InputAction::BuildStair: return GS_JP("階段のプレビューを出します。階段のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
+    case InputAction::CycleBuild: return GS_JP("建築中に押すと、種類を 壁→床→階段 と切り替えます。素手の時は、前に使った種類で建築を始めます。");
+    case InputAction::CancelBuild: return GS_JP("建築をやめて素手に戻ります。");
+    case InputAction::Edit: return GS_JP("狙っている壁・床の編集を始めます。編集中にもう一度押すと、形を変えていれば決めて、変えていなければそのまま抜けます。建築中に始めた時は、終わると建築中に戻ります。");
     case InputAction::ConfirmEdit: return GS_JP("編集中に押したまま右スティックでマスをなぞります。離すと決まります。");
     case InputAction::ResetEdit: return GS_JP("編集中に、選んでいるマスを元に戻します。");
     case InputAction::Destroy: return GS_JP("狙っている自分の建築を壊します。");

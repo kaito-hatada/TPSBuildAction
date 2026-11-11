@@ -166,6 +166,8 @@ bool GameScene::TryBeginWallEdit()
         return false;
     }
 
+    // 建築中に始めた編集は、プレイヤーの操作で終わった時に建築中へ戻す(2026-11-11 依頼者確定。キーボードも同じ)。
+    m_resumeBuildAfterEdit = m_isBuildingMode && !m_isCreateStageMode;
     m_isBuildingMode = false;
     if (m_wallPreviewObject) {
         m_wallPreviewObject->SetActive(false);
@@ -262,18 +264,30 @@ void GameScene::UpdatePadEditCursor()
     float vpX, vpY, vpW, vpH;
     Matrix4x4 view, projection;
     GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
-    // 一番奥まで倒すと、1秒で画面の高さの 1.1 倍ほど動く(倒した量の2乗。少し倒すと細かく動く)。
-    // 感度は横と縦で別(カメラと同じ値)。
+    // 一番奥まで倒すと、1秒で画面の高さの 1.1 倍ほど動く(感度 100% の時)。少し倒すと細かく動くよう倒した量を2乗するが、
+    // 横と縦を別々に2乗すると円を描いても動きがひし形になる(斜めが遅く、向きが縦横に寄る)ので、向きはそのまま量だけ2乗する
+    // (2026-11-11 依頼者指摘「綺麗な円を描くように操作できない」)。感度は視点とは別の「編集感度」(横と縦)。
     const auto& settings = GameSettings::GetInstance();
     const float baseSpeed = vpH * kPadEditCursorScreensPerSecond * m_cameraFrameSeconds;
-    const float speedX = baseSpeed * static_cast<float>(settings.GetStickSensitivityXPercent()) / 100.0f;
-    const float speedY = baseSpeed * static_cast<float>(settings.GetStickSensitivityYPercent()) / 100.0f;
-    m_padEditCursorX = std::clamp(m_padEditCursorX + x * std::abs(x) * speedX, vpX, vpX + vpW);
-    m_padEditCursorY = std::clamp(m_padEditCursorY - y * std::abs(y) * speedY, vpY, vpY + vpH);
+    const float speedX = baseSpeed * static_cast<float>(settings.GetEditSensitivityXPercent()) / 100.0f;
+    const float speedY = baseSpeed * static_cast<float>(settings.GetEditSensitivityYPercent()) / 100.0f;
+    const float amount = std::min(1.0f, std::sqrt(x * x + y * y));
+    m_padEditCursorX = std::clamp(m_padEditCursorX + x * amount * speedX, vpX, vpX + vpW);
+    m_padEditCursorY = std::clamp(m_padEditCursorY - y * amount * speedY, vpY, vpY + vpH);
+}
+
+void GameScene::FinishWallEditByPlayer()
+{
+    const bool resume = m_resumeBuildAfterEdit;
+    CancelWallEdit();
+    if (resume && m_gameState == GameState::Playing && !m_isDying) {
+        ActivateBuildPieceMode(m_buildPieceMode);
+    }
 }
 
 void GameScene::CancelWallEdit()
 {
+    m_resumeBuildAfterEdit = false;
     if (m_editTargetWallComponent) {
         m_editTargetWallComponent->SetEditOverlayVisible(false);
     }
@@ -342,11 +356,11 @@ void GameScene::ConfirmOrExitWallEdit()
         return;
     }
     if (!IsEditSelectionChanged()) {
-        CancelWallEdit();
+        FinishWallEditByPlayer();
         return;
     }
     if (ApplySelectedEditPattern()) {
-        CancelWallEdit();
+        FinishWallEditByPlayer();
         return;
     }
     // 決められない形: 理由を知らせて、編集は続ける(選び方はそのまま。直してもう一度決められる)。
@@ -407,7 +421,7 @@ void GameScene::FinishEditDrag()
         return;
     }
     if (ApplySelectedEditPattern()) {
-        CancelWallEdit();
+        FinishWallEditByPlayer();
         return;
     }
     // 決められない形: 理由を知らせ、選び方を始めた時(今の形)へ戻す。

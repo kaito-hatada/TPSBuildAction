@@ -26,6 +26,9 @@ enum class InputAction
     UndoBuild,
     Pause,
     SwitchEditMode,   // 編集中に「マスを選ぶ ⇔ リストから選ぶ」を切り替える(docs/編集の見直し_仕様書.md §4.4)
+    // コントローラーだけで使う(2026-11-11 依頼者確定の流れ。キーボードは同じキーで建築をやめる・ホイールで切り替える)。
+    CancelBuild,      // 建築をやめて素手に戻る(初め Y)
+    CycleBuild,       // 建築の種類を 壁→床→階段 と切り替える。素手なら前の種類で建築を始める(初め LB)
     Count
 };
 
@@ -85,9 +88,13 @@ struct GameSettingsSnapshot
     // 右スティックでカメラが回る速さ(100 = 標準)。横(X)と縦(Y)で分ける(11/09 依頼者指摘)。
     int stickSensitivityXPercent = 100;
     int stickSensitivityYPercent = 100;
+    // 編集中に右スティックでカーソルが動く速さ(視点とは別。100 = 11/10 までの速さ。初め 60。2026-11-11 依頼者確定)。
+    int editSensitivityXPercent = 60;
+    int editSensitivityYPercent = 60;
     bool stickInvertY = false;           // 右スティックの上下を逆にする
-    int leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
-    int rightDeadZone = GamepadInput::kDefaultRightDeadZone;
+    // スティックのデッドゾーン(倒した量の％。初め 10。2026-11-11 依頼者確定)。
+    int leftDeadZonePercent = 10;
+    int rightDeadZonePercent = 10;
 
     // 設定画面で「保存していない変更があるか」を比べるため。
     bool operator==(const GameSettingsSnapshot&) const = default;
@@ -149,6 +156,10 @@ public:
     void SetStickSensitivityPercent(int x, int y);
     static constexpr int kStickSensitivityMin = 10;
     static constexpr int kStickSensitivityMax = 300;
+    int GetEditSensitivityXPercent() const { return m_editSensitivityXPercent; }
+    int GetEditSensitivityYPercent() const { return m_editSensitivityYPercent; }
+    void SetEditSensitivityPercent(int x, int y);
+    static constexpr int kDeadZonePercentMax = 50;
     // コントローラーの設定(割り当て・感度・反転・デッドゾーン)だけを初めの値に戻す。
     static void ResetPadSettings(GameSettingsSnapshot& snapshot);
     // コントローラーの設定画面に出す名前と説明(日本語)。
@@ -156,9 +167,9 @@ public:
     static const char* GetPadActionDescription(InputAction action);
     bool IsStickInvertY() const { return m_stickInvertY; }
     void SetStickInvertY(bool invert) { m_stickInvertY = invert; }
-    int GetLeftDeadZone() const { return m_leftDeadZone; }
-    int GetRightDeadZone() const { return m_rightDeadZone; }
-    void SetDeadZones(int left, int right);
+    int GetLeftDeadZonePercent() const { return m_leftDeadZonePercent; }
+    int GetRightDeadZonePercent() const { return m_rightDeadZonePercent; }
+    void SetDeadZonePercents(int left, int right);
 
     static const char* GetActionName(InputAction action);
     static const char* GetActionDisplayName(InputAction action);
@@ -188,7 +199,9 @@ private:
     std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> m_padBindings{};
     int m_stickSensitivityXPercent = 100;
     int m_stickSensitivityYPercent = 100;
+    int m_editSensitivityXPercent = 60;
+    int m_editSensitivityYPercent = 60;
     bool m_stickInvertY = false;
-    int m_leftDeadZone = GamepadInput::kDefaultLeftDeadZone;
-    int m_rightDeadZone = GamepadInput::kDefaultRightDeadZone;
+    int m_leftDeadZonePercent = 10;
+    int m_rightDeadZonePercent = 10;
 };

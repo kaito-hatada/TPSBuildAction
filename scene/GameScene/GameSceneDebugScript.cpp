@@ -2766,6 +2766,43 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         m_debugScriptStatus = "SET_PAD_SENSITIVITY: OK";
         return true;
     }
+    if (command == "SET_PAD_EDIT_SENSITIVITY") {
+        // SET_PAD_EDIT_SENSITIVITY <横> <縦> … 編集の感度を変える(ファイルには書かない)。
+        int x = 60, y = 60;
+        args >> x >> y;
+        GameSettings::GetInstance().SetEditSensitivityPercent(x, y);
+        m_debugScriptStatus = "SET_PAD_EDIT_SENSITIVITY: OK";
+        return true;
+    }
+    if (command == "SET_BUILD_LIMIT") {
+        // SET_BUILD_LIMIT <数> … このステージの建築の上限を変える(0 = なし。ファイルには書かない)。
+        int count = 0;
+        args >> count;
+        m_stageObjects.buildLimit = std::max(0, count);
+        m_debugScriptStatus = "SET_BUILD_LIMIT: OK";
+        return true;
+    }
+    if (command == "ASSERT_BUILD_REMAINING") {
+        // ASSERT_BUILD_REMAINING <数>|-1 … 建てられる残りの数(上限なしは -1)
+        int want = 0;
+        args >> want;
+        const int actual = GetStageBuildRemaining();
+        if (actual != want) fail("ASSERT_BUILD_REMAINING: want " + std::to_string(want) + " got " + std::to_string(actual));
+        else m_debugScriptStatus = "ASSERT_BUILD_REMAINING: OK";
+        return true;
+    }
+    if (command == "ASSERT_PAD_DEADZONE") {
+        // ASSERT_PAD_DEADZONE <左%> <右%> … デッドゾーン(設定に適用された値)
+        int wantL = 0, wantR = 0;
+        args >> wantL >> wantR;
+        const auto& settings = GameSettings::GetInstance();
+        if (settings.GetLeftDeadZonePercent() != wantL || settings.GetRightDeadZonePercent() != wantR) {
+            fail("ASSERT_PAD_DEADZONE: want " + std::to_string(wantL) + "," + std::to_string(wantR)
+                + " got " + std::to_string(settings.GetLeftDeadZonePercent()) + "," + std::to_string(settings.GetRightDeadZonePercent()));
+        }
+        else m_debugScriptStatus = "ASSERT_PAD_DEADZONE: OK";
+        return true;
+    }
     if (command == "ASSERT_PAD_BIND") {
         // ASSERT_PAD_BIND <操作> <ボタン|None> [edit] … ボタンの割り当て(edit = 設定画面で変えている途中の値)
         std::string actionName, buttonName, where;

@@ -185,8 +185,11 @@ void TPSCamera::UpdateRotationByStick(float deltaSeconds)
     // 横(yaw)と縦(pitch)で別の感度(11/09)。
     const float scaleX = static_cast<float>(settings.GetStickSensitivityXPercent()) / 100.0f;
     const float scaleY = static_cast<float>(settings.GetStickSensitivityYPercent()) / 100.0f;
-    const float curvedX = x * std::abs(x);
-    const float curvedY = y * std::abs(y);
+    // 倒した量だけを2乗する(向きはそのまま)。横と縦を別々に2乗すると、斜めに倒した時に遅く、向きも縦横に寄った
+    // (2026-11-11 依頼者確定。編集中のカーソルと同じ直し)。
+    const float amount = std::min(1.0f, std::sqrt(x * x + y * y));
+    const float curvedX = x * amount;
+    const float curvedY = y * amount;
     m_yaw += curvedX * kStickYawSpeed * scaleX * deltaSeconds;
     m_pitch += (settings.IsStickInvertY() ? -curvedY : curvedY) * kStickPitchSpeed * scaleY * deltaSeconds;
     m_pitch = std::clamp(m_pitch, kPitchMin, kPitchMax);

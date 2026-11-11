@@ -94,7 +94,8 @@ inline const char* const kClearTextUnapplied = reinterpret_cast<const char*>(u8"
 // 設定画面のコントローラーのタブで、ボタンを割り当てられる操作(この順に並べる。docs/コントローラー対応_仕様書.md §8)。
 inline constexpr InputAction kPadSettingsBindActions[] = {
     InputAction::Jump, InputAction::Sprint,
-    InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::Destroy, InputAction::UndoBuild,
+    InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::CycleBuild, InputAction::CancelBuild,
+    InputAction::Destroy, InputAction::UndoBuild,
     InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit,
     InputAction::Pause,
 };
@@ -240,6 +241,10 @@ inline const char* const kEditWarningOfFloor = reinterpret_cast<const char*>(u8"
 // できない理由(docs/できない理由とゴール矢印_仕様書.md §1・§2)。
 inline const char* const kPlaceDenyTooFar = reinterpret_cast<const char*>(u8"遠すぎて置けない");
 inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"これ以上は建てられない（64個まで）");
+// ステージの建築の上限(objects の BUILD_LIMIT。2026-11-11 依頼者確定)。
+inline const char* const kPlaceDenyStageLimit = reinterpret_cast<const char*>(u8"このステージで建てられる数を使い切った（壊すと戻る）");
+inline const char* const kHudTextBuildRemainingFormat = reinterpret_cast<const char*>(u8"あと %d 個");
+inline const char* const kHudTextBuildRemainingGlyphs = reinterpret_cast<const char*>(u8"あと 個0123456789");
 inline const char* const kPlaceDenyOutOfArea = reinterpret_cast<const char*>(u8"ここには置けない");
 inline const char* const kPlaceDenyOccupied = reinterpret_cast<const char*>(u8"もう置いてある");
 inline const char* const kPlaceDenyCrusher = reinterpret_cast<const char*>(u8"動く壁と重なる所には置けない");
@@ -275,6 +280,7 @@ inline const char* const kHudTextLeftDrag = reinterpret_cast<const char*>(u8"左
 inline const char* const kEditWarningAllCells = reinterpret_cast<const char*>(u8"全部は開けられない。通る所だけ選ぼう（壊すなら X）");
 // 建築バーの上の案内(docs/宙に浮く編集とホイール切り替え_仕様書.md §2.1-6)。
 inline const char* const kHudTextWheelSwitch = reinterpret_cast<const char*>(u8"ホイール: 切り替え");
+inline const char* const kHudTextCycleBuild = reinterpret_cast<const char*>(u8"切り替え");
 // 練習のやることリスト(docs/練習場と編集の直し_仕様書.md §3.2)。
 inline const char* const kHudTextLessonHeading = reinterpret_cast<const char*>(u8"やること");
 inline const char* const kHudTextLessonOk = reinterpret_cast<const char*>(u8"OK！");

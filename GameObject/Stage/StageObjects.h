@@ -211,6 +211,8 @@ struct StageObjectSet
     float goalClothYaw = 0.0f;    // 度
     bool hasFallDeathY = false;
     float fallDeathY = -400.0f;
+    // このステージで建てられる数(壁・床・階段の合計。今残っている数で数える。0 = 上限なし。2026-11-11 依頼者確定)。
+    int buildLimit = 0;
 
     std::vector<CrusherDef> crushers;
     std::vector<SpikeDef> spikes;

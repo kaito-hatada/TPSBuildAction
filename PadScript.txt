@@ -16,8 +16,9 @@ CAMERA_SNAP
 WAIT 200
 ASSERT_INPUT_DEVICE keyboard
 PAD_CONNECT 1
-# ---- 1. デッドゾーン: 標準の値(左 7849 / 32767 = 0.24)より内は 0、一番奥まで倒すと 1 ----
-PAD_STICK L 0.2 0
+# ---- 1. デッドゾーン: 標準の値(10%。2026-11-11 依頼者確定)より内は 0、一番奥まで倒すと 1 ----
+ASSERT_PAD_DEADZONE 10 10
+PAD_STICK L 0.08 0
 WAIT 50
 ASSERT_PAD_STICK L 0 0
 ASSERT_INPUT_DEVICE keyboard
@@ -86,10 +87,10 @@ WAIT 100
 PAD_TRIGGER R 0
 WAIT 50
 ASSERT_PLAYER_PLACED_COUNT 1
-# ---- 7. Y で編集を始め(仮のカーソルは壁の真ん中)、RT を押したままなぞって、離すと決まる ----
-PAD_BUTTON Y down
+# ---- 7. B で編集を始め(仮のカーソルは壁の真ん中)、RT を押したままなぞって、離すと決まる。建築中に始めたので、終わると建築中に戻る(2026-11-11) ----
+PAD_BUTTON B down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
 ASSERT_PAD_EDIT_CURSOR 1
@@ -102,16 +103,17 @@ PAD_TRIGGER R 0
 WAIT 100
 ASSERT_EDITING 0
 ASSERT_PIECE_CELLS Wall 1 1 2 ###/#.#/### 0
-# ---- 8. 真ん中の穴を避けて狙い(左寄りに立つ)、もう一度始めると穴が選んである。LT で元に戻す(リセット)。B でやめる ----
+ASSERT_BUILD_MODE Wall
+# ---- 8. 真ん中の穴を避けて狙い(左寄りに立つ)、もう一度始めると穴が選んである。LT で元に戻す(リセット)。形を変えずに B で抜ける ----
 TELEPORT 95 90 135
 FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 200
-PAD_BUTTON Y down
+PAD_BUTTON B down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
 ASSERT_EDIT_SELECTION ###/#.#/###
@@ -121,9 +123,10 @@ PAD_TRIGGER L 0
 WAIT 50
 ASSERT_EDITING 0
 ASSERT_PIECE_CELLS Wall 1 1 2 ###/###/### 0
-PAD_BUTTON Y down
+ASSERT_BUILD_MODE Wall
+PAD_BUTTON B down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
 ASSERT_EDIT_SELECTION ###/###/###
@@ -143,7 +146,7 @@ WAIT 50
 PAD_BUTTON X up
 WAIT 100
 ASSERT_PLAYER_PLACED_COUNT 0
-# ---- 10. RB は床、LT は階段に切り替えて置く。B で素手に戻る ----
+# ---- 10. RB は床、LT は階段に切り替える。Y で素手に戻る。LB は素手なら前の種類で始め、建築中は 壁→床→階段 と回す(2026-11-11) ----
 PAD_BUTTON RB down
 WAIT 100
 PAD_BUTTON RB up
@@ -152,9 +155,30 @@ PAD_TRIGGER L 1
 WAIT 100
 PAD_TRIGGER L 0
 ASSERT_BUILD_MODE Stairs
-PAD_BUTTON B down
+PAD_BUTTON Y down
 WAIT 50
-PAD_BUTTON B up
+PAD_BUTTON Y up
+WAIT 50
+ASSERT_BUILD_MODE none
+PAD_BUTTON LB down
+WAIT 50
+PAD_BUTTON LB up
+WAIT 50
+ASSERT_BUILD_MODE Stairs
+PAD_BUTTON LB down
+WAIT 50
+PAD_BUTTON LB up
+WAIT 50
+ASSERT_BUILD_MODE Wall
+PAD_BUTTON LB down
+WAIT 50
+PAD_BUTTON LB up
+WAIT 50
+ASSERT_BUILD_MODE Floor
+ASSERT_PLAYER_PLACED_COUNT 0
+PAD_BUTTON Y down
+WAIT 50
+PAD_BUTTON Y up
 WAIT 50
 ASSERT_BUILD_MODE none
 # ---- 11. メニューでポーズ、B で戻る。遊んでいる途中で外れたらポーズ ----
@@ -269,7 +293,7 @@ PAD_BUTTON A up
 WAIT 100
 ASSERT_SETTINGS_DIRTY 0
 ASSERT_PAD_SENSITIVITY 110 100
-# ボタンの割り当て: ジャンプの行(5)で A → 「どれかボタンを押してください」→ X(壊すにも使っている)→ 確かめる窓 → B でやめる
+# ボタンの割り当て: ジャンプの行(7。11/11 に編集の感度の2行が増えた)で A → 「どれかボタンを押してください」→ X(壊すにも使っている)→ 確かめる窓 → B でやめる
 PAD_BUTTON DPadDown down
 WAIT 50
 PAD_BUTTON DPadDown up
@@ -286,7 +310,15 @@ PAD_BUTTON DPadDown down
 WAIT 50
 PAD_BUTTON DPadDown up
 WAIT 50
-ASSERT_SETTINGS_ROW 5
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+ASSERT_SETTINGS_ROW 7
 PAD_BUTTON A down
 WAIT 50
 PAD_BUTTON A up
@@ -320,7 +352,7 @@ WAIT 100
 ASSERT_PAD_BIND_WAIT 0
 ASSERT_CONFIRM_DIALOG none
 ASSERT_PAD_BIND Jump DPadUp edit
-ASSERT_SETTINGS_ROW 5
+ASSERT_SETTINGS_ROW 7
 # 割り当て待ちは B でやめられる(割り当ては変わらない)
 PAD_BUTTON A down
 WAIT 50
@@ -333,7 +365,7 @@ PAD_BUTTON Menu up
 WAIT 100
 ASSERT_PAD_BIND_WAIT 0
 ASSERT_PAD_BIND Jump DPadUp edit
-# B も割り当てられる(やめるのはメニューボタン。11/10 依頼者指定: 編集のボタンを B にしたい)
+# B も割り当てられる(割り当て待ちをやめるのはメニューボタン)。B は今「編集」に使っているので、確かめる窓が出る → B でやめる
 PAD_BUTTON A down
 WAIT 50
 PAD_BUTTON A up
@@ -344,8 +376,14 @@ WAIT 50
 PAD_BUTTON B up
 WAIT 100
 ASSERT_PAD_BIND_WAIT 0
+ASSERT_CONFIRM_DIALOG padconflict
+PAD_BUTTON B down
+WAIT 50
+PAD_BUTTON B up
+WAIT 100
 ASSERT_CONFIRM_DIALOG none
-ASSERT_PAD_BIND Jump B edit
+ASSERT_PAD_BIND Jump DPadUp edit
+ASSERT_PAD_BIND Edit B
 ASSERT_PAUSED 1
 PAD_BUTTON A down
 WAIT 50
@@ -413,6 +451,9 @@ SCREENSHOT pad_10_keyboard_tab
 OPEN_SETTINGS MOUSE
 WAIT 100
 SCREENSHOT pad_11_mouse_tab
+OPEN_SETTINGS GAME
+WAIT 100
+SCREENSHOT pad_12_game_tab
 ASSERT_SETTINGS_DIRTY 0
 PAD_BUTTON B down
 WAIT 50

@@ -1,0 +1,39 @@
+# ==== ステージの建築の上限(objects の BUILD_LIMIT。2026-11-11 依頼者確定) ====
+# 実行: run_test.ps1 -Script BuildLimitScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 数えるのは「今残っている自分の建築の数」(壁・床・階段の合計)。壊した・壊された・崩れた分は戻る。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1200
+TELEPORT 135 90 1935
+OBJ_SET CR_B openHold 100
+WAIT_CRUSHER CR_B OpenHold 15000
+# ---- 1. 上限なし(初め)----
+ASSERT_BUILD_REMAINING -1
+# ---- 2. 上限 2: 2つ置くと残り 0、3つ目は「使い切った」で置けない ----
+SET_BUILD_LIMIT 2
+ASSERT_BUILD_REMAINING 2
+PLACE_GRID Wall 4 1 21 1 1 0 1
+ASSERT_BUILD_REMAINING 1
+PLACE_GRID Wall 4 1 22 1 1 0 1
+ASSERT_BUILD_REMAINING 0
+TELEPORT 135 90 1935
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+ASSERT_PLACEMENT_ALLOWED Wall 2 1 21 1 0 StageLimit
+SET_BUILD_MODE EditableWall
+WAIT 200
+SCREENSHOT build_limit_zero
+SET_BUILD_MODE Off
+# ---- 3. 1つ壊すと残りが戻り、また置ける ----
+DESTROY_AT Wall 4 1 22
+WAIT 100
+ASSERT_BUILD_REMAINING 1
+ASSERT_PLACEMENT_ALLOWED Wall 2 1 21 1 1
+EXPECT_FAIL ASSERT_PLACEMENT_ALLOWED Wall 2 1 21 1 0 StageLimit
+# ---- 4. 上限を外す(0)と、上限なしに戻る ----
+SET_BUILD_LIMIT 0
+ASSERT_BUILD_REMAINING -1

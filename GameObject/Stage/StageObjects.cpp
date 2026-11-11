@@ -269,7 +269,7 @@ bool StageObjectSet::operator==(const StageObjectSet& o) const
     return hasSpawn == o.hasSpawn && Eq(spawnPos, o.spawnPos) && spawnYaw == o.spawnYaw
         && hasGoal == o.hasGoal && Eq(goalPos, o.goalPos) && goalRadius == o.goalRadius
         && goalPole == o.goalPole && goalClothYaw == o.goalClothYaw
-        && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY
+        && hasFallDeathY == o.hasFallDeathY && fallDeathY == o.fallDeathY && buildLimit == o.buildLimit
         && EqList(crushers, o.crushers) && EqList(spikes, o.spikes) && EqList(turrets, o.turrets) && EqList(noBuilds, o.noBuilds)
         && EqList(guides, o.guides) && EqList(camCues, o.camCues) && EqList(texts, o.texts)
         && EqList(markers, o.markers) && EqList(lessons, o.lessons) && EqList(steps, o.steps) && EqList(ghosts, o.ghosts);
@@ -320,6 +320,11 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
     else if (type == "FALL_DEATH_Y") {
         set.hasFallDeathY = true;
         ok = GetF(kv, "y", set.fallDeathY);
+    }
+    else if (type == "BUILD_LIMIT") {
+        float count = 0.0f;
+        ok = GetF(kv, "count", count);
+        set.buildLimit = std::max(0, static_cast<int>(count + 0.5f));
     }
     else if (type == "CRUSHER") {
         CrusherDef d;
@@ -676,6 +681,9 @@ bool Save(const std::string& path, const StageObjectSet& set)
     }
     if (set.hasFallDeathY) {
         file << "FALL_DEATH_Y y=" << Num(set.fallDeathY) << '\n';
+    }
+    if (set.buildLimit > 0) {
+        file << "BUILD_LIMIT count=" << set.buildLimit << '\n';
     }
     for (const auto& d : set.crushers) file << FormatCrusher(d) << '\n';
     for (const auto& d : set.spikes) file << FormatSpike(d) << '\n';

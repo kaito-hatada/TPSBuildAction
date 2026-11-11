@@ -751,7 +751,7 @@ void GameScene::CreateBuildingObjects()
                                   kEditWarningOfWall, kEditWarningOfFloor }) {
             ImGuiSystem::RequestHudGlyphs(text);
         }
-        for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher, kPlaceDenyCrusherTop,
+        for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimit, kPlaceDenyStageLimit, kHudTextBuildRemainingGlyphs, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher, kPlaceDenyCrusherTop,
                                   kPlaceDenyNoSupport, kEditBeginDenyWall, kEditBeginDenyFloor, kEditBeginDenyStairs,
                                   kDestroyDenyStageEditable, kDestroyDenyStage, kDestroyCollapseWarning, kGuideLabelWaypoint, kGuideDistanceFormat }) {
             ImGuiSystem::RequestHudGlyphs(text);

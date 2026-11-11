@@ -74,8 +74,9 @@ void GameScene::UpdateBuildingSystem()
 
     // コントローラー(11/10 依頼者指摘で、キーボードと同じ流れに直した): 壁・床・階段のボタンを押すと
     // その種類の建築プレビューに移る(別の種類のボタンなら切り替える)。プレビューのまま、同じ種類のボタン
-    // (または「編集: マスをなぞる」のボタン)を押すと置く。押し続けると続けて置く。B で建築をやめて素手に戻る
-    // (docs/コントローラー対応_仕様書.md §2.1)。
+    // (または「編集: マスをなぞる」のボタン)を押すと置く。押し続けると続けて置く。
+    // 「建築の種類を切り替え」(初め LB)で 壁→床→階段 と回し(素手なら前の種類で始める)、「建築をやめる」(初め Y)で
+    // 素手に戻る(2026-11-11 依頼者確定。B は編集。docs/コントローラー対応_仕様書.md §9)。
     bool padPlaceTriggered = false;
     if (!m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
         const std::pair<InputAction, BuildPieceMode> padBuilds[] = {
@@ -104,7 +105,19 @@ void GameScene::UpdateBuildingSystem()
             m_padBuildHoldAction = InputAction::ConfirmEdit;
             padPlaceTriggered = true;
         }
-        if (GamepadInput::GetInstance().IsTriggered(PadButton::B) && m_isBuildingMode) {
+        if (!buildButtonPressed && settings.IsPadActionTriggered(InputAction::CycleBuild)) {
+            if (!m_isBuildingMode) {
+                ActivateBuildPieceMode(m_buildPieceMode);
+            }
+            else {
+                const BuildPieceMode next = (m_buildPieceMode == BuildPieceMode::EditableWall) ? BuildPieceMode::EditableFloor
+                    : (m_buildPieceMode == BuildPieceMode::EditableFloor) ? BuildPieceMode::PlainStairs
+                    : BuildPieceMode::EditableWall;
+                ActivateBuildPieceMode(next);
+            }
+            m_padBuildHoldAction = InputAction::Count;
+        }
+        if (settings.IsPadActionTriggered(InputAction::CancelBuild) && m_isBuildingMode) {
             m_isBuildingMode = false;
             m_padBuildHoldAction = InputAction::Count;
         }
@@ -224,16 +237,11 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
 
     if (settings.IsActionTriggered(InputAction::ResetEdit) || settings.IsPadActionTriggered(InputAction::ResetEdit)) {
         if (ResetCurrentEditTarget()) {
-            CancelWallEdit();
+            FinishWallEditByPlayer();
         }
         return;
     }
-
-    // コントローラーの B: 編集をやめる(決めずに抜ける)。
-    if (!m_isSelectingEditCells && pad.IsTriggered(PadButton::B)) {
-        CancelWallEdit();
-        return;
-    }
+    // コントローラーで編集を抜けるのは「編集」のボタン(初め B。形を変えていれば決める)。B の決め打ちはやめた(2026-11-11)。
 
     // Enter: F と同じ(形が変わっていれば決定、変わっていなければやめる)。
     if (!m_isSelectingEditCells && input.CheckKeyBufferTrigger(DIK_RETURN)) {
@@ -1484,6 +1492,10 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
     if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
         return PlaceDenyReason::Limit;
     }
+    // ステージの上限(今残っている自分の建築の数で数える。壊れた・崩れた分は戻る)。
+    if (!placement.isFixedGeometry && !m_isCreateStageMode && GetStageBuildRemaining() == 0) {
+        return PlaceDenyReason::StageLimit;
+    }
 
     if (!IsPlacementInPlayerForwardBuildArea(placement)) {
         return PlaceDenyReason::OutOfArea;
@@ -1517,11 +1529,21 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
     return PlaceDenyReason::None;
 }
 
+int GameScene::GetStageBuildRemaining() const
+{
+    if (!m_stageObjectsActive || m_stageObjects.buildLimit <= 0) {
+        return -1;
+    }
+    const int used = static_cast<int>(m_buildingManager.GetPlayerPlacedCount());
+    return std::max(0, m_stageObjects.buildLimit - used);
+}
+
 const char* GameScene::GetPlaceDenyText(PlaceDenyReason reason)
 {
     switch (reason) {
     case PlaceDenyReason::TooFar:       return kPlaceDenyTooFar;
     case PlaceDenyReason::Limit:        return kPlaceDenyLimit;
+    case PlaceDenyReason::StageLimit:   return kPlaceDenyStageLimit;
     case PlaceDenyReason::OutOfArea:    return kPlaceDenyOutOfArea;
     case PlaceDenyReason::Occupied:     return kPlaceDenyOccupied;
     case PlaceDenyReason::OutsideStage: return kStageWarningOutsideBuild;
@@ -1539,6 +1561,7 @@ const char* GameScene::GetPlaceDenyName(PlaceDenyReason reason)
     switch (reason) {
     case PlaceDenyReason::TooFar:       return "TooFar";
     case PlaceDenyReason::Limit:        return "Limit";
+    case PlaceDenyReason::StageLimit:   return "StageLimit";
     case PlaceDenyReason::OutOfArea:    return "OutOfArea";
     case PlaceDenyReason::Occupied:     return "Occupied";
     case PlaceDenyReason::OutsideStage: return "OutsideStage";

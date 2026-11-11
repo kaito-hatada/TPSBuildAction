@@ -1440,6 +1440,24 @@ void StageEditorController::DrawStageManagerInspector()
     ImGui::Combo(U8(u8"やられた時の形"), &m_owner.m_deathHopStyle,
         U8(u8"跳ねて落ちる\0その場で点滅\0低く短く跳ねる\0"));
 
+    // ---- 建築の上限(このステージの objects の BUILD_LIMIT。Apply To Stage で保存。2026-11-11 依頼者確定) ----
+    ImGui::SeparatorText(U8(u8"建築の上限"));
+    {
+        int buildLimit = m_owner.m_stageObjects.buildLimit;
+        const char* tip = U8(u8"このステージで建てられる数(壁・床・階段の合計)。0 は上限なし。\n"
+                             u8"今残っている自分の建築の数で数えるので、壊した・壊された・崩れた分は戻ります。\n"
+                             u8"建築バーの上に「あと ○ 個」と出ます。Apply To Stage で保存します。");
+        if (ImGui::SliderInt(U8(u8"建てられる数##BuildLimitSlider"), &buildLimit, 0, 64, buildLimit == 0 ? U8(u8"なし") : "%d")) {
+            m_owner.m_stageObjects.buildLimit = std::clamp(buildLimit, 0, 64);
+        }
+        ImGui::SetItemTooltip("%s", tip);
+        buildLimit = m_owner.m_stageObjects.buildLimit;
+        if (ImGui::InputInt(U8(u8"直接入力##BuildLimitInput"), &buildLimit)) {
+            m_owner.m_stageObjects.buildLimit = std::clamp(buildLimit, 0, 64);
+        }
+        ImGui::SetItemTooltip("%s", tip);
+    }
+
     // ---- PlayerSpawn / Goal マーカーの状態 ----
     ImGui::SeparatorText("Markers");
     const BuildingPieceComponent* spawnPiece = nullptr;

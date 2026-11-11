@@ -481,7 +481,9 @@ private:
     bool IsWallPlacementAllowed(const BuildingPiecePlacement& placement) const;
     // 置けない理由(判定の順番で最初に引っかかった物)。None なら置ける。
     // 仕様: docs/できない理由とゴール矢印_仕様書.md §1
-    enum class PlaceDenyReason { None, TooFar, Limit, OutOfArea, Occupied, OutsideStage, NoBuildZone, Crusher, CrusherTop, NoSupport };
+    enum class PlaceDenyReason { None, TooFar, Limit, StageLimit, OutOfArea, Occupied, OutsideStage, NoBuildZone, Crusher, CrusherTop, NoSupport };
+    // このステージで建てられる残りの数(上限が無いステージは -1)。
+    int GetStageBuildRemaining() const;
     PlaceDenyReason GetPlacementDenyReason(const BuildingPiecePlacement& placement) const;
     static const char* GetPlaceDenyText(PlaceDenyReason reason);
     static const char* GetPlaceDenyName(PlaceDenyReason reason);
@@ -626,6 +628,8 @@ private:
     // どの壁を編集する場合も初期カーソル位置が必ず3x3マスの真ん中になるようにする。
     void CenterMouseCursorOnWall(const BuildingPiecePlacement& placement) const;
     void CancelWallEdit();
+    // プレイヤーの操作で編集を終える(決めた・やめた・元に戻した)。建築中に始めた編集なら建築中へ戻す。
+    void FinishWallEditByPlayer();
     // 編集を始めた時: 対象の今開いている穴を「選んである」状態にして始める。
     void SetupEditSelectionFromTarget();
     // 選んでいるマスを、編集を始めた時の選び方(今開いている穴)へ戻す。
@@ -1037,7 +1041,6 @@ private:
     void DrawSettingsFooterUI();
     void DrawPadBindWaitOverlay();
     void DrawKeyboardControlsUI();
-    void DrawKeyboardBindingRow(InputAction action);
     void DrawConfirmDialogUI();
 
 #pragma endregion
@@ -1401,6 +1404,8 @@ private:
     std::array<bool, 9> m_editFloatingCells{};
     // 編集のせいで周りのピースが浮く時の、浮くピースとマス(赤く点滅させる)。
     std::vector<BuildingManager::FloatingPiece> m_editFloatingNeighbors;
+    // 建築中に編集を始めたか(終わった時に建築中へ戻す)。
+    bool m_resumeBuildAfterEdit = false;
     // その時の警告文(ShowStageWarning は文の場所を持ち続けるので、ここに置く)。
     std::string m_editNeighborFloatingText;
     // ホイールで建築を切り替える時の、1目盛りに満たない回し量の残り。
@@ -1424,6 +1429,10 @@ private:
     int m_controllerSettingsRow = 0;
     int m_controllerSettingsColumn = 0;
     bool m_controllerSettingsScrollToRow = false;   // コントローラーで行を動かした時だけ、その行が見える所までずらす
+    // キーボードのタブで選んでいる行と列(0 = キーの欄、1 = 外す ×)。コントローラーのタブと同じ作り(2026-11-11)。
+    int m_keyboardSettingsRow = 0;
+    int m_keyboardSettingsColumn = 0;
+    bool m_keyboardSettingsScrollToRow = false;
     // ボタンの割り当て(Fortnite と同じ流れ: 行を選んで A → 「ボタンを押してください」→ 押したボタン)。
     InputAction m_waitingPadBindAction = InputAction::Count;
     bool m_waitingPadBindReleased = false;          // 始めた時の A を離すまで待つ
