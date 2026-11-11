@@ -96,7 +96,7 @@ inline constexpr InputAction kPadSettingsBindActions[] = {
     InputAction::Jump, InputAction::Sprint,
     InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::CycleBuild, InputAction::CancelBuild,
     InputAction::Destroy, InputAction::UndoBuild,
-    InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit,
+    InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::CancelEdit,
     InputAction::Pause,
 };
 // コントローラーのボタンの画面に出す名前(日本語)。

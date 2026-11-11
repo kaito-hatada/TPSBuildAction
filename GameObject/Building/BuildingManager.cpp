@@ -312,7 +312,7 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
 //  ・段差として登れる高さ(kBodyBlockMinHeight)より上の板だけを見るので、少し高い床へ
 //    普通に乗る動き・1段上の床の下をくぐる動きは妨げない。
 // -----------------------------
-bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const
+bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY, bool fallingFromLedge) const
 {
     constexpr float kBodyBlockMinHeight = 20.0f;
     const float radius = m_playerShape.headRadius;
@@ -386,6 +386,29 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
 
         for (const CollisionRect& rect : MakeActiveCollisionRects(record.placement)) {
             const float slabBottomY = rect.center.y - rect.halfY;
+            if (fallingFromLedge) {
+                // 足場から外れて落ちている途中は、上面が足元より上の板へは引き上げてもらえない。
+                // その板の横に体(脚・胴の太さ)が入る所へは進めない(開けた穴に落ちながら、奥の残った床に
+                // めり込んでいた。2026-11-11 依頼者指摘)。上面が足元以下の板は着地の判定に任せる。
+                constexpr float kLedgeSideTopMargin = 0.5f;
+                const float slabTopY = rect.center.y + rect.halfY;
+                // 落ちる前に立っていた高さより上の板(上の階段の下に敷いた床など)は見ない。FPS が低いと、
+                // 階段を登る途中で1フレームだけ接地が外れ、その床の横で止められていた(StairsWall の3)。
+                if (slabTopY > feetY + kLedgeSideTopMargin && slabTopY <= lastGroundedY + kLedgeSideTopMargin
+                    && slabBottomY < headY) {
+                    float sideRadius = m_playerShape.RadiusForSpan(slabBottomY - feetY, slabTopY - feetY);
+                    if (sideRadius <= 0.0f) {
+                        sideRadius = radius;   // 頭の高さだけに掛かる板は頭の円で見る
+                    }
+                    if (position.x > rect.center.x - rect.halfX - sideRadius
+                        && position.x < rect.center.x + rect.halfX + sideRadius
+                        && position.z > rect.center.z - rect.halfZ - sideRadius
+                        && position.z < rect.center.z + rect.halfZ + sideRadius) {
+                        return true;
+                    }
+                    continue;
+                }
+            }
             if (slabBottomY <= feetY + kBodyBlockMinHeight || slabBottomY >= headY) {
                 continue;
             }

@@ -132,7 +132,11 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
     // すり抜けない・頭がめり込まない)。めり込んでから押し出すとキャラとカメラが震えるため、
     // 進もうとした分のうち「板に入る向きの成分だけ」を打ち消す(斜めなら縁に沿って滑る)。
     const float lastGroundedY = m_groundCollisionComponent ? m_groundCollisionComponent->GetLastGroundedY() : position.y;
-    if (m_hasPreviousPosition && m_buildingManager->IsHeadInsideFloorSlab(position, lastGroundedY)) {
+    // ジャンプせずに足場から外れて落ちている間は床の上へ引き上げてもらえないので、残った床の板の横に
+    // 体が入らないよう、板の横も壁として止める(2026-11-11 依頼者指摘: 床の手前2マスを開けてダッシュで
+    // 降りると、奥に残した床に体がめり込んだ)。
+    const bool fallingFromLedge = m_groundCollisionComponent && m_groundCollisionComponent->IsFallingFromLedge();
+    if (m_hasPreviousPosition && m_buildingManager->IsHeadInsideFloorSlab(position, lastGroundedY, fallingFromLedge)) {
         // 1フレーム前の位置へ戻す候補。落下は妨げないよう、下がる向きの高さはそのまま使う。
         Vector3 stay = m_previousPosition;
         if (position.y < stay.y) {
@@ -142,7 +146,7 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
             // 上昇も、頭が当たらないなら止めない(階段の横へ跳んだ時に空中で貼り付かないように)。
             Vector3 rising = stay;
             rising.y = position.y;
-            if (!m_buildingManager->IsHeadInsideFloorSlab(rising, lastGroundedY)) {
+            if (!m_buildingManager->IsHeadInsideFloorSlab(rising, lastGroundedY, fallingFromLedge)) {
                 stay = rising;
             }
         }
@@ -172,15 +176,15 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
         keepX = liftToSurface(keepX);
         keepZ = liftToSurface(keepZ);
 
-        if (!m_buildingManager->IsHeadInsideFloorSlab(keepX, lastGroundedY)) {
+        if (!m_buildingManager->IsHeadInsideFloorSlab(keepX, lastGroundedY, fallingFromLedge)) {
             position = keepX;   // X方向の成分は残す(縁に沿って滑る)
             resolved = true;
         }
-        else if (!m_buildingManager->IsHeadInsideFloorSlab(keepZ, lastGroundedY)) {
+        else if (!m_buildingManager->IsHeadInsideFloorSlab(keepZ, lastGroundedY, fallingFromLedge)) {
             position = keepZ;   // Z方向の成分は残す
             resolved = true;
         }
-        else if (!m_buildingManager->IsHeadInsideFloorSlab(stay, lastGroundedY)) {
+        else if (!m_buildingManager->IsHeadInsideFloorSlab(stay, lastGroundedY, fallingFromLedge)) {
             position = stay;    // どちらも入る向き = その場で止まる
             resolved = true;
         }

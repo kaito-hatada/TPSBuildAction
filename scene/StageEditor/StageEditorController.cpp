@@ -130,6 +130,12 @@ void StageEditorController::Draw(uint64_t deltatime)
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
         ToggleMaximize(ImGui::GetIO().KeyShift ? MaxPanel::GameView : MaxPanel::SceneView);
     }
+    // Shift+Space: Play(止まっている時だけ。Play 中の Shift+Space はダッシュ＋ジャンプなので Play には使わない。
+    // 文字を入力している欄では効かせない。2026-11-11 依頼者指定)。
+    if (!m_playing && !ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyShift
+        && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+        RequestPlay();
+    }
 
     if (!m_cameraFramed) {
         FrameCameraToStage();

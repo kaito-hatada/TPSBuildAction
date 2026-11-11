@@ -546,7 +546,8 @@ void StageEditorController::RequestReloadStage(StageId stageId)
 
 void StageEditorController::RequestPlayNextStage(StageId stageId)
 {
-    StageSelection::BeginEditorChainPlay(stageId);
+    // 前のステージの画面の大きさ(GameView の最大化など)も、次のステージへ引き継ぐ(2026-11-11 依頼者指摘)。
+    StageSelection::BeginEditorChainPlay(stageId, static_cast<int>(m_maxPanel));
     LoadingScene::RequestSceneChangeWithLoading("GameScene");
 }
 
@@ -639,6 +640,7 @@ void StageEditorController::RunAutoHooks()
         m_chainPlayPending = false;
         if (!m_playing) {
             RequestPlay();
+            m_maxPanel = static_cast<MaxPanel>(StageSelection::TakeEditorChainMaxPanel());
             AddLog(U8(u8"[StageEditer] 前のステージのクリアから続けて Play を始めました。"));
         }
     }

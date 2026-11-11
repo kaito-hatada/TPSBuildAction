@@ -279,7 +279,15 @@ std::vector<const StepDef*> GameScene::GetLessonSteps(int lessonIndex) const
 
 bool GameScene::IsLessonKeyFlashing(const char* key) const
 {
-    return key && !m_lessonFlashKey.empty() && m_lessonFlashKey == key;
+    if (!key || m_lessonFlashKey.empty()) {
+        return false;
+    }
+    if (m_lessonFlashKey == key) {
+        return true;
+    }
+    // 「床に切り替えよう」のような切り替えの行(key=wheel・done=build:floor など)は、切り替えた先の種類の札
+    // (建築バーの床・階段)も光らせる(2026-11-11 依頼者指摘。コントローラーは RB を押す文なので床の札が光らないと分からない)。
+    return m_lessonFlashKey == "wheel" && !m_lessonFlashBuildTarget.empty() && m_lessonFlashBuildTarget == key;
 }
 
 void GameScene::ResetLessonState()
@@ -293,6 +301,7 @@ void GameScene::ResetLessonState()
     m_lessonEditApplied = false;
     m_editPatternChosen = false;
     m_lessonFlashKey.clear();
+    m_lessonFlashBuildTarget.clear();
     UpdateLessonGhostVisibility(false);
 }
 
@@ -428,6 +437,7 @@ void GameScene::UpdateLessons(float deltaSeconds)
         }
     }
     m_lessonFlashKey.clear();
+    m_lessonFlashBuildTarget.clear();
 
     if (!m_stageObjectsActive || m_stageObjects.lessons.empty()) {
         m_activeLessonIndex = -1;
@@ -476,7 +486,15 @@ void GameScene::UpdateLessons(float deltaSeconds)
             }
         }
         if (!runtime.finished && runtime.doneCount < static_cast<int>(steps.size())) {
-            m_lessonFlashKey = steps[static_cast<std::size_t>(runtime.doneCount)]->key;
+            const StepDef& step = *steps[static_cast<std::size_t>(runtime.doneCount)];
+            m_lessonFlashKey = step.key;
+            // done が build:wall / build:floor / build:stairs の行は、その種類の札も光らせる(IsLessonKeyFlashing)。
+            m_lessonFlashBuildTarget.clear();
+            for (const char* kind : { "wall", "floor", "stairs" }) {
+                if (step.done.find(std::string("build:") + kind) != std::string::npos) {
+                    m_lessonFlashBuildTarget = kind;
+                }
+            }
         }
     }
     UpdateLessonGhostVisibility(false);

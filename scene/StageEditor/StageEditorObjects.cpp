@@ -1361,7 +1361,12 @@ void StageEditorController::DrawObjectInspector()
             changed = true;
         }
         ImGui::SetItemTooltip("%s", U8(u8"何行目か(小さい順に ✓ が付く)。目印の step も一緒に付け替える"));
-        textField("Text##steptext", u8"出す文(例: T を押して、壁の建築モードにしよう)", d.text);
+        textField("Text##steptext", u8"キーボードで遊んでいる時に出す文(例: T を押して、壁の建築モードにしよう)", d.text);
+        // コントローラーで遊んでいる時の文(padtext)。キーボードの文だけ直すと、コントローラーでは前の文のままになる(2026-11-11 依頼者指摘)。
+        textField("Pad Text##steppadtext", u8"コントローラーで遊んでいる時に出す文。空ならキーボードの文。{BuildWall} {BuildFloor} {BuildStair} {Edit} {ConfirmEdit} などは、その時のボタンの名前に置き換わる。キーボードの文を直したら、こちらも直す", d.padText);
+        if (!d.padText.empty()) {
+            ImGui::TextDisabled("%s", U8(u8"※ キーボードの文を直したら、コントローラーの文も直してください"));
+        }
         textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / edit:start|pattern|applied。「A|B」でどちらか", d.done);
         {
             // よく使う条件をそのまま入れる。

@@ -160,11 +160,20 @@ public:
 
     // エディタの Play でチュートリアル1〜3 をクリアし「次のステージへ」を選んだ時に呼ぶ。
     // 次のステージをエディタで開き直し、読み終えたらすぐ Play を始める(本編の 1 → 2 → 3 の流れを試せるように)。
-    static void BeginEditorChainPlay(StageId stageId)
+    static void BeginEditorChainPlay(StageId stageId, int maxPanel = 0)
     {
         s_selectedStageId = stageId;
         s_stageEditorEditor = true;
         s_editorChainPlay = true;
+        s_editorChainMaxPanel = maxPanel;
+    }
+
+    // 続けて進む時の、前のステージのパネルの最大化(F11 / Shift+F11)。読んだら消す(2026-11-11 依頼者指摘: 引き継ぐ)。
+    static int TakeEditorChainMaxPanel()
+    {
+        const int value = s_editorChainMaxPanel;
+        s_editorChainMaxPanel = 0;
+        return value;
     }
 
     // GameScene の初期化で、自走検証の DebugStage.txt で開くステージを上書きしないかを見る(消さない)。
@@ -190,6 +199,7 @@ private:
     static inline StageId s_selectedStageId = StageId::Tutorial;
     static inline bool s_continuedFromClear = false;
     static inline bool s_editorChainPlay = false;
+    static inline int s_editorChainMaxPanel = 0;
     static inline bool s_stageEditerRuntime = false;
     static inline std::string s_runtimeStageLayoutFileName;
     static inline bool s_stageEditorEditor = false;

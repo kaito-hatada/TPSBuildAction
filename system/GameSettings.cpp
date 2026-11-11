@@ -341,6 +341,10 @@ void GameSettings::Load()
             m_padBindings[ToIndex(action)] = DefaultPadBinding(action);
         }
     }
+    // 版2までの設定ファイル: 「編集をやめる」(Y)を足した(2026-11-11)。
+    if (version < 3) {
+        m_padBindings[ToIndex(InputAction::CancelEdit)] = DefaultPadBinding(InputAction::CancelEdit);
+    }
 }
 
 bool GameSettings::Save() const
@@ -350,7 +354,7 @@ bool GameSettings::Save() const
         return false;
     }
 
-    file << "Version 2\n";
+    file << "Version 3\n";
     file << "Difficulty " << GetDifficultySaveName(m_difficulty) << "\n";
     file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
@@ -454,6 +458,7 @@ PadButton GameSettings::DefaultPadBinding(InputAction action)
     case InputAction::Edit:       return PadButton::B;     // 素手・建築中に押すと編集を始め、編集中に押すと決める/やめる
     case InputAction::CancelBuild: return PadButton::Y;
     case InputAction::CycleBuild: return PadButton::LB;
+    case InputAction::CancelEdit: return PadButton::Y;
     case InputAction::ConfirmEdit: return PadButton::RT;   // 編集中: 押したまま照準でマスをなぞる
     case InputAction::ResetEdit:  return PadButton::LT;    // 編集中: 選んでいるマスを元に戻す(ZL の位置)
     case InputAction::Destroy:    return PadButton::X;
@@ -667,6 +672,7 @@ const char* GameSettings::GetActionName(InputAction action)
     case InputAction::SwitchEditMode: return "SwitchEditMode";
     case InputAction::CancelBuild: return "CancelBuild";
     case InputAction::CycleBuild: return "CycleBuild";
+    case InputAction::CancelEdit: return "CancelEdit";
     default: return "Unknown";
     }
 }
@@ -697,6 +703,7 @@ const char* GameSettings::GetActionDisplayName(InputAction action)
     case InputAction::SwitchEditMode: return GS_JP("編集のやり方を切り替え");
     case InputAction::CancelBuild: return GS_JP("建築をやめる");
     case InputAction::CycleBuild: return GS_JP("建築の種類を切り替え");
+    case InputAction::CancelEdit: return GS_JP("編集をやめる");
     default: return "?";
     }
 }
@@ -724,6 +731,7 @@ const char* GameSettings::GetActionCategoryName(InputAction action)
     case InputAction::Edit:
     case InputAction::ConfirmEdit:
     case InputAction::ResetEdit:
+    case InputAction::CancelEdit:
     case InputAction::SwitchEditMode:
         return GS_JP("編集");
     case InputAction::Pause:
@@ -757,6 +765,7 @@ const char* GameSettings::GetPadActionDescription(InputAction action)
     case InputAction::Edit: return GS_JP("狙っている壁・床の編集を始めます。編集中にもう一度押すと、形を変えていれば決めて、変えていなければそのまま抜けます。建築中に始めた時は、終わると建築中に戻ります。");
     case InputAction::ConfirmEdit: return GS_JP("編集中に押したまま右スティックでマスをなぞります。離すと決まります。");
     case InputAction::ResetEdit: return GS_JP("編集中に、選んでいるマスを元に戻します。");
+    case InputAction::CancelEdit: return GS_JP("編集中に押すと、形を決めずに編集をやめます。建築中に始めた編集なら建築中に戻ります。(初め Y。建築をやめるのと同じボタン)");
     case InputAction::Destroy: return GS_JP("狙っている自分の建築を壊します。");
     case InputAction::UndoBuild: return GS_JP("最後に置いた物を戻します。");
     case InputAction::Pause: return GS_JP("ポーズの画面を開きます。");

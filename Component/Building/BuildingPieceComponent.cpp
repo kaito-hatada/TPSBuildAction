@@ -117,9 +117,6 @@ Color HintCellColor(float pulse, float alphaMin, float alphaMax)
     return Color(1.0f, 0.86f, 0.15f, alphaMin + (alphaMax - alphaMin) * wave);
 }
 
-// 開けるマスは自分で光らせる(日陰の壁だと空の青い光で黄緑に見えて、黄色と分からないため)。
-const Color kHintCellEmission(0.85f, 0.70f, 0.12f, 0.0f);
-
 // 開けるマスの黄色。編集中に選んだマスも黄色のまま(選択の色で消さない): まだ = 点滅、選んだ = はっきり光ったまま。
 Color EditHintCellColor(float pulse, bool editing, bool selected)
 {
@@ -132,6 +129,13 @@ Color EditHintCellColor(float pulse, bool editing, bool selected)
 Color WithAlpha(const Color& color, float alpha)
 {
     return Color(color.x, color.y, color.z, alpha);
+}
+
+// 編集のマスの印は光を当てずに、決めた色のまま描く(2026-11-11 依頼者指摘: 壁の表と裏・床の上と下で色が違って見えた)。
+// 素の色を黒にして、色はすべて自分で光る分で出す。透け具合(アルファ)はそのまま。
+void DrawUnlitEditMarker(const Matrix4x4& world, const Color& color)
+{
+    BoxDrawerDrawEmissive(world, Color(0.0f, 0.0f, 0.0f, color.w), Color(color.x, color.y, color.z, 0.0f));
 }
 
 // リスポーンゾーンの目印を描くか(SetRespawnZoneOverlayVisible)。既定は描かない。
@@ -638,12 +642,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                         const Matrix4x4 markerWorld =
                             Matrix4x4::CreateTranslation(localX, centerY, localZ) * ownerWorld;
 
-                        if (hintOn && !deniedOn) {
-                            BoxDrawerDrawEmissive(Matrix4x4::CreateScale(markerWidth, kEditMarkerHeight, markerDepth) * markerWorld, drawColor, kHintCellEmission);
-                            return;
-                        }
-                        m_box->SetSize(markerWidth, kEditMarkerHeight, markerDepth);
-                        m_box->Draw(markerWorld, drawColor);
+                        DrawUnlitEditMarker(Matrix4x4::CreateScale(markerWidth, kEditMarkerHeight, markerDepth) * markerWorld, drawColor);
                     };
 
                     drawFloorMarker(1.0f);
@@ -712,13 +711,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
                 const float markerWidth = std::max(1.0f, drawWidth * kEditMarkerScaleWall);
                 const float markerHeight = std::max(1.0f, drawHeight * kEditMarkerScaleWall);
 
-                if (hintOn && !deniedOn) {
-                    BoxDrawerDrawEmissive(Matrix4x4::CreateScale(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias) * cellWorld, drawColor, kHintCellEmission);
-                }
-                else {
-                    m_box->SetSize(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias);
-                    m_box->Draw(cellWorld, drawColor);
-                }
+                DrawUnlitEditMarker(Matrix4x4::CreateScale(markerWidth, markerHeight, drawDepth + kEditMarkerDepthBias) * cellWorld, drawColor);
             }
         }
     }

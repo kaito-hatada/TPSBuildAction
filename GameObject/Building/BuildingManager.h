@@ -107,7 +107,8 @@ public:
     float GetStairsStepUpHeight() const { return m_stairsStepUpHeight; }
     // 体が入ってはいけない位置か(床の板に頭が入る / 階段の斜面が体に掛かる)。押し出さず
     // 「入る向きの動きだけ打ち消す」ために、位置の可否だけを返す。
-    bool IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY) const;
+    // fallingFromLedge = ジャンプせずに足場から外れて落ちている途中。床の板の横も体の太さで止める。
+    bool IsHeadInsideFloorSlab(const Vector3& position, float lastGroundedY, bool fallingFromLedge = false) const;
     // 体がピースの中へ食い込んでいるか(自走検証用のすり抜け検出。乗っているだけでは true にしない)。
     bool IsBodyInsidePiece(const Vector3& position, float radius, float height) const;
     // ignoreUnassistedStepGateがfalseの間、lastGroundedYから見て一定量を超える

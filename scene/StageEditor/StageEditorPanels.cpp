@@ -292,9 +292,9 @@ void StageEditorController::DrawToolbar()
 
     group("run");
     ImGui::BeginDisabled(m_playing);
-    if (tintButton("Play", kGreen, ImVec2(58.0f, 0.0f))) { RequestPlay(); }
+    if (tintButton("Play  Shift+Space", kGreen, ImVec2(136.0f, 0.0f))) { RequestPlay(); }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("%s", U8(u8"プレイを開始し、キャラクターを操作できる状態にします"));
+    ImGui::SetItemTooltip("%s", U8(u8"プレイを開始し、キャラクターを操作できる状態にします（Shift+Space）"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_playing);
     if (tintButton("Stop", kRed, ImVec2(58.0f, 0.0f))) { RequestStop(); }

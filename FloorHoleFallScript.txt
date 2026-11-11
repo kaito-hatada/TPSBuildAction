@@ -1,0 +1,34 @@
+﻿# ==== 床の手前を開けてダッシュで降りても、奥に残した床にめり込まない(2026-11-11 依頼者指摘) ====
+# 実行: run_test.ps1 -Script FloorHoleFallScript.txt -Stage Tutorial3 -UseStageLayout -LayoutFile tests/Tutorial3Layout.txt
+# チュートリアル3 の床(22,5,32。上面 y=450)の東の2マスを開け、東から西へダッシュして穴へ落ちる。
+# ジャンプせずに落ちている間は床の上へ引き上げてもらえないので、奥(西)に残した床の横で止まってまっすぐ落ちる。
+# 直す前は、残した床の下へ体が潜り込みながら進んでいた(x が 1975 より西へ)。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 600
+TELEPORT 2090 451 2925
+FACE_YAW 3
+CAMERA_YAW 270
+CAMERA_PITCH -30
+CAMERA_SNAP
+WAIT 300
+BEGIN_EDIT_AT Floor 22 5 32
+SELECT_CELLS .#/.#
+CONFIRM_EDIT
+WAIT 100
+ASSERT_PIECE_CELLS Floor 22 5 32 .#/.# 0
+CAMERA_PITCH 0
+TELEPORT 2150 451 2925
+CAMERA_SNAP
+WAIT 300
+TRACK_BEGIN
+WALK -1 0 0.7 1
+WAIT 1500
+# 全フレームで、体がピースの中へ入っていない
+TRACK_ASSERT 30 2 300 460 1
+# 残した床の横(西の端 + 体の半径くらい)で止まって下まで落ちている
+ASSERT_POS_RANGE x 1980 2010
+ASSERT_POS_RANGE y 355 365
+EXPECT_FAIL ASSERT_POS_RANGE x 1850 1975

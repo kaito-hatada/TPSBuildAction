@@ -3139,6 +3139,7 @@ void GameScene::DrawControlGuide(float buildBarLeft)
             chips.push_back({ PadKeyLabel("DPad"), kHudTextEditPattern, white, IsLessonKeyFlashing("wheel") });
             chips.push_back({ padOf(InputAction::Edit), kHudTextEditConfirmExit, white, IsLessonKeyFlashing("confirm") });
             chips.push_back({ padOf(InputAction::ResetEdit), kHudTextResetEdit });
+            chips.push_back({ padOf(InputAction::CancelEdit), kHudTextQuit });
         }
         else if (m_isBuildingMode) {
             // 建築ボタンを押すとプレビュー、プレビュー中にもう一度押すと置く(押し続けると続けて置く)。

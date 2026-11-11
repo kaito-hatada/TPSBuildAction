@@ -1611,7 +1611,9 @@ private:
     // 開ける目印を付けているピース(消す時に戻す)。
     std::vector<BuildingPieceComponent*> m_lessonHintTargets;
     // 今の行で点滅させる札(空 = 無し)。
-    std::string m_lessonFlashKey;    // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
+    std::string m_lessonFlashKey;
+    // 切り替えの行(key=wheel)で、切り替えた先の種類の札も光らせる時の種類(wall / floor / stairs。空 = 無し)。
+    std::string m_lessonFlashBuildTarget;    // 直近のやり直し以降にやられたか(ASSERT_DEATH_CAUSE の none 判定)。
     bool m_hasDiedSinceRestart = false;
     // StageEditer: Pause 中の GameView で選んでいるテキストUI(-1=なし)。
     int m_textUiGizmoSelected = -1;

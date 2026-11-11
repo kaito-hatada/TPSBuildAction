@@ -241,7 +241,12 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         }
         return;
     }
-    // コントローラーで編集を抜けるのは「編集」のボタン(初め B。形を変えていれば決める)。B の決め打ちはやめた(2026-11-11)。
+    // コントローラー: 「編集」(初め B)は形を変えていれば決めて抜ける。「編集をやめる」(初め Y。建築をやめると同じボタン)は
+    // 決めずに抜ける(2026-11-11 依頼者指摘: やめるボタンをそろえる)。建築中に始めた編集なら建築中へ戻る。
+    if (!m_isSelectingEditCells && settings.IsPadActionTriggered(InputAction::CancelEdit)) {
+        FinishWallEditByPlayer();
+        return;
+    }
 
     // Enter: F と同じ(形が変わっていれば決定、変わっていなければやめる)。
     if (!m_isSelectingEditCells && input.CheckKeyBufferTrigger(DIK_RETURN)) {
