@@ -355,9 +355,11 @@ void GameScene::RefreshWallPreview()
 
     m_wallYawQuarterTurns = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
     m_wallPreviewHasTarget = TryCreatePreviewPlacement(m_wallPreviewPlacement);
-    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && IsWallPlacementAllowed(m_wallPreviewPlacement);
+    const PlaceDenyReason denyReason = m_wallPreviewHasTarget ? GetPlacementDenyReason(m_wallPreviewPlacement) : PlaceDenyReason::None;
+    m_isWallPreviewPlaceable = m_wallPreviewHasTarget && denyReason == PlaceDenyReason::None;
     // 床でカーソルの先に置ける場所が無い時(1マスより遠い・何にも当たらない)は、プレビューを出さない。
-    if (!m_wallPreviewHasTarget) {
+    // 支えが無い所(階段の真上など)も出さない(置こうとした時の警告文は出す。2026-11-11 依頼者確定)。
+    if (!m_wallPreviewHasTarget || denyReason == PlaceDenyReason::NoSupport) {
         m_wallPreviewObject->SetActive(false);
         return;
     }

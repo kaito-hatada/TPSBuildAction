@@ -90,8 +90,10 @@ void LineDrawerDraw(
 // Draws many lines in one call (LINELIST). Reuses a growing dynamic vertex buffer.
 static ComPtr<ID3D11Buffer> g_batchBuffer;
 static unsigned int g_batchCapacity = 0;
+static unsigned long long g_batchVersion = 0;
+static unsigned int g_batchCount = 0;
 
-void LineDrawerDrawBatch(const VERTEX_3D* vertices, unsigned int count)
+void LineDrawerDrawBatch(const VERTEX_3D* vertices, unsigned int count, unsigned long long version)
 {
 	count -= count % 2;
 	if (!vertices || count < 2) {
@@ -110,14 +112,19 @@ void LineDrawerDrawBatch(const VERTEX_3D* vertices, unsigned int count)
 			return;
 		}
 		g_batchCapacity = capacity;
+		g_batchVersion = 0;
 	}
 
-	D3D11_MAPPED_SUBRESOURCE msr;
-	if (FAILED(context->Map(g_batchBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr))) {
-		return;
+	if (version == 0 || version != g_batchVersion || count != g_batchCount) {
+		D3D11_MAPPED_SUBRESOURCE msr;
+		if (FAILED(context->Map(g_batchBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr))) {
+			return;
+		}
+		memcpy(msr.pData, vertices, sizeof(VERTEX_3D) * count);
+		context->Unmap(g_batchBuffer.Get(), 0);
+		g_batchVersion = version;
+		g_batchCount = count;
 	}
-	memcpy(msr.pData, vertices, sizeof(VERTEX_3D) * count);
-	context->Unmap(g_batchBuffer.Get(), 0);
 
 	Matrix4x4 mtx = Matrix4x4::Identity;
 	Renderer::SetWorldMatrix(&mtx);

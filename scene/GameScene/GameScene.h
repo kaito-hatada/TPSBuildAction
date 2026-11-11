@@ -1401,6 +1401,8 @@ private:
     std::array<bool, 9> m_editFloatingCells{};
     // 編集のせいで周りのピースが浮く時の、浮くピースとマス(赤く点滅させる)。
     std::vector<BuildingManager::FloatingPiece> m_editFloatingNeighbors;
+    // その時の警告文(ShowStageWarning は文の場所を持ち続けるので、ここに置く)。
+    std::string m_editNeighborFloatingText;
     // ホイールで建築を切り替える時の、1目盛りに満たない回し量の残り。
     int m_buildWheelRemainder = 0;
     // 自走検証の WHEEL で入れるホイールの量(本物のホイールの代わり。次の建築の更新で使って0に戻す)。

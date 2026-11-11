@@ -237,7 +237,7 @@ void GameScene::DrawCollisionViewLabels()
 //  建築ごとの当たり判定のワイヤフレーム(11/09 依頼者依頼。当たり判定の見直し用)。
 //  判定のコード(BuildingManager)が使っている形をそのまま線で描く。
 //   ・壁: マスごとの箱(9個)。床: マスごとの箱(4個)。編集で開けたマスは緑。
-//   ・階段: 歩く・進めるかの判定に使う斜面(踏み面)と、天井の判定に使う箱(真ん中の高さの平らな板)。
+//   ・階段: 歩く・進めるかの判定に使う斜面(踏み面)と、天井の判定に使う斜面の裏。
 //  隣り合うピースの境目が分かるよう、グリッドの座標の偶奇で色を2色に分ける。
 // -----------------------------
 void GameScene::DrawBuildingCollisionWire() const
@@ -247,14 +247,57 @@ void GameScene::DrawBuildingCollisionWire() const
     }
 
     const bool hasCenter = m_playerObject != nullptr;
-    const Vector3 rangeCenter = hasCenter ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
-    const float range = static_cast<float>(std::max(0, m_buildingCollisionWireRange)) * std::max(1.0f, m_buildGridSpacing);
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
     const bool limitRange = hasCenter && m_buildingCollisionWireRange > 0;
+    // 範囲を絞る時は、キャラのいるマスを中心にする(マスが変わった時だけ線を作り直すため)。
+    Vector3 rangeCenter(0.0f, 0.0f, 0.0f);
+    if (hasCenter) {
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        rangeCenter = Vector3((std::floor(p.x / gridSize) + 0.5f) * gridSize, 0.0f, (std::floor(p.z / gridSize) + 0.5f) * gridSize);
+    }
+    const float range = static_cast<float>(std::max(0, m_buildingCollisionWireRange)) * gridSize;
+
+    // 線は全部ためて1回で描き(1本ずつだと壁1枚で108回)、建築が変わった時だけ作り直して GPU へ送る
+    // (毎フレーム十数万の頂点を作って送ると、ON で FPS が 40 台に落ちていた。2026-11-11 依頼者指摘)。
+    // 変わったかは、描く物に効く値をまとめた「しるし」で見る。
+    std::uint64_t signature = 1469598103934665603ull;
+    const auto mix = [&signature](const void* data, std::size_t size) {
+        const auto* bytes = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < size; ++i) {
+            signature = (signature ^ bytes[i]) * 1099511628211ull;
+        }
+    };
+    mix(&m_buildingCollisionWireRange, sizeof(m_buildingCollisionWireRange));
+    mix(&rangeCenter, sizeof(rangeCenter));
+    for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        const BuildingPiecePlacement& p = record.placement;
+        const bool drawn = record.component && !record.component->IsPreview() && !p.isMarker
+            && record.gameObject && !record.gameObject->IsDestroyRequested();
+        mix(&drawn, sizeof(drawn));
+        if (!drawn) {
+            continue;
+        }
+        mix(&p.type, sizeof(p.type));
+        mix(&p.position, sizeof(p.position));
+        mix(&p.gridCoord, sizeof(p.gridCoord));
+        mix(&p.yawQuarterTurns, sizeof(p.yawQuarterTurns));
+        mix(&p.size, sizeof(p.size));
+        mix(&p.gridSize, sizeof(p.gridSize));
+        for (bool on : p.wallCells) { mix(&on, sizeof(on)); }
+        for (bool on : p.floorCells) { mix(&on, sizeof(on)); }
+    }
+    if (signature == 0) {
+        signature = 1;
+    }
 
     SetLineWidth(1.0f);
-    // 線は1本ずつ描くと重い(壁1枚で108回。ステージ全体で FPS が 20 前後に落ちていた)ので、全部ためて最後に1回で描く。
     static std::vector<VERTEX_3D> lineVertices;
-    lineVertices.clear();
+    static std::uint64_t builtSignature = 0;
+    const bool rebuild = (signature != builtSignature);
+    if (rebuild) {
+        lineVertices.clear();
+        builtSignature = signature;
+    }
     const auto drawLine = [](const Vector3& a, const Vector3& b, const Color& color) {
         if ((b - a).LengthSquared() <= 1.0e-8f) {
             return;
@@ -285,7 +328,7 @@ void GameScene::DrawBuildingCollisionWire() const
         }
     };
 
-    // 色: 壁 = 赤/橙、床 = 青/水色、階段の斜面 = 紫/桃、階段の天井の箱 = 暗い紫、編集で開けたマス = 緑。
+    // 色: 壁 = 赤/橙、床 = 青/水色、階段の斜面 = 紫/桃、階段の天井(斜面の裏) = 暗い紫、編集で開けたマス = 緑。
     const Color wallColors[2] = { Color(1.0f, 0.3f, 0.2f, 1.0f), Color(1.0f, 0.72f, 0.15f, 1.0f) };
     const Color floorColors[2] = { Color(0.25f, 0.55f, 1.0f, 1.0f), Color(0.35f, 0.95f, 1.0f, 1.0f) };
     const Color stairsColors[2] = { Color(0.8f, 0.35f, 1.0f, 1.0f), Color(1.0f, 0.45f, 0.8f, 1.0f) };
@@ -299,9 +342,10 @@ void GameScene::DrawBuildingCollisionWire() const
     std::vector<Vector3> centers;
     std::vector<Vector3> halves;
     std::vector<bool> solids;
-    std::vector<Vector3> los;
-    std::vector<Vector3> his;
     for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+        if (!rebuild) {
+            break;
+        }
         const BuildingPiecePlacement& p = record.placement;
         if (!record.component || record.component->IsPreview() || p.isMarker
             || !record.gameObject || record.gameObject->IsDestroyRequested()) {
@@ -348,17 +392,20 @@ void GameScene::DrawBuildingCollisionWire() const
                 const float t = static_cast<float>(k) / 5.0f;
                 drawLine(lowL + (highL - lowL) * t, lowR + (highR - lowR) * t, treadColor);
             }
-            // 天井の判定に使う箱(ResolvePlayerCeilingCollision。斜面ではなく平らな板)。
-            los.clear();
-            his.clear();
-            BuildingManager::AppendActiveCollisionBoxes(p, los, his);
-            for (std::size_t i = 0; i < los.size(); ++i) {
-                drawBox((los[i] + his[i]) * 0.5f, (his[i] - los[i]) * 0.5f, 0.8f, stairsCeilingColor);
-            }
+            // 天井の判定に使う斜面の裏(ResolvePlayerCeilingCollision。踏み面から板の厚みの半分だけ下)。
+            const Vector3 drop(0.0f, -(std::max(1.0f, p.size.y) * 0.5f + 0.8f), 0.0f);
+            const Vector3 underLowL = lowL - lift + drop;
+            const Vector3 underLowR = lowR - lift + drop;
+            const Vector3 underHighL = highL - lift + drop;
+            const Vector3 underHighR = highR - lift + drop;
+            drawLine(underLowL, underLowR, stairsCeilingColor);
+            drawLine(underHighL, underHighR, stairsCeilingColor);
+            drawLine(underLowL, underHighL, stairsCeilingColor);
+            drawLine(underLowR, underHighR, stairsCeilingColor);
         }
     }
 
-    LineDrawerDrawBatch(lineVertices.data(), static_cast<unsigned int>(lineVertices.size()));
+    LineDrawerDrawBatch(lineVertices.data(), static_cast<unsigned int>(lineVertices.size()), signature);
 
     if (m_buildingCollisionWireXray) {
         Renderer::SetDepthEnable(true);

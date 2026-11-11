@@ -72,3 +72,23 @@ WAIT 700
 ASSERT_POS_RANGE y 100 200
 EXPECT_FAIL ASSERT_POS_RANGE y 60 70
 FRAME_SLEEP 0
+# ---- 4. 下の階段の低い所(高さ約45)から、壁の上の階段へ跳び乗れる(2026-11-11 依頼者指摘) ----
+# 階段の天井の判定が真ん中の高さの平らな板だったので、跳んだ頭がそこに当たって押し下げられていた。今は斜面の裏で見る。
+TELEPORT 3650 100 3580
+CAMERA_SNAP
+WAIT 500
+ASSERT_POS_RANGE y 40 50
+WALK 0 1 0.6
+WAIT 60
+JUMP
+WAIT 900
+LOG_STATE stairs_jump
+ASSERT_POS_RANGE y 95 200
+# ---- 5. 階段の真上のマスの階段は支えが無いので置けない(続けて前に登る階段は置ける。2026-11-11 依頼者指摘) ----
+TELEPORT 3645 100 3555
+FACE_YAW 3
+CAMERA_YAW 270
+CAMERA_SNAP
+WAIT 400
+ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 3 0 NoSupport
+ASSERT_PLACEMENT_ALLOWED Stairs 39 1 39 3 1

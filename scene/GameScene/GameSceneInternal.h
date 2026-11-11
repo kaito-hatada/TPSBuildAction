@@ -224,6 +224,19 @@ constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\
 inline const char* const kEditWarningPatternDenied = reinterpret_cast<const char*>(u8"この形は使えない");
 inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"この形では通れない");
 inline const char* const kEditWarningFloating = reinterpret_cast<const char*>(u8"宙に浮く形にはできない");
+// 周りの壁・床が浮く時は「右の壁が宙に浮くので、この形にはできない」のように、編集している壁から見た向きで知らせる
+// (2026-11-11 依頼者指摘: 編集している壁だけを見ると浮かないので、上の文だと誤解する)。
+inline const char* const kEditWarningNeighborFloatingFormat = reinterpret_cast<const char*>(u8"%sが宙に浮くので、この形にはできない");
+// 上の文に入る言葉(向き・つなぎ・物)。字を前もって HUD に焼くための一覧も兼ねる。
+inline const char* const kEditWarningDirUp = reinterpret_cast<const char*>(u8"上");
+inline const char* const kEditWarningDirDown = reinterpret_cast<const char*>(u8"下");
+inline const char* const kEditWarningDirLeft = reinterpret_cast<const char*>(u8"左");
+inline const char* const kEditWarningDirRight = reinterpret_cast<const char*>(u8"右");
+inline const char* const kEditWarningDirNear = reinterpret_cast<const char*>(u8"手前");
+inline const char* const kEditWarningDirFar = reinterpret_cast<const char*>(u8"奥");
+inline const char* const kEditWarningAnd = reinterpret_cast<const char*>(u8"と");
+inline const char* const kEditWarningOfWall = reinterpret_cast<const char*>(u8"の壁");
+inline const char* const kEditWarningOfFloor = reinterpret_cast<const char*>(u8"の床");
 // できない理由(docs/できない理由とゴール矢印_仕様書.md §1・§2)。
 inline const char* const kPlaceDenyTooFar = reinterpret_cast<const char*>(u8"遠すぎて置けない");
 inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"これ以上は建てられない（64個まで）");

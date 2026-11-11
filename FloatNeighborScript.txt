@@ -31,6 +31,9 @@ SELECT_CELLS .../.../###
 CONFIRM_EDIT
 WAIT 150
 ASSERT_EDIT_MESSAGE Edit Denied (Floating)
+# 文は浮く壁の向き(編集している壁から見て、プレイヤーの視点。+X を向くと左は +Z = 行22)
+ASSERT_WARNING 左の壁が宙に浮くので、この形にはできない
+EXPECT_FAIL ASSERT_WARNING 宙に浮く形にはできない
 ASSERT_PIECE_CELLS Wall 4 1 21 ###/###/### 1
 EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 21 .../.../### 1
 CANCEL_EDIT

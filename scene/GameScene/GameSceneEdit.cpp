@@ -812,15 +812,71 @@ void GameScene::NotifyEditPatternDenied()
     if (m_editTargetWallComponent) {
         m_editTargetWallComponent->FlashDeniedEditCells(floating ? m_editFloatingCells : m_selectedEditCells);
     }
-    if (floating) {
+    // 周りのピースが浮く時の文(「右の壁が宙に浮くので、この形にはできない」)。向きは編集している壁から見て、プレイヤーの視点で決める。
+    const char* floatingText = kEditWarningFloating;
+    if (floating && !m_editFloatingNeighbors.empty() && m_editTargetWallComponent) {
+        Vector3 cameraForward = CalculateCameraForward();
+        cameraForward.y = 0.0f;
+        if (cameraForward.LengthSquared() < 1e-6f) {
+            cameraForward = Vector3(0.0f, 0.0f, 1.0f);
+        }
+        cameraForward.Normalize();
+        const Vector3 cameraRight = RightFromForward(cameraForward);
+        const Vector3 origin = m_editTargetWallComponent->GetPlacement().position;
+        // 物(壁・床)ごとに、出てきた順に向きをためる(同じ向きは1回だけ)。
+        std::vector<std::string> wallDirs;
+        std::vector<std::string> floorDirs;
         for (const BuildingManager::FloatingPiece& piece : m_editFloatingNeighbors) {
-            if (piece.component && m_buildingManager.FindRecordByComponent(piece.component)) {
-                piece.component->FlashDeniedEditCells(piece.cells);
+            const BuildingPieceRecord* record = piece.component ? m_buildingManager.FindRecordByComponent(piece.component) : nullptr;
+            if (!record) {
+                continue;
             }
+            piece.component->FlashDeniedEditCells(piece.cells);
+            const Vector3 d = record->placement.position - origin;
+            const float side = d.Dot(cameraRight);
+            const float depth = d.Dot(cameraForward);
+            const char* dir = nullptr;
+            if (std::abs(d.y) >= std::max(std::abs(side), std::abs(depth))) {
+                dir = (d.y > 0.0f) ? kEditWarningDirUp : kEditWarningDirDown;
+            }
+            else if (std::abs(side) >= std::abs(depth)) {
+                dir = (side > 0.0f) ? kEditWarningDirRight : kEditWarningDirLeft;
+            }
+            else {
+                dir = (depth > 0.0f) ? kEditWarningDirFar : kEditWarningDirNear;
+            }
+            std::vector<std::string>& dirs = (record->placement.type == BuildingType::Floor) ? floorDirs : wallDirs;
+            if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) {
+                dirs.push_back(dir);
+            }
+        }
+        std::string subject;
+        const auto appendGroup = [&subject](const std::vector<std::string>& dirs, const char* ofKind) {
+            if (dirs.empty()) {
+                return;
+            }
+            if (!subject.empty()) {
+                subject += kEditWarningAnd;
+            }
+            for (std::size_t i = 0; i < dirs.size(); ++i) {
+                if (i > 0) {
+                    subject += kEditWarningAnd;
+                }
+                subject += dirs[i];
+            }
+            subject += ofKind;
+        };
+        appendGroup(wallDirs, kEditWarningOfWall);
+        appendGroup(floorDirs, kEditWarningOfFloor);
+        if (!subject.empty()) {
+            char buffer[256] = {};
+            std::snprintf(buffer, sizeof(buffer), kEditWarningNeighborFloatingFormat, subject.c_str());
+            m_editNeighborFloatingText = buffer;
+            floatingText = m_editNeighborFloatingText.c_str();
         }
     }
     if (m_gameState == GameState::Playing) {
-        ShowStageWarning(floating ? kEditWarningFloating : allCells ? kEditWarningAllCells : kEditWarningPatternDenied);
+        ShowStageWarning(floating ? floatingText : allCells ? kEditWarningAllCells : kEditWarningPatternDenied);
     }
     SoundManager::PlaySE(SeId::BuildDenied);
     m_lastEditMessage = floating ? "Edit Denied (Floating)" : allCells ? "Edit Denied (All Cells)" : "Edit Denied";

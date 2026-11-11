@@ -361,6 +361,13 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
                 && feetY >= treadTopY - kStairsLandingMargin) {
                 continue;
             }
+            // 体の中心がまだ階段の手前(低い端より前)でも、体の前の端が入る所の踏み面より足元が上なら止めない。
+            // 中心で見る上の判定は手前では効かないので、下の階段から跳んで足元が十分上がっていても、
+            // 前の端が入った所で空中で止められていた(2026-11-11 依頼者指摘)。
+            const float treadAtFrontY = record.placement.position.y + std::clamp(along + stairsReach, -halfSize, halfSize);
+            if (along < -halfSize && feetY >= treadAtFrontY - kStairsLandingMargin) {
+                continue;
+            }
             // 体の中心の真下(斜面の外なら一番近い端)の踏み面が「登れる高さ」なら、体の前の端(stairsReach)
             // ではなく中心で見る。前の端で見ると、45度の斜面は前の端の所でさらに stairsReach だけ高いので、
             // 下端が登れる高さより stairsReach 低くないと乗れず、壁の上に置いた階段などへ「30 まで登れる」はずの
@@ -491,7 +498,17 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
                 continue;
             }
 
-            const float ceilingBottomY = rect.center.y - rect.halfY;
+            float ceilingBottomY = rect.center.y - rect.halfY;
+            if (record.placement.type == BuildingType::Stairs) {
+                // 階段の箱はマスの真ん中の高さの平らな板なので、天井は「その位置の斜面の裏」で見る。
+                // 平らな板のままだと、低い側から跳び乗る時に斜面はまだ低いのに頭が真ん中の板に当たって
+                // 押し下げられ、突っかかっていた(2026-11-11 依頼者指摘)。
+                const float half = std::max(1.0f, record.placement.gridSize) * 0.5f;
+                const Vector3 forward = GetWallForward(record.placement.yawQuarterTurns);
+                const Vector3 offset = position - record.placement.position;
+                const float along = std::clamp(offset.x * forward.x + offset.z * forward.z, -half, half);
+                ceilingBottomY = record.placement.position.y + along - rect.halfY;
+            }
             const float playerBottomY = position.y;
             const float previousPlayerTopY = previousPosition.y + headHeight;
             const float playerTopY = position.y + headHeight;
@@ -557,7 +574,17 @@ bool BuildingManager::TryGetFloorSupportTopY(
             // 直近の接地面から登れる高さを超える踏み面は支持面にしない(9/17 依頼者指定②:
             // 地面からジャンプしただけで階段の高い所に乗れてしまうのを防ぐ)。歩いて登る間は
             // lastGroundedY が毎フレーム更新されるので、連続して登る動きは妨げない。
-            if (!ignoreUnassistedStepGate && (topY - lastGroundedY) > m_stairsStepUpHeight) {
+            // 高さは「体の後ろの端の所の斜面」で比べる。中心の真下で比べると、FPS が低くて1フレームに大きく
+            // 進んだ時(中心がもう斜面を少し登った所にある)に差が登れる高さを超え、下の階段から壁の上の階段へ
+            // 乗れずに手前で止まっていた(2026-11-11 依頼者指摘)。
+            const float stairsHalf = std::max(1.0f, record.placement.gridSize) * 0.5f;
+            const Vector3 toStairs = position - record.placement.position;
+            const float stairsAlong = toStairs.Dot(GetWallForward(record.placement.yawQuarterTurns));
+            const float gateTopY = record.placement.position.y + std::clamp(stairsAlong - radius, -stairsHalf, stairsHalf);
+            if (!ignoreUnassistedStepGate && (gateTopY - lastGroundedY) > m_stairsStepUpHeight) {
+                continue;
+            }
+            if (position.y < gateTopY - std::max(kStepTolerance, m_stairsStepUpHeight)) {
                 continue;
             }
         }
@@ -576,9 +603,8 @@ bool BuildingManager::TryGetFloorSupportTopY(
 
         // 階段は「登れる高さ(30)」まで下から乗れる(進めるかの判定 IsHeadInsideFloorSlab と同じ高さ。
         // 20 のままだと、差が 20〜30 の階段の下端へは進めるのに持ち上がらず、斜面の中で止まった。2026-11-09)。
-        const float stepTolerance = (record.placement.type == BuildingType::Stairs)
-            ? std::max(kStepTolerance, m_stairsStepUpHeight) : kStepTolerance;
-        if (position.y < topY - stepTolerance) {
+        // 階段は上で体の後ろの端の斜面で確かめたので、ここは床だけ。
+        if (record.placement.type != BuildingType::Stairs && position.y < topY - kStepTolerance) {
             // Playerがこの床/階段よりかなり下にいる場合は、横から潜り込んでいるだけとみなす。
             continue;
         }
@@ -1282,27 +1308,36 @@ bool BuildingManager::SupportsWithRects(
         return false;
     }
 
-    // 階段の当たり矩形はマスの中ほどの薄い板なので、支え合いの判定だけはマスの高さいっぱいの箱として扱う
-    // (階段の上面・上端に接する床を支えられるように)。プレイヤーの当たり判定はこの矩形を使わない。
-    std::vector<CollisionRect> supporterStairs;
-    std::vector<CollisionRect> supporteeStairs;
-    const auto expandStairs = [](const BuildingPiecePlacement& p, const std::vector<CollisionRect>& rects, std::vector<CollisionRect>& out) {
-        out = rects;
-        const float halfCell = std::max(1.0f, p.gridSize) * 0.5f;
-        for (CollisionRect& r : out) {
-            r.halfY = halfCell;
-        }
-    };
-    if (supporter.type == BuildingType::Stairs) {
-        expandStairs(supporter, supporterRects, supporterStairs);
-    }
-    if (supportee.type == BuildingType::Stairs) {
-        expandStairs(supportee, supporteeRects, supporteeStairs);
-    }
-    const std::vector<CollisionRect>& ra = (supporter.type == BuildingType::Stairs) ? supporterStairs : supporterRects;
-    const std::vector<CollisionRect>& rb = (supportee.type == BuildingType::Stairs) ? supporteeStairs : supporteeRects;
+    // 階段の支えの箱は MakeSupportRects が斜面の両端の線で作る(マスの高さいっぱいには広げない)。
+    const std::vector<CollisionRect>& ra = supporterRects;
+    const std::vector<CollisionRect>& rb = supporteeRects;
 
-    if (!AnyBoundsAdjacent(ra, rb)) {
+    if (supporter.type == BuildingType::Stairs || supportee.type == BuildingType::Stairs) {
+        // 階段の端の線は、角(点)だけで触れている物を支えにしない(壁の「角だけの支えは認めない」と同じ考え。
+        // 真上のマスの階段が、低い端の角だけ下の壁の端に触れて置けていた)。横のどちらかの向きに 0.2 マス以上重なる時だけ。
+        const float minOverlap = std::max(1.0f, std::max(supporter.gridSize, supportee.gridSize)) * 0.2f;
+        bool touching = false;
+        for (const CollisionRect& a : ra) {
+            for (const CollisionRect& b : rb) {
+                if (!AreBoundsAdjacent(a, b)) {
+                    continue;
+                }
+                const float overlapX = std::min(a.center.x + a.halfX, b.center.x + b.halfX) - std::max(a.center.x - a.halfX, b.center.x - b.halfX);
+                const float overlapZ = std::min(a.center.z + a.halfZ, b.center.z + b.halfZ) - std::max(a.center.z - a.halfZ, b.center.z - b.halfZ);
+                if (overlapX >= minOverlap || overlapZ >= minOverlap) {
+                    touching = true;
+                    break;
+                }
+            }
+            if (touching) {
+                break;
+            }
+        }
+        if (!touching) {
+            return false;
+        }
+    }
+    else if (!AnyBoundsAdjacent(ra, rb)) {
         return false;
     }
 
@@ -1373,6 +1408,26 @@ bool BuildingManager::PieceSupports(const BuildingPiecePlacement& supporter, con
 // -----------------------------
 std::vector<BuildingManager::CollisionRect> BuildingManager::MakeSupportRects(const BuildingPiecePlacement& placement)
 {
+    // 階段は斜面の「低い端の線」と「高い端の線」の2本で支え合う。マスの高さいっぱいの箱で見ると、
+    // 真上のマスの階段(低い端どうしが反対側の辺で離れている)まで支えがあることになり、空中に置けていた
+    // (2026-11-11 依頼者指摘)。続けて前に登る階段・壁や床の上の階段・高い端の上の床は今までどおり支え合う。
+    if (placement.type == BuildingType::Stairs) {
+        const float half = std::max(1.0f, placement.gridSize) * 0.5f;
+        const Vector3 forward = GetWallForward(placement.yawQuarterTurns);
+        const Vector3 right = GetWallRight(placement.yawQuarterTurns);
+        constexpr float kEdgeHalf = 1.0f;
+        const bool rightAlongX = std::abs(right.x) > 0.5f;
+        std::vector<CollisionRect> edges(2);
+        for (int i = 0; i < 2; ++i) {
+            const float s = (i == 0) ? -1.0f : 1.0f;   // 0 = 低い端、1 = 高い端
+            CollisionRect& r = edges[static_cast<std::size_t>(i)];
+            r.center = placement.position + forward * (half * s) + Vector3(0.0f, half * s, 0.0f);
+            r.halfX = rightAlongX ? half : kEdgeHalf;
+            r.halfZ = rightAlongX ? kEdgeHalf : half;
+            r.halfY = kEdgeHalf;
+        }
+        return edges;
+    }
     BuildingPiecePlacement whole = placement;
     whole.wallCells.fill(true);
     whole.floorCells.fill(true);
