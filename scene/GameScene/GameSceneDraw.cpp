@@ -252,14 +252,19 @@ void GameScene::DrawBuildingCollisionWire() const
     const bool limitRange = hasCenter && m_buildingCollisionWireRange > 0;
 
     SetLineWidth(1.0f);
+    // 線は1本ずつ描くと重い(壁1枚で108回。ステージ全体で FPS が 20 前後に落ちていた)ので、全部ためて最後に1回で描く。
+    static std::vector<VERTEX_3D> lineVertices;
+    lineVertices.clear();
     const auto drawLine = [](const Vector3& a, const Vector3& b, const Color& color) {
-        Vector3 d = b - a;
-        const float length = d.Length();
-        if (length <= 0.0001f) {
+        if ((b - a).LengthSquared() <= 1.0e-8f) {
             return;
         }
-        d = d * (1.0f / length);
-        LineDrawerDraw(length, a, d, color);
+        VERTEX_3D v{};
+        v.Diffuse = color;
+        v.Position = a;
+        lineVertices.push_back(v);
+        v.Position = b;
+        lineVertices.push_back(v);
     };
     // 軸にそろった箱の12本の辺。隣のマスの線と重ならないよう、長い向きは inset だけ内側に縮める。
     // 薄い向き(壁の厚さ 1・床の厚さ 2 など)は、縮めると線が壁の中に隠れるので逆に inset だけ外へ広げる。
@@ -352,6 +357,8 @@ void GameScene::DrawBuildingCollisionWire() const
             }
         }
     }
+
+    LineDrawerDrawBatch(lineVertices.data(), static_cast<unsigned int>(lineVertices.size()));
 
     if (m_buildingCollisionWireXray) {
         Renderer::SetDepthEnable(true);

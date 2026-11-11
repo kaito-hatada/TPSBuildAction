@@ -10,3 +10,7 @@ void LineDrawerDraw(
 	Color col);
 
 void SetLineWidth(float);
+
+// Draws many lines in one call. vertices are pairs (start, end) with per-vertex color.
+struct VERTEX_3D;
+void LineDrawerDrawBatch(const VERTEX_3D* vertices, unsigned int count);

@@ -592,7 +592,15 @@ bool GameScene::ApplySelectedEditPattern()
 
     // 残る塊のどれかが何にも接していない(宙に浮く)形にはしない(docs/宙に浮く編集とホイール切り替え_仕様書.md §1)。
     // 全部残す(元に戻す)は mask == 0 で上で抜けるので、ここには来ない。
+    m_editFloatingNeighbors.clear();
     if (m_buildingManager.FindFloatingEditCells(editedComponent, editedPlacement, m_editFloatingCells)) {
+        m_lastEditDenyReason = EditDenyReason::Floating;
+        m_lastEditMessage = "Edit Denied (Floating)";
+        return false;
+    }
+    // 周りのピースが浮く形にもしない(隣の壁に接していた「上の段だけ」の壁などが浮いていた。2026-11-11 依頼者指摘)。
+    if (m_buildingManager.FindNeighborsFloatingAfterEdit(editedComponent, editedPlacement, m_editFloatingNeighbors)) {
+        m_editFloatingCells.fill(false);
         m_lastEditDenyReason = EditDenyReason::Floating;
         m_lastEditMessage = "Edit Denied (Floating)";
         return false;
@@ -803,6 +811,13 @@ void GameScene::NotifyEditPatternDenied()
     const bool allCells = (m_lastEditDenyReason == EditDenyReason::AllCells);
     if (m_editTargetWallComponent) {
         m_editTargetWallComponent->FlashDeniedEditCells(floating ? m_editFloatingCells : m_selectedEditCells);
+    }
+    if (floating) {
+        for (const BuildingManager::FloatingPiece& piece : m_editFloatingNeighbors) {
+            if (piece.component && m_buildingManager.FindRecordByComponent(piece.component)) {
+                piece.component->FlashDeniedEditCells(piece.cells);
+            }
+        }
     }
     if (m_gameState == GameState::Playing) {
         ShowStageWarning(floating ? kEditWarningFloating : allCells ? kEditWarningAllCells : kEditWarningPatternDenied);

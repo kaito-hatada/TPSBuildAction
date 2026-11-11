@@ -1,0 +1,21 @@
+# ==== 動く壁と自分の壁の間に挟まれたら圧死(壁の向こうへ押し出さない。2026-11-11 依頼者指摘) ====
+# 実行: run_test.ps1 -Script CrusherWallSqueezeScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# チュートリアル2 の練習場の動く壁 CR_PRACTICE(kill=0・板1枚・北から南へ閉じる。レーン z 1800〜2070・x -1080〜-900)。
+# レーンの途中の線 z=1890 にプレイヤーの壁(向かい合う向き)を2枚置き、その北(板との間)に立つ。
+DEBUG_UI off
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 300
+PLACE_GRID Wall -12 1 21 0 1 0 1
+PLACE_GRID Wall -11 1 21 0 1 0 1
+# ---- 1. 板と壁の間に立つ → 圧死。壁の向こう(南)へ出ない ----
+CLEAR_DEATH_CAUSE
+TELEPORT -990 90 1935
+LOG_STATE before
+WAIT 6000
+LOG_STATE after
+ASSERT_DEATH_CAUSE crush
+EXPECT_FAIL ASSERT_DEATH_CAUSE none

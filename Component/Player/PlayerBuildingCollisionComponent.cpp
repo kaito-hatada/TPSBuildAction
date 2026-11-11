@@ -83,7 +83,10 @@ bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, 
         return resolveAt(position);
     }
 
-    // 高さは足場の判定(PlayerGroundCollisionComponent)が先に決めているので、途中は高さもなめらかにつなぐ。
+    // 高さは足場の判定(PlayerGroundCollisionComponent)が先に決めているので、下がる時は途中の高さもなめらかにつなぐ。
+    // 上がる時(段を登る・壁の上の階段へ乗る)は途中も上がった後の高さで見る。途中を低いまま見ると、
+    // 登る先の下にある壁に足が引っかかって押し戻され、FPS が低い時だけ登れなかった(2026-11-11 依頼者指摘)。
+    const bool rising = position.y > start.y;
     constexpr int kMaxSteps = 64;
     const int steps = std::clamp(static_cast<int>(std::ceil(moveLength / maxStep)), 2, kMaxSteps);
     const Vector3 target = position;
@@ -93,7 +96,7 @@ bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, 
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         current.x += moveX / static_cast<float>(steps);
         current.z += moveZ / static_cast<float>(steps);
-        current.y = start.y + (target.y - start.y) * t;
+        current.y = rising ? target.y : start.y + (target.y - start.y) * t;
         any |= resolveAt(current);
     }
     if (!any) {

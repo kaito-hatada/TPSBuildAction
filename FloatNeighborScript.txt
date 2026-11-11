@@ -1,0 +1,57 @@
+# ==== 隣の壁を編集・破壊して、接していた壁が宙に浮かない(2026-11-11 依頼者指摘・動画 2026-11-10 14-44-47) ====
+# 実行: run_test.ps1 -Script FloatNeighborScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# チュートリアル2 の通路(段1)に、プレイヤーの壁(向き1・x = 360 の線)を行21・22 に並べる。
+#   行22 を「上の段だけ」にすると、横の行21 の上の段に接しているので使える(仕様書の決まり)。
+#   その後で行21 の上の段を開ける編集はできない(行22 が浮く)。行21 を壊したら、浮く行22 も崩れる(依頼者確定)。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1200
+TELEPORT 135 90 1935
+OBJ_SET CR_B openHold 100
+WAIT_CRUSHER CR_B OpenHold 15000
+PLACE_GRID Wall 4 1 21 1 1 0 1
+PLACE_GRID Wall 4 1 22 1 1 0 1
+EDIT_MODE cells
+TELEPORT 270 90 1935
+WAIT 300
+FACE_YAW 1
+CAMERA_YAW 90
+CAMERA_SNAP
+WAIT 200
+# ---- 1. 行22 を上の段だけにする(横の行21 に接している → 使える) ----
+BEGIN_EDIT_AT Wall 4 1 22 1
+SELECT_CELLS ###/.../...
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
+# ---- 2. 行21 を下の段だけにする → 行22 が浮くので、できない ----
+BEGIN_EDIT_AT Wall 4 1 21 1
+SELECT_CELLS .../.../###
+CONFIRM_EDIT
+WAIT 150
+ASSERT_EDIT_MESSAGE Edit Denied (Floating)
+ASSERT_PIECE_CELLS Wall 4 1 21 ###/###/### 1
+EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 21 .../.../### 1
+CANCEL_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
+# 行21 の上の段を残す編集(アーチ)は、行22 が浮かないのでできる
+BEGIN_EDIT_AT Wall 4 1 21 1
+SELECT_CELLS ###/.../...
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 21 ###/.../... 1
+# ---- 3. 行21 を壊す → 行22 の上の段は浮くので崩れる ----
+DESTROY_AT Wall 4 1 21
+WAIT 300
+EXPECT_FAIL ASSERT_PIECE_EXISTS Wall 4 1 21
+EXPECT_FAIL ASSERT_PIECE_EXISTS Wall 4 1 22
+# ---- 4. 地面に着いた列がある形(上の段＋左の列)は、隣を壊しても崩れない ----
+PLACE_GRID Wall 4 1 21 1 1 0 1
+PLACE_GRID Wall 4 1 22 1 1 0 1
+BEGIN_EDIT_AT Wall 4 1 22 1
+SELECT_CELLS ###/#../#..
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/#../#.. 1
+DESTROY_AT Wall 4 1 21
+WAIT 300
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/#../#.. 1

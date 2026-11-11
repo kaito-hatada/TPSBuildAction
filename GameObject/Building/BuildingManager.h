@@ -319,6 +319,14 @@ public:
     // (壁は wallCells、床は floorCells と同じ番号)。target 自身は「ほかの物」に数えない。
     // 仕様: docs/宙に浮く編集とホイール切り替え_仕様書.md §1
     bool FindFloatingEditCells(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const;
+    // target を edited の形にした時、それまで浮いていなかった周りの壁・床(プレイヤーの物)に宙に浮く塊ができるか。
+    // できるピースと浮くマスを outPieces に入れる(2026-11-11 依頼者指摘: 隣の壁を編集すると、それに接していた壁が浮いた)。
+    struct FloatingPiece
+    {
+        BuildingPieceComponent* component = nullptr;
+        std::array<bool, 9> cells{};
+    };
+    bool FindNeighborsFloatingAfterEdit(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::vector<FloatingPiece>& outPieces) const;
     const std::vector<BuildingPieceRecord>& GetPieces() const { return m_pieces; }
     std::vector<BuildingPieceRecord>& GetMutablePieces() { return m_pieces; }
 
@@ -330,6 +338,15 @@ private:
 //  内部判定用の型と補助関数をまとめる。
 // -----------------------------
 #pragma region 内部処理
+
+    // self を selfPlacement の形にした時に浮く塊があるか。changed は「ほかの物」として changedPlacement の形で数える
+    // (changedPlacement が nullptr なら無い物として数えない)。
+    bool FindFloatingCellsWith(const BuildingPieceComponent* self, const BuildingPiecePlacement& selfPlacement,
+        const BuildingPieceComponent* changed, const BuildingPiecePlacement* changedPlacement, std::array<bool, 9>& outFloating) const;
+    // 地面までたどれなくなったピースを崩す(CollapseUnsupportedPieces の前半)。
+    std::size_t CollapseUnrootedPieces();
+    // 編集したピース(プレイヤーの物)の宙に浮く塊のマスを崩す。残るマスが無ければピースごと崩す。
+    std::size_t CollapseFloatingEditedPieces();
 
     struct CollisionRect
     {

@@ -1034,7 +1034,45 @@ void GameScene::ResolvePlayerVsCrushers()
             changed = true;
             continue;
         }
-        if (inLane && narrow) {
+        // 板とキャラの向こうの壁(ステージの物もプレイヤーの物も)の間で挟まれても圧死にする。
+        // レーンの端だけで見ると、途中の壁で板が止まっても隙間が残ったままになり、
+        // 押されたキャラが薄い壁を越えて向こうへ出ていた(2026-11-11 依頼者指摘)。編集で開けたマスは数えない(穴からは抜けられる)。
+        bool squeezedByWall = false;
+        if (inLane && crushingPhase && !narrow) {
+            const bool touchingA = activeA && a - faceA <= radius + 1.0f;
+            const bool touchingB = activeB && faceB - a <= radius + 1.0f;
+            if (touchingA || touchingB) {
+                float lower = faceA;
+                float upper = faceB;
+                std::vector<Vector3> boxLo, boxHi;
+                for (const BuildingPieceRecord& rec : m_buildingManager.GetPieces()) {
+                    const BuildingPiecePlacement& p = rec.placement;
+                    if (p.isMarker || p.isRespawnZone || !rec.component || rec.component->IsPreview()
+                        || !rec.gameObject || rec.gameObject->IsDestroyRequested()
+                        || (p.type != BuildingType::Wall && p.type != BuildingType::Floor)) {
+                        continue;
+                    }
+                    boxLo.clear();
+                    boxHi.clear();
+                    BuildingManager::AppendActiveCollisionBoxes(p, boxLo, boxHi);
+                    for (std::size_t b = 0; b < boxLo.size(); ++b) {
+                        const Vector3& lo = boxLo[b];
+                        const Vector3& hi = boxHi[b];
+                        // 足元の床(上面が足元の高さ)と、頭より上の物は数えない。
+                        if (hi.y <= pos.y + kCrusherMinVerticalOverlap || lo.y >= pos.y + height) continue;
+                        const float bLatLo = f.axisX ? lo.z : lo.x;
+                        const float bLatHi = f.axisX ? hi.z : hi.x;
+                        if (bLatHi <= l - radius * 0.5f || bLatLo >= l + radius * 0.5f) continue;
+                        const float bLo = f.axisX ? lo.x : lo.z;
+                        const float bHi = f.axisX ? hi.x : hi.z;
+                        if ((bLo + bHi) * 0.5f < a) lower = std::max(lower, bHi);
+                        else upper = std::min(upper, bLo);
+                    }
+                }
+                squeezedByWall = (upper - lower) < radius * 2.0f + kCrushMargin;
+            }
+        }
+        if (inLane && (narrow || squeezedByWall)) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
             }

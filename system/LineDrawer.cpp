@@ -86,3 +86,49 @@ void LineDrawerDraw(
 	g_material.SetGPU();
 	g_renderer.Draw(D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP);
 }
+
+// Draws many lines in one call (LINELIST). Reuses a growing dynamic vertex buffer.
+static ComPtr<ID3D11Buffer> g_batchBuffer;
+static unsigned int g_batchCapacity = 0;
+
+void LineDrawerDrawBatch(const VERTEX_3D* vertices, unsigned int count)
+{
+	count -= count % 2;
+	if (!vertices || count < 2) {
+		return;
+	}
+	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+	if (!g_batchBuffer || count > g_batchCapacity) {
+		unsigned int capacity = (g_batchCapacity < 1024) ? 1024 : g_batchCapacity;
+		while (capacity < count) {
+			capacity *= 2;
+		}
+		std::vector<VERTEX_3D> init(capacity);
+		g_batchBuffer.Reset();
+		if (!CreateVertexBufferWrite(Renderer::GetDevice(), sizeof(VERTEX_3D), capacity, init.data(), g_batchBuffer.GetAddressOf())) {
+			g_batchCapacity = 0;
+			return;
+		}
+		g_batchCapacity = capacity;
+	}
+
+	D3D11_MAPPED_SUBRESOURCE msr;
+	if (FAILED(context->Map(g_batchBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr))) {
+		return;
+	}
+	memcpy(msr.pData, vertices, sizeof(VERTEX_3D) * count);
+	context->Unmap(g_batchBuffer.Get(), 0);
+
+	Matrix4x4 mtx = Matrix4x4::Identity;
+	Renderer::SetWorldMatrix(&mtx);
+	g_material.SetDiffuse(Color(1, 1, 1, 1));
+	g_material.Update();
+	g_shader.SetGPU();
+	g_material.SetGPU();
+
+	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+	unsigned int stride = sizeof(VERTEX_3D);
+	unsigned int offset = 0;
+	context->IASetVertexBuffers(0, 1, g_batchBuffer.GetAddressOf(), &stride, &offset);
+	context->Draw(count, 0);
+}

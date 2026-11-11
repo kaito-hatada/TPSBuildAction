@@ -1428,6 +1428,40 @@ std::vector<bool> BuildingManager::ComputeRootedFlags() const
 
 bool BuildingManager::FindFloatingEditCells(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const
 {
+    return FindFloatingCellsWith(target, edited, nullptr, nullptr, outFloating);
+}
+
+bool BuildingManager::FindNeighborsFloatingAfterEdit(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::vector<FloatingPiece>& outPieces) const
+{
+    outPieces.clear();
+    const float reach = std::max(1.0f, edited.gridSize) * 1.5f;
+    std::array<bool, 9> cells{};
+    for (const BuildingPieceRecord& r : m_pieces) {
+        const BuildingPiecePlacement& p = r.placement;
+        if (r.component == target || !r.component || !r.gameObject || r.gameObject->IsDestroyRequested()
+            || p.isMarker || p.isRespawnZone || p.isFixedGeometry
+            || (p.type != BuildingType::Wall && p.type != BuildingType::Floor)) {
+            continue;
+        }
+        // 接していられるのは隣のマスの物だけなので、離れた物は調べない。
+        const Vector3 d = p.position - edited.position;
+        if (std::abs(d.x) > reach || std::abs(d.y) > reach || std::abs(d.z) > reach) {
+            continue;
+        }
+        // 今すでに浮いている物は、この編集のせいではないので数えない。
+        if (FindFloatingCellsWith(r.component, p, nullptr, nullptr, cells)) {
+            continue;
+        }
+        if (FindFloatingCellsWith(r.component, p, target, &edited, cells)) {
+            outPieces.push_back({ r.component, cells });
+        }
+    }
+    return !outPieces.empty();
+}
+
+bool BuildingManager::FindFloatingCellsWith(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited,
+    const BuildingPieceComponent* changed, const BuildingPiecePlacement* changedPlacement, std::array<bool, 9>& outFloating) const
+{
     outFloating.fill(false);
     const bool isWall = (edited.type == BuildingType::Wall);
     const bool isFloor = (edited.type == BuildingType::Floor);
@@ -1447,10 +1481,17 @@ bool BuildingManager::FindFloatingEditCells(const BuildingPieceComponent* target
             || r.placement.isMarker || r.placement.isRespawnZone) {
             continue;
         }
-        std::vector<CollisionRect> rects = MakeActiveCollisionRects(r.placement);
-        if (r.placement.type == BuildingType::Stairs) {
+        const BuildingPiecePlacement* other = &r.placement;
+        if (changed && r.component == changed) {
+            if (!changedPlacement) {
+                continue;
+            }
+            other = changedPlacement;
+        }
+        std::vector<CollisionRect> rects = MakeActiveCollisionRects(*other);
+        if (other->type == BuildingType::Stairs) {
             for (CollisionRect& rect : rects) {
-                rect.halfY = std::max(1.0f, r.placement.gridSize) * 0.5f;
+                rect.halfY = std::max(1.0f, other->gridSize) * 0.5f;
             }
         }
         others.insert(others.end(), rects.begin(), rects.end());
@@ -1597,6 +1638,70 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
 }
 
 std::size_t BuildingManager::CollapseUnsupportedPieces()
+{
+    // 地面までたどれない物を崩した後、編集したピースで宙に浮いた所も崩す
+    // (X・動く壁・砲台で隣が壊れると、それに接していた「上の段だけ」の壁などが浮いていた。2026-11-11 依頼者確定: 浮く壁も崩れる)。
+    // 崩すとまた支えが変わるので、変わらなくなるまでくり返す。
+    std::size_t total = 0;
+    for (int pass = 0; pass < 16; ++pass) {
+        total += CollapseUnrootedPieces();
+        const std::size_t floating = CollapseFloatingEditedPieces();
+        total += floating;
+        if (floating == 0) {
+            break;
+        }
+    }
+    return total;
+}
+
+std::size_t BuildingManager::CollapseFloatingEditedPieces()
+{
+    std::size_t changedCount = 0;
+    std::array<bool, 9> floating{};
+    for (std::size_t i = m_pieces.size(); i-- > 0; ) {
+        BuildingPieceRecord& r = m_pieces[i];
+        const BuildingPiecePlacement& p = r.placement;
+        if (!r.component || !r.gameObject || r.gameObject->IsDestroyRequested()
+            || p.isMarker || p.isRespawnZone || p.isFixedGeometry) {
+            continue;
+        }
+        const bool isWall = p.type == BuildingType::Wall;
+        const bool isFloor = p.type == BuildingType::Floor;
+        if (!isWall && !isFloor) {
+            continue;
+        }
+        // 全部のマスが残っているピースの支えは、今までどおり根本判定(CollapseUnrootedPieces)に任せる。
+        const bool full = isWall
+            ? std::all_of(p.wallCells.begin(), p.wallCells.end(), [](bool on) { return on; })
+            : std::all_of(p.floorCells.begin(), p.floorCells.end(), [](bool on) { return on; });
+        if (full || !FindFloatingCellsWith(r.component, p, nullptr, nullptr, floating)) {
+            continue;
+        }
+        BuildingPiecePlacement next = p;
+        bool anyLeft = false;
+        const std::size_t count = isWall ? next.wallCells.size() : next.floorCells.size();
+        for (std::size_t k = 0; k < count && k < floating.size(); ++k) {
+            bool& cell = isWall ? next.wallCells[k] : next.floorCells[k];
+            if (floating[k]) {
+                cell = false;
+            }
+            anyLeft = anyLeft || cell;
+        }
+        ++changedCount;
+        if (!anyLeft) {
+            r.gameObject->Destroy();
+            m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        UpdatePiecePlacement(r.component, next);
+    }
+    if (changedCount > 0) {
+        InvalidateRootCache();
+    }
+    return changedCount;
+}
+
+std::size_t BuildingManager::CollapseUnrootedPieces()
 {
     if (m_pieces.empty()) {
         return 0;
