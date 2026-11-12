@@ -721,7 +721,7 @@ void GameScene::LoadEditPatterns()
     for (const char* text : { kHudTextEditListWall, kHudTextEditListFloor, kHudTextPassable, kHudTextNotPassable,
                               kHudTextFallthrough, kHudTextEditDrag, kHudTextEditPattern, kHudTextEditConfirmExit,
                               kHudTextEditPatternNone, kHudTextEditListEmpty, kHudTextWheelSwitch, kEditWarningFloating,
-                              kEditWarningAllCells }) {
+                              kEditWarningAllCells, kEditWarningPatternNoDrag }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
     for (int k = 0; k < 2; ++k) {

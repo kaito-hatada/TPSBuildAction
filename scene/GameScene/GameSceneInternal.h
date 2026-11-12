@@ -278,6 +278,8 @@ inline const char* const kHudTextFallthrough = reinterpret_cast<const char*>(u8"
 inline const char* const kHudTextEditListEmpty = reinterpret_cast<const char*>(u8"使える形がありません");
 // 編集のやり方(docs/練習場と編集の直し_仕様書.md §2.7)。
 inline const char* const kHudTextEditDrag = reinterpret_cast<const char*>(u8"なぞる（離すと決定）");
+// お手本を選んでいる間に、なぞろうとした時(2026-11-12 依頼者指定)。
+inline const char* const kEditWarningPatternNoDrag = reinterpret_cast<const char*>(u8"お手本を選んでいる間は、マスを選べない（なぞるなら「お手本なし」にしよう）");
 inline const char* const kHudTextEditPattern = reinterpret_cast<const char*>(u8"お手本");
 inline const char* const kHudTextEditConfirmExit = reinterpret_cast<const char*>(u8"決定・やめる");
 inline const char* const kHudTextEditPatternNone = reinterpret_cast<const char*>(u8"（お手本なし）");

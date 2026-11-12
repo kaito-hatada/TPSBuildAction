@@ -286,6 +286,18 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         }
     }
 
+    // お手本を選んでいる間はなぞれない(左クリック・RT でマスを足したり外したりしない。決めるのは F / Enter / B)。
+    // 押した時は理由を出す(2026-11-12 依頼者指摘: お手本を選んで左クリックすると、カーソルのマスも足されて決まっていた)。
+    if (!m_isSelectingEditCells && m_editPatternIndex[GetEditTargetKindIndex()] >= 0) {
+        if (input.GetMouseLButtonTrigger() || settings.IsActionTriggered(InputAction::ConfirmEdit)
+            || settings.IsPadActionTriggered(InputAction::ConfirmEdit)) {
+            ShowStageWarning(kEditWarningPatternNoDrag);
+            SoundManager::PlaySE(SeId::BuildDenied);
+        }
+        TryGetEditCellFromAim(m_hoveredEditCell);
+        return;
+    }
+
     // RT を押したまま右スティックでなぞる(離すと決定)。
     const bool selectingEditCell =
         settings.IsActionPressed(InputAction::ConfirmEdit)
