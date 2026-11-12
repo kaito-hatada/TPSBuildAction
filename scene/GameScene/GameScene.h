@@ -1409,7 +1409,7 @@ private:
     bool m_editPatternChosen = false;
     std::vector<std::string> m_editPatternsLog;
     // 直前に編集できなかった理由(知らせ方を分ける)。Floating の時は浮く塊のマスを m_editFloatingCells に持つ。
-    enum class EditDenyReason { None, Pattern, Floating, AllCells };
+    enum class EditDenyReason { None, Pattern, NotPassable, Floating, AllCells };
     EditDenyReason m_lastEditDenyReason = EditDenyReason::None;
     std::array<bool, 9> m_editFloatingCells{};
     // 編集のせいで周りのピースが浮く時の、浮くピースとマス(赤く点滅させる)。

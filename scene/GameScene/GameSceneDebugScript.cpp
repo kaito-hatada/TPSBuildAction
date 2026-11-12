@@ -3057,6 +3057,7 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         args >> want;
         const std::string actual = (m_lastEditDenyReason == EditDenyReason::Floating) ? "floating"
             : (m_lastEditDenyReason == EditDenyReason::AllCells) ? "allcells"
+            : (m_lastEditDenyReason == EditDenyReason::NotPassable) ? "notpassable"
             : (m_lastEditDenyReason == EditDenyReason::Pattern) ? "pattern" : "none";
         if (actual != want) fail("ASSERT_EDIT_DENY_REASON: want " + want + " got " + actual);
         else m_debugScriptStatus = "ASSERT_EDIT_DENY_REASON: OK";
@@ -3253,7 +3254,7 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         return true;
     }
     if (command == "SELFTEST_EDIT_ALL") {
-        // 全部の形について: 決まり(全部開ける形だけ使えない = 初期の EditPatterns.txt)どおりか、
+        // 全部の形について: 決まり(全部開ける形と、壁の通れない形は使えない = 初期の EditPatterns.txt。2026-11-13)どおりか、
         // 当てはめた時に当たる箱の数 = 残るマスの数か、文字の形 ⇔ ビットが元に戻るか、左右反転を2回で元に戻るか。
         UpdateEditPatternBodyParams();
         int checked = 0;
@@ -3269,7 +3270,8 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
             for (int mask = 1; mask <= static_cast<int>(all); ++mask) {
                 const std::uint16_t m = static_cast<std::uint16_t>(mask);
                 const bool allowed = catalog.IsAllowed(kind, m);
-                if (allowed != (m != all)) {
+                const bool expected = (m != all) && (kind == EditPatterns::Kind::Floor || catalog.GetInfo(kind, m).passable);
+                if (allowed != expected) {
                     fail("SELFTEST_EDIT_ALL: allowed mismatch " + EditPatterns::Catalog::FormatShape(kind, m));
                     return true;
                 }

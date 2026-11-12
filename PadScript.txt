@@ -99,10 +99,16 @@ SCREENSHOT pad_2_edit
 PAD_TRIGGER R 1
 WAIT 100
 ASSERT_EDIT_SELECTION ###/#.#/###
+# 真ん中の1マスだけ(窓)は通れない形なので使えない(2026-11-13)。RT を押したまま右スティックを下へ倒し、下の段の真ん中までなぞる
+PAD_STICK R 0 -1
+WAIT 400
+PAD_STICK R 0 0
+WAIT 50
+ASSERT_EDIT_SELECTION ###/#.#/#.#
 PAD_TRIGGER R 0
 WAIT 100
 ASSERT_EDITING 0
-ASSERT_PIECE_CELLS Wall 1 1 2 ###/#.#/### 0
+ASSERT_PIECE_CELLS Wall 1 1 2 ###/#.#/#.# 0
 ASSERT_BUILD_MODE Wall
 # ---- 8. 真ん中の穴を避けて狙い(左寄りに立つ)、もう一度始めると穴が選んである。LT で元に戻す(リセット)。形を変えずに B で抜ける ----
 TELEPORT 95 90 135
@@ -116,7 +122,7 @@ WAIT 50
 PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
-ASSERT_EDIT_SELECTION ###/#.#/###
+ASSERT_EDIT_SELECTION ###/#.#/#.#
 PAD_TRIGGER L 1
 WAIT 100
 PAD_TRIGGER L 0

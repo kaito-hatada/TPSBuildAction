@@ -25,9 +25,9 @@ BEGIN_EDIT_AT Wall 4 1 22 1
 SELECT_CELLS ###/.../...
 CONFIRM_EDIT
 ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
-# ---- 2. 行21 を下の段だけにする → 行22 が浮くので、できない ----
+# ---- 2. 行21 を左2列開ける(右の1列だけ残す) → 行22 が浮くので、できない(下の段だけ残す形は通れないので使えない。2026-11-13) ----
 BEGIN_EDIT_AT Wall 4 1 21 1
-SELECT_CELLS .../.../###
+SELECT_CELLS ..#/..#/..#
 CONFIRM_EDIT
 WAIT 150
 ASSERT_EDIT_MESSAGE Edit Denied (Floating)
@@ -35,7 +35,7 @@ ASSERT_EDIT_MESSAGE Edit Denied (Floating)
 ASSERT_WARNING 左の壁が宙に浮くので、この形にはできない
 EXPECT_FAIL ASSERT_WARNING 宙に浮く形にはできない
 ASSERT_PIECE_CELLS Wall 4 1 21 ###/###/### 1
-EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 21 .../.../### 1
+EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 21 ..#/..#/..# 1
 CANCEL_EDIT
 ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
 # 行21 の上の段を残す編集(アーチ)は、行22 が浮かないのでできる

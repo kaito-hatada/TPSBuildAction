@@ -9,7 +9,8 @@ DEFAULT wall=allow floor=allow
 # 全部開ける形(こわすのと同じになる)は使わない
 DENY wall rule=allOpen
 DENY floor rule=allOpen
-# 例: 通れない形を全部止める → DENY wall rule=notPassable
+# 通れない形(窓など)は使わない(2026-11-13 依頼者確定。通れる＝足元から体が通れる穴。床はどの穴でも落ちられる)
+DENY wall rule=notPassable
 # ---- 編集リスト(上から順に並ぶ。名前はリストに出る。使えない形は書いても出ない)----
 LIST wall name=左のドア shape=###/..#/..#
 LIST wall name=右のドア shape=###/#../#..

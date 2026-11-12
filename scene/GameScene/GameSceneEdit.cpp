@@ -588,7 +588,10 @@ bool GameScene::ApplySelectedEditPattern()
     if (!catalog.IsAllowed(kind, mask)) {
         // 全部のマスを選んだ時は、どうすればよいかも言う文にする(§2.5)。
         const std::uint16_t allMask = static_cast<std::uint16_t>((1u << (isFloor ? EditPatterns::kFloorCells : EditPatterns::kWallCells)) - 1u);
-        m_lastEditDenyReason = (mask == allMask) ? EditDenyReason::AllCells : EditDenyReason::Pattern;
+        // 壁の通れない形(窓など)は、通れないから使えないと言う(2026-11-13 依頼者確定。通れる形だけ編集できる)。
+        m_lastEditDenyReason = (mask == allMask) ? EditDenyReason::AllCells
+            : (!isFloor && !catalog.GetInfo(kind, mask).passable) ? EditDenyReason::NotPassable
+            : EditDenyReason::Pattern;
         m_lastEditMessage = (mask == allMask) ? "Edit Denied (All Cells)" : "Edit Denied";
         return false;
     }
@@ -631,10 +634,6 @@ bool GameScene::ApplySelectedEditPattern()
     // 練習のやることリストの edit:applied。
     m_lessonEditApplied = true;
 
-    // 通れない形(窓など)を開けた時は、開けた上で短く知らせる(§4.1・§9-4)。
-    if (!isFloor && !catalog.GetInfo(kind, mask).passable && m_gameState == GameState::Playing) {
-        ShowStageWarning(kEditWarningNotPassable);
-    }
     return true;
 }
 
@@ -890,7 +889,9 @@ void GameScene::NotifyEditPatternDenied()
         }
     }
     if (m_gameState == GameState::Playing) {
-        ShowStageWarning(floating ? floatingText : allCells ? kEditWarningAllCells : kEditWarningPatternDenied);
+        const bool notPassable = (m_lastEditDenyReason == EditDenyReason::NotPassable);
+        ShowStageWarning(floating ? floatingText : allCells ? kEditWarningAllCells
+            : notPassable ? kEditWarningNotPassable : kEditWarningPatternDenied);
     }
     SoundManager::PlaySE(SeId::BuildDenied);
     m_lastEditMessage = floating ? "Edit Denied (Floating)" : allCells ? "Edit Denied (All Cells)" : "Edit Denied";

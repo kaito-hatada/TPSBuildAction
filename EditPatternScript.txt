@@ -13,11 +13,15 @@ OBJ_SET CR_B openHold 100
 WAIT_CRUSHER CR_B OpenHold 15000
 # ---- 1. 全パターンと決まり ----
 SELFTEST_EDIT_ALL
-ASSERT_EDIT_LIST_COUNT wall 6
+ASSERT_EDIT_LIST_COUNT wall 4
 ASSERT_EDIT_LIST_COUNT floor 3
 ASSERT_EDIT_ALLOWED wall .../.../... 0
 EXPECT_FAIL ASSERT_EDIT_ALLOWED wall .../.../... 1
-ASSERT_EDIT_ALLOWED wall ###/#.#/### 1
+# 通れない形(窓・下の1段だけ)は使えない。通れる形(アーチ・縦1列)は使える(2026-11-13)
+ASSERT_EDIT_ALLOWED wall ###/#.#/### 0
+EXPECT_FAIL ASSERT_EDIT_ALLOWED wall ###/#.#/### 1
+ASSERT_EDIT_ALLOWED wall ###/###/... 0
+ASSERT_EDIT_ALLOWED wall ###/.../... 1
 ASSERT_EDIT_ALLOWED wall #.#/#.#/#.# 1
 ASSERT_EDIT_ALLOWED floor ../.. 0
 # 前は受け付けなかった床の斜め2マスも使える
@@ -71,6 +75,16 @@ SCREENSHOT edit_denied
 ASSERT_EDIT_MESSAGE Edit Denied (All Cells)
 ASSERT_PIECE_CELLS Wall 4 1 20 ###/###/### 1
 CANCEL_EDIT
+# ---- 4-2. 通れない形(窓)も開かず、通れないからと知らせる(2026-11-13 依頼者確定) ----
+BEGIN_EDIT_AT Wall 4 1 20 1
+SELECT_CELLS ###/#.#/###
+CONFIRM_EDIT
+WAIT 150
+SCREENSHOT edit_not_passable
+ASSERT_EDIT_DENY_REASON notpassable
+EXPECT_FAIL ASSERT_EDIT_DENY_REASON pattern
+ASSERT_PIECE_CELLS Wall 4 1 20 ###/###/### 1
+CANCEL_EDIT
 # ---- 5. アーチ(下2段を全部開ける) → 通り抜けられる ----
 BEGIN_EDIT_AT Wall 4 1 21 1
 SELECT_CELLS ###/.../...
@@ -81,12 +95,12 @@ WAIT 300
 WALK 1 0 20
 WAIT_POS x >= 450 4000
 WALK 0 0 0
-# ---- 6. 支え: 下の段を全部開けても、上に積んだ壁ごと崩れない ----
+# ---- 6. 支え: 下2段を全部開けても(下の1段だけは通れない形なので使えない)、上に積んだ壁ごと崩れない ----
 PLACE_GRID Wall 4 2 22 1 1 0 1
 BEGIN_EDIT_AT Wall 4 1 22 1
-SELECT_CELLS ###/###/...
+SELECT_CELLS ###/.../...
 CONFIRM_EDIT
-ASSERT_PIECE_CELLS Wall 4 1 22 ###/###/... 1
+ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
 ASSERT_PIECE_EXISTS Wall 4 1 22
 ASSERT_PIECE_EXISTS Wall 4 2 22
 # ---- 7. リストから選ぶ: 「左のドア」は表(西から +X を向く)でも裏(東から -X を向く)でもプレイヤーから見て左が開く ----
@@ -208,11 +222,11 @@ EDIT_MODE cells
 # 10-5. ステージの床に立てた壁: 下の段につながる形は実際に開き、元に戻すはいつでもできる
 PLACE_GRID Wall 2 1 22 1 1 0 1
 BEGIN_EDIT_AT Wall 2 1 22 1
-SELECT_CELLS .../.../###
+SELECT_CELLS ..#/..#/..#
 CONFIRM_EDIT
 ASSERT_EDIT_MESSAGE Edit Applied
 ASSERT_EDIT_DENY_REASON none
-ASSERT_PIECE_CELLS Wall 2 1 22 .../.../### 1
+ASSERT_PIECE_CELLS Wall 2 1 22 ..#/..#/..# 1
 BEGIN_EDIT_AT Wall 2 1 22 1
 RESET_EDIT
 ASSERT_PIECE_CELLS Wall 2 1 22 ###/###/### 1

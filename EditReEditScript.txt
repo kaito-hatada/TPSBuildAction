@@ -70,14 +70,14 @@ LIST_SELECT 3マス
 ASSERT_EDIT_SELECTION #./..
 CONFIRM_EDIT
 ASSERT_PIECE_CELLS Floor 30 0 30 #./..
-# ---- 6. 壁も同じ: 2回目は前の穴が残る ----
+# ---- 6. 壁も同じ: 2回目は前の穴が残る(1回目は細いドア。通れない形は使えないので。2026-11-13) ----
 PLACE_GRID Wall 32 0 30 0 1 0 1
 BEGIN_EDIT_AT Wall 32 0 30 0
-DRAG_CELLS 7 8
-ASSERT_PIECE_CELLS Wall 32 0 30 ###/###/..# 0
+DRAG_CELLS 4 7
+ASSERT_PIECE_CELLS Wall 32 0 30 ###/.##/.## 0
 BEGIN_EDIT_AT Wall 32 0 30 0
-ASSERT_EDIT_SELECTION ###/###/..#
-DRAG_CELLS 4 5
+ASSERT_EDIT_SELECTION ###/.##/.##
+DRAG_CELLS 5 8
 ASSERT_PIECE_CELLS Wall 32 0 30 ###/..#/..# 0
 EXPECT_FAIL ASSERT_PIECE_CELLS Wall 32 0 30 ###/..#/### 0
 # お手本なしは、始めた時の選び方(今の穴)のまま
