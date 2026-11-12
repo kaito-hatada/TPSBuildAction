@@ -3311,6 +3311,113 @@ void GameScene::DrawEditListUI()
 }
 
 // -----------------------------
+//  建築バーの上の札「建てられる数」。下端 bottom に合わせて描き、札の上端(次に積む物の下端)を返す。
+// -----------------------------
+GameScene::BuildLimitColor GameScene::GetBuildLimitColor(int remaining, int limit)
+{
+    if (limit <= 0) {
+        return BuildLimitColor::Plenty;
+    }
+    // 境目の数を含む(30 なら 15 個以下でオレンジ、7 個以下で赤)。
+    if (remaining * 4 <= limit) {
+        return BuildLimitColor::Quarter;
+    }
+    if (remaining * 2 <= limit) {
+        return BuildLimitColor::Half;
+    }
+    return BuildLimitColor::Plenty;
+}
+
+float GameScene::DrawBuildLimitPlate(ImDrawList* drawList, float left, float width, float bottom, int remaining, int limit)
+{
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+    // 数が変わった瞬間に動きを始める(減った = 置いた → 数字が跳ねる / 増えた = 壊して戻った → +1)。
+    // 上限そのものが変わった時(エディタで変えた時など)は動きを出さない。
+    if (limit != m_buildLimitShownLimit) {
+        m_buildLimitShownRemaining = -1;
+        m_buildLimitShownLimit = limit;
+    }
+    if (m_buildLimitShownRemaining >= 0 && remaining != m_buildLimitShownRemaining) {
+        m_buildLimitPopSeconds = kBuildLimitPopSeconds;
+        if (remaining > m_buildLimitShownRemaining) {
+            m_buildLimitPlusSeconds = kBuildLimitPlusSeconds;
+        }
+    }
+    m_buildLimitShownRemaining = remaining;
+    m_buildLimitPopSeconds = std::max(0.0f, m_buildLimitPopSeconds - dt);
+    m_buildLimitPlusSeconds = std::max(0.0f, m_buildLimitPlusSeconds - dt);
+
+    const BuildLimitColor level = GetBuildLimitColor(remaining, limit);
+    const ImU32 accent = (level == BuildLimitColor::Quarter) ? IM_COL32(235, 87, 87, 255)
+        : (level == BuildLimitColor::Half) ? IM_COL32(242, 153, 74, 255)
+        : IM_COL32(242, 201, 76, 255);
+    const bool empty = remaining <= 0;
+
+    const float pad = HudPx(8.0f);
+    const float trackHeight = HudPx(10.0f);
+    const ImVec2 titleSize = CalcHudTextSize(HudFont::Small, kHudTextBuildLimitTitle);
+    char numberText[16] = {};
+    std::snprintf(numberText, sizeof(numberText), "%d", remaining);
+    char limitText[16] = {};
+    std::snprintf(limitText, sizeof(limitText), " / %d", limit);
+    const ImVec2 numberSize = CalcHudTextSize(HudFont::Body, numberText);
+    const ImVec2 limitSize = CalcHudTextSize(HudFont::Small, limitText);
+    const float headerHeight = std::max(titleSize.y, numberSize.y);
+    const float recoverHeight = empty ? HudPx(24.0f) : 0.0f;
+    const float height = pad + headerHeight + HudPx(5.0f) + trackHeight + (empty ? HudPx(6.0f) + recoverHeight : 0.0f) + pad;
+
+    const ImVec2 p0(std::floor(left), std::floor(bottom - height));
+    const ImVec2 p1(std::floor(left + width), std::floor(bottom));
+    drawList->AddRectFilled(p0, p1, IM_COL32(16, 24, 38, 215), HudPx(8.0f));
+    if (empty) {
+        drawList->AddRect(p0, p1, accent, HudPx(8.0f), 0, HudPx(2.0f));
+    }
+
+    // 見出し(左)と数字(右)。数字は置いた瞬間に少し上へ跳ねる。
+    DrawHudText(drawList, HudFont::Small, ImVec2(p0.x + pad, p0.y + pad + (headerHeight - titleSize.y)),
+        IM_COL32(205, 214, 223, 255), kHudTextBuildLimitTitle, false);
+    const float popT = (kBuildLimitPopSeconds > 0.0f) ? m_buildLimitPopSeconds / kBuildLimitPopSeconds : 0.0f;
+    const float jump = std::sin(popT * 3.14159265f) * HudPx(5.0f);
+    const float numberRight = p1.x - pad - limitSize.x;
+    DrawHudText(drawList, HudFont::Body, ImVec2(numberRight - numberSize.x, p0.y + pad - jump),
+        level == BuildLimitColor::Plenty ? IM_COL32(255, 255, 255, 255) : accent, numberText, true);
+    DrawHudText(drawList, HudFont::Small, ImVec2(numberRight, p0.y + pad + (headerHeight - limitSize.y)),
+        IM_COL32(205, 214, 223, 255), limitText, false);
+
+    // 残りの割合のバー。
+    const float trackTop = p0.y + pad + headerHeight + HudPx(5.0f);
+    const ImVec2 t0(p0.x + pad, trackTop);
+    const ImVec2 t1(p1.x - pad, trackTop + trackHeight);
+    drawList->AddRectFilled(t0, t1, IM_COL32(74, 82, 96, 255), HudPx(3.0f));
+    const float ratio = std::clamp(static_cast<float>(remaining) / static_cast<float>(limit), 0.0f, 1.0f);
+    if (ratio > 0.0f) {
+        drawList->AddRectFilled(t0, ImVec2(t0.x + (t1.x - t0.x) * ratio, t1.y), accent, HudPx(3.0f));
+    }
+
+    // 0 の時は「X で壊すと戻る」(キーはその時の割り当て。コントローラーならボタンの絵)。
+    if (empty) {
+        const float capHeight = HudPx(20.0f);
+        const ImVec2 capPos(p0.x + pad, t1.y + HudPx(6.0f));
+        const std::string key = HudActionKey(InputAction::Destroy);
+        DrawHudKeyCap(drawList, capPos, capHeight, key);
+        const ImVec2 textSize = CalcHudTextSize(HudFont::Small, kHudTextBuildLimitRecover);
+        DrawHudText(drawList, HudFont::Small,
+            ImVec2(capPos.x + CalcHudKeyCapWidth(key) + HudPx(4.0f), capPos.y + (capHeight - textSize.y) * 0.5f),
+            accent, kHudTextBuildLimitRecover, false);
+    }
+
+    // 壊して戻った時の「+1」(札の右上から少し上へ浮いて消える)。
+    if (m_buildLimitPlusSeconds > 0.0f) {
+        const float t = 1.0f - m_buildLimitPlusSeconds / kBuildLimitPlusSeconds;
+        const ImU32 plusColor = IM_COL32(120, 230, 140, static_cast<int>(255.0f * (1.0f - t)));
+        const ImVec2 plusSize = CalcHudTextSize(HudFont::Body, "+1");
+        DrawHudText(drawList, HudFont::Body, ImVec2(p1.x - plusSize.x - pad, p0.y - plusSize.y - HudPx(2.0f) - t * HudPx(14.0f)),
+            plusColor, "+1", true);
+    }
+    return p0.y - HudPx(6.0f);
+}
+
+// -----------------------------
 //  画面右下の建築バー(壁/床/階段)。建築中の種類を青く強調し、まだ1度も置いていない種類は
 //  暗く出す(キーキャップは押せることが分かるよう常に明るく出す)。戻り値はバーの左端X。
 // -----------------------------
@@ -3407,17 +3514,17 @@ float GameScene::DrawBuildBar()
             DrawHudFlashFrame(drawList, p0, p1);
         }
     }
-    // ステージに建築の上限がある時は、残りの数をバーのすぐ上に出す(0 になったら赤。2026-11-11 依頼者確定)。
+    // ステージに建築の上限がある時は、建築バーの上に同じ幅の札「建てられる数」を出す
+    // (数字と残りの割合のバー。半分以下でオレンジ・四分の一以下で赤・0 は赤い枠と「X で壊すと戻る」。
+    // 置くと数字が少し跳ね、壊して戻ると「+1」。2026-11-12 依頼者確定・案B)。素手の時も出す。
     float hintBottom = top - HudPx(14.0f);
     const int remaining = GetStageBuildRemaining();
-    if (remaining >= 0 && !m_isCreateStageMode) {
-        char text[32] = {};
-        std::snprintf(text, sizeof(text), kHudTextBuildRemainingFormat, remaining);
-        const ImVec2 size = CalcHudTextSize(HudFont::Small, text);
-        const ImVec2 pos(std::floor(left + (barWidth - size.x) * 0.5f), std::floor(hintBottom - size.y));
-        DrawHudText(drawList, HudFont::Small, pos,
-            remaining == 0 ? IM_COL32(255, 96, 96, 255) : IM_COL32(255, 255, 255, 230), text, true);
-        hintBottom = pos.y - HudPx(6.0f);
+    const int limit = m_stageObjectsActive ? m_stageObjects.buildLimit : 0;
+    if (remaining >= 0 && limit > 0 && !m_isCreateStageMode) {
+        hintBottom = DrawBuildLimitPlate(drawList, left, barWidth, hintBottom, remaining, limit);
+    }
+    else {
+        m_buildLimitShownRemaining = -1;
     }
     // 建築中は、ホイールでも切り替えられることを小さく出す(UpdateBuildingSystem の CanSwitchBuildPieceByWheel)。
     if (m_isBuildingMode && !m_isWallEditMode && !m_isCreateStageMode && !UsePadHudLabels()) {

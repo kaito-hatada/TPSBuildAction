@@ -1024,6 +1024,14 @@ private:
     //  戻り値はバーの左端X(操作ガイドがバーと重ならないよう位置をずらすのに使う)。
     // -----------------------------
     float DrawBuildBar();
+    // 建築バーの上の札「建てられる数」(数字と残りの割合のバー)。札の上端を返す。2026-11-12
+    enum class BuildLimitColor { Plenty, Half, Quarter };
+    static BuildLimitColor GetBuildLimitColor(int remaining, int limit);
+    float DrawBuildLimitPlate(struct ImDrawList* drawList, float left, float width, float bottom, int remaining, int limit);
+    int m_buildLimitShownRemaining = -1;   // 前に描いた時の残りの数(変わった瞬間に動きを始める)
+    int m_buildLimitShownLimit = 0;        // 前に描いた時の上限(変わったら動きを出さない)
+    float m_buildLimitPopSeconds = 0.0f;    // 数字が跳ねる残り時間
+    float m_buildLimitPlusSeconds = 0.0f;   // 「+1」を出す残り時間
 
     // -----------------------------
     //  行動誘導ピラー用: ゴールが画面内に見えていない間だけ、画面端に

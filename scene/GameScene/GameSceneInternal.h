@@ -244,7 +244,12 @@ inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"こ�
 // ステージの建築の上限(objects の BUILD_LIMIT。2026-11-11 依頼者確定)。
 inline const char* const kPlaceDenyStageLimit = reinterpret_cast<const char*>(u8"このステージで建てられる数を使い切った（壊すと戻る）");
 inline const char* const kHudTextBuildRemainingFormat = reinterpret_cast<const char*>(u8"あと %d 個");
-inline const char* const kHudTextBuildRemainingGlyphs = reinterpret_cast<const char*>(u8"あと 個0123456789");
+inline const char* const kHudTextBuildRemainingGlyphs = reinterpret_cast<const char*>(u8"あと 個0123456789建てられる数で壊すと戻る/+");
+// 建築バーの上の札(2026-11-12 依頼者確定・案B)。
+inline const char* const kHudTextBuildLimitTitle = reinterpret_cast<const char*>(u8"建てられる数");
+inline const char* const kHudTextBuildLimitRecover = reinterpret_cast<const char*>(u8"で壊すと戻る");
+constexpr float kBuildLimitPopSeconds = 0.25f;    // 置いた時に数字が跳ねる時間
+constexpr float kBuildLimitPlusSeconds = 0.8f;    // 壊して戻った時の「+1」を出す時間
 inline const char* const kPlaceDenyOutOfArea = reinterpret_cast<const char*>(u8"ここには置けない");
 inline const char* const kPlaceDenyOccupied = reinterpret_cast<const char*>(u8"もう置いてある");
 inline const char* const kPlaceDenyCrusher = reinterpret_cast<const char*>(u8"動く壁と重なる所には置けない");

@@ -2834,6 +2834,24 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         else m_debugScriptStatus = "ASSERT_BUILD_REMAINING: OK";
         return true;
     }
+    if (command == "ASSERT_BUILD_LIMIT_COLOR") {
+        // ASSERT_BUILD_LIMIT_COLOR plenty|half|quarter … 札「建てられる数」の色(半分以下でオレンジ・四分の一以下で赤。2026-11-12)
+        //   ASSERT_BUILD_LIMIT_COLOR <色> <残り> <上限> … 数を決めて境目だけ確かめる
+        std::string want;
+        args >> want;
+        int remaining = GetStageBuildRemaining();
+        int limit = m_stageObjectsActive ? m_stageObjects.buildLimit : 0;
+        int givenRemaining = 0, givenLimit = 0;
+        if (args >> givenRemaining >> givenLimit) {
+            remaining = givenRemaining;
+            limit = givenLimit;
+        }
+        const BuildLimitColor level = GetBuildLimitColor(remaining, limit);
+        const char* actual = (level == BuildLimitColor::Quarter) ? "quarter" : (level == BuildLimitColor::Half) ? "half" : "plenty";
+        if (want != actual) fail("ASSERT_BUILD_LIMIT_COLOR: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_BUILD_LIMIT_COLOR: OK";
+        return true;
+    }
     if (command == "ASSERT_PAD_DEADZONE") {
         // ASSERT_PAD_DEADZONE <左%> <右%> … デッドゾーン(設定に適用された値)
         int wantL = 0, wantR = 0;
