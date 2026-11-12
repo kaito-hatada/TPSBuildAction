@@ -20,6 +20,11 @@ struct TexturedBoxDrawParams
     // 裏面(太陽に背を向けた面)を表と同じ色のまま暗くするか。建築(木)で使う。
     bool shadeBackFace = false;
     float backFaceShade = 0.55f;
+
+    // 建築のプレビュー用(Fortnite のような半透明の光る見た目)。光を当てず、テクスチャの明るい所を白く、
+    // 暗い所を tint の色で透かして描く。hologramPivot はその境目になる明るさ。2026-11-12
+    bool hologram = false;
+    float hologramPivot = 0.45f;
 };
 
 void TexturedBoxDrawerInit();

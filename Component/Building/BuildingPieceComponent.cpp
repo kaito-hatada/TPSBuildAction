@@ -148,20 +148,17 @@ const Color kGlassFillColor(0.72f, 0.90f, 1.00f, 1.0f);      // 面の色(薄い
 const Color kGlassFrameColor(0.86f, 0.96f, 1.00f, 1.0f);     // 縁の色(面より明るく濃い)
 constexpr float kGlassFrameWidth = 3.0f;                     // 縁の太さ
 
-// 建築のプレビュー(置ける=水色 / 置けない=赤)。置いた時と同じ木目を薄く透けさせ、縁の線を重ねて、
-// 奥行きを書かずに最後にまとめて描く(2026-11-12 依頼者指摘: 練習の黄色い目印と重なると見えなくなった。
-// Fortnite のように後ろが透けて見えるように)。濃さはここの値で変える。
+// 建築のプレビュー(置ける=水色 / 置けない=赤)。Fortnite のように、置いた時と同じ木目を「光る半透明」にして
+// (明るい板は白く・暗い隙間は色で透ける)、細い縁を重ね、奥行きを書かずに最後にまとめて描く
+// (2026-11-12 依頼者指定。練習の黄色い目印と重なっても見える)。濃さはここの値で変える。
 std::vector<BuildingPieceComponent*> g_deferredPreview;
-const Color kPreviewPlaceableColor(0.30f, 0.80f, 1.00f, 1.0f);
-const Color kPreviewBlockedColor(0.95f, 0.22f, 0.16f, 1.0f);
-constexpr float kPreviewWoodAlpha = 0.45f;       // 木目の濃さ(0 で見えない・1 で置いた時と同じ)
-constexpr float kPreviewPlaceableTint = 0.35f;   // 置ける時に木目へ重ねる水色の強さ
-constexpr float kPreviewBlockedTint = 0.55f;     // 置けない時に木目へ重ねる赤の強さ
+const Color kPreviewPlaceableColor(0.45f, 0.82f, 1.00f, 1.0f);
+const Color kPreviewBlockedColor(1.00f, 0.30f, 0.25f, 1.0f);
+constexpr float kPreviewHologramAlpha = 0.55f;   // 面の濃さ(白く光る板の所の不透明さ。隙間はその 35%)
+constexpr float kPreviewHologramPivot = 0.45f;   // 木目のどの明るさから白く光らせるか(下げると白い所が増える)
 constexpr float kPreviewFillAlpha = 0.16f;       // 木目が無い時の面の濃さ
-constexpr float kPreviewFrameAlpha = 0.85f;      // 縁の濃さ
-constexpr float kPreviewGridAlpha = 0.45f;       // 中の線(壁 3x3・床 2x2 のマスの区切り)の濃さ
-constexpr float kPreviewFrameWidth = 3.0f;       // 縁の太さ
-constexpr float kPreviewGridWidth = 1.5f;        // 中の線の太さ
+constexpr float kPreviewFrameAlpha = 0.55f;      // 縁の濃さ
+constexpr float kPreviewFrameWidth = 2.0f;       // 縁の太さ
 
 #if GAME_ENABLE_DEBUG_UI
 // -----------------------------
@@ -463,16 +460,17 @@ void BuildingPieceComponent::DrawDeferredPreviews()
         const bool blocked = piece->m_previewStyle == BuildingPreviewStyle::Blocked;
         const Color base = blocked ? kPreviewBlockedColor : kPreviewPlaceableColor;
 
-        // 面は、置いた時と同じ木目を薄く透けさせる(2026-11-12 依頼者指摘: 黒っぽい半透明の板だと、置いた時の木目と違って見えた)。
-        // 置ける時は水色、置けない時は赤を少し重ねる。木目が読み込めていない時だけ単色の薄い板。
+        // 面は Fortnite のプレビューのように、置いた時と同じ木目を「光る半透明」にする
+        // (2026-11-12 依頼者指定・参考画像: 板の明るい所は白く光り、暗い隙間は水色で透ける)。
+        // 光を当てないので、日なた・日かげやエディタでも同じ見え方。置けない時は赤。
         const ResolvedPieceMaterial material = ResolvePieceMaterial(piece->m_materialKind, p.isEditable);
         if (material.texture) {
             TexturedBoxDrawParams params;
-            params.shadeBackFace = material.isBuildMaterial;
-            params.backFaceShade = kBuildBackFaceShade;
-            params.tint = Color(base.x, base.y, base.z, blocked ? kPreviewBlockedTint : kPreviewPlaceableTint);
+            params.hologram = true;
+            params.hologramPivot = kPreviewHologramPivot;
+            params.tint = Color(base.x, base.y, base.z, 1.0f);
             TexturedBoxDrawerDraw(Matrix4x4::CreateScale(size.x, size.y, size.z) * world,
-                Color(1.0f, 1.0f, 1.0f, kPreviewWoodAlpha), *material.texture, params);
+                Color(1.0f, 1.0f, 1.0f, kPreviewHologramAlpha), *material.texture, params);
         }
         else {
             piece->m_box->SetSize(size.x, size.y, size.z);
@@ -502,13 +500,6 @@ void BuildingPieceComponent::DrawDeferredPreviews()
         drawLine((spanA - fw) * 0.5f, 0.0f, false, fw, kPreviewFrameAlpha);
         drawLine(-(spanA - fw) * 0.5f, 0.0f, false, fw, kPreviewFrameAlpha);
 
-        // 中の線。壁は 3x3、床は 2x2(編集のマスと同じ区切り)。階段は線を引かない。
-        const int divisions = (p.type == BuildingType::Wall) ? 3 : (p.type == BuildingType::Floor) ? 2 : 1;
-        for (int i = 1; i < divisions; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(divisions) - 0.5f;
-            drawLine(t * spanA, 0.0f, false, kPreviewGridWidth, kPreviewGridAlpha);
-            drawLine(0.0f, t * spanB, true, kPreviewGridWidth, kPreviewGridAlpha);
-        }
     }
     Renderer::SetDepthEnable(true);
     g_deferredPreview.clear();

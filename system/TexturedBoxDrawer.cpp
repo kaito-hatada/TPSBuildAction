@@ -74,8 +74,8 @@ void TexturedBoxDrawerDraw(Matrix4x4 mtx, Color col, CTexture& texture, const Te
 	g_texturedMaterial.SetSpecular(Color(
 		params.shadeBackFace ? 1.0f : 0.0f,
 		params.backFaceShade,
-		0.0f,
-		0.0f));
+		params.hologram ? 1.0f : 0.0f,
+		params.hologramPivot));
 	g_texturedMaterial.Update();
 	g_texturedMaterial.SetGPU();
 

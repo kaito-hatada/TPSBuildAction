@@ -90,6 +90,30 @@ float4 main(in PSLIT_IN In) : SV_Target
     {
         baseColor *= g_Texture.Sample(g_SamplerState, In.TexCoord);
     }
+
+    // ---- Hologram (build preview, like Fortnite): Material.Specular.z = 1 ----
+    // Unlit. The wood texture's brightness decides the look: bright planks become
+    // near-white and fairly opaque, dark gaps become the tint colour and see-through.
+    //   Material.Emission.rgb : tint colour (cyan = placeable / red = blocked)
+    //   Material.Specular.w   : contrast pivot (texture brightness that maps to the middle)
+    //   In.Diffuse.a          : overall opacity
+    if (Material.Specular.z > 0.5)
+    {
+        float3 texColor = Material.TextureEnable ? g_Texture.Sample(g_SamplerState, In.TexCoord).rgb : float3(0.5, 0.5, 0.5);
+        float  lum      = dot(texColor, float3(0.299, 0.587, 0.114));
+        float  pivot    = max(0.05, Material.Specular.w);
+        float  t        = smoothstep(pivot - 0.18, pivot + 0.18, lum);
+        float3 tint     = Material.Emission.rgb;
+        float3 holo     = lerp(tint * 0.85, lerp(tint, float3(1.0, 1.0, 1.0), 0.8), t);
+        // Faces seen at a grazing angle glow a little more, so the plate's shape reads.
+        float3 Nh   = normalize(In.WorldNormal);
+        float3 Vh   = normalize(GetCameraWorldPosition() - In.WorldPos);
+        float  rimH = pow(1.0 - saturate(abs(dot(Nh, Vh))), 3.0);
+        holo = lerp(holo, float3(1.0, 1.0, 1.0), rimH * 0.35);
+        float alpha = In.Diffuse.a * lerp(0.35, 1.0, t);
+        return float4(holo, saturate(alpha + rimH * 0.2));
+    }
+
     float3 albedo = SrgbToLinear(baseColor.rgb);
 
     // ---- Tint (preview = cyan / aimed piece = red) ----

@@ -7,6 +7,12 @@
 #include "Application.h"
 #include "system/GamepadInput.h"
 
+namespace
+{
+// SceneView / GameView の絵を透け具合を使わずに貼る(下の方で定義)。
+void DrawOpaqueImage(ImTextureID texture, const ImVec2& size);
+}
+
 using namespace StageEditorInternal;
 
 // =============================================================
@@ -551,7 +557,7 @@ void StageEditorController::DrawSceneViewPanel()
 
     const ImVec2 imageMin = ImGui::GetCursorScreenPos();
     if (m_sceneTarget.srv) {
-        ImGui::Image(reinterpret_cast<ImTextureID>(m_sceneTarget.srv.Get()), imageSize);
+        DrawOpaqueImage(reinterpret_cast<ImTextureID>(m_sceneTarget.srv.Get()), imageSize);
     }
     else {
         ImGui::Dummy(imageSize);
@@ -758,6 +764,25 @@ void StageEditorController::DrawSceneViewPanel()
     ImGui::End();
 }
 
+// SceneView / GameView の絵を、透け具合(アルファ)を使わずにそのまま貼る。
+// 半透明の物(建築のプレビュー・ガラスの壁など)を描くと絵のアルファが 1 より小さくなり、普通に貼ると
+// 後ろの黒い窓が透けて、その所だけ黒っぽく見えていた(2026-11-12 依頼者指摘「プレビューが黒色半透明」)。
+namespace
+{
+void SetOpaqueImageBlend(const ImDrawList*, const ImDrawCmd*)
+{
+    Renderer::SetBlendState(BS_NONE);
+}
+
+void DrawOpaqueImage(ImTextureID texture, const ImVec2& size)
+{
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCallback(SetOpaqueImageBlend, nullptr);
+    ImGui::Image(texture, size);
+    dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+}
+}
+
 bool StageEditorController::IsGamepadTouchedThisFrame()
 {
     const GamepadInput& pad = GamepadInput::GetInstance();
@@ -819,7 +844,7 @@ void StageEditorController::DrawGameViewPanel()
 
     const ImVec2 imageMin = ImGui::GetCursorScreenPos();
     if (m_gameTarget.srv) {
-        ImGui::Image(reinterpret_cast<ImTextureID>(m_gameTarget.srv.Get()), imageSize);
+        DrawOpaqueImage(reinterpret_cast<ImTextureID>(m_gameTarget.srv.Get()), imageSize);
     }
     else {
         ImGui::Dummy(imageSize);
