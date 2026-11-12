@@ -1315,8 +1315,9 @@ bool BuildingManager::IsRootAnchor(const BuildingPiecePlacement& placement) cons
 {
     switch (m_rootMode) {
     case RootMode::StageGeometryOnly:
-        // StageEditer: 編集不可(ステージ形状)ピースだけが地面。
-        return !placement.isEditable;
+        // StageEditer: 編集不可のステージのピースだけが地面。エディタの Play でプレイヤーが置いた階段
+        // (編集不可・固定の形ではない)は地面にしない(前は地面扱いで、宙に置けていた。2026-11-12)。
+        return !placement.isEditable && placement.isFixedGeometry;
     case RootMode::GroundPlaneAndFixed:
     default:
         return placement.gridCoord.y <= 0 || placement.isFixedGeometry;

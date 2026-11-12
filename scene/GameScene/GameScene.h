@@ -1199,6 +1199,8 @@ private:
     float m_deathMessageRemaining = 0.0f;
     DeathCause m_lastDeathCause = DeathCause::Spike;
     Vector3 m_pendingRespawnPosition = Vector3(0.0f, 0.0f, 0.0f);
+    // 調査用(開発ビルドのみ): 復活した後、何フレーム位置を debug_output/death_history.txt に残すか。
+    int m_debugRespawnTraceFrames = 0;
     // 最後に入ったリスポーンゾーン(チェックポイント)の復活地点。登録済みなら、どの死因でもここから復活する。
     // RestartStage で消す(やり直し・Play し直しは最初から)。
     bool m_hasCheckpoint = false;

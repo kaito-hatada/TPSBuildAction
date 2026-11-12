@@ -656,12 +656,19 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "KILL_PLAYER") {
         // 指定の死因(spike / fall)でやられた扱いにする。復活地点はスタート位置(チェックポイント通過済みならそこ)。
+        // KILL_PLAYER <死因> x y z: 戻る所を決めてやられた扱いにする(チェックポイントは消す。復活した所が危ない時の確認用。2026-11-12)。
         std::string causeName;
         stream >> causeName;
+        Vector3 respawnTo = GetStageSpawnPosition();
+        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        if (stream >> rx >> ry >> rz) {
+            respawnTo = Vector3(rx, ry, rz);
+            m_hasCheckpoint = false;
+        }
         bool found = false;
         for (std::size_t i = 0; i < std::size(kDeathCauseInfos); ++i) {
             if (causeName == kDeathCauseInfos[i].scriptName) {
-                KillPlayer(static_cast<DeathCause>(i), GetStageSpawnPosition());
+                KillPlayer(static_cast<DeathCause>(i), respawnTo);
                 found = true;
                 break;
             }
@@ -1219,6 +1226,42 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     }
     else if (command == "ASSERT_PREVIEW") {
         ExecuteDebugScriptAssertPreview(stream);
+    }
+    else if (command == "ASSERT_PREVIEW_NOT_AT") {
+        // ASSERT_PREVIEW_NOT_AT <Stairs|Floor|Wall> x y z: 今のプレビューが、そのマスに「置ける」で出ていないこと(向きは問わない)。2026-11-12
+        std::string typeName;
+        int x = 0, y = 0, z = 0;
+        stream >> typeName >> x >> y >> z;
+        const BuildingType type = (typeName == "Stairs") ? BuildingType::Stairs
+            : (typeName == "Floor") ? BuildingType::Floor : BuildingType::Wall;
+        RefreshWallPreview();
+        const BuildingPiecePlacement& pv = m_wallPreviewPlacement;
+        if (m_wallPreviewHasTarget && m_isWallPreviewPlaceable && pv.type == type
+            && pv.gridCoord.x == x && pv.gridCoord.y == y && pv.gridCoord.z == z) {
+            m_debugScriptStatus = "ASSERT_PREVIEW_NOT_AT: placeable at (" + std::to_string(x) + "," + std::to_string(y) + ","
+                + std::to_string(z) + ") yaw " + std::to_string(pv.yawQuarterTurns);
+            m_debugScriptActive = false;
+        }
+    }
+    else if (command == "ASSERT_PREVIEW_LEVEL_MAX") {
+        // ASSERT_PREVIEW_LEVEL_MAX <Stairs|Floor|Wall> <段> [x y z yaw]: 今のプレビューが「置ける」その種類なら、
+        // 段がこれ以下であること。後ろの x y z yaw だけは段が上でもよい(続けて登る正しい階段など)。2026-11-12
+        std::string typeName;
+        int maxLevel = 0;
+        stream >> typeName >> maxLevel;
+        int ax = 0, ay = 0, az = 0, ayaw = 0;
+        const bool hasAllow = static_cast<bool>(stream >> ax >> ay >> az >> ayaw);
+        const BuildingType type = (typeName == "Stairs") ? BuildingType::Stairs
+            : (typeName == "Floor") ? BuildingType::Floor : BuildingType::Wall;
+        RefreshWallPreview();
+        const BuildingPiecePlacement& pv = m_wallPreviewPlacement;
+        const bool allowed = hasAllow && pv.gridCoord.x == ax && pv.gridCoord.y == ay && pv.gridCoord.z == az
+            && ((pv.yawQuarterTurns % 4 + 4) % 4) == ((ayaw % 4 + 4) % 4);
+        if (m_wallPreviewHasTarget && m_isWallPreviewPlaceable && pv.type == type && pv.gridCoord.y > maxLevel && !allowed) {
+            m_debugScriptStatus = "ASSERT_PREVIEW_LEVEL_MAX: placeable at (" + std::to_string(pv.gridCoord.x) + ","
+                + std::to_string(pv.gridCoord.y) + "," + std::to_string(pv.gridCoord.z) + ") yaw " + std::to_string(pv.yawQuarterTurns);
+            m_debugScriptActive = false;
+        }
     }
     else if (command == "ASSERT_PLACEMENT_ALLOWED") {
         ExecuteDebugScriptAssertPlacementAllowed(stream);

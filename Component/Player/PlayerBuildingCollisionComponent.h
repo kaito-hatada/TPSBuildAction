@@ -58,6 +58,9 @@ public:
     void SetGroundCollision(const PlayerGroundCollisionComponent* groundCollisionComponent);
     // ステージの範囲(見えない壁)。nullptr か範囲が空の時は判定しない。
     void SetStageBounds(const StageBounds* stageBounds) { m_stageBounds = stageBounds; }
+    // 復活・ワープなどで位置を飛ばした時に呼ぶ。1フレーム前の位置を忘れ、飛んだ分を「歩いた動き」として
+    // 押し返したり戻したりしないようにする(2026-11-12)。
+    void ForgetPreviousPosition() { m_hasPreviousPosition = false; m_skipMoveSweep = true; }
 
 #pragma endregion
 
@@ -88,7 +91,7 @@ protected:
 private:
 
     // このフレームに歩いた動きを細かく分けて壁で押し返す(1フレームで大きく進んでも壁を抜けない)。
-    bool ResolveWallsAlongMove(GameObject& owner, Vector3& position) const;
+    bool ResolveWallsAlongMove(GameObject& owner, Vector3& position, bool sweep) const;
 
 // -----------------------------
 //  クラスが保持するメンバー変数をまとめる。
@@ -107,6 +110,8 @@ private:
     // 1フレーム前に実際に反映した位置(頭の円が床の板に入る動きを打ち消す時に使う)。
     Vector3 m_previousPosition = Vector3(0.0f, 0.0f, 0.0f);
     bool m_hasPreviousPosition = false;
+    // 次の1回は、歩いた動きを分けて調べずに今の位置だけで押し返す(ForgetPreviousPosition の後)。
+    bool m_skipMoveSweep = false;
 
 #pragma endregion
 };

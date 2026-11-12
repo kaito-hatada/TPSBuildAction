@@ -1132,7 +1132,11 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacementAtGrid(BuildingTyp
     placement.wallThickness = thickness;
     placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
     placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableFloor);
-    placement.isFixedGeometry = (m_buildPieceMode == BuildPieceMode::PlainFloor || m_buildPieceMode == BuildPieceMode::PlainStairs);
+    // ステージの固定の形(地面と同じ扱い・崩れない・数えない)にするのはステージ作成モードで置く時だけ。
+    // プレイヤーの階段は建築の切り替えが PlainStairs なので、前はいつも固定の形になっていて、
+    // 支えの判定が効かず(どこにでも置けた)、X で壊せず、建築の数にも入っていなかった(2026-11-12 依頼者指摘)。
+    placement.isFixedGeometry = m_isCreateStageMode
+        && (m_buildPieceMode == BuildPieceMode::PlainFloor || m_buildPieceMode == BuildPieceMode::PlainStairs);
 
     const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
     const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;

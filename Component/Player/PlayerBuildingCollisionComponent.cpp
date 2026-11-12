@@ -55,7 +55,7 @@ void PlayerBuildingCollisionComponent::SetGroundCollision(const PlayerGroundColl
 //  角で押した先が別の壁の中にならないよう、押し返しは重ならなくなるまで数回くり返す。
 //  壁の形・種類ごとの例外(ResolvePlayerCollision の中身)は変えない。
 // -----------------------------
-bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, Vector3& position) const
+bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, Vector3& position, bool sweep) const
 {
     constexpr int kMaxPasses = 3;
     const auto resolveAt = [this](Vector3& p) {
@@ -71,7 +71,8 @@ bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, 
 
     Vector3 start;
     const auto* controller = owner.GetComponent<PlayerControllerComponent>();
-    if (!controller || !controller->TryGetFrameStartPosition(start)) {
+    // 操作が止まっている間(やられた演出など)は「このフレームに歩いた動き」の記録が古いまま残るので使わない。
+    if (!sweep || !controller || !controller->IsEnabled() || !controller->TryGetFrameStartPosition(start)) {
         return resolveAt(position);
     }
 
@@ -79,7 +80,9 @@ bool PlayerBuildingCollisionComponent::ResolveWallsAlongMove(GameObject& owner, 
     const float moveZ = position.z - start.z;
     const float moveLength = std::sqrt(moveX * moveX + moveZ * moveZ);
     const float maxStep = std::max(2.0f, m_bodyShape.BodyRadius() * 0.5f);
-    if (moveLength <= maxStep) {
+    // 1フレームで大きく動いた時は歩いた動きではない(復活・ワープ)ので、着いた所だけで見る。
+    constexpr float kWarpDistance = 150.0f;
+    if (moveLength <= maxStep || moveLength > kWarpDistance) {
         return resolveAt(position);
     }
 
@@ -126,7 +129,16 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
     }
 
     Vector3 position = owner->GetTransform().GetPosition();
-    bool resolved = ResolveWallsAlongMove(*owner, position);
+    bool resolved = ResolveWallsAlongMove(*owner, position, !m_skipMoveSweep);
+    m_skipMoveSweep = false;
+    // 1フレームで大きく動いた時(復活・ワープ)は、1フレーム前の位置へ戻す判定(頭と床の板・ステージの範囲)に使わない。
+    constexpr float kWarpDistance = 150.0f;
+    if (m_hasPreviousPosition) {
+        const Vector3 jump = position - m_previousPosition;
+        if (jump.x * jump.x + jump.z * jump.z > kWarpDistance * kWarpDistance || std::abs(jump.y) > kWarpDistance) {
+            m_hasPreviousPosition = false;
+        }
+    }
 
     // 頭の円が床の板に入る位置へは進めないようにする(9/17 依頼者確定: 階段の上に置いた床を
     // すり抜けない・頭がめり込まない)。めり込んでから押し出すとキャラとカメラが震えるため、

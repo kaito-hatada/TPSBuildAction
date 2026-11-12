@@ -1072,6 +1072,20 @@ void GameScene::ResolvePlayerVsCrushers()
                 squeezedByWall = (upper - lower) < radius * 2.0f + kCrushMargin;
             }
         }
+        // 復活した所そのものが動く壁の中の時だけ、復活した直後(無敵の間)は挟まれてもやられず、
+        // レーンの近い方の端の外へ押し出す(やられ続けてハートが尽きないように。2026-11-12 依頼者指摘)。
+        // 復活してから歩いて入った時は今までどおりやられる(無敵の間に閉じかけの動く壁を抜けられないように。DebugScript C-9)。
+        const float fromRespawnX = pos.x - m_pendingRespawnPosition.x;
+        const float fromRespawnZ = pos.z - m_pendingRespawnPosition.z;
+        const bool atRespawnPoint = fromRespawnX * fromRespawnX + fromRespawnZ * fromRespawnZ < 45.0f * 45.0f;
+        if (inLane && (narrow || squeezedByWall) && IsRespawnInvincible() && atRespawnPoint) {
+            const float outLat = (l - latMin < latMax - l) ? latMin - radius : latMax + radius;
+            const Vector3 np = MakePoint(f.axisX, a, pos.y, outLat);
+            pos.x = np.x;
+            pos.z = np.z;
+            changed = true;
+            continue;
+        }
         if (inLane && (narrow || squeezedByWall)) {
             if (changed) {
                 m_playerObject->GetTransform().SetPosition(pos);
@@ -2865,8 +2879,12 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string want;
         float timeoutMs = 5000.0f;
         args >> want >> timeoutMs;
-        const char* actual = (m_gameState == GameState::Playing) ? "playing"
+        // dying = やられた演出の間 / alive = 遊んでいてやられていない(復活した後。2026-11-12)。
+        const char* actual = (m_gameState == GameState::Playing) ? (m_isDying ? "dying" : "alive")
             : (m_gameState == GameState::Clear) ? "clear" : "gameover";
+        if (want == "playing" && m_gameState == GameState::Playing) {
+            want = actual;   // playing は今までどおり、やられている間も含める
+        }
         static std::size_t s_waitLine = static_cast<std::size_t>(-1);
         static std::chrono::steady_clock::time_point s_waitStart;
         const auto now = std::chrono::steady_clock::now();
@@ -3006,6 +3024,24 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         }
         log << " anim " << (m_playerAnimationComponent ? m_playerAnimationComponent->GetCurrentStateName() : std::string("none"))
             << '\n';
+        ok(command);
+        return true;
+    }
+    if (command == "LOG_PREVIEW") {
+        // LOG_PREVIEW <名前> … 止めずに、今の建築のプレビュー(種類・マス・向き・置けるか)を
+        // debug_output/state_log.txt へ1行足す(調査用。2026-11-12)。
+        std::string label;
+        args >> label;
+        RefreshWallPreview();
+        const BuildingPiecePlacement& pv = m_wallPreviewPlacement;
+        const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
+        std::ofstream log("debug_output/state_log.txt", std::ios::app);
+        log << label << " player " << p.x << ',' << p.y << ',' << p.z
+            << " preview " << (m_wallPreviewHasTarget ? 1 : 0)
+            << " type " << static_cast<int>(pv.type)
+            << " grid " << pv.gridCoord.x << ',' << pv.gridCoord.y << ',' << pv.gridCoord.z
+            << " yaw " << pv.yawQuarterTurns
+            << " placeable " << (m_isWallPreviewPlaceable ? 1 : 0) << '\n';
         ok(command);
         return true;
     }

@@ -1034,6 +1034,19 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     StopStageCamCue();
     // チェックポイント(リスポーンゾーン)を通過済みなら、死因ごとの既定の戻り先よりそちらを優先する。
     m_pendingRespawnPosition = m_hasCheckpoint ? m_checkpointRespawnPosition : respawnPosition;
+#if GAME_ENABLE_DEBUG_UI
+    // 調査用: やられた所・戻る所を debug_output/death_history.txt に残す(復活した所でまたやられる不具合の調査。2026-11-12)。
+    {
+        std::error_code ec;
+        std::filesystem::create_directories("debug_output", ec);
+        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        log << "die stage=" << static_cast<int>(m_currentStageId) << " cause=" << static_cast<int>(cause)
+            << " at=" << p.x << ',' << p.y << ',' << p.z
+            << " respawnTo=" << m_pendingRespawnPosition.x << ',' << m_pendingRespawnPosition.y << ',' << m_pendingRespawnPosition.z
+            << " checkpoint=" << (m_hasCheckpoint ? 1 : 0) << " crusher=" << m_deathCrusherIndex << '\n';
+    }
+#endif
     // 審査会パネルの「ハートが減らない」の間は減らさない(遊んでいる途中でゲームオーバーにしない)。
     if (UsesLives() && !PresentationMode::IsInfiniteLives()) {
         m_livesRemaining = std::max(0, m_livesRemaining - 1);
@@ -1229,6 +1242,14 @@ bool GameScene::UpdateDeathSequence(float deltaSeconds)
             m_respawnIrisElapsed = -1.0f;
         }
     }
+#if GAME_ENABLE_DEBUG_UI
+    if (m_debugRespawnTraceFrames > 0 && m_playerObject) {
+        --m_debugRespawnTraceFrames;
+        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        log << "  after-respawn pos=" << p.x << ',' << p.y << ',' << p.z << (m_isDying ? " dying" : "") << '\n';
+    }
+#endif
     if (!m_isDying) {
         return false;
     }
@@ -1294,6 +1315,10 @@ void GameScene::RespawnPlayer()
     }
 
     m_playerObject->GetTransform().SetPosition(m_pendingRespawnPosition);
+    // 復活で飛んだ分を「歩いた動き」として壁で押し返したり、1フレーム前の位置(やられた所)へ戻したりしない(2026-11-12)。
+    if (m_playerBuildingCollisionComponent) {
+        m_playerBuildingCollisionComponent->ForgetPreviousPosition();
+    }
     if (m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->ResetVerticalVelocity();
         m_playerGroundCollisionComponent->SetLastGroundedY(m_pendingRespawnPosition.y);
@@ -1313,6 +1338,14 @@ void GameScene::RespawnPlayer()
     }
     // 無敵・点滅も B3 の After のみ。Before(Death Feedback OFF)は従来どおり何も無し。
     m_respawnInvincibleRemaining = m_deathFeedbackEnabled ? kRespawnInvincibleSeconds : 0.0f;
+#if GAME_ENABLE_DEBUG_UI
+    {
+        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        const Vector3 p = m_playerObject->GetTransform().GetPosition();
+        log << "respawn at=" << p.x << ',' << p.y << ',' << p.z << '\n';
+        m_debugRespawnTraceFrames = 30;   // 復活した後 30 フレームの位置も残す(どこへ動かされたか)
+    }
+#endif
 }
 
 Vector3 GameScene::GetStageSpawnPosition() const
