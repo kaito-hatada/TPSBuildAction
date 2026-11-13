@@ -1,4 +1,9 @@
-﻿#include "CameraManager.h"
+﻿// -----------------------------
+//  カメラを名前で登録し、今使うカメラ(アクティブ)を切り替える。
+//  TPSCamera・CueCamera・自由カメラ・審査会モードの観察カメラなどを、この1か所で切り替える。
+// -----------------------------
+
+#include "CameraManager.h"
 
 void CameraManager::Init()
 {

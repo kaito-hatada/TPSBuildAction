@@ -1,4 +1,9 @@
-﻿#include "ShadowMap.h"
+﻿// -----------------------------
+//  影(シャドウマップ)。光から見た深さを画像に描き、本番の描画でそれと比べて影を付ける。
+//  呼ぶ順番は ShadowMap.h。
+// -----------------------------
+
+#include "ShadowMap.h"
 #include "renderer.h"
 
 #include <algorithm>

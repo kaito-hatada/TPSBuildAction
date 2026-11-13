@@ -1,4 +1,9 @@
-﻿#include "GameObject/Building/EditPatterns.h"
+﻿// -----------------------------
+//  編集の形の決まり(EditPatterns.txt)を読み、壁 511・床 15 の全部の形を「使える/使えない」に分ける。
+//  形ごとに通れるか(壁)・落ちられるか(床)を求め、形のお手本のリストも作る。詳しくは EditPatterns.h。
+// -----------------------------
+
+#include "GameObject/Building/EditPatterns.h"
 
 #include <algorithm>
 #include <cmath>

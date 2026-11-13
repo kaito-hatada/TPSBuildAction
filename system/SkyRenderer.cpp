@@ -1,4 +1,9 @@
-﻿#include "SkyRenderer.h"
+﻿// -----------------------------
+//  空と雲を描く(shader/skyPS.hlsl)。
+//  雲のノイズは毎フレーム計算すると重いので、起動時に1回だけ画像へ焼いて使う。
+// -----------------------------
+
+#include "SkyRenderer.h"
 #include "renderer.h"
 #include "dx11helper.h"
 

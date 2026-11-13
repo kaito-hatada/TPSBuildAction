@@ -1,4 +1,9 @@
-﻿#include "system/Camera/TPSCamera.h"
+﻿// -----------------------------
+//  キャラを肩越しに追う TPS カメラ。
+//  注視点からカメラへ小さな球を飛ばし(スイープ)、壁に当たったらその手前まで腕を縮める。仕様は docs/カメラ_仕様書.md。
+// -----------------------------
+
+#include "system/Camera/TPSCamera.h"
 
 #include <algorithm>
 #include <cmath>

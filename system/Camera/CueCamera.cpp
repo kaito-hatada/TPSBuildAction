@@ -1,4 +1,9 @@
-﻿#include "system/Camera/CueCamera.h"
+﻿// -----------------------------
+//  演出だけで使うカメラ(ステージ開始でゴールを見せる、など)。
+//  キー(位置・注視点・着く時刻)の並びをなめらかにつないで動く。説明は CueCamera.h。
+// -----------------------------
+
+#include "system/Camera/CueCamera.h"
 
 #include <algorithm>
 

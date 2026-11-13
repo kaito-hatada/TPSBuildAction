@@ -1,3 +1,8 @@
+// -----------------------------
+//  プログラムの入口(main)。Application を作って Run を呼ぶだけ。
+//  ウィンドウとメッセージのループは Application.cpp、ゲームの中身は game.cpp。
+// -----------------------------
+
 #include    "main.h"
 #include    "Application.h"
 

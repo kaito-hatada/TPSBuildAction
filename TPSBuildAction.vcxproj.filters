@@ -25,6 +25,21 @@
     <Filter Include="ソース ファイル\scene\GameScene">
       <UniqueIdentifier>{a1b2c3d4-0001-4a10-9f01-111111111111}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ソース ファイル\scene\GameScene\Core">
+      <UniqueIdentifier>{a0d2c3d4-50ad-4541-a9f5-7a1bedf99e05}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\scene\GameScene\Play">
+      <UniqueIdentifier>{99ab6f36-b28a-45f8-ad3b-6c9aef880294}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\scene\GameScene\Build">
+      <UniqueIdentifier>{e4afc8cd-f9a7-4eda-a9f9-84c662e2db27}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\scene\GameScene\Draw">
+      <UniqueIdentifier>{36eca831-dd5a-4192-bcac-63cbcc27eb95}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ソース ファイル\scene\GameScene\Dev">
+      <UniqueIdentifier>{f28b1b53-324c-4e08-b27f-6b2c26f91939}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ソース ファイル\scene\StageEditor">
       <UniqueIdentifier>{a1b2c3d4-0002-4a10-9f02-222222222222}</UniqueIdentifier>
     </Filter>
@@ -355,10 +370,10 @@
       <Filter>ソース ファイル\scene\StageEditor</Filter>
     </ClInclude>
     <ClInclude Include="scene\GameScene\GameSceneInternal.h">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Core</Filter>
     </ClInclude>
     <ClInclude Include="scene\GameScene\GameScene.h">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Core</Filter>
     </ClInclude>
     <ClInclude Include="scene\LoadingScene.h">
       <Filter>ソース ファイル\scene</Filter>
@@ -669,40 +684,40 @@
       <Filter>ソース ファイル\scene\Sandbox</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameScene.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Core</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneBuild.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneStageLayout.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneDebugScript.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Dev</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneDraw.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Draw</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneDebugUI.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Dev</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneRemoteControl.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Dev</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneStageObjects.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneLesson.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameScenePresentation.cpp">
-      <Filter>ソース ファイル\scene\GameScene</Filter>
+      <Filter>ソース ファイル\scene\GameScene\Dev</Filter>
     </ClCompile>
     <ClCompile Include="scene\StageEditor\StageEditorPlacement.cpp">
       <Filter>ソース ファイル\scene\StageEditor</Filter>

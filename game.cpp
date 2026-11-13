@@ -1,4 +1,9 @@
-﻿#include	"game.h"
+﻿// -----------------------------
+//  ゲーム全体の初期化・毎フレームの更新と描画・後片付け(gameinit / gameupdate / gamedraw / gamedispose)。
+//  描画(Renderer)・影・空・ImGui・入力・カメラ・音・SceneManager を準備し、今の画面(Scene)を動かす。
+// -----------------------------
+
+#include	"game.h"
 #include	"Application.h"
 #include	"system/renderer.h"
 #include	"system/ShadowMap.h"
