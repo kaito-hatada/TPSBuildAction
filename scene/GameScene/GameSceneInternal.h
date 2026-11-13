@@ -217,7 +217,11 @@ constexpr const char* kBuildPlaceUpClipName = "BuildPlaceUp"; // 置いた時（
 constexpr const char* kEditTapClipName = "EditTap";           // 編集でマスを選んだ時・リセットした時
 constexpr float kDeathMessageSeconds = 2.4f;       // 死因の表示時間(復活後も少し残す)
 // ステージの範囲(見えない壁・範囲外の建築)の警告。
-constexpr float kStageWarningSeconds = 1.6f;       // 警告文の表示時間(ぶつかり続けている間は出し続ける)
+// 警告文の表示時間は文の長さで決める(2026-11-13 依頼者確定。1.6 秒固定では長い文を読み切れなかった)。
+// 基本 + 1文字ごと、最大まで。ぶつかり続けている間は出し続ける。
+constexpr float kStageWarningBaseSeconds = 2.0f;
+constexpr float kStageWarningSecondsPerChar = 0.08f;
+constexpr float kStageWarningMaxSeconds = 5.0f;
 constexpr float kStageBoundarySeInterval = 1.0f;   // 見えない壁に押し付けている間、SE を鳴らし直す間隔
 constexpr const char* kStageWarningOutsideMove = "\xE3\x81\x93\xE3\x82\x8C\xE3\x82\x88\xE3\x82\x8A\xE5\x85\x88\xE3\x81\xAF\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xA7\xE3\x81\x99";   // これより先はステージの外です
 constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xAB\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93";   // ステージの外には建築できません

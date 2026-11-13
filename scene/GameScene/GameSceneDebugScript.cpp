@@ -2986,6 +2986,15 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         else m_debugScriptStatus = "ASSERT_WARNING: OK";
         return true;
     }
+    if (command == "ASSERT_WARNING_SECONDS") {
+        // ASSERT_WARNING_SECONDS <最小> <最大> … 今出ている警告文を出す秒数(文の長さで決まる)が範囲の中か
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        const float seconds = (m_stageWarningRemaining > 0.0f && m_stageWarningText) ? GetStageWarningSeconds(m_stageWarningText) : 0.0f;
+        if (seconds < lo || seconds > hi) fail("ASSERT_WARNING_SECONDS: got " + std::to_string(seconds));
+        else m_debugScriptStatus = "ASSERT_WARNING_SECONDS: OK " + std::to_string(seconds);
+        return true;
+    }
     if (command == "CLEAR_WARNING") {
         m_stageWarningRemaining = 0.0f;
         m_debugScriptStatus = "CLEAR_WARNING: OK";

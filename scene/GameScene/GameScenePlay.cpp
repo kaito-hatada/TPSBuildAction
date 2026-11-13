@@ -467,7 +467,19 @@ void GameScene::ShowStageWarning(const char* text)
         m_stageWarningShownSeconds = 0.0f;
     }
     m_stageWarningText = text;
-    m_stageWarningRemaining = kStageWarningSeconds;
+    m_stageWarningRemaining = GetStageWarningSeconds(text);
+}
+
+float GameScene::GetStageWarningSeconds(const char* text)
+{
+    // UTF-8 の文字数(続きのバイト 10xxxxxx は数えない)に比例して長くする。
+    int chars = 0;
+    for (const char* p = text; p && *p; ++p) {
+        if ((static_cast<unsigned char>(*p) & 0xC0u) != 0x80u) {
+            ++chars;
+        }
+    }
+    return std::min(kStageWarningMaxSeconds, kStageWarningBaseSeconds + kStageWarningSecondsPerChar * static_cast<float>(chars));
 }
 
 void GameScene::UpdateStageBoundsFeedback(float deltaSeconds)

@@ -1498,6 +1498,8 @@ private:
     StageBoundaryRenderComponent* m_stageBoundaryRender = nullptr;
     const char* m_stageWarningText = nullptr;
     float m_stageWarningRemaining = 0.0f;
+    // 警告文を出す秒数(文の長さで決める)。
+    static float GetStageWarningSeconds(const char* text);
     float m_stageWarningShownSeconds = 0.0f;   // 今の警告文を出し始めてからの秒数(フェードイン用)
     // SE を鳴らし続けないための待ち時間(見えない壁に押し付けている間)。
     float m_stageBoundsSeCooldown = 0.0f;
