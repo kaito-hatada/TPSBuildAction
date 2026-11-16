@@ -95,7 +95,9 @@ void GameScene::OnInit()
 
     // 根元判定のルート定義。StageEditer は有限の足場(編集不可ピース)だけを地面扱いにし、
     // 編集可能ピースが宙に浮かないようにする。通常プレイは従来どおり(グリッド層0 / isFixedGeometry)。
-    m_buildingManager.SetRootMode(m_isStageEditorEditor
+    // フリービルドは支えになるステージの床が無い(地面だけ)ので、エディタでも地面を支えにする
+    // (エディタの Play で何も建てられなかった。2026-11-16)。自走検証の旧レイアウトは今までどおり。
+    m_buildingManager.SetRootMode((m_isStageEditorEditor && !IsFreeBuildStage())
         ? BuildingManager::RootMode::StageGeometryOnly
         : BuildingManager::RootMode::GroundPlaneAndFixed);
 

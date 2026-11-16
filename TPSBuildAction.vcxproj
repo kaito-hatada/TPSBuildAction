@@ -529,6 +529,7 @@
     <None Include="tests\scripts\Editor\EditorChain_Tutorial2.txt" />
     <None Include="tests\scripts\Editor\EditorChain_Tutorial3.txt" />
     <None Include="tests\scripts\Editor\EditorPauseScript.txt" />
+    <None Include="tests\scripts\Editor\EditorFreeBuildScript.txt" />
     <None Include="tests\scripts\Editor\EditorScript.txt" />
     <None Include="tests\scripts\Editor\EditorUnsavedScript.txt" />
     <None Include="tests\scripts\Editor\LessonEditorScript.txt" />
