@@ -1463,6 +1463,8 @@ std::vector<BuildingManager::CollisionRect> BuildingManager::MakeSupportRects(co
     return MakeActiveCollisionRects(whole);
 }
 
+// 根元判定：幅優先探索（地面から辿り着くか）
+// 作り直すときは、物が置かれた・壊れた時
 void BuildingManager::EnsureRootCache() const
 {
     if (m_rootCacheValid) {
