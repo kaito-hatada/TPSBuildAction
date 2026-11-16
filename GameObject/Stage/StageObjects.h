@@ -242,6 +242,11 @@ namespace StageObjectsIO
     // ファイルを読む。無ければ false(set は空のまま)。壊れた行は読み飛ばして log に残す。
     bool Load(const std::string& path, StageObjectSet& set, std::vector<std::string>& log);
     bool Save(const std::string& path, const StageObjectSet& set);
+    // Save が書く行(先頭のコメント行を除く)。
+    std::vector<std::string> FormatLines(const StageObjectSet& set);
+    // before → after で変わった所を、エディタの名前で1行ずつ(Apply To Stage の窓に出す。UTF-8)。
+    // 例: "StageManager > 建築の上限 > 建てられる数: 30 -> 35" / "CR_B (動く壁) > speed: 1 -> 2" / "追加: T_NEW (テキスト)"
+    std::vector<std::string> DescribeChanges(const StageObjectSet& before, const StageObjectSet& after);
 
     // 1オブジェクトを1行へ(Save と同じ書式)。
     std::string FormatCrusher(const CrusherDef& d);

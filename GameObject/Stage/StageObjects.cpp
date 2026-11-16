@@ -670,6 +670,36 @@ std::string FormatText(const TextUiDef& d)
         + (d.cue.empty() ? std::string() : " cue=" + d.cue);
 }
 
+std::vector<std::string> FormatLines(const StageObjectSet& set)
+{
+    std::vector<std::string> lines;
+    if (set.hasSpawn) {
+        lines.push_back("SPAWN pos=" + V3(set.spawnPos) + " yaw=" + Num(set.spawnYaw));
+    }
+    if (set.hasGoal) {
+        lines.push_back("GOAL pos=" + V3(set.goalPos) + " radius=" + Num(set.goalRadius)
+            + " pole=" + Num(set.goalPole) + " clothYaw=" + Num(set.goalClothYaw));
+    }
+    if (set.hasFallDeathY) {
+        lines.push_back("FALL_DEATH_Y y=" + Num(set.fallDeathY));
+    }
+    if (set.buildLimit > 0) {
+        lines.push_back("BUILD_LIMIT count=" + std::to_string(set.buildLimit));
+    }
+    for (const auto& d : set.crushers) lines.push_back(FormatCrusher(d));
+    for (const auto& d : set.spikes) lines.push_back(FormatSpike(d));
+    for (const auto& d : set.turrets) lines.push_back(FormatTurret(d));
+    for (const auto& d : set.noBuilds) lines.push_back(FormatNoBuild(d));
+    for (const auto& d : set.guides) lines.push_back(FormatGuide(d));
+    for (const auto& d : set.camCues) lines.push_back(FormatCamCue(d));
+    for (const auto& d : set.texts) lines.push_back(FormatText(d));
+    for (const auto& d : set.markers) lines.push_back(FormatMarker(d));
+    for (const auto& d : set.lessons) lines.push_back(FormatLesson(d));
+    for (const auto& d : set.steps) lines.push_back(FormatStep(d));
+    for (const auto& d : set.ghosts) lines.push_back(FormatGhost(d));
+    return lines;
+}
+
 bool Save(const std::string& path, const StageObjectSet& set)
 {
     std::ofstream file(path, std::ios::binary);
@@ -677,31 +707,147 @@ bool Save(const std::string& path, const StageObjectSet& set)
         return false;
     }
     file << "# TPSBuildAction stage objects v1\n";
-    if (set.hasSpawn) {
-        file << "SPAWN pos=" << V3(set.spawnPos) << " yaw=" << Num(set.spawnYaw) << '\n';
+    for (const std::string& line : FormatLines(set)) {
+        file << line << '\n';
     }
-    if (set.hasGoal) {
-        file << "GOAL pos=" << V3(set.goalPos) << " radius=" << Num(set.goalRadius)
-            << " pole=" << Num(set.goalPole) << " clothYaw=" << Num(set.goalClothYaw) << '\n';
-    }
-    if (set.hasFallDeathY) {
-        file << "FALL_DEATH_Y y=" << Num(set.fallDeathY) << '\n';
-    }
-    if (set.buildLimit > 0) {
-        file << "BUILD_LIMIT count=" << set.buildLimit << '\n';
-    }
-    for (const auto& d : set.crushers) file << FormatCrusher(d) << '\n';
-    for (const auto& d : set.spikes) file << FormatSpike(d) << '\n';
-    for (const auto& d : set.turrets) file << FormatTurret(d) << '\n';
-    for (const auto& d : set.noBuilds) file << FormatNoBuild(d) << '\n';
-    for (const auto& d : set.guides) file << FormatGuide(d) << '\n';
-    for (const auto& d : set.camCues) file << FormatCamCue(d) << '\n';
-    for (const auto& d : set.texts) file << FormatText(d) << '\n';
-    for (const auto& d : set.markers) file << FormatMarker(d) << '\n';
-    for (const auto& d : set.lessons) file << FormatLesson(d) << '\n';
-    for (const auto& d : set.steps) file << FormatStep(d) << '\n';
-    for (const auto& d : set.ghosts) file << FormatGhost(d) << '\n';
     return static_cast<bool>(file);
+}
+
+namespace
+{
+const char* U8s(const char8_t* s) { return reinterpret_cast<const char*>(s); }
+
+// 1行を「種類」と key=value の並びに分ける(値の "…" は空白を含んでよい)。
+struct ObjLine
+{
+    std::string kind;
+    std::vector<std::pair<std::string, std::string>> values;
+    std::string Get(const std::string& key) const
+    {
+        for (const auto& kv : values) if (kv.first == key) return kv.second;
+        return std::string();
+    }
+};
+
+ObjLine SplitObjLine(const std::string& line)
+{
+    ObjLine out;
+    std::size_t i = 0;
+    const std::size_t n = line.size();
+    const auto skipSpace = [&]() { while (i < n && line[i] == ' ') ++i; };
+    skipSpace();
+    while (i < n && line[i] != ' ') out.kind += line[i++];
+    while (true) {
+        skipSpace();
+        if (i >= n) break;
+        std::string key;
+        while (i < n && line[i] != '=' && line[i] != ' ') key += line[i++];
+        std::string value;
+        if (i < n && line[i] == '=') {
+            ++i;
+            bool quoted = false;
+            while (i < n && (quoted || line[i] != ' ')) {
+                if (line[i] == '"') quoted = !quoted;
+                value += line[i++];
+            }
+        }
+        out.values.emplace_back(key, value);
+    }
+    return out;
+}
+
+// オブジェクトを見分ける名前(Hierarchy と同じ書き方)。
+std::string ObjDisplayName(const ObjLine& l)
+{
+    if (l.kind == "CRUSHER") return l.Get("name") + U8s(u8" (動く壁)");
+    if (l.kind == "SPIKES")  return l.Get("name") + (l.Get("rise") == "1" ? U8s(u8" (上がるとげ)") : U8s(u8" (とげ)"));
+    if (l.kind == "TURRET")  return l.Get("name") + U8s(u8" (砲台)");
+    if (l.kind == "NOBUILD") return l.Get("name") + U8s(u8" (建築禁止)");
+    if (l.kind == "GUIDE")   return "G" + l.Get("order") + U8s(u8" (矢印の中継地点)");
+    if (l.kind == "CAMCUE")  return l.Get("name") + U8s(u8" (カメラ演出)");
+    if (l.kind == "TEXTUI")  return l.Get("name") + U8s(u8" (テキスト)");
+    if (l.kind == "MARKER")  return l.Get("name") + U8s(u8" (目印)");
+    if (l.kind == "LESSON")  return l.Get("name") + U8s(u8" (やることリスト)");
+    if (l.kind == "STEP")    return l.Get("lesson") + " > " + l.Get("order") + U8s(u8". (やることの行)");
+    if (l.kind == "GHOST")   return l.Get("name") + U8s(u8" (練習の目印)");
+    if (l.kind == "SPAWN")   return U8s(u8"PlayerSpawn (スタート)");
+    if (l.kind == "GOAL")    return U8s(u8"Goal (ゴール)");
+    if (l.kind == "FALL_DEATH_Y") return U8s(u8"落下でやられる高さ");
+    return l.kind;
+}
+
+// 前と後を結び付ける鍵(種類＋名前)。
+std::string ObjKey(const ObjLine& l)
+{
+    if (l.kind == "GUIDE") return l.kind + "#" + l.Get("order");
+    if (l.kind == "STEP") return l.kind + "#" + l.Get("lesson") + "#" + l.Get("order");
+    if (l.kind == "SPAWN" || l.kind == "GOAL" || l.kind == "FALL_DEATH_Y" || l.kind == "BUILD_LIMIT") return l.kind;
+    return l.kind + "#" + l.Get("name");
+}
+
+// 長い値(テキストなど)は窓からはみ出さないように切る。
+std::string ShortValue(const std::string& v)
+{
+    if (v.empty()) return U8s(u8"(なし)");
+    constexpr std::size_t kMax = 40;
+    if (v.size() <= kMax) return v;
+    std::size_t cut = kMax;
+    while (cut > 0 && (static_cast<unsigned char>(v[cut]) & 0xC0) == 0x80) --cut;   // UTF-8 の途中で切らない
+    return v.substr(0, cut) + "...";
+}
+}
+
+std::vector<std::string> DescribeChanges(const StageObjectSet& before, const StageObjectSet& after)
+{
+    std::vector<std::string> out;
+
+    // 建築の上限は Inspector の StageManager の欄(0 は「なし」)。
+    if (before.buildLimit != after.buildLimit) {
+        const auto limitText = [](int v) { return v > 0 ? std::to_string(v) : std::string(U8s(u8"なし")); };
+        out.push_back(std::string(U8s(u8"StageManager > 建築の上限 > 建てられる数: ")) + limitText(before.buildLimit) + " -> " + limitText(after.buildLimit));
+    }
+
+    std::vector<ObjLine> beforeLines;
+    for (const std::string& s : FormatLines(before)) {
+        ObjLine l = SplitObjLine(s);
+        if (l.kind != "BUILD_LIMIT") beforeLines.push_back(std::move(l));
+    }
+    std::vector<ObjLine> afterLines;
+    for (const std::string& s : FormatLines(after)) {
+        ObjLine l = SplitObjLine(s);
+        if (l.kind != "BUILD_LIMIT") afterLines.push_back(std::move(l));
+    }
+    const auto findByKey = [](const std::vector<ObjLine>& list, const std::string& key) -> const ObjLine* {
+        for (const ObjLine& l : list) if (ObjKey(l) == key) return &l;
+        return nullptr;
+    };
+
+    for (const ObjLine& a : afterLines) {
+        const ObjLine* b = findByKey(beforeLines, ObjKey(a));
+        if (!b) {
+            out.push_back(std::string(U8s(u8"追加: ")) + ObjDisplayName(a));
+            continue;
+        }
+        // 変わった値だけを「名前 > キー: 前 -> 後」で出す。
+        for (const auto& kv : a.values) {
+            const std::string old = b->Get(kv.first);
+            if (old != kv.second) {
+                out.push_back(ObjDisplayName(a) + " > " + kv.first + ": " + ShortValue(old) + " -> " + ShortValue(kv.second));
+            }
+        }
+        for (const auto& kv : b->values) {
+            if (a.Get(kv.first).empty() && !kv.second.empty()
+                && std::none_of(a.values.begin(), a.values.end(), [&](const auto& x) { return x.first == kv.first; })) {
+                out.push_back(ObjDisplayName(a) + " > " + kv.first + ": " + ShortValue(kv.second) + " -> " + ShortValue(std::string()));
+            }
+        }
+    }
+    for (const ObjLine& b : beforeLines) {
+        if (!findByKey(afterLines, ObjKey(b))) {
+            out.push_back(std::string(U8s(u8"削除: ")) + ObjDisplayName(b));
+        }
+    }
+    return out;
 }
 
 namespace

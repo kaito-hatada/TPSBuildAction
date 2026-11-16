@@ -2091,6 +2091,14 @@ bool StageEditorController::IsObjectsDirty() const
     return m_owner.m_stageObjects != m_objectsBaseline;
 }
 
+std::vector<std::string> StageEditorController::GetUnsavedObjectLines() const
+{
+    if (!m_owner.UsesStageObjects() || !IsObjectsDirty()) {
+        return {};
+    }
+    return StageObjectsIO::DescribeChanges(m_objectsBaseline, m_owner.m_stageObjects);
+}
+
 void StageEditorController::WriteObjectsForApply()
 {
     // PlayerSpawn / Goal マーカーの位置を SPAWN / GOAL へ書き戻す。

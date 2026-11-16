@@ -1042,17 +1042,20 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (a == "*") return (n > 0) ? "" : "ASSERT_DIRTY_COUNT: expected >0 got 0";
         return (std::atoi(a.c_str()) == n) ? "" : ("ASSERT_DIRTY_COUNT: got " + std::to_string(n));
     }
-    if (command == "ASSERT_APPLY_SETTING_LINE" || command == "ASSERT_NO_APPLY_SETTING_LINE") {
+    if (command == "ASSERT_APPLY_SETTING_LINE" || command == "ASSERT_NO_APPLY_SETTING_LINE"
+        || command == "ASSERT_APPLY_OBJECT_LINE" || command == "ASSERT_NO_APPLY_OBJECT_LINE") {
         // ASSERT_APPLY_SETTING_LINE <文> … Apply の窓の「変えた設定値」の行に、その文を含む行があること(2026-11-16)。
+        // ASSERT_APPLY_OBJECT_LINE <文>  … 同じく「ステージオブジェクト」(建築の上限・動く壁など)の行。
+        const bool objectLines = (command.find("OBJECT") != std::string::npos);
         std::string want;
         std::getline(args, want);
         const std::size_t first = want.find_first_not_of(" \t");
         want = (first == std::string::npos) ? std::string() : want.substr(first);
         while (!want.empty() && (want.back() == '\r' || want.back() == ' ')) want.pop_back();
-        const std::vector<std::string> lines = m_owner.GetUnsavedDebugSettingLines();
+        const std::vector<std::string> lines = objectLines ? GetUnsavedObjectLines() : m_owner.GetUnsavedDebugSettingLines();
         const bool found = std::any_of(lines.begin(), lines.end(),
             [&](const std::string& l) { return l.find(want) != std::string::npos; });
-        const bool wantFound = (command == "ASSERT_APPLY_SETTING_LINE");
+        const bool wantFound = (command.rfind("ASSERT_NO_", 0) != 0);
         if (found == wantFound) return "";
         std::string joined;
         for (const std::string& l : lines) joined += "[" + l + "]";

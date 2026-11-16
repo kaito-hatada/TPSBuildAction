@@ -1680,6 +1680,10 @@ void StageEditorController::DrawApplyModal()
             const std::string label = std::string(U8(u8"ステージオブジェクト(動く壁・とげ・テキストUI など)を保存する")) + (IsObjectsDirty() ? U8(u8"  [変更あり]") : "") + "##applyObjects";
             ImGui::Checkbox(label.c_str(), &m_applyIncludeObjects);
             ImGui::SetItemTooltip("%s", U8(u8"<レイアウト名>.objects.txt へ書く。スタート/ゴールのマーカーの位置もここへ保存する"));
+            // 何が変わったかを、Hierarchy / Inspector の名前で出す(2026-11-16 依頼者「建築の上限を上げても出ていない」)。
+            for (const std::string& line : GetUnsavedObjectLines()) {
+                ImGui::BulletText("%s", line.c_str());
+            }
         }
         {
             // キャラ・カメラなどの設定値も、ステージと一緒にここで保存する(2026-11-04 依頼者指定)。
@@ -1701,8 +1705,11 @@ void StageEditorController::DrawApplyModal()
         ImGui::Separator();
 
         if (m_applyRows.empty()) {
-            ImGui::TextDisabled("%s", m_hierarchyDirty
-                ? U8(u8"ピースの座標変更はありません(グループ / 名前だけ保存されます)。")
+            // ピース以外(グループ・ステージオブジェクト・設定値)だけが変わった時は「何も無い」と言わない。
+            const bool objectsDirty = m_owner.UsesStageObjects() && IsObjectsDirty();
+            const bool settingsDirty = !m_owner.GetUnsavedDebugSettingLines().empty();
+            ImGui::TextDisabled("%s", (m_hierarchyDirty || objectsDirty || settingsDirty)
+                ? U8(u8"ピースの座標変更はありません(上のチェックした物だけ保存されます)。")
                 : U8(u8"反映できる編集はありません。"));
         }
 

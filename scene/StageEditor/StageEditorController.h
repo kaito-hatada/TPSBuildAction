@@ -693,6 +693,8 @@ private:
     void AppendEditablePiecesForApply(std::vector<BuildingPiecePlacement>& list) const;
     void WriteObjectsForApply();
     bool IsObjectsDirty() const;
+    // Apply の窓に出す、ステージオブジェクトの変わった所(建築の上限・動く壁の値など)。
+    std::vector<std::string> GetUnsavedObjectLines() const;
     int CountPersistableEditablePieces() const;
     // スクリプト(EDITOR_OBJ_* / EDITOR_TEXTUI_* など)。処理したら true。
     bool ExecuteObjectScriptCommand(const std::string& command, std::istringstream& args, std::string& error);
