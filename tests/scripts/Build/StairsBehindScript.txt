@@ -1,0 +1,54 @@
+# ==== 奥(1段下)に階段があっても、見本の階段の上から続けて階段を置ける(2026-11-16 依頼者 PDF「奥に階段があると階段が置けない」) ====
+# 実行: run_test.ps1 -Script tests/scripts/Build/StairsBehindScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# チュートリアル2 のゴール手前。見本の階段はマス (22,1,25)(+z へ上がる)、その先の段1 の床 (22,1,26)、線 z=2430 に高さ 180 の段差。
+# 床から段差の前に階段を置く(段1 の (22,1,26)。行き止まり)と、見本の階段の上から狙う (22,2,26) が
+# 「真下に階段がある所には置けない」(11/12) で止められ、「支えが無いと置けない」になっていた。
+# 下の階段と同じ向きなら V の字にならないので置ける。逆向き・横向きは今までどおり置けない。
+DEBUG_UI off
+LIFE_STOCK 9
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 1500
+# ① 床の上(段1)から、段差の前に階段を置く(壁越しには置けないので、立っているマスに出る)
+TELEPORT 2025 91 2390
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -20
+CAMERA_SNAP
+WAIT 400
+SET_BUILD_MODE PlainStairs
+WAIT 300
+ASSERT_PREVIEW Stairs 22 1 26 0 1
+PLACE
+WAIT 300
+ASSERT_PIECE_EXISTS Stairs 22 1 26
+SET_BUILD_MODE Off
+# ② 見本の階段の上へ戻り、その先の1段上 (22,2,26) へ続けて置く
+TELEPORT 2025 160 2325
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -20
+CAMERA_SNAP
+WAIT 400
+# 同じ向きは置ける。逆向き(V の字)・横向きは置けないまま
+ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 0 1
+ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 2 0
+ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 1 0
+ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 3 0
+EXPECT_FAIL ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 0 0
+SET_BUILD_MODE PlainStairs
+WAIT 300
+ASSERT_PREVIEW Stairs 22 2 26 0 1
+PLACE
+WAIT 300
+ASSERT_PIECE_EXISTS Stairs 22 2 26
+ASSERT_WARNING none
+SET_BUILD_MODE Off
+# ③ その階段で上の段(高さ 270)へ登れる
+WALK 0 1 20
+WAIT_POS z >= 2560 6000
+WALK 0 0 0
+WAIT 300
+ASSERT_POS_RANGE y 265 275
+SCREENSHOT stairs_behind

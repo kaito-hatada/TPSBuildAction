@@ -932,6 +932,9 @@
     <None Include="tests\scripts\Build\StairsStackScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\StairsBehindScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Collision\CollisionProbeScript.txt">
       <Filter>テスト\Collision</Filter>
     </None>

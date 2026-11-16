@@ -512,6 +512,7 @@
     <None Include="tests\scripts\Build\BuildWheelScript.txt" />
     <None Include="tests\scripts\Build\DenyReasonScript.txt" />
     <None Include="tests\scripts\Build\StairsStackScript.txt" />
+    <None Include="tests\scripts\Build\StairsBehindScript.txt" />
     <None Include="tests\scripts\Collision\CollisionProbeScript.txt" />
     <None Include="tests\scripts\Collision\DashGapScript.txt" />
     <None Include="tests\scripts\Collision\DashWallScript.txt" />
