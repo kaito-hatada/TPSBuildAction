@@ -186,6 +186,9 @@ void GameScene::OnInit()
     LoadEditorScriptIfPresent();
 #endif
 
+    // Fortnite 寄せ(試し)がオンなら、このステージにも当てる(フリービルドの時だけ。起動の間だけ覚えている)。
+    ApplyFortniteTrial();
+
     // 未保存の判定の基準。エディタ用の初期設定(グリッドを隠す等)が済んだ後の値を控える。
     CaptureSavedDebugSettings();
 }
@@ -548,8 +551,9 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "TPSCameraDistance " << m_tpsCameraDistance << '\n';
     file << "TPSCameraTargetHeight " << m_tpsCameraTargetHeight << '\n';
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
-    file << "PlayerMoveSpeed " << m_playerMoveSpeed << '\n';
-    file << "PlayerSprintSpeed " << m_playerSprintSpeed << '\n';
+    // Fortnite 寄せ(試し)を当てている間は、元の値を書く(試しの値を保存しない)。
+    file << "PlayerMoveSpeed " << (m_fortniteTrialApplied ? m_trialBaseMoveSpeed : m_playerMoveSpeed) << '\n';
+    file << "PlayerSprintSpeed " << (m_fortniteTrialApplied ? m_trialBaseSprintSpeed : m_playerSprintSpeed) << '\n';
     file << "PlayerSideSpeedScale " << m_playerSideSpeedScale << '\n';
     file << "PlayerBackSpeedScale " << m_playerBackSpeedScale << '\n';
     file << "PlayerWalkStopSeconds " << m_playerWalkStopSeconds << '\n';
@@ -572,7 +576,7 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "PlayerVisualHeightLineVisible " << (m_showPlayerVisualHeightLine ? 1 : 0) << '\n';
     file << "PlayerStepLineVisible " << (m_showPlayerStepLine ? 1 : 0) << '\n';
     file << "BuildGridVisible " << (m_isBuildGridVisible ? 1 : 0) << '\n';
-    file << "GridSize " << m_buildGridSpacing << '\n';
+    file << "GridSize " << (m_fortniteTrialApplied ? m_trialBaseGridSize : m_buildGridSpacing) << '\n';
     file << "WallThickness " << m_wallThickness << '\n';
     file << "PlainThickness " << m_floorThickness << '\n';
     file << "FloorThickness " << m_floorThickness << '\n';

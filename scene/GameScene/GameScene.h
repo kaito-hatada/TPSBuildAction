@@ -373,6 +373,23 @@ private:
     std::vector<std::string> GetUnsavedDebugSettingLines() const;
     void ApplyDebugSettings();
 
+    // Fortnite 寄せ(試し)。依頼者が Fortnite と比べるための切り替え(2026-11-16。docs/第3回審査会/Fortnite寄せの試し.md)。
+    // 起動の間だけ覚える(ファイルに書かない)。初めは全部オフ = 今までと同じ動き。
+    struct FortniteTrial
+    {
+        bool sizeAndSpeed = false;      // フリービルドだけ: グリッドを大きく・速さを Fortnite のマス/秒に
+        bool floorAhead = false;        // 前を水平に見ていても、床を1マス先に出す
+        bool padPlaceOnSwitch = false;  // コントローラー: 建築中に別の種類のボタンを押したら、すぐ置く
+        float gridSize = 114.0f;        // 壁の高さ ÷ 見た目の身長 ≒ 2.1(Fortnite と同じ)。通れる形(下から縦2マス)を保つため 120 未満
+        float walkCellsPerSecond = 1.07f;   // Fortnite の走り 548/秒 ÷ マス 512
+        float dashCellsPerSecond = 1.26f;   // Fortnite のダッシュ 647/秒 ÷ マス 512
+    };
+    static FortniteTrial& GetFortniteTrial();
+    // 大きさと速さの試しを、今のステージに当てる/外す(フリービルドの時だけ当てる)。
+    void ApplyFortniteTrial();
+    bool IsFortniteFloorAheadActive() const;
+    bool IsFortnitePadPlaceOnSwitchActive() const;
+
 #pragma endregion
 
 // -----------------------------
@@ -808,6 +825,8 @@ private:
     // プレイヤーのデバッグ調整 UI 本体(ImGui ウィジェットのみ。Begin/End は呼ばない)。
     // Player Information ウィンドウと、StageEditer の Inspector(プレイヤー選択時)で共用する。
     void DrawPlayerParametersEditor();
+    // Fortnite 寄せ(試し)の切り替えの欄(DrawPlayerParametersEditor の一番上に出す)。
+    void DrawFortniteTrialSection();
 
 #pragma endregion
 
@@ -866,6 +885,8 @@ private:
     // 編集の見直しの台本コマンド(SELECT_CELLS / EDIT_MODE / LIST_SELECT / CONFIRM_EDIT / ASSERT_EDIT_* /
     // ASSERT_PIECE_CELLS / SELFTEST_EDIT_ALL)。扱ったら true。
     bool ExecuteDebugScriptEditPatternCommand(const std::string& command, std::istringstream& args);
+    // FORTNITE_TRIAL / ASSERT_GRID_SIZE / ASSERT_SPRINT_SPEED。扱ったら true。
+    bool ExecuteDebugScriptFortniteTrialCommand(const std::string& command, std::istringstream& args);
     void ExecuteDebugScriptWait(std::istringstream& args);
     void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
@@ -1280,6 +1301,11 @@ private:
     BuildingPiecePlacement m_wallPreviewPlacement;
     Vector3 m_wallSize = Vector3(300.0f, 300.0f, 20.0f);
     float m_buildGridSpacing = 300.0f;
+    // Fortnite 寄せ(試し)を当てている間、元の値を控える(設定ファイルには元の値を書く)。
+    bool m_fortniteTrialApplied = false;
+    float m_trialBaseGridSize = 0.0f;
+    float m_trialBaseMoveSpeed = 0.0f;
+    float m_trialBaseSprintSpeed = 0.0f;
     float m_wallThickness = 20.0f;
     float m_buildDistance = 300.0f;
     float m_buildMaxDistance = 600.0f;

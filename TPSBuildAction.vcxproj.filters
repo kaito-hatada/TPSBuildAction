@@ -692,6 +692,9 @@
     <ClCompile Include="scene\GameScene\GameSceneBuild.cpp">
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp">
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
+    </ClCompile>
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp">
       <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>

@@ -1033,6 +1033,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "APPLY_EDIT") {
         ApplySelectedEditPattern();
     }
+    else if (ExecuteDebugScriptFortniteTrialCommand(command, stream)) {
+        // Fortnite 寄せ(試し)の切り替え(GameSceneFortniteTrial.cpp)。
+    }
     else if (ExecuteDebugScriptEditPatternCommand(command, stream)) {
         // 編集の見直しの台本コマンド(docs/編集の見直し_仕様書.md §7)。
     }

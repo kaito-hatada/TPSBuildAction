@@ -95,6 +95,13 @@ void GameScene::UpdateBuildingSystem()
                 m_padBuildHoldAction = entry.first;
                 padPlaceTriggered = true;
             }
+            else if (m_isBuildingMode && IsFortnitePadPlaceOnSwitchActive()) {
+                // Fortnite 寄せ(試し): 建築中に別の種類のボタン → その種類に切り替えて、すぐ置く
+                // (Fortnite のビルダープロ・ターボ建築と同じ。下の RefreshWallPreview で新しい種類のプレビューを作ってから置く)。
+                ActivateBuildPieceMode(entry.second);
+                m_padBuildHoldAction = entry.first;
+                padPlaceTriggered = true;
+            }
             else {
                 // 素手から・別の種類から: プレビューに移る(まだ置かない)。
                 ActivateBuildPieceMode(entry.second);
@@ -752,7 +759,10 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
     // 照準の線は、肩越しオフセットを除いたカメラ位置から注視点(キャラ)を通ってカーソルの方向へ伸びる。
     const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
     const Vector3 aimDirection = CalculateCursorAimDirection();
-    const bool lookingUp = aimDirection.y > 0.0f;
+    // Fortnite 寄せ(試し)の「床を1マス先」: 少し上を向いた程度(15°まで)は見上げに数えず、前の床を出す。
+    const bool floorAhead = IsFortniteFloorAheadActive();
+    constexpr float kFloorAheadLookUpSin = 0.26f;   // sin(15°)
+    const bool lookingUp = aimDirection.y > (floorAhead ? kFloorAheadLookUpSin : 0.0f);
 
     const auto tryMakeFloor = [&](int cellX, int layer, int cellZ) {
         if (std::abs(cellX - playerCellX) > 1 || std::abs(cellZ - playerCellZ) > 1 || std::abs(layer - standingLayer) > 1) {
@@ -795,9 +805,10 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
     // ④ 床の面より手前でカーソルが壁に当たったら、その壁を基準にする。
     //    カメラからキャラまでの間(キャラの後ろ)にある壁は対象外にする。
     const float skipDistance = std::max(0.0f, m_tpsCamera->GetDistance() - GetPlayerBodyRadius());
+    // 床の面に当たらない時は3マス先まで壁を探す(床を1マス先の試しの間は、1マス先の分だけ)。
     const float wallSearchEnd = (planeDistance > 0.0f)
         ? planeDistance
-        : m_tpsCamera->GetDistance() + gridSize * 3.0f;
+        : m_tpsCamera->GetDistance() + gridSize * (floorAhead ? 1.5f : 3.0f);
     float wallHitDistance = 0.0f;
     const BuildingPieceRecord* hitWall = (wallSearchEnd > skipDistance)
         ? m_buildingManager.FindWallAlongRay(aimOrigin + aimDirection * skipDistance, aimDirection, wallSearchEnd - skipDistance, wallHitDistance)
@@ -816,11 +827,33 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
         return tryMakeFloor(nearX, wall.gridCoord.y + (upperSide ? 1 : 0), nearZ);
     }
 
-    if (planeDistance <= 0.0f) {
+    if (planeDistance <= 0.0f && !floorAhead) {
         return false;   // ② 床の高さの面に当たらない(水平に近い)= 置けない
     }
 
-    const Vector3 planeHit = aimOrigin + aimDirection * planeDistance;
+    Vector3 planeHit = (planeDistance > 0.0f) ? aimOrigin + aimDirection * planeDistance : playerPosition;
+    if (floorAhead && !lookingUp) {
+        // Fortnite 寄せ(試し): 照準の当たる所がキャラから1マスより遠い(水平に近い・当たらない)時は、
+        // 見ている向きに1マス先の所にする(Fortnite は前を水平に見たまま1マス先に床が出る。動画B 0:05.2〜0:05.7)。
+        Vector3 toHit(planeHit.x - playerPosition.x, 0.0f, planeHit.z - playerPosition.z);
+        float distance = toHit.Length();
+        if (planeDistance <= 0.0f || distance < 0.001f) {
+            const Vector3 forward = CalculateCameraForward();
+            toHit = Vector3(forward.x, 0.0f, forward.z);
+            distance = toHit.Length();
+            if (distance < 0.001f) {
+                return false;
+            }
+            toHit = toHit * (gridSize / distance);
+        }
+        else if (distance > gridSize) {
+            toHit = toHit * (gridSize / distance);
+        }
+        planeHit = Vector3(playerPosition.x + toHit.x, planeHit.y, playerPosition.z + toHit.z);
+    }
+    else if (planeDistance <= 0.0f) {
+        return false;
+    }
     const int cellX = static_cast<int>(std::floor(planeHit.x / gridSize));
     const int cellZ = static_cast<int>(std::floor(planeHit.z / gridSize));
     int layer = planeLayer;

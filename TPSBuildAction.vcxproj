@@ -324,6 +324,7 @@
     <ClCompile Include="scene\Sandbox\DevelopmentScene.cpp" />
     <ClCompile Include="scene\GameScene\GameScene.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneBuild.cpp" />
+    <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp" />
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneStageLayout.cpp" />

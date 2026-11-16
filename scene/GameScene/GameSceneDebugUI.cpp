@@ -165,6 +165,7 @@ void GameScene::DrawPlayerParametersEditor()
 
     // ツールチップに気づいてもらえないと意味がないので、入口に一行だけ出しておく。
     ImGui::TextDisabled(U8(u8"? 項目にマウスを載せると日本語の説明が出ます"));
+    DrawFortniteTrialSection();
 
     // 調整用の値は「項目名」「スライダー」「直接入力」の3行で出す(Collision 欄と同じ形)。
     const auto sliderAndInputRow = [](const char* label, float* value, float minValue, float maxValue,
