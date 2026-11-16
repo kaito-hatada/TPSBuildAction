@@ -33,94 +33,97 @@ $run = Join-Path $PSScriptRoot "run_test.ps1"
 $layout = "tests/TutorialStageLayout.txt"
 $stage1 = "tests/Stage1Layout.txt"
 $suites = @(
-    @{ Name = "DebugScript";          Args = @{ Mode = "debug";  TimeoutSec = 400 } },
-    @{ Name = "TutorialScript";       Args = @{ Mode = "debug";  Script = "TutorialScript.txt"; Stage = "Tutorial"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 300 } },
-    @{ Name = "TutorialPlaythrough";  Args = @{ Mode = "debug";  Script = "TutorialPlaythroughScript.txt"; Stage = "Tutorial"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 300 } },
-    @{ Name = "PrototypeScript";      Args = @{ Mode = "debug";  Script = "PrototypeScript.txt"; Stage = "Prototype"; UseStageLayout = $true; TimeoutSec = 200 } },
-    @{ Name = "TutorialEditorScript"; Args = @{ Mode = "editor"; Script = "TutorialEditorScript.txt"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 500 } },
-    @{ Name = "EditorScript";         Args = @{ Mode = "editor"; TimeoutSec = 900 } },
-    @{ Name = "Stage1Playthrough";    Args = @{ Mode = "debug";  Script = "Stage1PlaythroughScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
+    @{ Name = "DebugScript";          Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/DebugScript.txt";  TimeoutSec = 400 } },
+    @{ Name = "TutorialScript";       Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/TutorialScript.txt"; Stage = "Tutorial"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 300 } },
+    @{ Name = "TutorialPlaythrough";  Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/TutorialPlaythroughScript.txt"; Stage = "Tutorial"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 300 } },
+    @{ Name = "PrototypeScript";      Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/PrototypeScript.txt"; Stage = "Prototype"; UseStageLayout = $true; TimeoutSec = 200 } },
+    @{ Name = "TutorialEditorScript"; Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/TutorialEditorScript.txt"; UseStageLayout = $true; LayoutFile = $layout; TimeoutSec = 500 } },
+    @{ Name = "EditorScript";         Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/EditorScript.txt"; TimeoutSec = 900 } },
+    @{ Name = "Stage1Playthrough";    Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Stage1PlaythroughScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
     # ステージ1 の区間ごとの答えと抜け穴(docs/応用ステージ_仕様書.md)。
-    @{ Name = "Stage1Answers";        Args = @{ Mode = "debug";  Script = "Stage1AnswersScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
+    @{ Name = "Stage1Answers";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Stage1AnswersScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
     # エディタで保存(写しへ) → その写しをゲームとして読み直す。この2本は続けて流す。
-    @{ Name = "Stage1EditorScript";   Group = "Stage1Save"; Args = @{ Mode = "editor"; Script = "Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
-    @{ Name = "Stage1SavedReload";    Group = "Stage1Save"; Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "%OUT%/Stage1Layout.work.txt"; TimeoutSec = 200 } },
+    @{ Name = "Stage1EditorScript";   Group = "Stage1Save"; Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
+    @{ Name = "Stage1SavedReload";    Group = "Stage1Save"; Args = @{ Mode = "debug";  Script = "tests/scripts/Editor/Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "%OUT%/Stage1Layout.work.txt"; TimeoutSec = 200 } },
     # 3つに分けたチュートリアル(docs/チュートリアル3分割_仕様書.md)。通し3本と、1 → 2 → 3 → ステージ1 と続けて進む1本。
-    @{ Name = "Tutorial1Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial1PlaythroughScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "Tutorial2Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial2PlaythroughScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } },
+    @{ Name = "Tutorial1Playthrough"; Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Tutorial1PlaythroughScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "Tutorial2Playthrough"; Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Tutorial2PlaythroughScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } },
     # 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)。
-    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
+    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
     # 編集の見直し(docs/編集の見直し_仕様書.md)。
-    @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
+    @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
     # エディタの Play でチュートリアルを続けて進む(1 → 2 → 3 → ステージ1)。
-    @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } },
+    @{ Name = "EditorChain";          Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/EditorChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; TimeoutSec = 300 } },
     # ホイールで建築の切り替え(docs/宙に浮く編集とホイール切り替え_仕様書.md §2)。宙に浮く編集は EditPattern の中。
-    @{ Name = "BuildWheel";           Args = @{ Mode = "debug";  Script = "BuildWheelScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "BuildWheel";           Args = @{ Mode = "debug";  Script = "tests/scripts/Build/BuildWheelScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     # 左クリックの長押しで続けて建築する。
-    @{ Name = "BuildHold";            Args = @{ Mode = "debug";  Script = "BuildHoldScript.txt"; TimeoutSec = 120 } },
+    @{ Name = "BuildHold";            Args = @{ Mode = "debug";  Script = "tests/scripts/Build/BuildHoldScript.txt"; TimeoutSec = 120 } },
     # 俯瞰カメラの間は操作の UI を出さない。
-    @{ Name = "CueHud";               Args = @{ Mode = "debug";  Script = "CueHudScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
+    @{ Name = "CueHud";               Args = @{ Mode = "debug";  Script = "tests/scripts/UI/CueHudScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # ダッシュだけでは1マスの隙間を渡れない。
-    @{ Name = "DashGap";              Args = @{ Mode = "debug";  Script = "DashGapScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "DashGap";              Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/DashGapScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     # 床の端に立てる広さ(足元の円)。
-    @{ Name = "FootEdge";             Args = @{ Mode = "debug";  Script = "FootEdgeScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
+    @{ Name = "FootEdge";             Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/FootEdgeScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # 階段へジャンプしても空中で止まらない。
-    @{ Name = "StairsJump";           Args = @{ Mode = "debug";  Script = "StairsJumpScript.txt"; TimeoutSec = 60 } },
+    @{ Name = "StairsJump";           Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/StairsJumpScript.txt"; TimeoutSec = 60 } },
     # 横・後ろの速さの倍率と、キーを離した時の減速。
-    @{ Name = "MoveSpeed";            Args = @{ Mode = "debug";  Script = "MoveSpeedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
+    @{ Name = "MoveSpeed";            Args = @{ Mode = "debug";  Script = "tests/scripts/Player/MoveSpeedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 60 } },
     # 迫る壁の中ではチェックポイントを更新しない。
-    @{ Name = "CrusherCheckpoint";    Args = @{ Mode = "debug";  Script = "CrusherCheckpointScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "CrusherCheckpoint";    Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherCheckpointScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 90 } },
     # できない理由を返す・ゴールの方向の矢印の強調(docs/できない理由とゴール矢印_仕様書.md)。
-    @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "DenyReasonScript.txt"; TimeoutSec = 200 } },
-    @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "DenyReason";           Args = @{ Mode = "debug";  Script = "tests/scripts/Build/DenyReasonScript.txt"; TimeoutSec = 200 } },
+    @{ Name = "GuideArrow";           Args = @{ Mode = "debug";  Script = "tests/scripts/UI/GuideArrowScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     # 迫る壁の見本の伝え方・迫る壁B を1枚に(docs/迫る壁の見本と1枚化_仕様書.md)。
-    @{ Name = "CrusherHint";          Args = @{ Mode = "debug";  Script = "CrusherHintScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "CrusherHint";          Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherHintScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
     # 編集の直し(docs/練習場と編集の直し_仕様書.md §2)。
-    @{ Name = "EditReEdit";           Args = @{ Mode = "debug";  Script = "EditReEditScript.txt"; TimeoutSec = 200 } },
+    @{ Name = "EditReEdit";           Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/EditReEditScript.txt"; TimeoutSec = 200 } },
     # 練習のやることリスト・目印・札の点滅(docs/練習場と編集の直し_仕様書.md §3)。
-    @{ Name = "LessonEdit";           Args = @{ Mode = "debug";  Script = "LessonEditScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "Lesson";               Args = @{ Mode = "debug";  Script = "LessonScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "LessonEdit";           Args = @{ Mode = "debug";  Script = "tests/scripts/UI/LessonEditScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "Lesson";               Args = @{ Mode = "debug";  Script = "tests/scripts/UI/LessonScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     # 迫る壁が最後まで伸びても板の後ろに入れない(板の奥の面は動かない。ステージ1・チュートリアル1 は通しの台本の頭で同じ確かめ)。
     # クリア画面(ゲーム画面の上に重ねる)とフェード(docs/クリア画面とフェード_仕様書.md)。
-    @{ Name = "ClearScreen";          Args = @{ Mode = "debug";  Script = "ClearScreenScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } },
+    @{ Name = "ClearScreen";          Args = @{ Mode = "debug";  Script = "tests/scripts/UI/ClearScreenScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "CrusherBacks";         Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherBacksScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "LessonEditor";         Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/LessonEditorScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 200 } },
     # エディタの未保存の判定と、Apply To Stage で設定値もまとめて保存する。
-    @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } },
-    @{ Name = "EditorPause";          Args = @{ Mode = "editor"; Script = "EditorPauseScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 90 } },
+    @{ Name = "EditorUnsaved";        Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/EditorUnsavedScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 60 } },
+    @{ Name = "EditorPause";          Args = @{ Mode = "editor"; Script = "tests/scripts/Editor/EditorPauseScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; WorkOnCopy = $true; TimeoutSec = 90 } },
     # やられた時の共通の演出(止まる → 跳ねて落ちる → 丸く閉じる → 復活して丸く開く)と、ゲームオーバー画面。
-    @{ Name = "DeathSequence";        Args = @{ Mode = "debug";  Script = "DeathSequenceScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "DeathSequence";        Args = @{ Mode = "debug";  Script = "tests/scripts/Player/DeathSequenceScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     # 上がるとげ(docs/動く壁と上がるとげ_仕様書.md §2)。予告ではやられない・上がるとやられる・床の下で止まる・復活直後は無敵。
-    @{ Name = "RisingSpikes";         Args = @{ Mode = "debug";  Script = "RisingSpikesScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 120 } },
+    @{ Name = "RisingSpikes";         Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/RisingSpikesScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 120 } },
     # 砲台(docs/砲台_仕様書.md)。決まった間隔で撃つ・当たるとやられる・壁で止まり3発で壊れる・印の無いステージの壁は壊れない・床の穴だけ抜ける。
-    @{ Name = "Turret";               Args = @{ Mode = "debug";  Script = "TurretScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "Turret";               Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/TurretScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
     # 動く壁に乗る(docs/動く壁に乗る_仕様書.md)。板の上に立てる・押されない・引っ込むと落ちる・上には置けない・壊せるステージの壁。
-    @{ Name = "CrusherRide";          Args = @{ Mode = "debug";  Script = "CrusherRideScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "CrusherRide";          Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRideScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
     # コントローラー(docs/コントローラー対応_仕様書.md §6.1)。読み取った値を台本で差し替えて、割り当て・デッドゾーン・建築・編集・ポーズ・設定を確かめる。
-    @{ Name = "Pad";                  Args = @{ Mode = "debug";  Script = "PadScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "Presentation";         Args = @{ Mode = "debug";  Script = "PresentationScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
-    @{ Name = "CrusherSqueeze";       Args = @{ Mode = "debug";  Script = "CrusherSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "CrusherOpening";       Args = @{ Mode = "debug";  Script = "CrusherOpeningScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "DashWall";             Args = @{ Mode = "debug";  Script = "DashWallScript.txt"; TimeoutSec = 90 } },
-    @{ Name = "StairsWall";           Args = @{ Mode = "debug";  Script = "StairsWallScript.txt"; TimeoutSec = 90 } },
-    @{ Name = "CrusherWallSqueeze";   Args = @{ Mode = "debug";  Script = "CrusherWallSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 120 } },
-    @{ Name = "FloatNeighbor";        Args = @{ Mode = "debug";  Script = "FloatNeighborScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "BuildLimit";           Args = @{ Mode = "debug";  Script = "BuildLimitScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "FloorHoleFall";        Args = @{ Mode = "debug";  Script = "FloorHoleFallScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 90 } },
-    @{ Name = "Tutorial2Gap";         Args = @{ Mode = "debug";  Script = "Tutorial2GapScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 90 } },
-    @{ Name = "StairsStack";          Args = @{ Mode = "debug";  Script = "StairsStackScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
-    @{ Name = "CrusherRespawnT1";     Args = @{ Mode = "debug";  Script = "CrusherRespawnT1Script.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 180 } },
-    @{ Name = "CrusherRespawnT2";     Args = @{ Mode = "debug";  Script = "CrusherRespawnT2Script.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 180 } },
-    @{ Name = "CrusherRespawnS1";     Args = @{ Mode = "debug";  Script = "CrusherRespawnS1Script.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "tests/Stage1Layout.txt"; TimeoutSec = 240 } },
-    @{ Name = "CollisionProbe";       Args = @{ Mode = "debug";  Script = "CollisionProbeScript.txt"; TimeoutSec = 120 } }
+    @{ Name = "Pad";                  Args = @{ Mode = "debug";  Script = "tests/scripts/Player/PadScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "Presentation";         Args = @{ Mode = "debug";  Script = "tests/scripts/UI/PresentationScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
+    @{ Name = "CrusherSqueeze";       Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "CrusherOpening";       Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherOpeningScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "DashWall";             Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/DashWallScript.txt"; TimeoutSec = 90 } },
+    @{ Name = "StairsWall";           Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/StairsWallScript.txt"; TimeoutSec = 90 } },
+    @{ Name = "CrusherWallSqueeze";   Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherWallSqueezeScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 120 } },
+    @{ Name = "FloatNeighbor";        Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/FloatNeighborScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "BuildLimit";           Args = @{ Mode = "debug";  Script = "tests/scripts/Build/BuildLimitScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "FloorHoleFall";        Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/FloorHoleFallScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "Tutorial2Gap";         Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/Tutorial2GapScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 90 } },
+    @{ Name = "StairsStack";          Args = @{ Mode = "debug";  Script = "tests/scripts/Build/StairsStackScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "CrusherRespawnT1";     Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRespawnT1Script.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 180 } },
+    @{ Name = "CrusherRespawnT2";     Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRespawnT2Script.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 180 } },
+    @{ Name = "CrusherRespawnS1";     Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRespawnS1Script.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "tests/Stage1Layout.txt"; TimeoutSec = 240 } },
+    @{ Name = "CollisionProbe";       Args = @{ Mode = "debug";  Script = "tests/scripts/Collision/CollisionProbeScript.txt"; TimeoutSec = 120 } }
 )
 # 「-Tags a,b」は PowerShell の外から呼ぶと1つの文字列で届くので、ここで分ける。
 $wantTags = @($Tags | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $wantNames = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+# 台本のフォルダ(tests/scripts/<分類>/)の名前も分類にする(-Tags player / collision / build / edit / gimmick / ui / editor / flow)。
+function Get-SuiteFolder($s) { if ("$($s.Args.Script)" -match 'tests/scripts/([^/]+)/') { $Matches[1] } else { "" } }
+function Get-SuiteTags($s) { @("$($tagMap[$s.Name])" -split ',') + @((Get-SuiteFolder $s).ToLower()) | Where-Object { $_ } }
 if ($List) {
-    foreach ($s in $suites) { "{0,-22} {1}" -f $s.Name, $tagMap[$s.Name] }
+    foreach ($s in $suites) { "{0,-10} {1,-22} {2}" -f (Get-SuiteFolder $s), $s.Name, $tagMap[$s.Name] }
     return
 }
 $root = Split-Path -Parent $PSScriptRoot
@@ -132,7 +135,7 @@ $jobs = New-Object System.Collections.Generic.List[object]
 $groupIndex = @{}
 foreach ($s in $suites) {
     if ($wantTags.Count -gt 0 -or $wantNames.Count -gt 0) {
-        $suiteTags = "$($tagMap[$s.Name])" -split ','
+        $suiteTags = Get-SuiteTags $s
         $hit = ($wantNames -contains $s.Name) -or (@($wantTags | Where-Object { $suiteTags -contains $_ }).Count -gt 0)
         if (-not $hit) { continue }
     }

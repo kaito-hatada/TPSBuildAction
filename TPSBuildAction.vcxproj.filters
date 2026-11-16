@@ -887,4 +887,221 @@
       <Filter>ソース ファイル\shader</Filter>
     </FxCompile>
   </ItemGroup>
+  <ItemGroup>
+    <Filter Include="テスト">
+      <UniqueIdentifier>{fb406493-df46-458e-83f5-345b4cda35bd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Build">
+      <UniqueIdentifier>{837e06c9-336a-4f43-bf36-74312cabf0fd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Collision">
+      <UniqueIdentifier>{5a3f3e85-6e0a-4da9-b7d8-098afbc3d87a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Edit">
+      <UniqueIdentifier>{3772b742-af64-4d39-94b6-f7f8ba660c41}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Editor">
+      <UniqueIdentifier>{7caf39df-2d37-4977-a26c-dd420d7179ae}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Flow">
+      <UniqueIdentifier>{6eb3542a-7bb4-4c17-8e21-fdb84fd1561a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Gimmick">
+      <UniqueIdentifier>{3c918090-4541-493f-b95f-496373487708}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\Player">
+      <UniqueIdentifier>{1e9ee8b3-c18c-4f0a-9fb3-2940224e57cd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="テスト\UI">
+      <UniqueIdentifier>{813b0dbf-c66c-45fc-a6ad-7f6a571548f8}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="tests\scripts\Build\BuildHoldScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\BuildLimitScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\BuildWheelScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\DenyReasonScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\StairsStackScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\CollisionProbeScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\DashGapScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\DashWallScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\FloorHoleFallScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\FootEdgeScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\StairsJumpScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\StairsWallScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Collision\Tutorial2GapScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
+    <None Include="tests\scripts\Edit\EditPatternScript.txt">
+      <Filter>テスト\Edit</Filter>
+    </None>
+    <None Include="tests\scripts\Edit\EditReEditScript.txt">
+      <Filter>テスト\Edit</Filter>
+    </None>
+    <None Include="tests\scripts\Edit\FloatNeighborScript.txt">
+      <Filter>テスト\Edit</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorChain_Stage1.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorChain_Tutorial1.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorChain_Tutorial2.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorChain_Tutorial3.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorPauseScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorUnsavedScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\LessonEditorScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\Stage1EditorScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\Stage1ReloadScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\TutorialEditorScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\DebugScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\PrototypeScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\Stage1AnswersScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\Stage1PlaythroughScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\Tutorial1PlaythroughScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\Tutorial2PlaythroughScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\Tutorial3PlaythroughScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialChain_Stage1.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialChain_Tutorial1.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialChain_Tutorial2.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialChain_Tutorial3.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialPlaythroughScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\TutorialScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherBacksScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherCheckpointScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherHintScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherOpeningScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherRespawnS1Script.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherRespawnT1Script.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherRespawnT2Script.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherRideScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherRuleScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherSqueezeScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\CrusherWallSqueezeScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\RisingSpikesScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Gimmick\TurretScript.txt">
+      <Filter>テスト\Gimmick</Filter>
+    </None>
+    <None Include="tests\scripts\Player\DeathSequenceScript.txt">
+      <Filter>テスト\Player</Filter>
+    </None>
+    <None Include="tests\scripts\Player\MoveSpeedScript.txt">
+      <Filter>テスト\Player</Filter>
+    </None>
+    <None Include="tests\scripts\Player\PadScript.txt">
+      <Filter>テスト\Player</Filter>
+    </None>
+    <None Include="tests\scripts\UI\ClearScreenScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\CueHudScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\GuideArrowScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\LessonEditScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\LessonScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\PresentationScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+  </ItemGroup>
 </Project>

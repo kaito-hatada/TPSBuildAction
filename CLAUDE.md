@@ -138,7 +138,9 @@
 
 ## 4. AI自走操作環境（DebugScript）
 
-`DirectInput` を使用しているため、AI による OS レベルのキー入力再現には依存しない。代わりに `DebugScript.txt`（プロジェクトルート）による Debug/Develop 限定の自動操作経路を使う。
+`DirectInput` を使用しているため、AI による OS レベルのキー入力再現には依存しない。代わりに `DebugScript.txt` などの台本による Debug/Develop 限定の自動操作経路を使う。
+
+- **台本は `tests/scripts/<分類>/` に分けて置く**（2026-11-16 依頼者確定。案B）。分類は Player（動き・入力・やられた時）／Collision（当たり判定・足場・段差）／Build（建築）／Edit（編集・宙に浮く）／Gimmick（動く壁・とげ・砲台）／UI（画面・練習・審査会モード）／Editor（ステージエディタ）／Flow（ステージの通し・`DebugScript.txt`）。VS の一覧の「テスト」にも同じ形で出す。フォルダ名は `run_all_tests.ps1 -Tags collision` などの分類にもなる。新しい台本はどれかのフォルダに置き、`run_all_tests.ps1` と VS のプロジェクト（`None`・フィルタ「テスト\<分類>」）にも足す。以下の台本名はこのフォルダの中の物。既定の台本は `tests/scripts/Flow/DebugScript.txt` / `tests/scripts/Editor/EditorScript.txt`。
 
 - 起動時に `DebugScript.txt` が存在し、かつ環境変数 `TPS_ENABLE_DEBUG_SCRIPT=1` が設定されている場合のみ読み込み、キー/マウス入力なしでコマンドを実行する（詳細は次項）。
 - 実装: `scene/GameScene.h` / `scene/GameScene.cpp` の `LoadDebugScriptIfPresent` / `UpdateDebugScript` / `ExecuteDebugScriptLine` 系関数。

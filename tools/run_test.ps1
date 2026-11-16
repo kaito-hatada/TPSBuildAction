@@ -1,5 +1,5 @@
 ﻿# 自走検証を1本流す(AI 用。TPS_ENABLE_*_SCRIPT=1 で起動するので、依頼者のマウス・フォーカスは奪わない)。
-# 例: powershell -File tools/run_test.ps1 -Mode debug -Config Develop -Script TutorialScript.txt -Stage Tutorial -UseStageLayout -LayoutFile tests/TutorialStageLayout.txt
+# 例: powershell -File tools/run_test.ps1 -Mode debug -Config Develop -Script tests/scripts/Flow/TutorialScript.txt -Stage Tutorial -UseStageLayout -LayoutFile tests/TutorialStageLayout.txt
 # ルートはこのスクリプトの1つ上のフォルダ(= 実行した作業フォルダ)。
 # 起動する Scene・開くステージ・書き出し先は環境変数で渡す(ファイルを書かない)ので、-OutDir を分ければ同時に何本も流せる(2026-11-16)。
 param(

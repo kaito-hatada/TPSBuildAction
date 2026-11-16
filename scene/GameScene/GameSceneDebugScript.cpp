@@ -214,7 +214,7 @@ std::string RunAnimationCurveSelfTest()
 
 namespace
 {
-constexpr const char* kDebugScriptFileName = "DebugScript.txt";
+constexpr const char* kDebugScriptFileName = "tests/scripts/Flow/DebugScript.txt";   // 自動テストの台本は tests/scripts/<分類>/ (2026-11-16)
 constexpr const char* kDebugStageOverrideFileName = "DebugStage.txt";
 const std::string kDebugScreenshotDirectory = DebugOutput::Dir();
 // DebugScript.txtが存在するだけで実行されないよう、環境変数による明示的な
@@ -223,7 +223,7 @@ const std::string kDebugScreenshotDirectory = DebugOutput::Dir();
 // 使う。DebugScript.txtの中身を消し忘れても、依頼者の通常起動には一切影響しない。
 constexpr const char* kDebugScriptEnableEnvVar = "TPS_ENABLE_DEBUG_SCRIPT";
 // F13: エディタ自動検証。DebugScript とは別ゲート・別ファイル・別結果ファイル。
-constexpr const char* kEditorScriptFileName = "EditorScript.txt";
+constexpr const char* kEditorScriptFileName = "tests/scripts/Editor/EditorScript.txt";
 constexpr const char* kEditorScriptEnableEnvVar = "TPS_ENABLE_EDITOR_SCRIPT";
 
 bool IsDebugScriptEnabledByEnvironment()
