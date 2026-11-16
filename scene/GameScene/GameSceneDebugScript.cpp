@@ -113,7 +113,7 @@ std::string RunAnimationCurveSelfTest()
             rotX.RefreshTangents(k);
         }
 
-        const std::string fileName = "debug_output/selftest_anim.clip.txt";
+        const std::string fileName = DebugOutput::Path("selftest_anim.clip.txt");
         CAnimationClip loaded;
         if (!CAnimationClipIO::Save(clip, fileName) || !CAnimationClipIO::Load(fileName, loaded)) {
             return "clip save/load failed";
@@ -216,7 +216,7 @@ namespace
 {
 constexpr const char* kDebugScriptFileName = "DebugScript.txt";
 constexpr const char* kDebugStageOverrideFileName = "DebugStage.txt";
-constexpr const char* kDebugScreenshotDirectory = "debug_output";
+const std::string kDebugScreenshotDirectory = DebugOutput::Dir();
 // DebugScript.txtが存在するだけで実行されないよう、環境変数による明示的な
 // 有効化を必須にする(通常のダブルクリック/Visual StudioのF5起動では絶対に
 // 有効にならない)。AIが自動検証でexeを起動する時だけこの環境変数を立てて
@@ -255,10 +255,17 @@ void GameScene::ApplyDebugStageOverrideIfPresent()
         return;
     }
 
-    std::ifstream file(kDebugStageOverrideFileName);
-    std::string stageName;
-    if (!file || !(file >> stageName)) {
+    // 開くステージは環境変数 TPS_DEBUG_STAGE を先に見る(テストを同時に流す時はファイルを書かない)。
+    // "-" は「ステージを上書きしない」(前の検証の残りの DebugStage.txt も読まない)。
+    std::string stageName = DebugOutput::GetEnv("TPS_DEBUG_STAGE");
+    if (stageName == "-") {
         return;
+    }
+    if (stageName.empty()) {
+        std::ifstream file(kDebugStageOverrideFileName);
+        if (!file || !(file >> stageName)) {
+            return;
+        }
     }
 
     if (!TryParseStageDebugName(stageName, m_currentStageId)) {
@@ -1294,8 +1301,8 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         const std::size_t recorded = boxes.size();
         const std::vector<BoxDrawRecorder::OverlapPair> pairs = BoxDrawRecorder::FindCoplanarOverlaps(boxes, maxGap, minArea);
         std::error_code ec;
-        std::filesystem::create_directories("debug_output", ec);
-        std::ofstream report("debug_output/zfight_report.txt", std::ios::app);
+        std::filesystem::create_directories(DebugOutput::Dir(), ec);
+        std::ofstream report(DebugOutput::Path("zfight_report.txt"), std::ios::app);
         report << "== " << label << " stage=" << static_cast<int>(m_currentStageId) << " recorded=" << recorded
                << " unique=" << boxes.size() << " pairs=" << pairs.size() << '\n';
         const auto describe = [&](int index) {

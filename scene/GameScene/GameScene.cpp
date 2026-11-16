@@ -397,7 +397,8 @@ bool GameScene::LoadDebugSettings()
 bool GameScene::SaveDebugSettings() const
 {
     const std::string text = BuildDebugSettingsText();
-    std::ofstream file(kDebugSettingsFileName);
+    // テストごとに書き出し先を分けている時(TPS_OUTPUT_DIR)は、そこへ書く(同時に流している別のテストの設定を変えないように)。
+    std::ofstream file(DebugOutput::IsRedirected() ? DebugOutput::Path(kDebugSettingsFileName) : std::string(kDebugSettingsFileName));
     if (!file) {
         return false;
     }

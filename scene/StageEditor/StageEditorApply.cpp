@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "system/DebugOutputPath.h"
 #include "Application.h"
 #include "Component/Player/PlayerAnimationEditor.h"   // Animation Editor にフォーカスがある時は Ctrl+Z / Ctrl+Y を譲る
 
@@ -519,8 +520,8 @@ void StageEditorController::RequestStop()
         m_camProbeLogging = false;
         const std::size_t count = m_camProbeLogLines.size();
         if (count > 0) {
-            std::filesystem::create_directories("debug_output");
-            std::ofstream file("debug_output/camera_probe_log.txt");
+            std::filesystem::create_directories(DebugOutput::Dir());
+            std::ofstream file(DebugOutput::Path("camera_probe_log.txt"));
             if (file) {
                 file << "frame  playerY  pivotY  pivotLag  camY  arm  target  hit  seg  stairs(...)  rectHit  dt  build  mode  edit  pieces  playerPieces  preview\n";
                 int buriedFrames = 0;   // アームが下限に張り付いた = 何かに強く寄せられたフレーム

@@ -5,11 +5,17 @@
 #     powershell -File tools/run_all_tests.ps1 -Only Lesson,EditReEdit    … 名前で選ぶ
 #     powershell -File tools/run_all_tests.ps1 -List                      … 分類と名前を出すだけ
 # 1本ごとの秒数を出し、debug_output/test_times.txt にも書く。
+#     powershell -File tools/run_all_tests.ps1 -Parallel 3                 … 同時に3本流す(初めは2。空きメモリが MinFreeMB より少ない時は待つ)
+#     書き出し先は1本ごとに debug_output/run/<名前>(スクリーンショットもそこ)。
 param(
     [string]$Config = "Develop",
     [string[]]$Tags = @(),
     [string[]]$Only = @(),
-    [switch]$List
+    [switch]$List,
+    # 同時に流す本数(2026-11-16。このPCはメモリが少ないので初めは2)。
+    [int]$Parallel = 2,
+    # 空きメモリがこれより少ない時は、次のテストを始めずに待つ(MB)。
+    [int]$MinFreeMB = 1500
 )
 # 分類: core=動き全般 / ground=足場・落下・段差 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
 #       editor=ステージエディタ / flow=ステージの流れ / death=やられた時 / spike=とげ / turret=砲台 / pad=コントローラー / shinsa=審査会モード / t1,t2,t3,s1,tutorial,prototype=ステージ
@@ -37,8 +43,8 @@ $suites = @(
     # ステージ1 の区間ごとの答えと抜け穴(docs/応用ステージ_仕様書.md)。
     @{ Name = "Stage1Answers";        Args = @{ Mode = "debug";  Script = "Stage1AnswersScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; TimeoutSec = 300 } },
     # エディタで保存(写しへ) → その写しをゲームとして読み直す。この2本は続けて流す。
-    @{ Name = "Stage1EditorScript";   Args = @{ Mode = "editor"; Script = "Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
-    @{ Name = "Stage1SavedReload";    Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "debug_output/Stage1Layout.work.txt"; TimeoutSec = 200 } },
+    @{ Name = "Stage1EditorScript";   Group = "Stage1Save"; Args = @{ Mode = "editor"; Script = "Stage1EditorScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = $stage1; WorkOnCopy = $true; TimeoutSec = 200 } },
+    @{ Name = "Stage1SavedReload";    Group = "Stage1Save"; Args = @{ Mode = "debug";  Script = "Stage1ReloadScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "%OUT%/Stage1Layout.work.txt"; TimeoutSec = 200 } },
     # 3つに分けたチュートリアル(docs/チュートリアル3分割_仕様書.md)。通し3本と、1 → 2 → 3 → ステージ1 と続けて進む1本。
     @{ Name = "Tutorial1Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial1PlaythroughScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "Tutorial2Playthrough"; Args = @{ Mode = "debug";  Script = "Tutorial2PlaythroughScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 200 } },
@@ -117,24 +123,95 @@ if ($List) {
     foreach ($s in $suites) { "{0,-22} {1}" -f $s.Name, $tagMap[$s.Name] }
     return
 }
-$times = New-Object System.Collections.Generic.List[string]
-$allWatch = [Diagnostics.Stopwatch]::StartNew()
+$root = Split-Path -Parent $PSScriptRoot
+# 前の検証の残り(昔の流し方はプロジェクトの直下にファイルを書いていた)。今は環境変数で渡すので読まないが、念のため消す。
+Remove-Item (Join-Path $root "DebugBootScene.txt"), (Join-Path $root "DebugStage.txt") -Force -ErrorAction SilentlyContinue
+
+# 流すテストを「組」にまとめる(Group が同じ物は同じ書き出し先で、順番に流す)。
+$jobs = New-Object System.Collections.Generic.List[object]
+$groupIndex = @{}
 foreach ($s in $suites) {
     if ($wantTags.Count -gt 0 -or $wantNames.Count -gt 0) {
         $suiteTags = "$($tagMap[$s.Name])" -split ','
         $hit = ($wantNames -contains $s.Name) -or (@($wantTags | Where-Object { $suiteTags -contains $_ }).Count -gt 0)
         if (-not $hit) { continue }
     }
-    $a = $s.Args
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    $out = & $run -Config $Config @a
-    $seconds = [int]$watch.Elapsed.TotalSeconds
-    $times.Add(("{0,5} {1}" -f $seconds, $s.Name))
-    $line = ($out | Select-String "^Line " | Select-Object -First 1)
-    $st = ($out | Select-String "^Status " | Select-Object -First 1)
-    $total = ($out | Select-String "^TOTAL:" | Select-Object -First 1)
-    "{0,-22} {1,4}s {2} | {3} {4}" -f $s.Name, $seconds, $line, $st, $total
+    $key = if ($s.Group) { $s.Group } else { $s.Name }
+    if (-not $groupIndex.ContainsKey($key)) {
+        $groupIndex[$key] = $jobs.Count
+        $jobs.Add(@{ Key = $key; Suites = (New-Object System.Collections.Generic.List[object]) })
+    }
+    $jobs[$groupIndex[$key]].Suites.Add($s)
 }
-"TOTAL {0} tests, {1:N1} min" -f $times.Count, $allWatch.Elapsed.TotalMinutes
-$timesPath = Join-Path (Split-Path -Parent $PSScriptRoot) "debug_output\test_times.txt"
-[IO.File]::WriteAllLines($timesPath, [string[]]($times | Sort-Object -Descending))
+
+# 前に測った秒数(debug_output/test_times.txt)で、長い組から先に流す(最後に長い1本だけ残らないように)。
+$timesPath = Join-Path $root "debug_output\test_times.txt"
+$prevTimes = @{}
+if (Test-Path $timesPath) {
+    foreach ($l in Get-Content $timesPath) { if ($l -match '^\s*(\d+)\s+(\S+)') { $prevTimes[$Matches[2]] = [int]$Matches[1] } }
+}
+foreach ($j in $jobs) { $j.Est = ($j.Suites | ForEach-Object { if ($prevTimes.ContainsKey($_.Name)) { $prevTimes[$_.Name] } else { 60 } } | Measure-Object -Sum).Sum }
+$queue = New-Object System.Collections.Generic.Queue[object]
+foreach ($j in ($jobs | Sort-Object { -$_.Est })) { $queue.Enqueue($j) }
+
+# 1つの組を流す(バックグラウンドの PowerShell の中で動く)。
+$runGroup = {
+    param($run, $config, $root, $outDir, $suiteJson)
+    Set-Location $root
+    $outFull = Join-Path $root $outDir
+    if (Test-Path $outFull) { Remove-Item $outFull -Recurse -Force -ErrorAction SilentlyContinue }
+    # 組のテストは JSON で受け取る(Start-Job に List や入れ子の Hashtable をそのまま渡すと型の変換で落ちるため)。
+    $parsed = ConvertFrom-Json $suiteJson   # PowerShell 5.1 はパイプで配列を1つの物として渡すので、foreach で開く
+    foreach ($s in $parsed) {
+        $a = @{}
+        foreach ($p in $s.Args.psobject.Properties) { $a[$p.Name] = $p.Value }
+        if ($a.ContainsKey('LayoutFile')) { $a['LayoutFile'] = $a['LayoutFile'].Replace('%OUT%', $outDir) }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $out = & $run -Config $config -OutDir $outDir @a
+        $seconds = [int]$watch.Elapsed.TotalSeconds
+        $line = ($out | Select-String "^Line " | Select-Object -First 1)
+        $st = ($out | Select-String "^Status " | Select-Object -First 1)
+        $total = ($out | Select-String "^TOTAL:" | Select-Object -First 1)
+        # 台本が最後まで進み、エディタの自己テストに失敗が無い(「0 FAIL」は成功)時だけ OK。
+        $ok = ("$st" -match "Status Finished") -and -not ("$total" -match '/\s*[1-9]\d*\s+FAIL') -and -not (@($out | Select-String "FAIL \(").Count -gt 0)
+        [pscustomobject]@{ Name = $s.Name; Seconds = $seconds; Ok = $ok; Text = ("{0,-22} {1,4}s {2} {3} | {4} {5}" -f $s.Name, $seconds, $(if ($ok) { "OK" } else { "NG" }), $line, $st, $total) }
+    }
+}
+
+$parallelCount = [Math]::Max(1, $Parallel)
+$running = @()
+$results = New-Object System.Collections.Generic.List[object]
+$minFreeMB = [int]::MaxValue
+$maxRunning = 0
+$allWatch = [Diagnostics.Stopwatch]::StartNew()
+while ($queue.Count -gt 0 -or $running.Count -gt 0) {
+    $freeMB = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+    $minFreeMB = [Math]::Min($minFreeMB, $freeMB)
+    # 空きメモリが MinFreeMB より少ない時は、次を始めずに待つ(1本も動いていない時は始める)。
+    if ($queue.Count -gt 0 -and $running.Count -lt $parallelCount -and ($running.Count -eq 0 -or $freeMB -ge $MinFreeMB)) {
+        $j = $queue.Dequeue()
+        $outDir = "debug_output/run/$($j.Key)"
+        $suiteJson = ConvertTo-Json -Depth 6 -Compress -InputObject @($j.Suites | ForEach-Object { @{ Name = $_.Name; Args = $_.Args } })
+        $job = Start-Job -ScriptBlock $runGroup -ArgumentList $run, $Config, $root, $outDir, $suiteJson
+        $running += $job
+        $maxRunning = [Math]::Max($maxRunning, $running.Count)
+        Start-Sleep -Milliseconds 1500   # 起動の重なり(読み込みが一番重い)を少しずらす
+        continue
+    }
+    $stillRunning = @()
+    foreach ($job in $running) {
+        if ($job.State -eq 'Running') { $stillRunning += $job; continue }
+        foreach ($r in @(Receive-Job $job -Wait)) { if ($r -and $r.Name) { $results.Add($r); $r.Text } }
+        Remove-Job $job -Force
+    }
+    $running = $stillRunning
+    Start-Sleep -Milliseconds 1000
+}
+$ng = @($results | Where-Object { -not $_.Ok })
+"TOTAL {0} tests, {1:N1} min, NG {2}, parallel {3} (max {4}), min free {5} MB" -f $results.Count, $allWatch.Elapsed.TotalMinutes, $ng.Count, $parallelCount, $maxRunning, $minFreeMB
+if ($ng.Count -gt 0) { "NG: " + (($ng | ForEach-Object { $_.Name }) -join ', ') }
+# 秒数は1本ずつ流した時と同じ書式で書く(今回流さなかった物は前の値を残す)。
+foreach ($r in $results) { $prevTimes[$r.Name] = $r.Seconds }
+$lines = @($prevTimes.Keys | ForEach-Object { "{0,5} {1}" -f $prevTimes[$_], $_ } | Sort-Object -Descending)
+New-Item -ItemType Directory -Force (Split-Path $timesPath) | Out-Null
+[IO.File]::WriteAllLines($timesPath, [string[]]$lines)

@@ -1,4 +1,5 @@
 ﻿#include "ImGuiSystem.h"
+#include "DebugOutputPath.h"
 
 #if GAME_ENABLE_IMGUI
 
@@ -143,6 +144,11 @@ void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
 
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // テストごとに書き出し先を分けている時(TPS_OUTPUT_DIR)は、窓の配置(imgui.ini)もそこへ書く(同時に流すテストで書き合わないように)。
+    if (DebugOutput::IsRedirected()) {
+        static const std::string iniPath = DebugOutput::Path("imgui.ini");
+        io.IniFilename = iniPath.c_str();
+    }
     // コントローラーでの ImGui の操作は使わない(ポーズ・確認・設定の CONTROLLER タブは GameScene が自分で
     // コントローラーを読む。ImGui にも渡すと A が二重に効き、別の項目まで押される。docs/コントローラー対応_仕様書.md)。
     // この印が無いと、ImGui の Win32 の部品は XInput を読まない(自走検証で本物のコントローラーも読まない)。

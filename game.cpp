@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include	"game.h"
+#include "system/DebugOutputPath.h"
 #include	"Application.h"
 #include	"system/renderer.h"
 #include	"system/ShadowMap.h"
@@ -100,9 +101,15 @@ void gameinit()
 			// 指定Scene(既定は GameScene)を素直に起動して DebugScript をそのまま流す。
 			startInStageEditor = false;
 
-			std::ifstream bootOverrideFile("DebugBootScene.txt");
-			std::string overrideSceneName;
-			if (bootOverrideFile && std::getline(bootOverrideFile, overrideSceneName) && !overrideSceneName.empty()) {
+			// 起動する Scene は環境変数 TPS_BOOT_SCENE を先に見る(テストを同時に流す時はファイルを書かない)。
+			std::string overrideSceneName = DebugOutput::GetEnv("TPS_BOOT_SCENE");
+			if (overrideSceneName.empty()) {
+				std::ifstream bootOverrideFile("DebugBootScene.txt");
+				if (bootOverrideFile) {
+					std::getline(bootOverrideFile, overrideSceneName);
+				}
+			}
+			if (!overrideSceneName.empty()) {
 				LoadingScene::SetNextScene(overrideSceneName);
 			}
 		}
@@ -203,11 +210,11 @@ static void DebugSceneShot()
 	}
 	if (++frame < target) { return; }
 	done = true;
-	std::filesystem::create_directories("debug_output");
+	std::filesystem::create_directories(DebugOutput::Dir());
 	Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
 	IDXGISwapChain* swapChain = Renderer::GetSwapChain();
 	if (swapChain && SUCCEEDED(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
-		const std::wstring path = std::filesystem::path("debug_output/" + name + ".png").wstring();
+		const std::wstring path = std::filesystem::path(DebugOutput::Dir() + "/" + name + ".png").wstring();
 		DirectX::SaveWICTextureToFile(Renderer::GetDeviceContext(), backBuffer.Get(), GUID_ContainerFormatPng, path.c_str());
 	}
 }

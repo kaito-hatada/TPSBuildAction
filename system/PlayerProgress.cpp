@@ -1,4 +1,5 @@
 ﻿#include "system/PlayerProgress.h"
+#include "DebugOutputPath.h"
 
 #include <filesystem>
 #include <fstream>
@@ -10,13 +11,13 @@ namespace
 {
 constexpr const char* kProgressFileName = "PlayerProgress.txt";
 // 自走検証で起動した時は本物の記録を読まない・書かない(テストの結果が前のテストに左右されないように)。
-constexpr const char* kAutomationProgressFileName = "debug_output/PlayerProgress.txt";
+const std::string kAutomationProgressFileName = DebugOutput::Path("PlayerProgress.txt");
 constexpr int kProgressFileVersion = 1;
 }
 
 const char* PlayerProgress::GetFileName()
 {
-    return CDirectInput::IsAutomationLaunch() ? kAutomationProgressFileName : kProgressFileName;
+    return CDirectInput::IsAutomationLaunch() ? kAutomationProgressFileName.c_str() : kProgressFileName;
 }
 
 void PlayerProgress::EnsureLoaded()
@@ -52,7 +53,7 @@ bool PlayerProgress::Save()
 {
     if (CDirectInput::IsAutomationLaunch()) {
         std::error_code error;
-        std::filesystem::create_directories("debug_output", error);
+        std::filesystem::create_directories(DebugOutput::Dir(), error);
     }
     std::ofstream file(GetFileName(), std::ios::trunc);
     if (!file) {

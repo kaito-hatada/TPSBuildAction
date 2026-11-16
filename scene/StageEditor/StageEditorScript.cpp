@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/StageEditor/StageEditorInternal.h"
+#include "system/DebugOutputPath.h"
 
 using namespace StageEditorInternal;
 
@@ -268,8 +269,8 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         }
         samples = std::max(2, std::min(samples, 2000));
         const float radius = std::max(1.0f, m_owner.m_playerCollisionRadius);
-        std::filesystem::create_directories("debug_output");
-        std::ofstream file("debug_output/" + name + ".txt");
+        std::filesystem::create_directories(DebugOutput::Dir());
+        std::ofstream file(DebugOutput::Dir() + "/" + name + ".txt");
         if (!file) {
             return "EDITOR_WALK_SURFACE_DUMP: cannot open file";
         }
@@ -308,8 +309,8 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         std::string name; args >> name;
         if (name.empty()) name = "camera_probe_log";
         m_camProbeLogging = false;
-        std::filesystem::create_directories("debug_output");
-        std::ofstream file("debug_output/" + name + ".txt");
+        std::filesystem::create_directories(DebugOutput::Dir());
+        std::ofstream file(DebugOutput::Dir() + "/" + name + ".txt");
         if (!file) {
             return "EDITOR_CAM_PROBE_LOG_END: cannot open file";
         }
@@ -526,7 +527,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_HIERARCHY_ROUNDTRIP") {
         // 一時ファイルへ書く → メモリのグループ/名前を消す → 読み直す(シリアライズ往復検証)。
         // 本物の StageHierarchy.txt は汚さない。
-        const std::string tmp = "debug_output/hierarchy_roundtrip.txt";
+        const std::string tmp = DebugOutput::Path("hierarchy_roundtrip.txt");
         std::vector<int> rowToId;
         for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
             if (r.component && !r.placement.isEditable) rowToId.push_back(PieceId(r.component));
@@ -953,7 +954,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "EDITOR_DUMP") {
         std::string name; args >> name;
         if (name.empty()) name = "editor_dump";
-        std::ofstream f("debug_output/" + name + ".txt");
+        std::ofstream f(DebugOutput::Dir() + "/" + name + ".txt");
         std::vector<BuildingPieceComponent*> list;
         ScriptBuildPieceList(list);
         f << "pieceCount " << list.size() << "\n";

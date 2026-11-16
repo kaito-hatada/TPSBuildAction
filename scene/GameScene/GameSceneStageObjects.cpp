@@ -6,6 +6,7 @@
 #pragma region インクルード
 
 #include "GameScene.h"
+#include "system/DebugOutputPath.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -2976,8 +2977,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
                 openCount += sideOpen;
             }
         }
-        std::filesystem::create_directories("debug_output");
-        std::ofstream("debug_output/crusher_backs.txt") << report.str();
+        std::filesystem::create_directories(DebugOutput::Dir());
+        std::ofstream(DebugOutput::Path("crusher_backs.txt")) << report.str();
         if (openCount > 0) fail(command + ": " + std::to_string(openCount) + " open points (debug_output/crusher_backs.txt)");
         else ok(command);
         return true;
@@ -3015,7 +3016,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string label;
         args >> label;
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
-        std::ofstream log("debug_output/state_log.txt", std::ios::app);
+        std::ofstream log(DebugOutput::Path("state_log.txt"), std::ios::app);
         log << label << " pos " << p.x << ',' << p.y << ',' << p.z;
         if (m_playerGroundCollisionComponent) {
             log << " grounded " << (m_playerGroundCollisionComponent->IsGrounded() ? 1 : 0)
@@ -3035,7 +3036,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         RefreshWallPreview();
         const BuildingPiecePlacement& pv = m_wallPreviewPlacement;
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
-        std::ofstream log("debug_output/state_log.txt", std::ios::app);
+        std::ofstream log(DebugOutput::Path("state_log.txt"), std::ios::app);
         log << label << " player " << p.x << ',' << p.y << ',' << p.z
             << " preview " << (m_wallPreviewHasTarget ? 1 : 0)
             << " type " << static_cast<int>(pv.type)
@@ -3056,7 +3057,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
                 : (m_lastDeathCause == DeathCause::Shot) ? "shot" : "crush";
         }
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
-        std::ofstream log("debug_output/death_log.txt", std::ios::app);
+        std::ofstream log(DebugOutput::Path("death_log.txt"), std::ios::app);
         log << GetCurrentStageDebugName() << ' ' << label << ' ' << cause
             << " pos " << p.x << ',' << p.y << ',' << p.z << '\n';
         ok(command);
@@ -3498,8 +3499,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         // 調査用: 今の位置と状態を debug_output/script_log.txt へ追記する。
         const std::string label = restOfLine();
         std::error_code ec;
-        std::filesystem::create_directories("debug_output", ec);
-        std::ofstream log("debug_output/script_log.txt", std::ios::app);
+        std::filesystem::create_directories(DebugOutput::Dir(), ec);
+        std::ofstream log(DebugOutput::Path("script_log.txt"), std::ios::app);
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
         log << label << " pos=(" << p.x << "," << p.y << "," << p.z << ") dying=" << (m_isDying ? 1 : 0)
             << " lives=" << m_livesRemaining << " grounded="

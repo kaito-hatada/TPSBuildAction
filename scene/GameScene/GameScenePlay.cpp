@@ -1050,8 +1050,8 @@ void GameScene::KillPlayer(DeathCause cause, const Vector3& respawnPosition)
     // 調査用: やられた所・戻る所を debug_output/death_history.txt に残す(復活した所でまたやられる不具合の調査。2026-11-12)。
     {
         std::error_code ec;
-        std::filesystem::create_directories("debug_output", ec);
-        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        std::filesystem::create_directories(DebugOutput::Dir(), ec);
+        std::ofstream log(DebugOutput::Path("death_history.txt"), std::ios::app);
         const Vector3 p = m_playerObject->GetTransform().GetPosition();
         log << "die stage=" << static_cast<int>(m_currentStageId) << " cause=" << static_cast<int>(cause)
             << " at=" << p.x << ',' << p.y << ',' << p.z
@@ -1257,7 +1257,7 @@ bool GameScene::UpdateDeathSequence(float deltaSeconds)
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugRespawnTraceFrames > 0 && m_playerObject) {
         --m_debugRespawnTraceFrames;
-        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        std::ofstream log(DebugOutput::Path("death_history.txt"), std::ios::app);
         const Vector3 p = m_playerObject->GetTransform().GetPosition();
         log << "  after-respawn pos=" << p.x << ',' << p.y << ',' << p.z << (m_isDying ? " dying" : "") << '\n';
     }
@@ -1352,7 +1352,7 @@ void GameScene::RespawnPlayer()
     m_respawnInvincibleRemaining = m_deathFeedbackEnabled ? kRespawnInvincibleSeconds : 0.0f;
 #if GAME_ENABLE_DEBUG_UI
     {
-        std::ofstream log("debug_output/death_history.txt", std::ios::app);
+        std::ofstream log(DebugOutput::Path("death_history.txt"), std::ios::app);
         const Vector3 p = m_playerObject->GetTransform().GetPosition();
         log << "respawn at=" << p.x << ',' << p.y << ',' << p.z << '\n';
         m_debugRespawnTraceFrames = 30;   // 復活した後 30 フレームの位置も残す(どこへ動かされたか)

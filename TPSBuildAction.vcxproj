@@ -239,6 +239,7 @@
     <ClInclude Include="system\CTexturedBoxMesh.h" />
     <ClInclude Include="system\TexturedBoxDrawer.h" />
     <ClInclude Include="system\BoxDrawRecorder.h" />
+    <ClInclude Include="system\DebugOutputPath.h" />
     <ClInclude Include="system\C3DShape.h" />
     <ClInclude Include="system\camera.h" />
     <ClInclude Include="system\CameraManager.h" />

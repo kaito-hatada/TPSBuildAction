@@ -7,6 +7,7 @@
 #pragma region インクルード
 
 #include "GameScene.h"
+#include "system/DebugOutputPath.h"
 
 // GameScene が持つ unique_ptr の破棄に完全な型が要るため、Release でも読み込む。
 #include "scene/StageEditor/StageEditorController.h"
@@ -37,8 +38,8 @@ namespace
 {
     using Result = RemoteControlServer::Result;
 
-    constexpr const char* kRemoteLogDirectory = "debug_output";
-    constexpr const char* kRemoteAnimLogPath = "debug_output/anim_log.txt";
+    const std::string kRemoteLogDirectory = DebugOutput::Dir();
+    const std::string kRemoteAnimLogPath = DebugOutput::Path("anim_log.txt");
 
     // 小数を短く整える(返事は1行なので桁を増やさない)。
     std::string FormatFloat(float value)

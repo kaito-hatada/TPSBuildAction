@@ -141,6 +141,9 @@
     <ClInclude Include="system\BoxDrawRecorder.h">
       <Filter>ソース ファイル\system\Render\Mesh</Filter>
     </ClInclude>
+    <ClInclude Include="system\DebugOutputPath.h">
+      <Filter>ソース ファイル\system\Debug</Filter>
+    </ClInclude>
     <ClInclude Include="system\C3DShape.h">
       <Filter>ソース ファイル\system\Render\Mesh</Filter>
     </ClInclude>

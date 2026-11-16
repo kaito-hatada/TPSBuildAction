@@ -1,4 +1,5 @@
 ﻿#include "system/GameSettings.h"
+#include "DebugOutputPath.h"
 
 #include <algorithm>
 #include <fstream>
@@ -349,7 +350,8 @@ void GameSettings::Load()
 
 bool GameSettings::Save() const
 {
-    std::ofstream file(kSettingsFileName);
+    // テストごとに書き出し先を分けている時(TPS_OUTPUT_DIR)は、そこへ書く(同時に流している別のテストの設定を変えないように)。
+    std::ofstream file(DebugOutput::IsRedirected() ? DebugOutput::Path(kSettingsFileName) : std::string(kSettingsFileName));
     if (!file) {
         return false;
     }

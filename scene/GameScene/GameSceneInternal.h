@@ -8,6 +8,7 @@
 #pragma region 共通インクルード
 
 #include "GameScene.h"
+#include "system/DebugOutputPath.h"
 
 #include <algorithm>
 #include <chrono>
@@ -432,8 +433,8 @@ inline const StageProfile& GetStageProfile(StageId id)
 // 自動テスト専用の旧レイアウト。本番の StageLayout.txt を作り替えてもテストが壊れないよう分離する。
 // テスト中の Apply で原本を書き換えないよう、debug_output へ複製したものを読む。
 constexpr const char* kTestStageLayoutFileName = "TestStageLayout.txt";
-constexpr const char* kTestStageLayoutRuntimeFileName = "debug_output/TestStageLayout.runtime.txt";
-constexpr const char* kTestStageHierarchyRuntimeFileName = "debug_output/TestStageLayout.runtime.hierarchy.txt";
+inline const std::string kTestStageLayoutRuntimeFileName = DebugOutput::Path("TestStageLayout.runtime.txt");
+inline const std::string kTestStageHierarchyRuntimeFileName = DebugOutput::Path("TestStageLayout.runtime.hierarchy.txt");
 // 立てると、自動テスト中でも本番の StageLayout.txt を読む(本番ステージの自走確認用)。
 constexpr const char* kScriptUseStageLayoutEnvVar = "TPS_SCRIPT_USE_STAGE_LAYOUT";
 #endif
@@ -498,7 +499,7 @@ inline std::string PrepareTestStageLayoutFile()
     static bool prepared = false;
     if (!prepared) {
         std::error_code ec;
-        std::filesystem::create_directories("debug_output", ec);
+        std::filesystem::create_directories(DebugOutput::Dir(), ec);
         std::filesystem::copy_file(kTestStageLayoutFileName, kTestStageLayoutRuntimeFileName,
             std::filesystem::copy_options::overwrite_existing, ec);
         std::filesystem::remove(kTestStageHierarchyRuntimeFileName, ec);

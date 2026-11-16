@@ -1,4 +1,5 @@
 ﻿#include "GameObject/Building/BuildingPlacementResolver.h"
+#include "system/DebugOutputPath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -420,7 +421,7 @@ bool BuildingPlacementResolver::TryCreateAttachedFloorPlacement(
 
     std::ofstream dumpFile;
     if (IsResolverDumpEnabled()) {
-        dumpFile.open("debug_output/placement_resolver_candidates.txt", std::ios::app);
+        dumpFile.open(DebugOutput::Path("placement_resolver_candidates.txt"), std::ios::app);
         if (dumpFile) {
             dumpFile << "FloorCandidates bestPriorityBand " << bestPriorityBand
                 << " nearestTargetFrontGrid " << nearestTargetFrontGrid << '\n'

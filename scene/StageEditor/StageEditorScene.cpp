@@ -1,4 +1,5 @@
 #include "scene/StageEditor/StageEditorScene.h"
+#include "system/DebugOutputPath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,7 @@
 namespace
 {
 constexpr const char* kEditStageLayoutFileName = "StageLayout.txt";
-constexpr const char* kRuntimeLayoutDirectory = "debug_output";
+const std::string kRuntimeLayoutDirectory = DebugOutput::Dir();
 constexpr const char* kAutoPlayEnvVar = "TPS_STAGE_EDITER_AUTO_PLAY";
 bool s_autoPlayConsumed = false;
 
