@@ -1235,15 +1235,21 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         ExecuteDebugScriptAssertPreview(stream);
     }
     else if (command == "ASSERT_PREVIEW_NOT_AT") {
-        // ASSERT_PREVIEW_NOT_AT <Stairs|Floor|Wall> x y z: 今のプレビューが、そのマスに「置ける」で出ていないこと(向きは問わない)。2026-11-12
+        // ASSERT_PREVIEW_NOT_AT <Stairs|Floor|Wall> x y z [置けてもよい向き]: 今のプレビューが、そのマスに「置ける」で出ていないこと(向きは問わない)。2026-11-12
         std::string typeName;
         int x = 0, y = 0, z = 0;
         stream >> typeName >> x >> y >> z;
+        // 5番目(省略可): この向きなら置けてもよい(2026-11-16。真下に階段があるだけでは止めなくなったため)。
+        int allowYaw = -1;
+        if (!(stream >> allowYaw)) {
+            allowYaw = -1;
+        }
         const BuildingType type = (typeName == "Stairs") ? BuildingType::Stairs
             : (typeName == "Floor") ? BuildingType::Floor : BuildingType::Wall;
         RefreshWallPreview();
         const BuildingPiecePlacement& pv = m_wallPreviewPlacement;
-        if (m_wallPreviewHasTarget && m_isWallPreviewPlaceable && pv.type == type
+        const bool allowed = allowYaw >= 0 && ((pv.yawQuarterTurns % 4 + 4) % 4) == (allowYaw % 4);
+        if (m_wallPreviewHasTarget && m_isWallPreviewPlaceable && pv.type == type && !allowed
             && pv.gridCoord.x == x && pv.gridCoord.y == y && pv.gridCoord.z == z) {
             m_debugScriptStatus = "ASSERT_PREVIEW_NOT_AT: placeable at (" + std::to_string(x) + "," + std::to_string(y) + ","
                 + std::to_string(z) + ") yaw " + std::to_string(pv.yawQuarterTurns);

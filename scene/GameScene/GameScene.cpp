@@ -443,14 +443,95 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         }
         return entries;
     };
+    // ファイルのキー → 変える欄の場所と名前(Inspector と同じ名前。2026-11-16 依頼者「Inspector の名前を出す」)。
+    // エディタの Inspector に無い物は、ゲームの窓の名前で出す。空の名前は同じ値の別名なので出さない。
+    struct SettingLabel { const char* key; const char8_t* label; };
+    static constexpr SettingLabel kLabels[] = {
+        { "TPSCameraDistance", u8"Player > Camera > Camera Distance" },
+        { "TPSCameraTargetHeight", u8"Player > Camera > Camera Height" },
+        { "TPSMouseSensitivity", u8"Player > Camera > Mouse Sensitivity" },
+        { "PlayerMoveSpeed", u8"Player > Movement > Move Speed" },
+        { "PlayerSprintSpeed", u8"Player > Movement > Sprint Speed" },
+        { "PlayerSideSpeedScale", u8"Player > Movement > Side Speed Scale" },
+        { "PlayerBackSpeedScale", u8"Player > Movement > Back Speed Scale" },
+        { "PlayerWalkStopSeconds", u8"Player > Movement > Walk Stop Seconds" },
+        { "PlayerDashStopSeconds", u8"Player > Movement > Dash Stop Seconds" },
+        { "PlayerYawFollowDeadzoneDegrees", u8"Player > Movement > Yaw Follow Deadzone" },
+        { "PlayerYawFollowTurnSpeedDegrees", u8"Player > Movement > Yaw Follow Turn Speed" },
+        { "PlayerJumpPower", u8"Player > Jump > Jump Power" },
+        { "PlayerGravity", u8"Player > Jump > Gravity" },
+        { "PlayerLegRadius", u8"Player > Collision > Leg Radius" },
+        { "PlayerLegHeight", u8"Player > Collision > Leg Top" },
+        { "PlayerCollisionRadius", u8"Player > Collision > Torso Radius" },
+        { "PlayerCollisionHeight", u8"Player > Collision > Torso Top" },
+        { "PlayerHeadRadius", u8"Player > Collision > Head Radius" },
+        { "PlayerHeadTopHeight", u8"Player > Collision > Head Top" },
+        { "PlayerFootSupportMargin", u8"Player > Collision > Foot Support Margin" },
+        { "PlayerStairsStepUpHeight", u8"Player > Collision > Stairs Step Up Height" },
+        { "PlayerCollisionVisible", u8"Player > Collision > Collision Visible" },
+        { "PlayerSupportCircleVisible", u8"Player > Collision > Foot Support Circle Visible" },
+        { "PlayerHeadCircleVisible", u8"Player > Collision > Head Circle Visible" },
+        { "PlayerVisualHeightLineVisible", u8"Player > Collision > Visual Height Line Visible" },
+        { "PlayerStepLineVisible", u8"Player > Collision > Ground / Step Line Visible" },
+        { "TimerEnabled", u8"StageManager > Timer > タイマーを使う" },
+        { "TimeLimit", u8"StageManager > Timer > Time Limit (s)" },
+        { "CameraCueEnabled", u8"StageManager > カメラ演出 > ギミックフォーカスカメラを使う" },
+        { "LifeStock", u8"StageManager > Lives > Life Stock" },
+        { "DeathHopStyle", u8"StageManager > Lives > やられた時の形" },
+        { "EditorAutoPauseOnEdit", u8"Pause の確認の窓 > 今後、編集操作をしたら自動で Pause する" },
+        { "BuildGridVisible", u8"ゲームの「建築」の窓 > グリッド表示" },
+        { "GridSize", u8"ゲームの「建築」の窓 > グリッドサイズ" },
+        { "WallThickness", u8"ゲームの「建築」の窓 > 壁の厚さ" },
+        { "FloorThickness", u8"ゲームの「建築」の窓 > 床の厚さ" },
+        { "PlainThickness", u8"" },
+        { "StairsThickness", u8"ゲームの「建築」の窓 > 階段の厚さ" },
+        { "BuildDistance", u8"ゲームの「建築」の窓 > 建築距離" },
+        { "BuildMaxDistance", u8"ゲームの「建築」の窓 > 最大距離" },
+        { "EditDistance", u8"ゲームの「建築」の窓 > 編集距離" },
+        { "ShadowEnabled", u8"ゲームの「ゲームシーン」の窓 > Shadow > Enabled" },
+        { "ShadowMapSize", u8"ゲームの「ゲームシーン」の窓 > Shadow > Map Size" },
+        { "ShadowHalfExtent", u8"ゲームの「ゲームシーン」の窓 > Shadow > Half Extent" },
+        { "ShadowDepthBias", u8"ゲームの「ゲームシーン」の窓 > Shadow > Depth Bias" },
+        { "ShadowSlopeBias", u8"ゲームの「ゲームシーン」の窓 > Shadow > Slope Bias" },
+        { "ShadowNormalOffset", u8"ゲームの「ゲームシーン」の窓 > Shadow > Normal Offset" },
+        { "ShadowStrength", u8"ゲームの「ゲームシーン」の窓 > Shadow > Strength" },
+        { "ShadowEdgeFade", u8"ゲームの「ゲームシーン」の窓 > Shadow > Edge Fade" },
+        { "CameraCueLockInput", u8"ゲームの「CreateStage」の窓 > Camera Cue > Lock Input" },
+        { "CameraCueTriggerMinX", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Min (X)" },
+        { "CameraCueTriggerMinY", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Min (Y)" },
+        { "CameraCueTriggerMinZ", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Min (Z)" },
+        { "CameraCueTriggerMaxX", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Max (X)" },
+        { "CameraCueTriggerMaxY", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Max (Y)" },
+        { "CameraCueTriggerMaxZ", u8"ゲームの「CreateStage」の窓 > Camera Cue > Trigger Max (Z)" },
+        { "CameraCueLookX", u8"ゲームの「CreateStage」の窓 > Camera Cue > Look Target (X)" },
+        { "CameraCueLookY", u8"ゲームの「CreateStage」の窓 > Camera Cue > Look Target (Y)" },
+        { "CameraCueLookZ", u8"ゲームの「CreateStage」の窓 > Camera Cue > Look Target (Z)" },
+        { "CameraCueTurnSeconds", u8"ゲームの「CreateStage」の窓 > Camera Cue > Turn (s)" },
+        { "CameraCueHoldSeconds", u8"ゲームの「CreateStage」の窓 > Camera Cue > Hold (s)" },
+        { "CameraCueReturnSeconds", u8"ゲームの「CreateStage」の窓 > Camera Cue > Return (s)" },
+    };
+
     const auto saved = toMap(m_savedDebugSettingsText);
     const auto now = toMap(BuildDebugSettingsText());
     for (const auto& entry : now) {
         const auto it = std::find_if(saved.begin(), saved.end(),
             [&](const std::pair<std::string, std::string>& s) { return s.first == entry.first; });
         const std::string before = (it != saved.end()) ? it->second : "-";
-        if (before != entry.second) {
-            lines.push_back(entry.first + ": " + before + " -> " + entry.second);
+        if (before == entry.second) {
+            continue;
+        }
+        // 名前の無いキー(表に足し忘れた物)はキーのまま出す。
+        std::string label = entry.first;
+        bool skip = false;
+        for (const SettingLabel& l : kLabels) {
+            if (entry.first == l.key) {
+                label = reinterpret_cast<const char*>(l.label);
+                skip = label.empty();
+                break;
+            }
+        }
+        if (!skip) {
+            lines.push_back(label + ": " + before + " -> " + entry.second);
         }
     }
     return lines;

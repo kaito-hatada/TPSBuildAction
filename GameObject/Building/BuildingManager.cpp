@@ -1704,21 +1704,9 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
     if (IsRootAnchor(placement)) {
         return true;
     }
-    // 階段の真下のマス(同じ位置の1段下)に階段がある時は、どの向きでも支えが無い扱いにする。
-    // 下の階段の上で後ろを向いて置くと、逆向きの階段の低い端が下の階段の高い端(と壁の上端)に重なって
-    // 「支えあり」になり、V の字に宙へ張り出していた(2026-11-12 依頼者指摘。根本判定の見直しは審査会の後)。
-    // ただし下の階段と同じ向き(平行に重なる)なら V の字にならないので、ふつうに支えを見る
-    // (見本の階段の上から続けて登る階段が、その先の1段下に置いた階段のせいで置けなかった。2026-11-16 依頼者 PDF)。
-    if (placement.type == BuildingType::Stairs) {
-        const BuildingGridCoord below{ placement.gridCoord.x, placement.gridCoord.y - 1, placement.gridCoord.z };
-        if (const BuildingPieceRecord* belowStairs = FindPieceAtGrid(BuildingType::Stairs, below)) {
-            const int belowYaw = ((belowStairs->placement.yawQuarterTurns % 4) + 4) % 4;
-            const int yaw = ((placement.yawQuarterTurns % 4) + 4) % 4;
-            if (belowYaw != yaw) {
-                return false;
-            }
-        }
-    }
+    // 真下のマスに階段があっても、それだけでは止めない(ほかの所と同じく支えだけを見る)。
+    // 11/12 に「真下に階段があれば置けない」を足したが、見本の階段の上から続けて登る階段まで止めていた
+    // (2026-11-16 依頼者「下に階段が置いてあるから上に置けないのはおかしい」)。
     const std::vector<CollisionRect> candidateBounds = MakeSupportRects(placement);
     if (candidateBounds.empty()) {
         return false;

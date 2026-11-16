@@ -978,6 +978,15 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
         // 通常プレイは足元の段(切り捨て)に固定する。四捨五入だと地面からジャンプしただけで
         // 跳躍の頂点が1マスの半分を超えて1段上の層に切り替わり、着地するとキャラの頭上に
         // 階段/床ができて「階段の下に行く」状態になる(9/17 依頼者指摘)。
+        // 足場から外れて落ちている途中は、直前に立っていた面の段で出す。階段を登り切って一歩出た所で
+        // 落ち始めると1段下の段に変わり、続けて伸ばすつもりの階段が下に置かれていた(2026-11-16 依頼者 PDF)。
+        // 面の高さはマスの段の境目ちょうどなので、少しだけ足して切り捨てる(179.99 を下の段にしない)。
+        if (m_playerGroundCollisionComponent && !m_playerGroundCollisionComponent->IsGrounded()
+            && m_playerGroundCollisionComponent->GetVerticalVelocity() <= 0.0f
+            && m_playerGroundCollisionComponent->GetLastGroundedY() > standingY
+            && m_playerGroundCollisionComponent->GetLastGroundedY() - standingY < gridSize) {   // 1マス以上落ちたら今の高さ
+            standingY = m_playerGroundCollisionComponent->GetLastGroundedY() + 1.0f;
+        }
         gridY = static_cast<int>(std::floor((standingY - kBuildingGroundY) / gridSize));
         // ただし階段の上に立っている間は1段上に出す(登りながら続けて置けるようにするため)。
         if (type == BuildingType::Stairs) {

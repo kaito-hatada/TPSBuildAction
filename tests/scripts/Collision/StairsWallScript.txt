@@ -92,11 +92,13 @@ CAMERA_SNAP
 WAIT 400
 ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 3 0 NoSupport
 ASSERT_PLACEMENT_ALLOWED Stairs 39 1 39 3 1
-# ---- 6. 下の階段の真上に、逆向きの階段も置けない(2026-11-12 依頼者指摘) ----
-# 下の階段の上で後ろを向くと、逆向きの階段の低い端が下の階段の高い端に重なり、V の字に宙へ張り出して置けていた。
-ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 1 0 NoSupport
-EXPECT_FAIL ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 1 1
+# ---- 6. 下の階段の真上の向きごとの扱い ----
+# 11/12 は「逆向きの階段(V の字)も置けない」にしたが、11/16 に依頼者「下に階段があるから上に置けないのはおかしい」で、
+# 真下に階段があるだけでは止めなくなった。逆向き(yaw 1)は低い端が下の階段の高い端に掛かるので置ける。yaw 0 は支えが無い。
+ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 1 1
+EXPECT_FAIL ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 1 0
 ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 0 0 NoSupport
-ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 2 0 NoSupport
+# yaw 2 は低い端が線 z=3600 の壁の上端に掛かるので置ける(前は真下に階段があるだけで止めていた)
+ASSERT_PLACEMENT_ALLOWED Stairs 40 1 39 2 1
 # 階段の上の床は今までどおり置ける
 ASSERT_PLACEMENT_ALLOWED Floor 40 1 39 0 1

@@ -1,16 +1,41 @@
-# ==== 奥(1段下)に階段があっても、見本の階段の上から続けて階段を置ける(2026-11-16 依頼者 PDF「奥に階段があると階段が置けない」) ====
+# ==== 見本の階段の上から続けて階段を伸ばす(2026-11-16 依頼者 PDF「奥に階段があると階段が置けない」) ====
 # 実行: run_test.ps1 -Script tests/scripts/Build/StairsBehindScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
-# チュートリアル2 のゴール手前。見本の階段はマス (22,1,25)(+z へ上がる)、その先の段1 の床 (22,1,26)、線 z=2430 に高さ 180 の段差。
-# 床から段差の前に階段を置く(段1 の (22,1,26)。行き止まり)と、見本の階段の上から狙う (22,2,26) が
-# 「真下に階段がある所には置けない」(11/12) で止められ、「支えが無いと置けない」になっていた。
-# 下の階段と同じ向きなら V の字にならないので置ける。逆向き・横向きは今までどおり置けない。
+# チュートリアル2 のゴール手前。見本の階段はマス (22,1,25)(+z へ上がる、上の端は z=2340・高さ 180)、
+# その先は段1 の床 (22,1,26)、線 z=2430 に高さ 180 の段差。
+# 1) 階段を登り切って一歩出た所(落ち始め)で、狙う段が1段下 (22,1,26) に変わり、伸ばすつもりの階段が下に置かれていた。
+#    → 落ちている途中(1マス以内)は、直前に立っていた面の段で出す。
+# 2) 下 (22,1,26) に階段があると「真下に階段がある所には置けない」(11/12) で (22,2,26) に置けなかった。
+#    → 真下に階段があるだけでは止めない(依頼者「下に階段が置いてあるから上に置けないのはおかしい」)。
 DEBUG_UI off
 LIFE_STOCK 9
 START_PLAYING
 WAIT 200
 SKIP_CUE
 WAIT 1500
-# ① 床の上(段1)から、段差の前に階段を置く(壁越しには置けないので、立っているマスに出る)
+# ---- 1. 登り切って一歩出た所でも、続けて伸ばす段 (22,2,26) に出る ----
+TELEPORT 2025 91 2200
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -20
+CAMERA_SNAP
+WAIT 400
+SET_BUILD_MODE PlainStairs
+WAIT 200
+WALK 0 1 20
+WAIT_POS z >= 2300 6000
+ASSERT_PREVIEW Stairs 22 2 26 0 1
+WAIT_POS z >= 2352 6000
+WALK 0 0 0
+ASSERT_PREVIEW Stairs 22 2 26 0 1
+EXPECT_FAIL ASSERT_PREVIEW Stairs 22 1 26 0 1
+PLACE
+WAIT 300
+ASSERT_PIECE_EXISTS Stairs 22 2 26
+ASSERT_NO_PIECE Stairs 22 1 26
+SET_BUILD_MODE Off
+DESTROY_AT Stairs 22 2 26
+WAIT 200
+# ---- 2. 下の床に立てば、ふつうに下の段 (22,1,26) に出る(落ちきった後は今の高さ) ----
 TELEPORT 2025 91 2390
 FACE_YAW 0
 CAMERA_YAW 0
@@ -24,18 +49,14 @@ PLACE
 WAIT 300
 ASSERT_PIECE_EXISTS Stairs 22 1 26
 SET_BUILD_MODE Off
-# ② 見本の階段の上へ戻り、その先の1段上 (22,2,26) へ続けて置く
+# ---- 3. 下に階段があっても、見本の階段の上から (22,2,26) に置ける(どの向きでも支えだけで決める) ----
 TELEPORT 2025 160 2325
 FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_PITCH -20
 CAMERA_SNAP
 WAIT 400
-# 同じ向きは置ける。逆向き(V の字)・横向きは置けないまま
 ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 0 1
-ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 2 0
-ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 1 0
-ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 3 0
 EXPECT_FAIL ASSERT_PLACEMENT_ALLOWED Stairs 22 2 26 0 0
 SET_BUILD_MODE PlainStairs
 WAIT 300
@@ -45,7 +66,7 @@ WAIT 300
 ASSERT_PIECE_EXISTS Stairs 22 2 26
 ASSERT_WARNING none
 SET_BUILD_MODE Off
-# ③ その階段で上の段(高さ 270)へ登れる
+# その階段で上の段(高さ 270)へ登れる
 WALK 0 1 20
 WAIT_POS z >= 2560 6000
 WALK 0 0 0
