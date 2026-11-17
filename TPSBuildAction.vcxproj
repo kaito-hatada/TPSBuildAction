@@ -565,6 +565,7 @@
     <None Include="tests\scripts\Gimmick\TurretScript.txt" />
     <None Include="tests\scripts\Player\DeathSequenceScript.txt" />
     <None Include="tests\scripts\Player\MoveSpeedScript.txt" />
+    <None Include="tests\scripts\Player\JogAnimScript.txt" />
     <None Include="tests\scripts\Player\PadScript.txt" />
     <None Include="tests\scripts\UI\ClearScreenScript.txt" />
     <None Include="tests\scripts\UI\CueHudScript.txt" />

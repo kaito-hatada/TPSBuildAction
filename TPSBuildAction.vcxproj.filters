@@ -1091,6 +1091,9 @@
     <None Include="tests\scripts\Player\MoveSpeedScript.txt">
       <Filter>テスト\Player</Filter>
     </None>
+    <None Include="tests\scripts\Player\JogAnimScript.txt">
+      <Filter>テスト\Player</Filter>
+    </None>
     <None Include="tests\scripts\Player\PadScript.txt">
       <Filter>テスト\Player</Filter>
     </None>

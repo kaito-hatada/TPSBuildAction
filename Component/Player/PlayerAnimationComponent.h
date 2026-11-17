@@ -89,14 +89,31 @@ struct PlayerAnimationSetupDesc
     // Mixamoなどから取得したAnimation FBXの配置予定。
     std::string idleAnimationFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
     std::string walkStartAnimationFileName;
-    std::string walkAnimationFileName = "assets/model/player/animation/mixamo/Anim_Walk.fbx";
+    // ふだんの移動・走り・後ろは、UE の小走り(MF_Unarmed_Jog_Fwd / Bwd)を Y Bot に写した物（2026-11-17 依頼者指定。
+    //  Fortnite のふだんの移動は小走り。tools/anim_retarget/retarget_loop.py で作った。docs/第3回審査会/歩きと走りの実装.md）。
+    //  走りは同じ小走りに、前のめりと腕の振りを足して作る（UE の素材に全力走が無いため）。
+    std::string walkAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
     // DashStart は Dash の最初の部分を使う（Mixamo の Anim_DashStart はしゃがみ込むスタートダッシュで、参考動画と違うため。9/25 B案）。
-    std::string dashStartAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
-    std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
+    std::string dashStartAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
+    std::string dashAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
-    std::string walkBackAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkBack.fbx";
+    std::string walkBackAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx";
+
+    // 足の運びを、実際に動いた速さに合わせる（足が床を滑る・回るのに進まない、を無くす。2026-11-17）。
+    //  再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ。クリップが1倍で進む速さ = 下の値 × キャラの見た目の倍率(PRS の Scale)。
+    //  値は retarget_loop.py が出す「1秒に腰の高さの何倍進むか」× Y Bot の腰の高さ(1.093)。
+    bool matchPlaybackToMoveSpeed = true;
+    float forwardClipSpeedPerScale = 7.03f;   // Jog_Fwd: 6.429 × 1.093（キャラの倍率 30 で 約 211/秒）
+    float backClipSpeedPerScale = 7.35f;      // Jog_Bwd: 6.725 × 1.093（約 220/秒）
+    float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
+    float matchedPlaybackMax = 3.0f;
+    // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま）。ふだんの移動と走りで別。
+    float walkLeanDegrees = 4.0f;
+    float dashLeanDegrees = 14.0f;
+    float walkArmSwingScale = 0.8f;
+    float dashArmSwingScale = 1.4f;
 
     // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身はほぼ正面（カメラの向き）のまま。
     //  この角度（度）より後ろへ動く時は後ろ歩きのクリップ（WalkBack）。
@@ -317,6 +334,12 @@ public:
 
     // 横・斜めへ動く時に腰から下をひねっている角度（度。+ で右へ）。遠隔検証(GET ANIM)と台本で使う。
     float GetStrafeYawDegrees() const { return m_strafeYaw * 57.2957795f; }
+
+    // 歩き・走りの見た目の値（前のめり・腕の振り・足の運びを速さに合わせるか）を、ゲームの窓から変える（2026-11-17）。
+    PlayerAnimationSetupDesc& GetLocomotionSetup() { return m_setup; }
+    // 今の再生の速さ（足の運びを速さに合わせている時はその値）と、実際の水平の速さ。台本と窓で使う。
+    float GetCurrentPlaybackSpeed() const;
+    float GetActualHorizontalSpeed() const { return m_actualHorizontalSpeed; }
     // 検証用: 腰のひねりを指定の角度（度）に固定する / 解除する（止まったまま向きを確かめるため）。
     void SetStrafeYawOverride(bool enabled, float degrees)
     {
@@ -483,6 +506,13 @@ private:
 
     // 腰から下を m_strafeYaw だけひねり、上半身を正面へ戻す（CAnimationMesh から呼ばれる）。
     void ApplyStrafeTwist(std::unordered_map<std::string, SRTQ>& localPose) const;
+
+    // ふだんの移動・走りの前のめりと腕の振りの効き具合を、今の状態へ追いつかせる（2026-11-17）。
+    void UpdateLocomotionStyle(float deltaSeconds);
+    // 前のめり（背骨3本）と腕の振りの大きさを、今の姿勢に足す（ApplyOverlayToPose から呼ぶ）。
+    void ApplyLocomotionStyle(std::unordered_map<std::string, SRTQ>& localPose) const;
+    // 足の運びを動く速さに合わせた再生の速さ（合わせない状態・設定がオフの時は負の値）。
+    float CalculateMatchedPlaybackSpeed(PlayerAnimationState state) const;
 
     void ResetDeferredClipLoading();
 
@@ -697,6 +727,11 @@ private:
     int m_speedSampleCount = 0;
     float m_speedSampleClock = 0.0f;
     float m_actualHorizontalSpeed = 0.0f;
+    // ふだんの移動・走りの見た目の効き具合（0〜1。UpdateLocomotionStyle で追いつかせる）と、腕の振りのならした平均。
+    float m_locomotionWalkWeight = 0.0f;
+    float m_locomotionDashWeight = 0.0f;
+    float m_locomotionDeltaSeconds = 0.0f;
+    mutable std::unordered_map<std::string, Quaternion> m_locomotionArmAverage;
     bool m_dashBlockedByWall = false;
     float m_dashHeldSeconds = 0.0f;   // ダッシュを続けている秒数(始めてすぐは止まっているか見ない)
 

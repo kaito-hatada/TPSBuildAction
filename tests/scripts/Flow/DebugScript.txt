@@ -682,9 +682,9 @@ WAIT 100
 ASSERT_ANIM_STATE Walk
 EXPECT_FAIL ASSERT_ANIM_STATE WalkStart
 ASSERT_OVERLAY DashStop
-ASSERT_LEG_MATCH_MIN 0.85
-# 歩きとダッシュは足の振りの大きさが違うので、完全には一致しない(逆の期待値)
-EXPECT_FAIL ASSERT_LEG_MATCH_MIN 0.99
+# 2026-11-17 から歩きとダッシュは同じ小走りのクリップ(違いは前のめりと腕の振り)。同じクリップは混ぜずに
+# 同じコマのまま続けるので、足は完全につながる = 「混ぜた記録」が無い(ASSERT_LEG_MATCH_MIN は記録が無いと失敗する)。
+EXPECT_FAIL ASSERT_LEG_MATCH_MIN 0.0
 WAIT 600
 # ダッシュのまま止まった時は、短く DashFin を挟んで待機へ
 WALK 0 1 0.6 1

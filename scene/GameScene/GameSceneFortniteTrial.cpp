@@ -119,6 +119,28 @@ void GameScene::DrawFortniteTrialSection()
         ImGui::SetTooltip("%s", u8s(u8"Fortnite(ビルダープロ・ターボ建築)と同じ。素手から押した1回目はプレビューだけ。\n"
             u8"建築中は 壁・床・階段 のどのボタンでも押せば、その種類をすぐ置く(押し続けると続けて置く)。"));
     }
+    // 歩き・走りのアニメ(2026-11-17): 前のめり・腕の振り・足の運びを速さに合わせるか。保存されない(決まったら既定値にする)。
+    if (m_playerAnimationComponent) {
+        PlayerAnimationSetupDesc& anim = m_playerAnimationComponent->GetLocomotionSetup();
+        ImGui::TextUnformatted(u8s(u8"歩き・走りのアニメ(小走り)"));
+        ImGui::Indent();
+        ImGui::Checkbox(u8s(u8"足の運びを動く速さに合わせる"), &anim.matchPlaybackToMoveSpeed);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(約 211/秒)。オフにすると前の作り(足が滑る)。"));
+        }
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat(u8s(u8"前のめり ふだん(度)"), &anim.walkLeanDegrees, -10.0f, 30.0f, "%.1f");
+        ImGui::SliderFloat(u8s(u8"前のめり 走り(度)"), &anim.dashLeanDegrees, -10.0f, 40.0f, "%.1f");
+        ImGui::SliderFloat(u8s(u8"腕の振り ふだん"), &anim.walkArmSwingScale, 0.3f, 2.5f, "%.2f");
+        ImGui::SliderFloat(u8s(u8"腕の振り 走り"), &anim.dashArmSwingScale, 0.3f, 2.5f, "%.2f");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", u8s(u8"1 = クリップのまま。大きいほど腕を前後に大きく振る。"));
+        }
+        ImGui::PopItemWidth();
+        ImGui::Text(u8s(u8"今: 速さ %.0f / 再生の速さ %.2f"),
+            m_playerAnimationComponent->GetActualHorizontalSpeed(), m_playerAnimationComponent->GetCurrentPlaybackSpeed());
+        ImGui::Unindent();
+    }
     if (ImGui::Button(u8s(u8"全部オン"))) {
         trial.sizeAndSpeed = trial.floorAhead = trial.padPlaceOnSwitch = true;
         ApplyFortniteTrial();
@@ -164,6 +186,35 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         else {
             m_debugScriptStatus = "ASSERT_GRID_SIZE: OK";
+        }
+        return true;
+    }
+    if (command == "ANIM_MATCH_SPEED") {
+        // ANIM_MATCH_SPEED 0|1 … 足の運びを動く速さに合わせるか(0 = 前の作り。再生の速さは固定)。
+        int on = 1;
+        args >> on;
+        if (m_playerAnimationComponent) {
+            m_playerAnimationComponent->GetLocomotionSetup().matchPlaybackToMoveSpeed = on != 0;
+        }
+        m_debugScriptStatus = "ANIM_MATCH_SPEED: OK";
+        return true;
+    }
+    if (command == "ASSERT_CLIP_SPEED") {
+        // ASSERT_CLIP_SPEED <最小> <最大> … 実際の水平の速さ ÷ 今の再生の速さ(= クリップが1倍で進む速さ)が範囲の中か。
+        // 足の運びを動く速さに合わせていれば、どの速さで動いても同じ値(小走り 約 211)になる = 足が床を滑らない(2026-11-17)。
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        const float actual = m_playerAnimationComponent ? m_playerAnimationComponent->GetActualHorizontalSpeed() : 0.0f;
+        const float playback = m_playerAnimationComponent ? m_playerAnimationComponent->GetCurrentPlaybackSpeed() : 0.0f;
+        const float clipSpeed = (playback > 0.0001f) ? actual / playback : 0.0f;
+        const std::string detail = "speed " + std::to_string(actual) + " playback " + std::to_string(playback)
+            + " clip " + std::to_string(clipSpeed);
+        if (clipSpeed < lo || clipSpeed > hi) {
+            m_debugScriptStatus = "ASSERT_CLIP_SPEED: " + detail;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_CLIP_SPEED: OK " + detail;
         }
         return true;
     }

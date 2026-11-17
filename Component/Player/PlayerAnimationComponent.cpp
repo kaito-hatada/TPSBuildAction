@@ -683,6 +683,7 @@ void PlayerAnimationComponent::OnUpdate(uint64_t deltatime)
         PlayDashTransitionOverlay(previousState);
     }
     UpdateStrafeTwist(deltaSeconds);
+    UpdateLocomotionStyle(deltaSeconds);
     UpdateAirLayer(deltaSeconds);
     UpdateBuildLayer(deltaSeconds);
 
@@ -1557,6 +1558,8 @@ void PlayerAnimationComponent::ApplyOverlayToPose(std::unordered_map<std::string
 {
     // 0) 横・斜めへ動く時の腰のひねり（自作クリップはこの上に重ねる）
     ApplyStrafeTwist(localPose);
+    // 0.5) ふだんの移動・走りの前のめりと腕の振り（小走りのクリップを、走りではもっと前のめり・腕を大きく）
+    ApplyLocomotionStyle(localPose);
 
     // 1) ジャンプの空中の姿勢（空中の状態で進む）
     if (m_airLayer.clip && m_airLayer.weight > 0.0f) {
@@ -2333,6 +2336,16 @@ PlayerAnimationState PlayerAnimationComponent::SelectDashFinState() const
 float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
 {
     const float deltaSeconds = CalculateDeltaSeconds(deltatime);
+    return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, GetCurrentPlaybackSpeed());
+}
+
+float PlayerAnimationComponent::GetCurrentPlaybackSpeed() const
+{
+    // 足の運びを実際に動いた速さに合わせる（小走り・走り・後ろ）。
+    const float matched = CalculateMatchedPlaybackSpeed(m_currentState);
+    if (matched > 0.0f) {
+        return matched;
+    }
     const AnimationClip& clip = m_clips[ToClipIndex(m_currentState)];
     float speed = clip.playbackSpeed;
     // 後ろ歩きのままダッシュした時は、動く速さに合わせて足も速く運ぶ
@@ -2340,7 +2353,113 @@ float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
         && m_controllerComponent->IsDashing()) {
         speed *= std::max(1.0f, m_controllerComponent->GetDashSpeedMultiplier());
     }
-    return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, speed);
+    return speed;
+}
+
+// -----------------------------
+//  足の運びを動く速さに合わせた再生の速さ（2026-11-17）。
+//  再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ（= 設定の値 × キャラの見た目の倍率）。
+//  横へ動く時も同じ前向きのクリップ（腰をひねる）なので、同じ式で足が合う。
+// -----------------------------
+float PlayerAnimationComponent::CalculateMatchedPlaybackSpeed(PlayerAnimationState state) const
+{
+    if (!m_setup.matchPlaybackToMoveSpeed) {
+        return -1.0f;
+    }
+    float perScale = 0.0f;
+    if (state == PlayerAnimationState::WalkBack) {
+        perScale = m_setup.backClipSpeedPerScale;
+    }
+    else if (IsWalkLoopState(state) || IsDashLoopState(state)) {
+        perScale = m_setup.forwardClipSpeedPerScale;
+    }
+    const GameObject* owner = GetGameObject();
+    if (perScale <= 0.0f || !owner) {
+        return -1.0f;
+    }
+    const float clipSpeed = perScale * std::max(0.001f, std::abs(owner->GetTransform().GetScale().y));
+    if (clipSpeed <= 1.0f) {
+        return -1.0f;
+    }
+    const float lo = std::max(0.0f, m_setup.matchedPlaybackMin);
+    const float hi = std::max(lo, m_setup.matchedPlaybackMax);
+    return std::clamp(m_actualHorizontalSpeed / clipSpeed, lo, hi);
+}
+
+// -----------------------------
+//  ふだんの移動・走りの見た目の効き具合を追いつかせる（約0.15秒）。
+//  走り: 走りのクリップの間（壁に押し付けて止まっている間は除く）。ふだん: 歩きのクリップの間。後ろ・空中は 0。
+// -----------------------------
+void PlayerAnimationComponent::UpdateLocomotionStyle(float deltaSeconds)
+{
+    m_locomotionDeltaSeconds = deltaSeconds;
+    const bool dash = IsDashLoopState(m_currentState) && !m_dashBlockedByWall;
+    const bool walk = !dash && (IsWalkLoopState(m_currentState) || IsDashLoopState(m_currentState));
+    const float follow = 1.0f - std::exp(-deltaSeconds / 0.15f * 3.0f);
+    m_locomotionDashWeight += ((dash ? 1.0f : 0.0f) - m_locomotionDashWeight) * follow;
+    m_locomotionWalkWeight += ((walk ? 1.0f : 0.0f) - m_locomotionWalkWeight) * follow;
+    if (m_locomotionDashWeight + m_locomotionWalkWeight < 0.001f) {
+        m_locomotionArmAverage.clear();
+    }
+}
+
+// -----------------------------
+//  前のめりを背骨3本へ等分して足し（X マイナスで前のめり。「腰」の重ねと同じ）、
+//  腕の振りを「ならした平均の姿勢」からの振れ幅で広げる・狭める。
+// -----------------------------
+void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::string, SRTQ>& localPose) const
+{
+    const float walkW = std::clamp(m_locomotionWalkWeight, 0.0f, 1.0f);
+    const float dashW = std::clamp(m_locomotionDashWeight, 0.0f, 1.0f);
+    if (walkW + dashW < 0.001f) {
+        return;
+    }
+    constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+    const float leanDegrees = walkW * m_setup.walkLeanDegrees + dashW * m_setup.dashLeanDegrees;
+    if (std::abs(leanDegrees) > 0.01f) {
+        const Quaternion share = Quaternion::CreateFromYawPitchRoll(0.0f, -leanDegrees * kDegToRad / 3.0f, 0.0f);
+        for (const char* spine : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }) {
+            const auto it = localPose.find(spine);
+            if (it != localPose.end()) {
+                it->second.quat = share * it->second.quat;
+            }
+        }
+    }
+
+    // 腕の振り: 1 = クリップのまま。ならした平均の姿勢から今の姿勢までの回りを、倍率だけ伸ばす（縮める）。
+    const float swing = 1.0f + walkW * (m_setup.walkArmSwingScale - 1.0f) + dashW * (m_setup.dashArmSwingScale - 1.0f);
+    static const char* const kArmBones[] = {
+        "mixamorig:LeftArm", "mixamorig:RightArm", "mixamorig:LeftForeArm", "mixamorig:RightForeArm" };
+    const float follow = 1.0f - std::exp(-4.0f * m_locomotionDeltaSeconds);
+    for (const char* bone : kArmBones) {
+        const auto it = localPose.find(bone);
+        if (it == localPose.end()) {
+            continue;
+        }
+        auto avg = m_locomotionArmAverage.find(bone);
+        if (avg == m_locomotionArmAverage.end()) {
+            avg = m_locomotionArmAverage.emplace(bone, it->second.quat).first;
+        }
+        else {
+            avg->second = Quaternion::Slerp(avg->second, it->second.quat, follow);
+        }
+        if (std::abs(swing - 1.0f) > 0.001f) {
+            // 平均 → 今 の回り(delta)を角度で swing 倍にする
+            Quaternion inv;
+            avg->second.Inverse(inv);
+            Quaternion delta = it->second.quat * inv;
+            if (delta.w < 0.0f) {
+                delta = -delta;
+            }
+            const float angle = 2.0f * std::acos(std::clamp(delta.w, -1.0f, 1.0f));
+            const float s = std::sqrt(std::max(0.0f, 1.0f - delta.w * delta.w));
+            if (angle > 0.0001f && s > 0.0001f) {
+                const Vector3 axis(delta.x / s, delta.y / s, delta.z / s);
+                const Quaternion scaled = Quaternion::CreateFromAxisAngle(axis, angle * swing);
+                it->second.quat = scaled * avg->second;
+            }
+        }
+    }
 }
 
 float PlayerAnimationComponent::CalculateDeltaSeconds(uint64_t deltatime) const
@@ -2370,7 +2489,10 @@ void PlayerAnimationComponent::UpdateAnimationObject(uint64_t deltatime, float d
         }
         m_animationObject->BlendUpdate(currentFrameStep, m_blendFromFrame, m_animationObject->GetCurrentFrame());
 
-        m_blendFromFrame += deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, m_blendFromPlaybackSpeed);
+        // 前の状態も足を運ぶクリップなら、同じく動く速さに合わせて進める（歩き⇔走りの間で足がずれないように）
+        const float fromMatched = CalculateMatchedPlaybackSpeed(m_blendFromState);
+        const float fromSpeed = (fromMatched > 0.0f) ? fromMatched : m_blendFromPlaybackSpeed;
+        m_blendFromFrame += deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, fromSpeed);
         m_blendElapsedSeconds += deltaSeconds;
         if (m_blendElapsedSeconds >= m_blendDurationSeconds) {
             m_isBlending = false;
