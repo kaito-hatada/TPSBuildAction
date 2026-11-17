@@ -12,6 +12,13 @@
 
 using namespace GameSceneInternal;
 
+namespace
+{
+// 試しのグリッドの範囲(2026-11-17 依頼者「一応広げてください。基本は 153」)。
+constexpr float kTrialGridMin = 90.0f;
+constexpr float kTrialGridMax = 300.0f;
+}
+
 GameScene::FortniteTrial& GameScene::GetFortniteTrial()
 {
     // ステージを移っても(GameScene を作り直しても)オンのまま残すため、プロセスに1つだけ持つ。
@@ -81,17 +88,38 @@ void GameScene::DrawFortniteTrialSection()
         ImGui::SetTooltip("%s", u8s(u8"グリッドを大きくして(キャラが小さく見える)、歩き・ダッシュを Fortnite のマス/秒に寄せる。\n"
             u8"フリービルドの時だけ効く。オンの間に変えたグリッド・歩く速さ・ダッシュの速さは保存されない。"));
     }
+    // 数値は「項目名」「スライダー」「直接入力」の2段(当たり判定の欄と同じ形。2026-11-17 依頼者指定)。
+    //  enterOnly: 直接入力は Enter で決めた時だけ反映する(グリッドは打っている途中の値で建築を作り直さないように)。
+    const auto sliderAndInput = [&](const char8_t* label, const char* id, float* value, float lo, float hi,
+        const char* format, float step, float stepFast, const char8_t* tip, bool enterOnly) {
+        ImGui::TextUnformatted(u8s(label));
+        if (tip && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", u8s(tip));
+        }
+        bool edited = ImGui::SliderFloat((std::string("##") + id + "Slider").c_str(), value, lo, hi, format);
+        if (tip && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", u8s(tip));
+        }
+        edited |= ImGui::InputFloat((std::string("##") + id + "Input").c_str(), value, step, stepFast, format,
+            enterOnly ? ImGuiInputTextFlags_EnterReturnsTrue : ImGuiInputTextFlags_None);
+        if (tip && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", u8s(tip));
+        }
+        if (edited) {
+            *value = std::clamp(*value, lo, hi);
+        }
+        return edited;
+    };
+
     ImGui::Indent();
-    ImGui::PushItemWidth(180.0f);
-    sizeChanged |= ImGui::SliderFloat(u8s(u8"グリッド"), &trial.gridSize, 90.0f, 153.0f, "%.0f");
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", u8s(u8"114 で 壁の高さ ÷ 見た目の身長 ≒ 2.1(Fortnite と同じ)。120 以上にすると、下の1マスだけで通れてしまう。"));
-    }
-    sizeChanged |= ImGui::SliderFloat(u8s(u8"歩き(マス/秒)"), &trial.walkCellsPerSecond, 0.5f, 4.0f, "%.2f");
-    sizeChanged |= ImGui::SliderFloat(u8s(u8"ダッシュ(マス/秒)"), &trial.dashCellsPerSecond, 0.5f, 4.0f, "%.2f");
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", u8s(u8"Fortnite は歩き 1.07・ダッシュ 1.26 マス/秒。今のこのゲームは歩き 1.35・ダッシュ 3.6 マス/秒(グリッド 90)。"));
-    }
+    ImGui::PushItemWidth(220.0f);
+    sizeChanged |= sliderAndInput(u8"グリッド", "TrialGrid", &trial.gridSize, kTrialGridMin, kTrialGridMax, "%.0f", 3.0f, 30.0f,
+        u8"114 で 壁の高さ ÷ 見た目の身長 ≒ 2.1、153 で 壁の幅 ÷ 身長 ≒ 2.8(Fortnite と同じ)。3 の倍数に丸める。\n"
+        u8"編集1マス(グリッド ÷ 3)が体の判定の高さ(Torso Top)以上になると、下の1マスだけで通れてしまう。", true);
+    sizeChanged |= sliderAndInput(u8"歩き(マス/秒)", "TrialWalk", &trial.walkCellsPerSecond, 0.5f, 4.0f, "%.2f", 0.01f, 0.1f,
+        u8"Fortnite は 1.07 マス/秒。今のこのゲームは 1.35 マス/秒(グリッド 90・歩き 121)。", false);
+    sizeChanged |= sliderAndInput(u8"ダッシュ(マス/秒)", "TrialDash", &trial.dashCellsPerSecond, 0.5f, 4.0f, "%.2f", 0.01f, 0.1f,
+        u8"Fortnite は 1.26 マス/秒。今のこのゲームは 3.6 マス/秒(グリッド 90・ダッシュ 324)。", false);
     ImGui::PopItemWidth();
     if (m_fortniteTrialApplied) {
         ImGui::Text(u8s(u8"今: グリッド %.0f / 歩き %.0f / ダッシュ %.0f(元 %.0f / %.0f / %.0f)"),
@@ -103,7 +131,7 @@ void GameScene::DrawFortniteTrialSection()
     }
     ImGui::Unindent();
     if (sizeChanged) {
-        trial.gridSize = std::clamp(trial.gridSize, 90.0f, 153.0f);
+        trial.gridSize = std::clamp(trial.gridSize, kTrialGridMin, kTrialGridMax);
         trial.walkCellsPerSecond = std::clamp(trial.walkCellsPerSecond, 0.5f, 4.0f);
         trial.dashCellsPerSecond = std::clamp(trial.dashCellsPerSecond, 0.5f, 4.0f);
         ApplyFortniteTrial();
@@ -128,14 +156,13 @@ void GameScene::DrawFortniteTrialSection()
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(約 211/秒)。オフにすると前の作り(足が滑る)。"));
         }
-        ImGui::PushItemWidth(180.0f);
-        ImGui::SliderFloat(u8s(u8"前のめり ふだん(度)"), &anim.walkLeanDegrees, -10.0f, 30.0f, "%.1f");
-        ImGui::SliderFloat(u8s(u8"前のめり 走り(度)"), &anim.dashLeanDegrees, -10.0f, 40.0f, "%.1f");
-        ImGui::SliderFloat(u8s(u8"腕の振り ふだん"), &anim.walkArmSwingScale, 0.3f, 2.5f, "%.2f");
-        ImGui::SliderFloat(u8s(u8"腕の振り 走り"), &anim.dashArmSwingScale, 0.3f, 2.5f, "%.2f");
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", u8s(u8"1 = クリップのまま。大きいほど腕を前後に大きく振る。"));
-        }
+        ImGui::PushItemWidth(220.0f);
+        constexpr const char8_t* kLeanTip = u8"上体を前に倒す角度(度)。背骨3本に等分して足す。マイナスで後ろへ反る。";
+        constexpr const char8_t* kSwingTip = u8"1 = クリップのまま。大きいほど腕を前後に大きく振る。";
+        sliderAndInput(u8"前のめり ふだん(度)", "AnimLeanWalk", &anim.walkLeanDegrees, -10.0f, 30.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
+        sliderAndInput(u8"前のめり 走り(度)", "AnimLeanDash", &anim.dashLeanDegrees, -10.0f, 40.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
+        sliderAndInput(u8"腕の振り ふだん", "AnimSwingWalk", &anim.walkArmSwingScale, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"腕の振り 走り", "AnimSwingDash", &anim.dashArmSwingScale, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
         ImGui::PopItemWidth();
         ImGui::Text(u8s(u8"今: 速さ %.0f / 再生の速さ %.2f"),
             m_playerAnimationComponent->GetActualHorizontalSpeed(), m_playerAnimationComponent->GetCurrentPlaybackSpeed());
@@ -162,13 +189,44 @@ void GameScene::DrawFortniteTrialSection()
 // -----------------------------
 bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& command, std::istringstream& args)
 {
+    if (command == "ASSERT_PIECE_SIZE") {
+        // ASSERT_PIECE_SIZE <Wall|Floor|Stairs> x y z <幅> … そのマスの建築の幅(size.x)が値どおりで、
+        // 中心の位置もそのグリッドの大きさのマスの所にあるか(床・階段。グリッドを変えた時の作り直しの確かめ。2026-11-17)。
+        std::string typeName;
+        BuildingGridCoord coord{};
+        float width = 0.0f;
+        args >> typeName >> coord.x >> coord.y >> coord.z >> width;
+        const BuildingType type = (typeName == "Floor") ? BuildingType::Floor
+            : (typeName == "Stairs") ? BuildingType::Stairs : BuildingType::Wall;
+        const BuildingPieceRecord* record = m_buildingManager.FindPieceAtGrid(type, coord);
+        std::string error;
+        if (!record) {
+            error = "no piece";
+        }
+        else if (std::abs(record->placement.size.x - width) > 0.5f) {
+            error = "width " + std::to_string(record->placement.size.x);
+        }
+        else if (type != BuildingType::Wall
+            && (std::abs(record->placement.position.x - (coord.x + 0.5f) * width) > 0.5f
+                || std::abs(record->placement.position.z - (coord.z + 0.5f) * width) > 0.5f)) {
+            error = "pos " + std::to_string(record->placement.position.x) + "," + std::to_string(record->placement.position.z);
+        }
+        if (!error.empty()) {
+            m_debugScriptStatus = "ASSERT_PIECE_SIZE: " + typeName + " " + error;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_PIECE_SIZE: OK";
+        }
+        return true;
+    }
     if (command == "FORTNITE_TRIAL") {
         int size = 0, floor = 0, pad = 0;
         args >> size >> floor >> pad;
         FortniteTrial& trial = GetFortniteTrial();
         float grid = 0.0f;
         if (args >> grid) {
-            trial.gridSize = std::clamp(grid, 90.0f, 153.0f);
+            trial.gridSize = std::clamp(grid, kTrialGridMin, kTrialGridMax);
         }
         trial.sizeAndSpeed = size != 0;
         trial.floorAhead = floor != 0;

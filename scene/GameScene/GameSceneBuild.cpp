@@ -1688,13 +1688,39 @@ void GameScene::NormalizeBuildingGridSettings()
 void GameScene::RefreshPlacedWallsForGridSettings()
 {
     for (BuildingPieceRecord& record : m_buildingManager.GetMutablePieces()) {
-        if (record.placement.type != BuildingType::Wall || !record.component) {
+        if (!record.component || record.placement.isMarker) {
             continue;
         }
 
         if (record.placement.isFixedGeometry) {
             // ステージ側で固定配置した障害物は、建築ツールのライブ設定変更で
             // サイズや位置がズレないようにここで除外する。
+            continue;
+        }
+
+        // 床・階段も、グリッドを変えたら同じマス(gridCoord)のまま新しい大きさ・位置にする(2026-11-17 依頼者指定)。
+        // 厚みはその建築の物のまま。グリッドが変わった時だけ作り直す(毎フレーム呼ばれるため・ほかの値は触らない)。
+        // 位置の式は置く時(CreateFloorOrStairsPlacementAtGrid)と同じ。編集で開けたマスなどはそのまま残る。
+        if (record.placement.type == BuildingType::Floor || record.placement.type == BuildingType::Stairs) {
+            if (record.placement.gridSize == m_buildGridSpacing) {
+                continue;
+            }
+            const float gridSize = std::max(1.0f, m_buildGridSpacing);
+            const float thickness = record.placement.size.y;
+            const BuildingGridCoord& c = record.placement.gridCoord;
+            record.placement.gridSize = gridSize;
+            record.placement.size = Vector3(gridSize, thickness, gridSize);
+            record.placement.position = Vector3(
+                (static_cast<float>(c.x) + 0.5f) * gridSize,
+                (record.placement.type == BuildingType::Stairs)
+                    ? static_cast<float>(c.y) * gridSize + gridSize * 0.5f
+                    : static_cast<float>(c.y) * gridSize - thickness * 0.5f,
+                (static_cast<float>(c.z) + 0.5f) * gridSize);
+            record.component->SetPlacement(record.placement);
+            m_buildingManager.InvalidateRootCache();
+            continue;
+        }
+        if (record.placement.type != BuildingType::Wall) {
             continue;
         }
 

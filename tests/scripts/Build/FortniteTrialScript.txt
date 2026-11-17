@@ -4,6 +4,7 @@
 #  ・大きさと速さ: グリッド 90 → 114、ダッシュ 324 → 約 144(1.26 マス/秒)。オフで元に戻る。設定は未保存にならない(保存しない)。
 #  ・床を1マス先: 前を水平に見ていても、1マス先に床のプレビューが出る(オフでは出ない)。
 #  ・コントローラー: 建築中に別の種類のボタンを押すと、すぐ置く(オフではプレビューに切り替わるだけ)。
+#  ・グリッドを変えると、置いてある床・階段・壁も同じマスのまま新しい大きさになる(範囲 90〜300)。
 ASSERT_EDITOR_PLAYING 0
 EDITOR_PLAY
 WAIT 300
@@ -60,3 +61,29 @@ ASSERT_PLAYER_PLACED_COUNT 2
 PAD_RELEASE
 PAD_CONNECT 0
 SET_BUILD_MODE Off
+# ---- 5. グリッドを変えると、置いてある床・階段・壁も新しい大きさになる(同じマスのまま。2026-11-17) ----
+FORTNITE_TRIAL 0 0 0
+PLACE_GRID Floor 8 0 8 0 1 0
+PLACE_GRID Stairs 10 0 8 0 0 0
+PLACE_GRID Wall 8 0 12 0 1 0
+WAIT 100
+ASSERT_PIECE_SIZE Floor 8 0 8 90
+ASSERT_PIECE_SIZE Stairs 10 0 8 90
+ASSERT_PIECE_SIZE Wall 8 0 12 90
+FORTNITE_TRIAL 1 0 0 153
+WAIT 100
+ASSERT_GRID_SIZE 153
+ASSERT_PIECE_SIZE Floor 8 0 8 153
+ASSERT_PIECE_SIZE Stairs 10 0 8 153
+ASSERT_PIECE_SIZE Wall 8 0 12 153
+EXPECT_FAIL ASSERT_PIECE_SIZE Floor 8 0 8 90
+# 範囲を広げた(90〜300)
+FORTNITE_TRIAL 1 0 0 240
+WAIT 100
+ASSERT_GRID_SIZE 240
+ASSERT_PIECE_SIZE Floor 8 0 8 240
+FORTNITE_TRIAL 0 0 0 114
+WAIT 100
+ASSERT_PIECE_SIZE Floor 8 0 8 90
+ASSERT_PIECE_SIZE Stairs 10 0 8 90
+WAIT 100
