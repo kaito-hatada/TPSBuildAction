@@ -163,6 +163,16 @@ void PlayerControllerComponent::SetYawFollowTurnSpeedDegrees(float degreesPerSec
 // -----------------------------
 //  現在の入力状態を反映した移動速度を取得する。
 // -----------------------------
+void PlayerControllerComponent::CancelDash()
+{
+    m_dashLatched = false;
+    m_dashHoldBlocked = true;
+    m_isDashing = false;
+#if GAME_ENABLE_DEBUG_UI
+    m_debugMoveDash = false;   // 自走検証の WALK のダッシュも、建築を持ったらやめる(歩きは続ける)
+#endif
+}
+
 float PlayerControllerComponent::GetCurrentMoveSpeed() const
 {
     return m_isDashing ? m_moveSpeed * m_dashSpeedMultiplier : m_moveSpeed;
@@ -209,21 +219,40 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     const bool isMoving = moveDirection.LengthSquared() > 0.000001f;
 
     // コントローラーの左スティックで歩く時は、倒した量で速さが変わる(キーボードで動いている時は 1)。
-    // 左スティックの押し込みのダッシュは、止まる(スティックを戻す)まで続ける。
     float padMoveScale = 1.0f;
+    bool dashInput = false;
     {
         auto& pad = GamepadInput::GetInstance();
         auto& padSettings = GameSettings::GetInstance();
         const float stickAmount = std::min(1.0f, std::sqrt(pad.GetLeftX() * pad.GetLeftX() + pad.GetLeftY() * pad.GetLeftY()));
-        if (padSettings.IsPadActionTriggered(InputAction::Sprint)) {
-            m_padDashLatched = true;
-        }
-        if (!isMoving) {
-            m_padDashLatched = false;
-        }
         if (isMoving && !IsKeyboardMoveInput() && stickAmount > 0.0f) {
             padMoveScale = std::clamp(stickAmount, kPadMinMoveScale, 1.0f);
         }
+
+        // ダッシュの入力(2026-11-17 依頼者確定。キーボードとコントローラーで同じ。設定の「ゲーム」タブで選ぶ)。
+        //  切り替え(初め): 1回押すと走り続ける。もう一度押す・建築を持つ(CancelDash)・動いていて止まった時に終わる。
+        //  押している間: ボタンを押している間だけ。建築を持ってやめた時は、離して押し直すまで走らない。
+        const bool sprintTriggered = padSettings.IsActionTriggered(InputAction::Sprint)
+            || padSettings.IsPadActionTriggered(InputAction::Sprint);
+        const bool sprintHeld = padSettings.IsActionPressed(InputAction::Sprint)
+            || padSettings.IsPadActionPressed(InputAction::Sprint);
+        if (!sprintHeld) {
+            m_dashHoldBlocked = false;
+        }
+        if (padSettings.IsDashToggle()) {
+            if (sprintTriggered) {
+                m_dashLatched = !m_dashLatched;
+            }
+            if (m_wasMovingForDash && !isMoving) {
+                m_dashLatched = false;
+            }
+            dashInput = m_dashLatched;
+        }
+        else {
+            m_dashLatched = false;
+            dashInput = sprintHeld && !m_dashHoldBlocked;
+        }
+        m_wasMovingForDash = isMoving;
     }
 
     // カメラ方向への追従は移動入力の有無に関わらず毎フレーム判定する(立ち止まって
@@ -246,7 +275,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 
     auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
-    m_isDashing = settings.IsActionPressed(InputAction::Sprint) || m_padDashLatched;
+    m_isDashing = dashInput;
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
         m_isDashing = true;   // 自走検証用: WALK の dash 指定

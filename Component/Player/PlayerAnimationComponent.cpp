@@ -2339,6 +2339,17 @@ float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
     return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, GetCurrentPlaybackSpeed());
 }
 
+float PlayerAnimationComponent::GetDashStepPhase() const
+{
+    if (!IsDashLoopState(m_currentState) || !m_animationObject || !HasClip(m_currentState)) {
+        return -1.0f;
+    }
+    const float step = std::max(1.0f, m_setup.forwardClipStepFrames);
+    const float frame = m_animationObject->GetCurrentFrame() - m_setup.forwardClipFirstContactFrame;
+    const float phase = std::fmod(frame, step) / step;
+    return (phase < 0.0f) ? phase + 1.0f : phase;
+}
+
 float PlayerAnimationComponent::GetCurrentPlaybackSpeed() const
 {
     // 足の運びを実際に動いた速さに合わせる（小走り・走り・後ろ）。

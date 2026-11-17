@@ -101,6 +101,10 @@ public:
     // -----------------------------
     Vector3 GetAimOrigin() const;
 
+    // 見た目だけの縦の揺れ(ラジアン。+ で上を向く)。描く時のビュー行列にだけ入り、照準の向きには入らない(2026-11-17)。
+    void SetViewPitchOffset(float radians);
+    float GetViewPitchOffset() const { return m_viewPitchOffset; }
+
 private:
     void UpdateRotationByMouse();
     void UpdateRotationByStick(float deltaSeconds);
@@ -114,6 +118,7 @@ private:
     const TransformComponent* m_targetTransform = nullptr;
     float m_yaw = 0.0f;
     float m_pitch = 0.25f;
+    float m_viewPitchOffset = 0.0f;
 
     // 遮蔽が無い時のアーム長(最大距離)。GameScene が設定ファイル値で上書きする。
     float m_desiredDistance = 92.0f;

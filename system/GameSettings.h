@@ -96,6 +96,11 @@ struct GameSettingsSnapshot
     // スティックのデッドゾーン(倒した量の％。初め 10。2026-11-11 依頼者確定)。
     int leftDeadZonePercent = 10;
     int rightDeadZonePercent = 10;
+    // ダッシュの入力(2026-11-17 依頼者確定): true = 切り替え(1回押すと、もう一度押す・建築を持つ・止まるまで走る。初め)/
+    // false = 押している間だけ。キーボードとコントローラーで同じ。
+    bool dashToggle = true;
+    // ダッシュ中のカメラの小さな揺れ(足が着くたびにうなずく。見た目だけ。初めはオン)。
+    bool dashCameraBob = true;
 
     // 設定画面で「保存していない変更があるか」を比べるため。
     bool operator==(const GameSettingsSnapshot&) const = default;
@@ -132,6 +137,12 @@ public:
 
     EditInputMode GetEditMode() const { return m_editMode; }
     void SetEditMode(EditInputMode mode) { m_editMode = mode; }
+
+    // ダッシュの入力(切り替え / 押している間)と、ダッシュ中のカメラの揺れ(2026-11-17)。
+    bool IsDashToggle() const { return m_dashToggle; }
+    void SetDashToggle(bool toggle) { m_dashToggle = toggle; }
+    bool IsDashCameraBob() const { return m_dashCameraBob; }
+    void SetDashCameraBob(bool on) { m_dashCameraBob = on; }
 
     int GetMouseSensitivityXPercent() const { return m_mouseSensitivityXPercent; }
     int GetMouseSensitivityYPercent() const { return m_mouseSensitivityYPercent; }
@@ -205,4 +216,6 @@ private:
     bool m_stickInvertY = false;
     int m_leftDeadZonePercent = 10;
     int m_rightDeadZonePercent = 10;
+    bool m_dashToggle = true;
+    bool m_dashCameraBob = true;
 };

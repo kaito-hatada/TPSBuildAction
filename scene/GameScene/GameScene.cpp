@@ -244,6 +244,12 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerGravity") {
             m_playerGravity = std::clamp(value, 0.0f, 2400.0f);
         }
+        else if (key == "DashBobDegrees") {
+            m_dashBobDegrees = std::clamp(value, 0.0f, 3.0f);
+        }
+        else if (key == "DashBobBlendSeconds") {
+            m_dashBobBlendSeconds = std::clamp(value, 0.01f, 1.0f);
+        }
         else if (key == "PlayerYawFollowDeadzoneDegrees") {
             m_playerYawFollowDeadzoneDegrees = std::clamp(value, 0.0f, 180.0f);
         }
@@ -455,6 +461,8 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "TPSCameraDistance", u8"Player > Camera > Camera Distance" },
         { "TPSCameraTargetHeight", u8"Player > Camera > Camera Height" },
         { "TPSMouseSensitivity", u8"Player > Camera > Mouse Sensitivity" },
+        { "DashBobDegrees", u8"Player > Camera > Dash Bob (deg)" },
+        { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
         { "PlayerMoveSpeed", u8"Player > Movement > Move Speed" },
         { "PlayerSprintSpeed", u8"Player > Movement > Sprint Speed" },
         { "PlayerSideSpeedScale", u8"Player > Movement > Side Speed Scale" },
@@ -551,6 +559,8 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "TPSCameraDistance " << m_tpsCameraDistance << '\n';
     file << "TPSCameraTargetHeight " << m_tpsCameraTargetHeight << '\n';
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
+    file << "DashBobDegrees " << m_dashBobDegrees << '\n';
+    file << "DashBobBlendSeconds " << m_dashBobBlendSeconds << '\n';
     // Fortnite 寄せ(試し)を当てている間は、元の値を書く(試しの値を保存しない)。
     file << "PlayerMoveSpeed " << (m_fortniteTrialApplied ? m_trialBaseMoveSpeed : m_playerMoveSpeed) << '\n';
     file << "PlayerSprintSpeed " << (m_fortniteTrialApplied ? m_trialBaseSprintSpeed : m_playerSprintSpeed) << '\n';
@@ -1322,6 +1332,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
     if (!IsPresentationPanelCapturingMouse() && !IsPresentationObserving()) {
         UpdateBuildingSystem();
     }
+
+    // ダッシュ中のカメラの揺れ(見た目だけ。足が着くたびにうなずく)。
+    UpdateDashCameraBob(m_cameraFrameSeconds);
 
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
     UpdateGameStateSystem(deltatime);

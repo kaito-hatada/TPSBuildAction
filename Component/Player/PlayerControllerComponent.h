@@ -155,6 +155,10 @@ public:
     // -----------------------------
     bool IsDashing() const { return m_isDashing; }
 
+    // ダッシュをやめる(建築を持った時。2026-11-17)。切り替えのダッシュは切り、押している間のダッシュは
+    // ボタンを離して押し直すまで走らない。
+    void CancelDash();
+
     // 直近の移動の向き（カメラの正面から見た角度・ラジアン）。0=前 / +π/2=右 / -π/2=左 / ±π=後ろ。
     // 横・後ろのアニメーションの選び分けに使う。止まっている間は最後に動いた向きのまま。
     float GetLocalMoveAngle() const { return m_localMoveAngle; }
@@ -278,8 +282,12 @@ private:
 
     // このフレームにダッシュ入力があるか。
     bool m_isDashing = false;
-    // コントローラーの左スティック押し込みのダッシュ(1回押すと、止まるまで走り続ける)。
-    bool m_padDashLatched = false;
+    // 切り替えのダッシュ(1回押すと、もう一度押す・建築を持つ・止まるまで走る。キーボードとコントローラーで同じ。2026-11-17)。
+    bool m_dashLatched = false;
+    // 押している間のダッシュで、建築を持ってやめた後、ボタンを離すまで走らない。
+    bool m_dashHoldBlocked = false;
+    // 前のフレームで動いていたか(動いていて止まった時に、切り替えのダッシュを切る)。
+    bool m_wasMovingForDash = false;
     float m_localMoveAngle = 0.0f;
 
     // このフレームにジャンプが開始されたか。

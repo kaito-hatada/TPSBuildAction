@@ -61,6 +61,8 @@ WAIT 100
 WALK 0 1 0.1 1
 WAIT 80
 ASSERT_POS_RANGE y 70 89.5
+# 2026-11-17 からダッシュ中は素手。落ちている途中で床のボタンを押した時と同じく、ここで床を持つ(ダッシュはやめる)
+SET_BUILD_MODE PlainFloor
 ASSERT_PREVIEW Floor 1 1 11 0 1
 PLACE
 WAIT 800

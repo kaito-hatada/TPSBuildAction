@@ -46,7 +46,32 @@ void TPSCamera::Update(uint64_t deltatime)
 void TPSCamera::Draw()
 {
     RefreshCameraTransform();
+    // 見た目だけの縦の揺れ(ダッシュ中のうなずき。2026-11-17)。描く間だけ注視点を上下に回し、描いた後に戻す。
+    // 照準(建築を置く向き)は GetActiveCameraLookat を描く時以外に読むので、揺れは入らない。
+    if (std::abs(m_viewPitchOffset) > 0.000001f) {
+        const Vector3 savedLookat = m_lookat;
+        Vector3 forward = m_lookat - m_position;
+        const float length = forward.Length();
+        if (length > 0.0001f) {
+            forward /= length;
+            Vector3 cameraUp = Vector3(0.0f, 1.0f, 0.0f) - forward * forward.y;
+            if (cameraUp.LengthSquared() > 0.000001f) {
+                cameraUp.Normalize();
+                // + で上を向く
+                const Vector3 bobbed = forward * std::cos(m_viewPitchOffset) + cameraUp * std::sin(m_viewPitchOffset);
+                m_lookat = m_position + bobbed * length;
+            }
+        }
+        Camera::Draw();
+        m_lookat = savedLookat;
+        return;
+    }
     Camera::Draw();
+}
+
+void TPSCamera::SetViewPitchOffset(float radians)
+{
+    m_viewPitchOffset = std::clamp(radians, -0.2f, 0.2f);
 }
 
 void TPSCamera::Dispose()

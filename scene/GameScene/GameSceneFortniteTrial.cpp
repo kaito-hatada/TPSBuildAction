@@ -189,6 +189,34 @@ void GameScene::DrawFortniteTrialSection()
 // -----------------------------
 bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& command, std::istringstream& args)
 {
+    if (command == "DASH_SETTINGS") {
+        // DASH_SETTINGS <切り替え 1|押している間 0> <揺れ 1|0> … ダッシュの入力と揺れの設定(ファイルには書かない。2026-11-17)。
+        int toggle = 1, bob = 1;
+        args >> toggle >> bob;
+        GameSettings::GetInstance().SetDashToggle(toggle != 0);
+        GameSettings::GetInstance().SetDashCameraBob(bob != 0);
+        m_debugScriptStatus = "DASH_SETTINGS: OK";
+        return true;
+    }
+    if (command == "ASSERT_DASH_BOB") {
+        // ASSERT_DASH_BOB 1|0 … ダッシュのカメラの揺れが効いているか(効き具合 0.9 以上 / 0)。
+        // 効いている時は、揺れの角度が片側の角度より大きくないことも見る。
+        int want = 1;
+        args >> want;
+        const float offsetDeg = m_tpsCamera ? m_tpsCamera->GetViewPitchOffset() * 57.2957795f : 0.0f;
+        const bool active = m_dashBobWeight >= 0.9f;
+        const bool off = m_dashBobWeight <= 0.0001f && std::abs(offsetDeg) < 0.0001f;
+        const bool ok = (want != 0) ? (active && std::abs(offsetDeg) <= m_dashBobDegrees + 0.001f) : off;
+        const std::string detail = "weight " + std::to_string(m_dashBobWeight) + " offset " + std::to_string(offsetDeg);
+        if (!ok) {
+            m_debugScriptStatus = "ASSERT_DASH_BOB: " + detail;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_DASH_BOB: OK " + detail;
+        }
+        return true;
+    }
     if (command == "ASSERT_PIECE_SIZE") {
         // ASSERT_PIECE_SIZE <Wall|Floor|Stairs> x y z <幅> … そのマスの建築の幅(size.x)が値どおりで、
         // 中心の位置もそのグリッドの大きさのマスの所にあるか(床・階段。グリッドを変えた時の作り直しの確かめ。2026-11-17)。

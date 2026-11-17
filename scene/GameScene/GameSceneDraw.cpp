@@ -1598,13 +1598,37 @@ void GameScene::DrawSettingsFooterUI()
 // -----------------------------
 void GameScene::DrawGameSettingsUI()
 {
-    // 行は「ゲームモード（難易度）」の1つ(コントローラーのタブと同じ作り。左右で選ぶ。2026-11-11)。
+    // 行は「ゲームモード（難易度）」「ダッシュの入力」「ダッシュのカメラの揺れ」(コントローラーのタブと同じ作り。
+    // 上下で行、左右で選ぶ。2026-11-11・ダッシュの2行は 2026-11-17 依頼者確定)。
+    constexpr int kRowCount = 3;
+    const char* const labels[kRowCount] = {
+        kUiDifficultyLabel, SETTINGS_JP("ダッシュの入力"), SETTINGS_JP("ダッシュのカメラの揺れ") };
+    const char* const dashToggleNames[2] = { SETTINGS_JP("切り替え"), SETTINGS_JP("押している間") };
+    const char* const bobNames[2] = { SETTINGS_JP("オン"), SETTINGS_JP("オフ") };
+    GameSettingsSnapshot& s = m_editingSettings;
+    // 行ごとの選んでいる番号(ボタンの並び順)と数。
+    const auto choiceCount = [](int row) { return (row == 0) ? static_cast<int>(GameDifficulty::Count) : 2; };
+    const auto getChoice = [&](int row) {
+        if (row == 0) return static_cast<int>(s.difficulty);
+        if (row == 1) return s.dashToggle ? 0 : 1;
+        return s.dashCameraBob ? 0 : 1;
+    };
+    const auto setChoice = [&](int row, int index) {
+        if (row == 0) s.difficulty = static_cast<GameDifficulty>(index);
+        else if (row == 1) s.dashToggle = (index == 0);
+        else s.dashCameraBob = (index == 0);
+    };
+
     const bool padFree = m_confirmDialog == PauseConfirmDialog::None && !m_settingsPadConsumed;
     const SettingsNav nav = ReadSettingsNav(padFree, m_confirmDialog == PauseConfirmDialog::None);
-    const int count = static_cast<int>(GameDifficulty::Count);
+    m_gameSettingsRow = std::clamp(m_gameSettingsRow, 0, kRowCount - 1);
+    if (nav.row != 0) {
+        m_gameSettingsRow = std::clamp(m_gameSettingsRow + nav.row, 0, kRowCount - 1);
+        SoundManager::PlaySE(SeId::UiSelect);
+    }
     if (nav.step != 0) {
-        const int index = std::clamp(static_cast<int>(m_editingSettings.difficulty) + nav.step, 0, count - 1);
-        m_editingSettings.difficulty = static_cast<GameDifficulty>(index);
+        const int index = std::clamp(getChoice(m_gameSettingsRow) + nav.step, 0, choiceCount(m_gameSettingsRow) - 1);
+        setChoice(m_gameSettingsRow, index);
         SoundManager::PlaySE(SeId::UiSelect);
     }
 
@@ -1612,32 +1636,55 @@ void GameScene::DrawGameSettingsUI()
     GetSettingsListRect(listPos, listSize);
     ImGui::SetCursorPos(listPos);
     ImGui::BeginChild("##GameSettingsList", listSize, false);
-    const SettingsRowRect row = BeginSettingsRow(kUiDifficultyLabel, true);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
-    const float buttonWidth = (row.valueWidth - 12.0f) / static_cast<float>(count);
-    for (int index = 0; index < count; ++index) {
-        const auto difficulty = static_cast<GameDifficulty>(index);
-        const bool chosen = (m_editingSettings.difficulty == difficulty);
-        ImGui::SetCursorScreenPos(ImVec2(row.valueX + (buttonWidth + 6.0f) * static_cast<float>(index), row.controlY));
-        if (chosen) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+    const bool mouseMoved = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
+    for (int rowIndex = 0; rowIndex < kRowCount; ++rowIndex) {
+        const bool selected = (rowIndex == m_gameSettingsRow);
+        const SettingsRowRect row = BeginSettingsRow(labels[rowIndex], selected);
+        if (row.hovered && mouseMoved) {
+            m_gameSettingsRow = rowIndex;
         }
-        ImGui::PushID(index);
-        if (ImGui::Button(GetDifficultyDisplayName(difficulty), ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
-            m_editingSettings.difficulty = difficulty;
+        const int count = choiceCount(rowIndex);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+        const float buttonWidth = (row.valueWidth - 6.0f * static_cast<float>(count - 1)) / static_cast<float>(count);
+        for (int index = 0; index < count; ++index) {
+            const bool chosen = (getChoice(rowIndex) == index);
+            ImGui::SetCursorScreenPos(ImVec2(row.valueX + (buttonWidth + 6.0f) * static_cast<float>(index), row.controlY));
+            if (chosen) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
+            }
+            const char* name = (rowIndex == 0) ? GetDifficultyDisplayName(static_cast<GameDifficulty>(index))
+                : (rowIndex == 1) ? dashToggleNames[index] : bobNames[index];
+            ImGui::PushID(rowIndex * 16 + index);
+            if (ImGui::Button(name, ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+                setChoice(rowIndex, index);
+                m_gameSettingsRow = rowIndex;
+            }
+            ImGui::PopID();
+            if (chosen) {
+                ImGui::PopStyleColor(2);
+            }
         }
-        ImGui::PopID();
-        if (chosen) {
-            ImGui::PopStyleColor(2);
-        }
+        ImGui::PopStyleVar();
+        EndSettingsRow(row, selected, false);
     }
-    ImGui::PopStyleVar();
-    EndSettingsRow(row, true, false);
     ImGui::EndChild();
 
-    const std::string body = std::string(GetDifficultyDescription(m_editingSettings.difficulty)) + "\n\n" + kUiDifficultyHelp;
-    DrawSettingsHelpPane(listPos, listSize, kUiDifficultyLabel, body.c_str(), "");
+    std::string body;
+    if (m_gameSettingsRow == 0) {
+        body = std::string(GetDifficultyDescription(s.difficulty)) + "\n\n" + kUiDifficultyHelp;
+    }
+    else if (m_gameSettingsRow == 1) {
+        body = SETTINGS_JP("切り替え: ダッシュのボタンを1回押すと走り続けます。"
+            "もう一度押す・建築を持つ・止まると、走るのをやめます。\n"
+            "押している間: ダッシュのボタンを押している間だけ走ります。\n\n"
+            "どちらも、走っている間は建築を持ちません（やめると、持っていた建築に戻ります）。");
+    }
+    else {
+        body = SETTINGS_JP("走っている間、足が着くたびにカメラが小さくうなずきます。\n"
+            "画面の揺れが苦手な時はオフにしてください（照準はどちらでも揺れません）。");
+    }
+    DrawSettingsHelpPane(listPos, listSize, labels[m_gameSettingsRow], body.c_str(), "");
 }
 
 

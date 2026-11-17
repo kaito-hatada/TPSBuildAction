@@ -629,6 +629,10 @@ private:
     void BeginBindingWait(InputAction action);
     void CommitPendingBinding(bool replaceExisting);
     void ActivateBuildPieceMode(BuildPieceMode mode);
+    // ダッシュ中は素手にし、ダッシュをやめたら持っていた建築に戻す(編集中は編集のまま。2026-11-17)。
+    void UpdateDashBareHands();
+    // ダッシュ中のカメラの揺れ(見た目だけ。足が着いたコマで一番上を向く。2026-11-17)。
+    void UpdateDashCameraBob(float deltaSeconds);
     BuildingPieceRecord* FindEditableWallUnderCursor();
     BuildingPieceRecord* FindEditablePieceUnderCursor();
 
@@ -1376,6 +1380,14 @@ private:
     bool m_isBuildingMode = false;
     bool m_isCreateStageMode = false;
     BuildPieceMode m_buildPieceMode = BuildPieceMode::EditableWall;
+    // ダッシュで素手にした時に持っていた建築(ダッシュをやめたら戻す)。
+    bool m_dashRestoreBuild = false;
+    BuildPieceMode m_dashRestorePieceMode = BuildPieceMode::EditableWall;
+    // ダッシュ中のカメラの揺れ: 片側の角度(度)・入りと抜けの秒数(Inspector の Player。Apply To Stage で保存)と、今の効き具合。
+    float m_dashBobDegrees = 0.15f;
+    float m_dashBobBlendSeconds = 0.15f;
+    float m_dashBobWeight = 0.0f;
+    float m_dashBobPhase = 0.0f;
     // Floor/Stairsの厚み(縦方向のサイズ)。建築DebugUIのスライダーで個別調整する。
     float m_floorThickness = 20.0f;
     float m_stairsThickness = 20.0f;
@@ -1468,6 +1480,8 @@ private:
     bool m_cursorHideRequested = false;
     // 設定画面のコントローラーのタブで選んでいる行(枠で囲う)と列(0 = 値/ボタン、1 = 割り当てを外す ×)。
     int m_controllerSettingsRow = 0;
+    // 設定の「ゲーム」タブで選んでいる行(0 難易度 / 1 ダッシュの入力 / 2 ダッシュのカメラの揺れ。2026-11-17)。
+    int m_gameSettingsRow = 0;
     int m_controllerSettingsColumn = 0;
     bool m_controllerSettingsScrollToRow = false;   // コントローラーで行を動かした時だけ、その行が見える所までずらす
     // キーボードのタブで選んでいる行と列(0 = キーの欄、1 = 外す ×)。コントローラーのタブと同じ作り(2026-11-11)。

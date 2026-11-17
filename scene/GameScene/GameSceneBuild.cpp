@@ -32,6 +32,10 @@ void GameScene::UpdateBuildingSystem()
         return;
     }
 
+    // ダッシュ中は素手(Fortnite と同じ。2026-11-17 依頼者確定)。持っていた建築を覚えておき、ダッシュをやめたら戻す。
+    // 編集中はダッシュしても編集のまま。ダッシュ中に編集を抜けたら素手になり、ダッシュをやめた時に戻す。
+    UpdateDashBareHands();
+
     if (settings.IsActionTriggered(InputAction::Edit)) {
         if (m_isWallEditMode) {
             // 編集中の F: 形が変わっていれば決定、変わっていなければやめる(docs/練習場と編集の直し_仕様書.md §2.4)。
@@ -52,6 +56,9 @@ void GameScene::UpdateBuildingSystem()
         ClearAimedPieceHighlight();
         return;
     }
+
+    // 建築を持つ前か(プレイヤーが建築のボタン・切り替えで建築を持ったら、ダッシュをやめる。下の padBuilds の後)。
+    const bool wasBuildingBeforeInput = m_isBuildingMode;
 
     // 建築キー(壁/床/階段): 同じ種類を建築中にもう一度押すと建築モードを抜けてプレビューを消す。
     // 別の種類のキーならその種類へ切り替える(CreateStage Mode からは通常の建築へ戻す)。
@@ -131,6 +138,14 @@ void GameScene::UpdateBuildingSystem()
     }
     if (m_padBuildHoldAction != InputAction::Count && !settings.IsPadActionPressed(m_padBuildHoldAction)) {
         m_padBuildHoldAction = InputAction::Count;
+    }
+
+    // ダッシュ中にプレイヤーが建築を持った(建築のボタン・切り替え): ダッシュをやめて、その建築を持つ(2026-11-17 依頼者確定)。
+    // 押している間のダッシュは、ボタンを押し直すまで走らない。ダッシュの前に持っていた建築へは戻さない(今持った物が優先)。
+    if (!wasBuildingBeforeInput && m_isBuildingMode && m_playerControllerComponent
+        && m_playerControllerComponent->IsDashing()) {
+        m_playerControllerComponent->CancelDash();
+        m_dashRestoreBuild = false;
     }
 
     // マウスホイールでも 壁 → 床 → 階段 → 壁 … と切り替える(建築中だけ。手前へ回すと次、奥へ回すと前)。
@@ -243,9 +258,9 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
     UpdatePadEditCursor();
 
     if (settings.IsActionTriggered(InputAction::ResetEdit) || settings.IsPadActionTriggered(InputAction::ResetEdit)) {
-        if (ResetCurrentEditTarget()) {
-            FinishWallEditByPlayer();
-        }
+        // リセットは、元に戻す物が無くても編集を抜ける(2026-11-17 依頼者「編集を抜けるのにリセットも追加」)。
+        ResetCurrentEditTarget();
+        FinishWallEditByPlayer();
         return;
     }
     // コントローラー: 「編集」(初め B)は形を変えていれば決めて抜ける。「編集をやめる」(初め Y。建築をやめると同じボタン)は
@@ -1741,4 +1756,67 @@ void GameScene::RefreshPlacedWallsForGridSettings()
         record.component->SetPlacement(record.placement);
         m_buildingManager.InvalidateRootCache();
     }
+}
+
+// -----------------------------
+//  ダッシュ中は素手(Fortnite と同じ。2026-11-17 依頼者確定)。
+//  ・建築を持ってダッシュを始めたら素手にし、持っていた建築を覚える。ダッシュをやめたら(止まった・もう一度押した・離した)戻す。
+//  ・編集中はダッシュしても編集のまま。ダッシュ中に編集を抜けて建築中に戻ったら、そこで素手にする(やめた時に戻す)。
+//  ・ダッシュ中にプレイヤーが建築を持った時は UpdateBuildingSystem の中でダッシュをやめる(ここでは素手にしない)。
+// -----------------------------
+void GameScene::UpdateDashBareHands()
+{
+    const bool dashing = m_playerControllerComponent && m_playerControllerComponent->IsDashing() && !m_isCreateStageMode;
+    if (m_isWallEditMode) {
+        return;   // 編集中は編集のまま(終わった後にここで決める)
+    }
+    if (dashing && m_isBuildingMode) {
+        if (!m_dashRestoreBuild) {
+            m_dashRestoreBuild = true;
+            m_dashRestorePieceMode = m_buildPieceMode;
+        }
+        m_isBuildingMode = false;
+        m_buildHoldArmed = false;
+        if (m_wallPreviewObject) {
+            m_wallPreviewObject->SetActive(false);
+        }
+    }
+    else if (!dashing && m_dashRestoreBuild) {
+        m_dashRestoreBuild = false;
+        if (!m_isBuildingMode) {
+            ActivateBuildPieceMode(m_dashRestorePieceMode);
+        }
+    }
+}
+
+// -----------------------------
+//  ダッシュ中のカメラの揺れ(見た目だけ。2026-11-17 依頼者確定。docs/第3回審査会/動画の読み取り_1117/ダッシュのカメラの揺れ_1117.md)。
+//  縦の向きだけを、足が着いたコマで一番上を向くように揺らす(角度 = 片側 m_dashBobDegrees × cos(1歩の中の位置))。
+//  入りと抜けは m_dashBobBlendSeconds でなめらかに。空中・壁に押し付けて進んでいない時・設定でオフの時は揺らさない。
+//  編集中のダッシュも揺らす(ダッシュしているのが分かるように統一)。
+// -----------------------------
+void GameScene::UpdateDashCameraBob(float deltaSeconds)
+{
+    if (!m_tpsCamera) {
+        return;
+    }
+    const float phase = m_playerAnimationComponent ? m_playerAnimationComponent->GetDashStepPhase() : -1.0f;
+    const bool grounded = !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded();
+    const bool want = GameSettings::GetInstance().IsDashCameraBob()
+        && m_gameState == GameState::Playing && !m_isDying
+        && m_playerControllerComponent && m_playerControllerComponent->IsDashing()
+        && grounded && phase >= 0.0f
+        && !m_playerAnimationComponent->IsDashBlockedByWall();
+    const float blend = std::max(0.01f, m_dashBobBlendSeconds);
+    m_dashBobWeight = std::clamp(m_dashBobWeight + (want ? 1.0f : -1.0f) * deltaSeconds / blend, 0.0f, 1.0f);
+    if (phase >= 0.0f) {
+        m_dashBobPhase = phase;   // 走りが終わっても、最後の位置から抜けていく
+    }
+    float offset = 0.0f;
+    if (m_dashBobWeight > 0.0f) {
+        constexpr float kTwoPi = 6.28318530718f;
+        constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+        offset = m_dashBobWeight * std::clamp(m_dashBobDegrees, 0.0f, 3.0f) * kDegToRad * std::cos(kTwoPi * m_dashBobPhase);
+    }
+    m_tpsCamera->SetViewPitchOffset(offset);
 }

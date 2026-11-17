@@ -247,6 +247,22 @@ void GameSettings::Load()
             continue;
         }
 
+        // ダッシュの入力と、ダッシュ中のカメラの揺れ(2026-11-17。行が無い古いファイルは初めの値 = 切り替え・揺れあり)。
+        if (key == "DashToggle") {
+            int value = 1;
+            if (stream >> value) {
+                m_dashToggle = value != 0;
+            }
+            continue;
+        }
+        if (key == "DashCameraBob") {
+            int value = 1;
+            if (stream >> value) {
+                m_dashCameraBob = value != 0;
+            }
+            continue;
+        }
+
         if (key == "MouseSensitivityX") {
             int value = 0;
             if (stream >> value) {
@@ -359,6 +375,8 @@ bool GameSettings::Save() const
     file << "Version 3\n";
     file << "Difficulty " << GetDifficultySaveName(m_difficulty) << "\n";
     file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
+    file << "DashToggle " << (m_dashToggle ? 1 : 0) << '\n';
+    file << "DashCameraBob " << (m_dashCameraBob ? 1 : 0) << '\n';
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
     file << "MouseSensitivityY " << m_mouseSensitivityYPercent << '\n';
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
@@ -391,6 +409,8 @@ void GameSettings::ResetToDefault()
     m_mouseSensitivityXPercent = 35;
     m_mouseSensitivityYPercent = 35;
     m_editMode = EditInputMode::Cells;
+    m_dashToggle = true;
+    m_dashCameraBob = true;
     const GameSettingsSnapshot defaults;
     m_stickSensitivityXPercent = defaults.stickSensitivityXPercent;
     m_stickSensitivityYPercent = defaults.stickSensitivityYPercent;
@@ -416,6 +436,8 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.stickInvertY = m_stickInvertY;
     snapshot.leftDeadZonePercent = m_leftDeadZonePercent;
     snapshot.rightDeadZonePercent = m_rightDeadZonePercent;
+    snapshot.dashToggle = m_dashToggle;
+    snapshot.dashCameraBob = m_dashCameraBob;
     return snapshot;
 }
 
@@ -444,6 +466,8 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     SetEditSensitivityPercent(snapshot.editSensitivityXPercent, snapshot.editSensitivityYPercent);
     m_stickInvertY = snapshot.stickInvertY;
     SetDeadZonePercents(snapshot.leftDeadZonePercent, snapshot.rightDeadZonePercent);
+    m_dashToggle = snapshot.dashToggle;
+    m_dashCameraBob = snapshot.dashCameraBob;
 }
 
 // -----------------------------

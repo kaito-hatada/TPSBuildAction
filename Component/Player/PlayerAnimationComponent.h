@@ -107,6 +107,9 @@ struct PlayerAnimationSetupDesc
     bool matchPlaybackToMoveSpeed = true;
     float forwardClipSpeedPerScale = 7.03f;   // Jog_Fwd: 6.429 × 1.093（キャラの倍率 30 で 約 211/秒）
     float backClipSpeedPerScale = 7.35f;      // Jog_Bwd: 6.725 × 1.093（約 220/秒）
+    // 前の小走り(Jog_Fwd)で足が着くコマ: 最初の着地のコマと、1歩のコマ数(36 コマで4歩。8・17・26・35 コマ目に着く)。
+    float forwardClipFirstContactFrame = 8.0f;
+    float forwardClipStepFrames = 9.0f;
     float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
     float matchedPlaybackMax = 3.0f;
     // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま）。ふだんの移動と走りで別。
@@ -340,6 +343,11 @@ public:
     // 今の再生の速さ（足の運びを速さに合わせている時はその値）と、実際の水平の速さ。台本と窓で使う。
     float GetCurrentPlaybackSpeed() const;
     float GetActualHorizontalSpeed() const { return m_actualHorizontalSpeed; }
+    // 走りのクリップの1歩の中の位置(0 = 足が着いた瞬間 → 1 = 次に着く直前)。走りでない・クリップが無い時は負の値。
+    // ダッシュ中のカメラの揺れを足の着地に合わせるのに使う(2026-11-17)。
+    float GetDashStepPhase() const;
+    // ダッシュ中でも壁に押し付けて進んでいない(歩きの姿勢にしている)か(11/09 の決まり)。
+    bool IsDashBlockedByWall() const { return m_dashBlockedByWall; }
     // 検証用: 腰のひねりを指定の角度（度）に固定する / 解除する（止まったまま向きを確かめるため）。
     void SetStrafeYawOverride(bool enabled, float degrees)
     {

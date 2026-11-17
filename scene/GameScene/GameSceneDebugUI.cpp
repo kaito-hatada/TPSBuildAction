@@ -273,6 +273,14 @@ void GameScene::DrawPlayerParametersEditor()
             u8"建築や壁に当たると自動で縮む。建築の照準はカメラ位置から撃つので、この値で狙いも変わる。");
         changed |= sliderAndInputRow("Camera Height", &m_tpsCameraTargetHeight, 10.0f, 160.0f, "%.1f", 1.0f, 10.0f,
             u8"カメラが見る注視点の高さ(足元からの高さ)。");
+        // ダッシュ中のカメラの揺れ(2026-11-17)。オン/オフはポーズの設定の「ゲーム」タブ。
+        sliderAndInputRow("Dash Bob (deg)", &m_dashBobDegrees, 0.0f, 3.0f, "%.2f", 0.01f, 0.1f,
+            u8"ダッシュ中、足が着くたびにカメラが上を向く角度(片側・度)。見た目だけで、建築の照準は揺れない。"
+            u8"Fortnite の動画では 0.1〜0.25。0 で揺れない。");
+        sliderAndInputRow("Dash Bob Blend (s)", &m_dashBobBlendSeconds, 0.01f, 1.0f, "%.2f", 0.01f, 0.05f,
+            u8"ダッシュを始めた時・やめた時に、揺れが入る・抜けるまでの秒数。");
+        m_dashBobDegrees = std::clamp(m_dashBobDegrees, 0.0f, 3.0f);
+        m_dashBobBlendSeconds = std::clamp(m_dashBobBlendSeconds, 0.01f, 1.0f);
 
         // マウスを動かさずにCamera Yawだけを直接操作できるデバッグ用スライダー。
         // 値は保存しない(その場でCameraへ書き込むだけの、いじり用のライブ値)。

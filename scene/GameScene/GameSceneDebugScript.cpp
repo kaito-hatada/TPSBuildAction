@@ -1504,6 +1504,11 @@ void GameScene::ExecuteDebugScriptSetBuildMode(std::istringstream& args)
     }
 
     m_isBuildingMode = true;
+    // 建築のボタンを押した時と同じく、ダッシュ中ならダッシュをやめて持つ(2026-11-17。ダッシュ中は素手)。
+    if (m_playerControllerComponent && m_playerControllerComponent->IsDashing()) {
+        m_playerControllerComponent->CancelDash();
+        m_dashRestoreBuild = false;
+    }
     RefreshWallPreview();
 }
 
