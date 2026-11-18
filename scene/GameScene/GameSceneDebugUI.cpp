@@ -430,19 +430,7 @@ void GameScene::DrawPlayerParametersEditor()
             u8"ピンク = 歩いて登れる段差の上限(接地面 + Stairs Step Up Height)。"
             u8"ピンクの線が階段の斜面と交わる所が「ここまでは歩いて乗れる」の境目。"
             u8"線は隣のマスまで届く 1 マス分の大きさで描く。");
-        // 建築ごとの当たり判定(設定ファイルには保存しない。当たり判定の見直し用)。
-        ImGui::Checkbox("Building Collision Wire", &m_showBuildingCollisionWire);
-        ItemTooltipJa(
-            u8"建築ごとの当たり判定を線で出す(判定のコードが使っている形そのまま)。"
-            u8"赤/橙 = 壁のマス、青/水色 = 床のマス、紫/桃 = 階段の斜面(歩く・進めるかの判定)、"
-            u8"暗い紫の箱 = 階段の天井の判定(斜面ではなく真ん中の高さの平らな板)、緑 = 編集で開けたマス。"
-            u8"隣のピースと色を2色で分けるので、境目が見える。");
-        if (m_showBuildingCollisionWire) {
-            ImGui::Checkbox("Wire X-ray", &m_buildingCollisionWireXray);
-            ItemTooltipJa(u8"壁の向こうの線も透かして描く。");
-            ImGui::SliderInt("Wire Range", &m_buildingCollisionWireRange, 0, 20);
-            ItemTooltipJa(u8"キャラから何マス以内のピースを描くか。0 = 全部(ピースが多いと重くなる)。");
-        }
+        // 建築ごとの当たり判定のワイヤーは、エディタの Hierarchy の「建築」の欄へ移した(2026-11-18 依頼者「建築関連はここにまとめる」)。
         if (changed) {
             ApplyPlayerDebugParameters();
         }

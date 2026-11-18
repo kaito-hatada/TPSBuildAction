@@ -1,0 +1,143 @@
+# ==== 根元判定(新しい判定 = 線の表)の場面を全部確かめる(2026-11-18。docs/第3回審査会/根元判定_設計.md §2・§3・§5) ====
+# 実行: run_test.ps1 -Script tests/scripts/Build/RootLinesScript.txt -Stage FreeBuild -UseStageLayout
+# フリービルドだけ新しい判定。グリッド 90(線の単位 15)。ステージの床が無い x・z が負の所で試す(高さ0の水平な線が地面)。
+# 壁の座標: 向き0 = z の線 z=gz*90 の上で x gx*90〜+90。向き1 = x の線 x=gx*90 の上で z gz*90〜+90。高さ gy*90〜+90。
+# 床の座標: マス x gx*90〜+90・z gz*90〜+90、上面 gy*90。階段: マスの中で gy*90 から +90 まで、向き0 は +z へ上がる。
+# 形の文字: 上の行が壁の上の段(床は前の行)、. = 開けたマス。
+# それぞれの場面で、今の判定(ROOT_RULE legacy)との違いも確かめる(直す前と後の比べる素材)。
+DEBUG_UI off
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+ROOT_RULE lines
+
+# ---- 1. 壁・床(§2 の表) ----
+# 支えの無い所の床は置けない。
+ASSERT_CAN_PLACE Floor -19 1 -15 0 0
+# 地面に立つ壁(下の辺が高さ0の線)= 1 歩目。
+ASSERT_CAN_PLACE Wall -19 0 -15 0 1
+PLACE_GRID Wall -19 0 -15 0 1 0 1
+ASSERT_ROOT_STEP Wall -19 0 -15 0 1
+# 壁の上に壁(上の辺 = 下の辺)。
+ASSERT_CAN_PLACE Wall -19 1 -15 0 1
+PLACE_GRID Wall -19 1 -15 0 1 0 1
+ASSERT_ROOT_STEP Wall -19 1 -15 0 2
+# 壁の上端に床(壁の上の辺 = 床の辺)。
+ASSERT_CAN_PLACE Floor -19 2 -15 0 1
+PLACE_GRID Floor -19 2 -15 0 1 0 1
+# 床の横に床。
+ASSERT_CAN_PLACE Floor -18 2 -15 0 1
+PLACE_GRID Floor -18 2 -15 0 1 0 1
+ASSERT_ROOT_STEP Floor -18 2 -15 0 4
+# 床の辺から下へぶら下がる壁(今の判定では置けない)。
+ROOT_RULE legacy
+ASSERT_CAN_PLACE Wall -18 1 -14 0 0
+ROOT_RULE lines
+ASSERT_CAN_PLACE Wall -18 1 -14 0 1
+PLACE_GRID Wall -18 1 -14 0 1 0 1
+ASSERT_ROOTED Wall -18 1 -14 0 1
+# 壁の横に壁(下に何もない。縦の辺。今の判定では置けない)。
+ROOT_RULE legacy
+ASSERT_CAN_PLACE Wall -20 1 -15 0 0
+ROOT_RULE lines
+ASSERT_CAN_PLACE Wall -20 1 -15 0 1
+# 角(点)だけで触れている床は置けない(同じ線を持たない)。
+ASSERT_CAN_PLACE Floor -20 2 -14 0 0
+
+# ---- 2. 階段(§2 の表) ----
+ASSERT_CAN_PLACE Stairs -12 0 -15 0 1
+PLACE_GRID Stairs -12 0 -15 0 0 0 1
+# 高い端の先に次の階段。
+ASSERT_CAN_PLACE Stairs -12 1 -14 0 1
+PLACE_GRID Stairs -12 1 -14 0 0 0 1
+ASSERT_ROOT_STEP Stairs -12 1 -14 0 2
+# 高い端の先に床。
+ASSERT_CAN_PLACE Floor -12 2 -13 0 1
+# 階段の側面の壁(斜めの線。今の判定では置けない)。
+ROOT_RULE legacy
+ASSERT_CAN_PLACE Wall -12 1 -14 1 0
+ROOT_RULE lines
+ASSERT_CAN_PLACE Wall -12 1 -14 1 1
+ASSERT_CAN_PLACE Wall -11 1 -14 1 1
+# 階段の高い端の上に立つ壁(階段だけで支えられる)。
+PLACE_GRID Stairs -10 0 -15 0 0 0 1
+ASSERT_CAN_PLACE Wall -10 1 -14 0 1
+# 真上のマスの階段は支えが無い(低い端が下の階段の高い端と離れている)。
+ASSERT_CAN_PLACE Stairs -10 1 -15 0 0
+# 逆向きの階段が横に並んでも、斜めの線は真ん中の1点で交わるだけ = つながらない(設計 §8-2)。
+# 宙に浮いた逆向きの階段を、上の階段 (-12,1,-14) の横 (-11,1,-14) に置けない。
+ASSERT_CAN_PLACE Stairs -11 1 -14 2 0
+
+# ---- 3. 編集(§3。形は変えずに、その形にしたら浮くかだけ見る) ----
+PLACE_GRID Wall -6 0 -15 0 1 0 1
+# 真ん中の下の2マスを開ける(扉): 左右のマスが地面に触れているのでつながる。
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 ###/#.#/#.# 0
+# 下2段を全部開けて上の段だけ残す: 何にも触れない。
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 ###/.../... 1
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 ..#/.../... 1
+# 右隣に壁を置くと、右上の1マスだけ・上の段だけでも、右隣の壁と縦の辺でつながる(壁の横に壁と同じ決まり)。
+PLACE_GRID Wall -5 0 -15 0 1 0 1
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 ..#/.../... 0
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 ###/.../... 0
+# 左上の1マスだけは、右隣の壁に触れないので浮く。
+ASSERT_SHAPE_FLOATING Wall -6 0 -15 0 #../.../... 1
+# 左の列を開けると、縦の辺だけでくっついていた左隣の壁が浮く。
+PLACE_GRID Wall -3 0 -15 0 1 0 1
+PLACE_GRID Wall -3 1 -15 0 1 0 1
+ASSERT_CAN_PLACE Wall -4 1 -15 0 1
+PLACE_GRID Wall -4 1 -15 0 1 0 1
+ASSERT_SHAPE_FLOATING Wall -3 1 -15 0 .##/.##/.## 1
+ASSERT_SHAPE_FLOATING Wall -3 1 -15 0 ##./##./##. 0
+# 床: 壁の上の床。壁側(後ろ)の2マスを両方開けると浮く。片方だけなら残る線2つ分でつながる。
+PLACE_GRID Wall -1 0 -15 0 1 0 1
+PLACE_GRID Floor -1 1 -15 0 1 0 1
+ASSERT_SHAPE_FLOATING Floor -1 1 -15 0 ##/.. 1
+ASSERT_SHAPE_FLOATING Floor -1 1 -15 0 ##/.# 0
+ASSERT_SHAPE_FLOATING Floor -1 1 -15 0 ##/#. 0
+
+# ---- 4. 壊すと崩れる(§5・§5.1。近い順に時間をずらして消える) ----
+PLACE_GRID Wall -16 0 -10 0 1 0 1
+PLACE_GRID Wall -16 1 -10 0 1 0 1
+PLACE_GRID Floor -16 2 -10 0 1 0 1
+PLACE_GRID Floor -15 2 -10 0 1 0 1
+ASSERT_COLLAPSE_PREVIEW Wall -16 0 -10 0 3
+ASSERT_COLLAPSE_PREVIEW Wall -16 1 -10 0 2
+ASSERT_COLLAPSE_PREVIEW Floor -15 2 -10 0 0
+ROOT_DESTROY Wall -16 0 -10 0
+# 一覧からはすぐ外れ(当たり判定・支えから外れる)、見た目だけ残る。
+ASSERT_PENDING_COLLAPSE 3
+WAIT_COLLAPSE
+ASSERT_PENDING_COLLAPSE 0
+ASSERT_NO_PIECE Floor -15 2 -10
+# 一部の塊だけ浮く: そのマスだけ崩れる。
+PLACE_GRID Wall -13 0 -10 0 1 0 1
+PLACE_GRID Wall -13 1 -10 0 1 0 1
+PLACE_GRID Wall -12 0 -10 0 1 0 1
+PLACE_GRID Wall -12 1 -10 0 1 0 1
+SET_PIECE_CELLS Wall -13 1 -10 #.#/#.#/#.#
+ASSERT_ROOTED Wall -13 1 -10 0 1
+ROOT_DESTROY Wall -13 0 -10 0
+ASSERT_PIECE_CELLS Wall -13 1 -10 ..#/..#/..# 0
+ASSERT_ROOTED Wall -13 1 -10 0 1
+
+# ---- 5. 見える化(撮るだけ。審査会の資料・前後の比べる素材) ----
+ROOT_VIEW on
+TELEPORT -1000 1 -1750
+CAMERA_DISTANCE 1100
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -38
+CAMERA_SNAP
+WAIT 300
+SCREENSHOT root_lines_overview
+ROOT_STEP on
+ROOT_STEP next
+ROOT_STEP next
+WAIT 100
+SCREENSHOT root_lines_step2
+ROOT_STEP off
+ROOT_RULE legacy
+WAIT 200
+SCREENSHOT root_legacy_overview
+ROOT_RULE lines
+ROOT_VIEW off

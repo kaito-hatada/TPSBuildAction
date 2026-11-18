@@ -226,6 +226,7 @@
     <ClInclude Include="Component\Player\PlayerControllerComponent.h" />
     <ClInclude Include="Component\Player\PlayerGroundCollisionComponent.h" />
     <ClInclude Include="GameObject\Building\BuildingManager.h" />
+    <ClInclude Include="GameObject\Building\BuildingConnectivity.h" />
     <ClInclude Include="GameObject\Building\EditPatterns.h" />
     <ClInclude Include="GameObject\Building\BuildingPlacementResolver.h" />
     <ClInclude Include="GameObject\Building\BuildingTypes.h" />
@@ -327,6 +328,7 @@
     <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp" />
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp" />
+    <ClCompile Include="scene\GameScene\GameSceneRootView.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneStageLayout.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneDebugScript.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneDraw.cpp" />
@@ -371,6 +373,7 @@
     <ClCompile Include="Component\Player\PlayerControllerComponent.cpp" />
     <ClCompile Include="Component\Player\PlayerGroundCollisionComponent.cpp" />
     <ClCompile Include="GameObject\Building\BuildingManager.cpp" />
+    <ClCompile Include="GameObject\Building\BuildingConnectivity.cpp" />
     <ClCompile Include="GameObject\Building\EditPatterns.cpp" />
     <ClCompile Include="GameObject\Building\BuildingPlacementResolver.cpp" />
     <ClCompile Include="GameObject\Core\GameObject.cpp" />
@@ -513,6 +516,7 @@
     <None Include="tests\scripts\Build\BuildWheelScript.txt" />
     <None Include="tests\scripts\Build\DenyReasonScript.txt" />
     <None Include="tests\scripts\Build\StairsStackScript.txt" />
+    <None Include="tests\scripts\Build\RootLinesScript.txt" />
     <None Include="tests\scripts\Build\StairsBehindScript.txt" />
     <None Include="tests\scripts\Collision\CollisionProbeScript.txt" />
     <None Include="tests\scripts\Collision\DashGapScript.txt" />

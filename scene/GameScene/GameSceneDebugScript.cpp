@@ -1036,6 +1036,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (ExecuteDebugScriptFortniteTrialCommand(command, stream)) {
         // Fortnite 寄せ(試し)の切り替え(GameSceneFortniteTrial.cpp)。
     }
+    else if (ExecuteDebugScriptRootCommand(command, stream)) {
+        // 根元判定の台本コマンド(GameSceneRootView.cpp。docs/第3回審査会/根元判定_設計.md)。
+    }
     else if (ExecuteDebugScriptEditPatternCommand(command, stream)) {
         // 編集の見直しの台本コマンド(docs/編集の見直し_仕様書.md §7)。
     }

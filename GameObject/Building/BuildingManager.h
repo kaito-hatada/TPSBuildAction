@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "GameObject/Building/BuildingTypes.h"
+#include "GameObject/Building/BuildingConnectivity.h"
 
 #pragma endregion
 
@@ -284,6 +285,69 @@ public:
     // CollapseUnsupportedPiecesまで実行する(崩壊挙動をAIが自動検証するための経路)。
     bool DestroyPieceAtGrid(BuildingType type, const BuildingGridCoord& gridCoord);
 
+    // -----------------------------
+    //  判定の切り替え(docs/第3回審査会/根元判定_設計.md §7)。
+    //  Legacy = 今までの判定(箱の重なりと決め打ちの幅・ピース単位と編集のマス単位の2本)。
+    //  Lines  = 新しい判定(同じ線を持てばつながる・塊が点・地面から幅優先探索の1本)。今はフリービルドだけ。
+    // -----------------------------
+    enum class SupportRule
+    {
+        Legacy,
+        Lines,
+    };
+    void SetSupportRule(SupportRule rule) { m_supportRule = rule; m_rootCacheValid = false; }
+    SupportRule GetSupportRule() const { return m_supportRule; }
+
+    // 崩れる順番のずらし(新しい判定だけ。壊れた所から近い順に、1歩ごとにこの秒数ずつ遅れて消える)。
+    void SetCollapseStepSeconds(float seconds) { m_collapseStepSeconds = std::clamp(seconds, 0.0f, 2.0f); }
+    float GetCollapseStepSeconds() const { return m_collapseStepSeconds; }
+    // 崩れる途中(見た目だけ残っている)物を、時間が来たら消す。毎フレーム呼ぶ。
+    void UpdatePendingCollapse(float deltaSeconds);
+    std::size_t GetPendingCollapseCount() const { return m_pendingCollapse.size(); }
+
+    // -----------------------------
+    //  見える化(つながりを見せる)用のデータ。今の判定・新しい判定のどちらでも同じ形で返す。
+    //  今の判定: 点 = ピース1つ、線 = 地面からたどった時にどのピースから届いたか。
+    //  新しい判定: 点 = 残っているマスの塊、線 = 同じ線を持つ点どうし。
+    // -----------------------------
+    struct RootViewNode
+    {
+        Vector3 position = Vector3(0.0f, 0.0f, 0.0f);
+        int pieceIndex = -1;
+        std::uint16_t cellMask = 0;   // 点のマス(壁 9・床 4。今の判定は全部)
+        bool isGround = false;
+        int step = -1;                // 地面から何歩目か(-1 = 届かない = 浮いている)
+        int parent = -1;
+    };
+    struct RootView
+    {
+        SupportRule rule = SupportRule::Legacy;
+        std::vector<RootViewNode> nodes;
+        std::vector<std::pair<int, int>> edges;
+        std::vector<int> searchOrder;
+        std::vector<std::pair<int, std::uint16_t>> floatingCells;   // 今の判定の、編集で浮く塊のマス(ピース, マス)
+        int maxStep = 0;
+        std::size_t pieceCount = 0;
+        std::size_t lineCount = 0;        // 新しい判定の線の数
+        std::size_t comparisonCount = 0;  // 今の判定でピースどうしを比べた回数
+        double milliseconds = 0.0;
+    };
+    void BuildRootView(RootView& out) const;
+    // excluded を壊したら崩れる物(ピースの番号と、崩れるマス。ピースごと崩れるなら全部のマス)。
+    std::vector<std::pair<int, std::uint16_t>> PredictCollapseIfRemoved(const BuildingPieceComponent* excluded) const;
+    // ピースの全部の塊が地面に届いているか(台本・一覧用)。
+    bool IsPieceRooted(std::size_t pieceIndex) const;
+    // 新しい判定の単位(グリッド/6)を決めるグリッドの大きさ(GameScene の Grid Size)。
+    // 毎フレーム呼ばれるので、変わった時だけ作り直す。
+    void SetConnectivityGridSize(float gridSize)
+    {
+        const float next = std::max(1.0f, gridSize);
+        if (next != m_connectivityGridSize) {
+            m_connectivityGridSize = next;
+            m_rootCacheValid = false;
+        }
+    }
+
 #pragma endregion
 
 // -----------------------------
@@ -382,6 +446,28 @@ private:
         const BuildingPiecePlacement& supportee, const std::vector<CollisionRect>& supporteeRects);
     // rooted フラグ + 各ピースの当たり矩形をキャッシュする(O(N^2) フラッドフィルの再計算を避ける)。
     void EnsureRootCache() const;
+    // 今の判定のたどり方の本体(見える化用に、どのピースから届いたか・何歩目か・比べた回数も返す)。
+    void ComputeLegacyRoots(const std::vector<std::vector<CollisionRect>>& rects, std::vector<bool>& outRooted,
+        std::vector<int>* outParent, std::vector<int>* outStep, std::vector<int>* outOrder, std::size_t* outComparisons,
+        const BuildingPieceComponent* excluded) const;
+
+    // ---- 新しい判定(線の表)。docs/第3回審査会/根元判定_設計.md ----
+    // 地面(ステージのピース)か。今の判定の IsRootAnchor から「1段目はどこでも地面」を抜いた物。
+    bool IsGroundPiece(const BuildingPiecePlacement& placement) const;
+    // 高さ0の水平な線を地面にするか(フリービルドの地面)。
+    bool UsesGroundPlane() const { return m_rootMode == RootMode::GroundPlaneAndFixed; }
+    float GetConnectivityUnit() const { return std::max(1.0f, m_connectivityGridSize) / 6.0f; }
+    // 今のピースで表を作ってたどる。overrideTarget のピースは overridePlacement の形で、excluded のピースは無い物として数える。
+    void BuildConnectivity(BuildingConnectivity& out, const BuildingPieceComponent* overrideTarget,
+        const BuildingPiecePlacement* overridePlacement, const BuildingPieceComponent* excluded) const;
+    const BuildingConnectivity& EnsureConnectivityCache() const;
+    bool FindFloatingEditCellsByLines(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const;
+    bool FindNeighborsFloatingByLines(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::vector<FloatingPiece>& outPieces) const;
+    std::size_t CollapseByLines();
+    // 壊した物を控える(崩れる順番の始まりにする)。
+    void RememberBroken(const BuildingPiecePlacement& placement);
+    // 崩れる物を一覧から外し、見た目だけ残して delay 秒後に消す。
+    void QueueCollapse(std::size_t pieceIndex, float delay);
     static bool TryGetStairsTopY(const BuildingPiecePlacement& placement, const Vector3& position, float radius, float& outTopY);
 
     // -----------------------------
@@ -413,6 +499,21 @@ private:
     // キャラの体の形(頭の判定で使う)。
     PlayerBodyShape m_playerShape;
     RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
+
+    // 新しい判定(線の表)。
+    SupportRule m_supportRule = SupportRule::Legacy;
+    float m_connectivityGridSize = 90.0f;
+    mutable BuildingConnectivity m_connectivityCache;
+    // 崩れる順番のずらし。崩れる物は一覧(m_pieces)からすぐ外し(当たり判定・支えから外れる)、見た目だけ残して時間が来たら消す。
+    struct PendingCollapse
+    {
+        GameObject* gameObject = nullptr;
+        float delay = 0.0f;
+        bool countsAsPlayerBuild = false;
+    };
+    std::vector<PendingCollapse> m_pendingCollapse;
+    std::vector<BuildingPiecePlacement> m_recentlyBroken;
+    float m_collapseStepSeconds = 0.3f;
 
     // 根本判定のキャッシュ。ピース追加/削除/移動で無効化する。
     mutable bool m_rootCacheValid = false;

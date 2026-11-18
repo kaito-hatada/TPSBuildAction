@@ -1022,6 +1022,9 @@ void StageEditorController::DrawHierarchyPanel()
     // ステージオブジェクト(Gimmicks / UI / Guide)。
     DrawObjectHierarchy();
 
+    // 建築(根元判定の切り替え・つながりの表示・建築の当たり判定・置いた建築の一覧。GameSceneRootView.cpp)。
+    m_owner.DrawBuildingHierarchySection();
+
     ImGui::SeparatorText(U8(u8"グループ"));
 
     // --- 印選択の状態 + グループ化ボタン ---

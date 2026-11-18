@@ -190,6 +190,25 @@ public:
     bool IsCollisionViewOn() const { return m_showCollisionView || PresentationMode::IsCollisionViewOn(); }
 
     // -----------------------------
+    //  根元判定の見える化(つながりを見せる)と、判定の切り替え。GameSceneRootView.cpp。
+    //  docs/第3回審査会/根元判定_設計.md §6・§7
+    // -----------------------------
+    // ステージに合わせて判定を選ぶ(フリービルドだけ新しい判定。Hierarchy で今の判定に戻せる)。
+    void ApplySupportRuleForStage();
+    // 毎フレーム: 判定の選び直し・崩れる途中の物を消す・コマ送り・崩れる物の予告。
+    void UpdateRootView(float deltaSeconds);
+    // 3D の点・線・形(GameView・SceneView・ふつうの画面)。
+    void DrawRootView3D() const;
+    // 画面の数字(何歩目か・隅の数字・色の意味)。
+    void DrawRootViewOverlay();
+    // エディタの Hierarchy の「建築」の欄(建築関連の表示と一覧をここにまとめる)。
+    void DrawBuildingHierarchySection();
+    // 審査会パネル(F2)の「つながりを見せる」の行。
+    void DrawRootViewPresentationRows();
+    bool ExecuteDebugScriptRootCommand(const std::string& command, std::istringstream& args);
+    bool IsRootViewOn() const;
+
+    // -----------------------------
     //  審査会モード(GameScenePresentation.cpp。docs/審査会モード_仕様書.md)。
     //  パネルのボタンと台本の PRESENTATION の両方から呼ぶ。
     // -----------------------------

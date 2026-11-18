@@ -98,6 +98,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     DrawCollisionView3D();
     // 建築ごとの当たり判定の線。壁・床より先に描くと上から塗られて消えるので、全部描いた後に描く。
     DrawBuildingCollisionWire();
+    // 根元判定のつながり(点・線・形)。
+    DrawRootView3D();
 }
 
 // -----------------------------
@@ -820,6 +822,8 @@ void GameScene::DrawGameUI()
             return;
         }
         DrawCollisionViewLabels();
+        // 根元判定のつながりの数字(何歩目か・隅の数字)。
+        DrawRootViewOverlay();
 
         // 左上はライフ表示用に空けておき、フリービルドの時だけモード名を出す。
         // 操作の案内は常時の文章ではなく、下中央のガイド・右下の建築バー・照準の近くの札で状況に応じて出す。

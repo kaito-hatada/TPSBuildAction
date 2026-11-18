@@ -577,6 +577,8 @@ void GameScene::DrawPresentationPanel()
     if (ImGui::Checkbox(U8(u8"当たり判定を見せる"), &collision)) {
         PresentationMode::SetCollisionView(collision);
     }
+    // 根元判定のつながり(GameSceneRootView.cpp)。
+    DrawRootViewPresentationRows();
     bool hudHidden = PresentationMode::IsHudHidden();
     if (ImGui::Checkbox(U8(u8"HUD を隠す（ハート・進行バー・操作ガイド）"), &hudHidden)) {
         PresentationMode::SetHudHidden(hudHidden);

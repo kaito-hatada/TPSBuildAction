@@ -453,6 +453,9 @@
     <ClInclude Include="GameObject\Building\BuildingManager.h">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
+    <ClInclude Include="GameObject\Building\BuildingConnectivity.h">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClInclude>
     <ClInclude Include="GameObject\Building\EditPatterns.h">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClInclude>
@@ -701,6 +704,9 @@
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp">
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene\GameSceneRootView.cpp">
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
+    </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneStageLayout.cpp">
       <Filter>ソース ファイル\scene\GameScene\Play</Filter>
     </ClCompile>
@@ -804,6 +810,9 @@
       <Filter>ソース ファイル\Component\Debug</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Building\BuildingManager.cpp">
+      <Filter>ソース ファイル\GameObject\Building</Filter>
+    </ClCompile>
+    <ClCompile Include="GameObject\Building\BuildingConnectivity.cpp">
       <Filter>ソース ファイル\GameObject\Building</Filter>
     </ClCompile>
     <ClCompile Include="GameObject\Building\EditPatterns.cpp">
@@ -933,6 +942,9 @@
       <Filter>テスト\Build</Filter>
     </None>
     <None Include="tests\scripts\Build\StairsStackScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\RootLinesScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
     <None Include="tests\scripts\Build\StairsBehindScript.txt">

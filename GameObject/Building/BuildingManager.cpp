@@ -11,7 +11,9 @@
 #include "GameObject/Building/BuildingManager.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <unordered_map>
 
 #include "Component/Building/BuildingPieceComponent.h"
 #include "GameObject/Core/GameObject.h"
@@ -85,6 +87,7 @@ bool BuildingManager::DestroyLastPlacedPiece()
     }
 
     BuildingPieceRecord& record = m_pieces.back();
+    RememberBroken(record.placement);
     if (record.gameObject) {
         record.gameObject->Destroy();
     }
@@ -106,6 +109,14 @@ void BuildingManager::DestroyAllPlacedPieces()
     }
 
     m_pieces.clear();
+    // 崩れる途中の物も消す。
+    for (PendingCollapse& pending : m_pendingCollapse) {
+        if (pending.gameObject) {
+            pending.gameObject->Destroy();
+        }
+    }
+    m_pendingCollapse.clear();
+    m_recentlyBroken.clear();
     InvalidateRootCache();
 }
 
@@ -115,6 +126,7 @@ bool BuildingManager::RemovePiece(BuildingPieceComponent* component)
         if (m_pieces[i].component != component) {
             continue;
         }
+        RememberBroken(m_pieces[i].placement);
         if (m_pieces[i].gameObject) {
             m_pieces[i].gameObject->Destroy();
         }
@@ -1477,33 +1489,65 @@ void BuildingManager::EnsureRootCache() const
         m_rectsCache.push_back(MakeSupportRects(r.placement));
     }
 
-    auto alive = [](const BuildingPieceRecord& r) {
-        return r.gameObject && !r.gameObject->IsDestroyRequested();
+    if (m_supportRule == SupportRule::Lines) {
+        // 新しい判定: 表を作ってたどり、ピースの全部の塊が届いていれば「根元あり」。
+        BuildConnectivity(m_connectivityCache, nullptr, nullptr, nullptr);
+        m_rootedCache.assign(n, true);
+        for (const BuildingConnectivity::Node& node : m_connectivityCache.GetNodes()) {
+            if (node.step < 0 && node.pieceIndex >= 0 && static_cast<std::size_t>(node.pieceIndex) < n) {
+                m_rootedCache[static_cast<std::size_t>(node.pieceIndex)] = false;
+            }
+        }
+        m_rootCacheValid = true;
+        return;
+    }
+
+    ComputeLegacyRoots(m_rectsCache, m_rootedCache, nullptr, nullptr, nullptr, nullptr, nullptr);
+    m_rootCacheValid = true;
+}
+
+// 今の判定のたどり方。地面(IsRootAnchor)から始め、毎回すべてのピースと「支えているか」を比べる(ピース数の2乗)。
+void BuildingManager::ComputeLegacyRoots(const std::vector<std::vector<CollisionRect>>& rects, std::vector<bool>& outRooted,
+    std::vector<int>* outParent, std::vector<int>* outStep, std::vector<int>* outOrder, std::size_t* outComparisons,
+    const BuildingPieceComponent* excluded) const
+{
+    const std::size_t n = m_pieces.size();
+    auto alive = [excluded](const BuildingPieceRecord& r) {
+        return r.gameObject && !r.gameObject->IsDestroyRequested() && (!excluded || r.component != excluded);
     };
 
-    m_rootedCache.assign(n, false);
+    outRooted.assign(n, false);
+    if (outParent) outParent->assign(n, -1);
+    if (outStep) outStep->assign(n, -1);
+    if (outOrder) outOrder->clear();
+    std::size_t comparisons = 0;
     std::vector<std::size_t> queue;
     queue.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (alive(m_pieces[i]) && IsRootAnchor(m_pieces[i].placement)) {
-            m_rootedCache[i] = true;
+            outRooted[i] = true;
+            if (outStep) (*outStep)[i] = 0;
             queue.push_back(i);
         }
     }
     for (std::size_t qi = 0; qi < queue.size(); ++qi) {
         const std::size_t cur = queue[qi];
+        if (outOrder) outOrder->push_back(static_cast<int>(cur));
         for (std::size_t j = 0; j < n; ++j) {
-            if (m_rootedCache[j] || !alive(m_pieces[j])) {
+            if (outRooted[j] || !alive(m_pieces[j])) {
                 continue;
             }
-            if (SupportsWithRects(m_pieces[cur].placement, m_rectsCache[cur],
-                    m_pieces[j].placement, m_rectsCache[j])) {
-                m_rootedCache[j] = true;
+            ++comparisons;
+            if (SupportsWithRects(m_pieces[cur].placement, rects[cur],
+                    m_pieces[j].placement, rects[j])) {
+                outRooted[j] = true;
+                if (outParent) (*outParent)[j] = static_cast<int>(cur);
+                if (outStep) (*outStep)[j] = (*outStep)[cur] + 1;
                 queue.push_back(j);
             }
         }
     }
-    m_rootCacheValid = true;
+    if (outComparisons) *outComparisons = comparisons;
 }
 
 std::vector<bool> BuildingManager::ComputeRootedFlags() const
@@ -1514,11 +1558,17 @@ std::vector<bool> BuildingManager::ComputeRootedFlags() const
 
 bool BuildingManager::FindFloatingEditCells(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const
 {
+    if (m_supportRule == SupportRule::Lines) {
+        return FindFloatingEditCellsByLines(target, edited, outFloating);
+    }
     return FindFloatingCellsWith(target, edited, nullptr, nullptr, outFloating);
 }
 
 bool BuildingManager::FindNeighborsFloatingAfterEdit(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::vector<FloatingPiece>& outPieces) const
 {
+    if (m_supportRule == SupportRule::Lines) {
+        return FindNeighborsFloatingByLines(target, edited, outPieces);
+    }
     outPieces.clear();
     const float reach = std::max(1.0f, edited.gridSize) * 1.5f;
     std::array<bool, 9> cells{};
@@ -1709,6 +1759,16 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
     // 真下のマスに階段があっても、それだけでは止めない(ほかの所と同じく支えだけを見る)。
     // 11/12 に「真下に階段があれば置けない」を足したが、見本の階段の上から続けて登る階段まで止めていた
     // (2026-11-16 依頼者「下に階段が置いてあるから上に置けないのはおかしい」)。
+    if (m_supportRule == SupportRule::Lines) {
+        // 新しい判定: 新しい建築を足しても、ほかの物が浮くことは無いので、
+        // 新しい建築の線が、地面に届いている点の線(か地面の線)と1つでも重なるかだけを見る(設計 §4)。
+        if (IsGroundPiece(placement)) {
+            return true;
+        }
+        std::vector<std::uint64_t> lines;
+        BuildingConnectivity::AppendLines(placement, 0xFFFFu, GetConnectivityUnit(), lines);
+        return EnsureConnectivityCache().TouchesReachable(lines);
+    }
     const std::vector<CollisionRect> candidateBounds = MakeSupportRects(placement);
     if (candidateBounds.empty()) {
         return false;
@@ -1731,6 +1791,10 @@ std::size_t BuildingManager::CollapseUnsupportedPieces()
     // 地面までたどれない物を崩した後、編集したピースで宙に浮いた所も崩す
     // (X・動く壁・砲台で隣が壊れると、それに接していた「上の段だけ」の壁などが浮いていた。2026-11-11 依頼者確定: 浮く壁も崩れる)。
     // 崩すとまた支えが変わるので、変わらなくなるまでくり返す。
+    if (m_supportRule == SupportRule::Lines) {
+        // 新しい判定は1本なので、1回たどれば崩れる物が全部分かる(くり返さない)。
+        return CollapseByLines();
+    }
     std::size_t total = 0;
     for (int pass = 0; pass < 16; ++pass) {
         total += CollapseUnrootedPieces();
@@ -1829,6 +1893,7 @@ bool BuildingManager::DestroyPieceAtGrid(BuildingType type, const BuildingGridCo
             continue;
         }
 
+        RememberBroken(m_pieces[i].placement);
         if (m_pieces[i].gameObject) {
             m_pieces[i].gameObject->Destroy();
         }
@@ -1841,6 +1906,365 @@ bool BuildingManager::DestroyPieceAtGrid(BuildingType type, const BuildingGridCo
     return false;
 }
 
+// -----------------------------
+//  新しい判定(線の表)。docs/第3回審査会/根元判定_設計.md
+// -----------------------------
+bool BuildingManager::IsGroundPiece(const BuildingPiecePlacement& placement) const
+{
+    switch (m_rootMode) {
+    case RootMode::StageGeometryOnly:
+        return !placement.isEditable && placement.isFixedGeometry;
+    case RootMode::GroundPlaneAndFixed:
+    default:
+        return placement.isFixedGeometry;
+    }
+}
+
+void BuildingManager::BuildConnectivity(BuildingConnectivity& out, const BuildingPieceComponent* overrideTarget,
+    const BuildingPiecePlacement* overridePlacement, const BuildingPieceComponent* excluded) const
+{
+    std::vector<BuildingConnectivity::Input> inputs;
+    inputs.reserve(m_pieces.size());
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        const BuildingPieceRecord& r = m_pieces[i];
+        if (!r.gameObject || r.gameObject->IsDestroyRequested() || r.placement.isMarker || r.placement.isRespawnZone) {
+            continue;
+        }
+        if (excluded && r.component == excluded) {
+            continue;
+        }
+        BuildingConnectivity::Input input;
+        input.placement = (overrideTarget && r.component == overrideTarget && overridePlacement) ? overridePlacement : &r.placement;
+        input.isGround = IsGroundPiece(*input.placement);
+        input.pieceIndex = static_cast<int>(i);
+        inputs.push_back(input);
+    }
+    out.Build(inputs, GetConnectivityUnit(), UsesGroundPlane());
+}
+
+const BuildingConnectivity& BuildingManager::EnsureConnectivityCache() const
+{
+    if (m_supportRule == SupportRule::Lines) {
+        EnsureRootCache();   // 新しい判定ではキャッシュと一緒に作る
+    }
+    else {
+        BuildConnectivity(m_connectivityCache, nullptr, nullptr, nullptr);
+    }
+    return m_connectivityCache;
+}
+
+bool BuildingManager::FindFloatingEditCellsByLines(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::array<bool, 9>& outFloating) const
+{
+    // 編集した後の形で表を作り直してたどり、編集したピースの塊のうち届かない物のマスを返す。
+    outFloating.fill(false);
+    BuildingConnectivity after;
+    BuildConnectivity(after, target, &edited, nullptr);
+    bool any = false;
+    for (const BuildingConnectivity::Node& node : after.GetNodes()) {
+        if (node.step >= 0 || node.pieceIndex < 0 || m_pieces[static_cast<std::size_t>(node.pieceIndex)].component != target) {
+            continue;
+        }
+        for (int i = 0; i < 9; ++i) {
+            if ((node.cellMask >> i) & 1u) {
+                outFloating[static_cast<std::size_t>(i)] = true;
+                any = true;
+            }
+        }
+    }
+    return any;
+}
+
+bool BuildingManager::FindNeighborsFloatingByLines(const BuildingPieceComponent* target, const BuildingPiecePlacement& edited, std::vector<FloatingPiece>& outPieces) const
+{
+    // 編集の前は届いていて、編集の後に届かなくなる塊を持つ、ほかのプレイヤーの物。
+    outPieces.clear();
+    const BuildingConnectivity& before = EnsureConnectivityCache();
+    std::vector<bool> reachedBefore(m_pieces.size(), true);
+    for (const BuildingConnectivity::Node& node : before.GetNodes()) {
+        if (node.step < 0 && node.pieceIndex >= 0) {
+            reachedBefore[static_cast<std::size_t>(node.pieceIndex)] = false;
+        }
+    }
+    BuildingConnectivity after;
+    BuildConnectivity(after, target, &edited, nullptr);
+    for (const BuildingConnectivity::Node& node : after.GetNodes()) {
+        if (node.step >= 0 || node.isGround || node.pieceIndex < 0) {
+            continue;
+        }
+        const BuildingPieceRecord& r = m_pieces[static_cast<std::size_t>(node.pieceIndex)];
+        if (r.component == target || !reachedBefore[static_cast<std::size_t>(node.pieceIndex)]) {
+            continue;   // 編集しているピース自身・前から浮いていた物は数えない
+        }
+        auto it = std::find_if(outPieces.begin(), outPieces.end(), [&](const FloatingPiece& f) { return f.component == r.component; });
+        if (it == outPieces.end()) {
+            outPieces.push_back({ r.component, {} });
+            it = outPieces.end() - 1;
+        }
+        if (r.placement.type == BuildingType::Wall || r.placement.type == BuildingType::Floor) {
+            for (int i = 0; i < 9; ++i) {
+                if ((node.cellMask >> i) & 1u) it->cells[static_cast<std::size_t>(i)] = true;
+            }
+        }
+        else {
+            it->cells.fill(true);
+        }
+    }
+    return !outPieces.empty();
+}
+
+void BuildingManager::RememberBroken(const BuildingPiecePlacement& placement)
+{
+    if (m_supportRule == SupportRule::Lines) {
+        m_recentlyBroken.push_back(placement);
+    }
+}
+
+void BuildingManager::QueueCollapse(std::size_t pieceIndex, float delay)
+{
+    BuildingPieceRecord& r = m_pieces[pieceIndex];
+    if (r.gameObject) {
+        if (delay <= 0.0f) {
+            r.gameObject->Destroy();
+        }
+        else {
+            m_pendingCollapse.push_back({ r.gameObject, delay, !r.placement.isFixedGeometry && !r.placement.isMarker });
+        }
+    }
+    m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(pieceIndex));
+}
+
+// -----------------------------
+//  崩す(新しい判定)。壊した後の形でたどり、届かなかった点(塊)を崩す。
+//  壁・床は浮いた塊のマスだけ崩し、残らなければピースごと(今の決まりと同じ)。
+//  崩れる順番: 崩れる物の中で、壊した物の線から幅優先探索して「何歩目か」を出し、1歩ごとに m_collapseStepSeconds 遅らせる(設計 §5.1)。
+// -----------------------------
+std::size_t BuildingManager::CollapseByLines()
+{
+    const std::vector<BuildingPiecePlacement> broken = std::move(m_recentlyBroken);
+    m_recentlyBroken.clear();
+    if (m_pieces.empty()) {
+        return 0;
+    }
+    InvalidateRootCache();
+    const BuildingConnectivity& graph = EnsureConnectivityCache();
+    const std::vector<BuildingConnectivity::Node>& nodes = graph.GetNodes();
+
+    // 崩れる点と、ピースごとの崩れるマス。
+    std::vector<int> falling;
+    std::vector<std::uint16_t> fallingMask(m_pieces.size(), 0);
+    std::vector<int> survivingClumps(m_pieces.size(), 0);
+    for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
+        const BuildingConnectivity::Node& node = nodes[static_cast<std::size_t>(i)];
+        if (node.pieceIndex < 0) continue;
+        if (node.step >= 0 || node.isGround) {
+            ++survivingClumps[static_cast<std::size_t>(node.pieceIndex)];
+            continue;
+        }
+        falling.push_back(i);
+        fallingMask[static_cast<std::size_t>(node.pieceIndex)] |= node.cellMask;
+    }
+    if (falling.empty()) {
+        return 0;
+    }
+
+    // 崩れる点どうしで、壊した物の線から何歩目かを出す(届かない物は1歩目)。
+    std::unordered_map<std::uint64_t, std::vector<int>> table;
+    for (int index : falling) {
+        for (std::uint64_t key : nodes[static_cast<std::size_t>(index)].lines) {
+            table[key].push_back(index);
+        }
+    }
+    std::unordered_map<int, int> order;
+    std::vector<int> queue;
+    std::vector<std::uint64_t> brokenLines;
+    for (const BuildingPiecePlacement& p : broken) {
+        BuildingConnectivity::AppendLines(p, 0xFFFFu, GetConnectivityUnit(), brokenLines);
+    }
+    for (std::uint64_t key : brokenLines) {
+        const auto it = table.find(key);
+        if (it == table.end()) continue;
+        for (int index : it->second) {
+            if (order.emplace(index, 1).second) queue.push_back(index);
+        }
+    }
+    for (std::size_t qi = 0; qi < queue.size(); ++qi) {
+        const int cur = queue[qi];
+        for (std::uint64_t key : nodes[static_cast<std::size_t>(cur)].lines) {
+            for (int next : table[key]) {
+                if (order.emplace(next, order[cur] + 1).second) queue.push_back(next);
+            }
+        }
+    }
+    // ピースごとの遅れ = そのピースの崩れる点のうち一番早い歩数。
+    std::vector<int> pieceStep(m_pieces.size(), 0);
+    for (int index : falling) {
+        const auto it = order.find(index);
+        const int step = (it != order.end()) ? it->second : 1;
+        int& s = pieceStep[static_cast<std::size_t>(nodes[static_cast<std::size_t>(index)].pieceIndex)];
+        s = (s == 0) ? step : std::min(s, step);
+    }
+
+    std::size_t changed = 0;
+    for (std::size_t i = m_pieces.size(); i-- > 0; ) {
+        if (fallingMask[i] == 0 && pieceStep[i] == 0) {
+            continue;
+        }
+        const BuildingPiecePlacement& p = m_pieces[i].placement;
+        if (IsGroundPiece(p)) {
+            continue;   // 保険: ステージのピースは崩さない
+        }
+        ++changed;
+        if (survivingClumps[i] == 0) {
+            QueueCollapse(i, static_cast<float>(pieceStep[i]) * m_collapseStepSeconds);
+            continue;
+        }
+        // 一部の塊だけ浮く: そのマスだけ崩す(すぐ)。
+        BuildingPiecePlacement next = p;
+        for (int k = 0; k < 9; ++k) {
+            if (((fallingMask[i] >> k) & 1u) == 0) continue;
+            if (p.type == BuildingType::Wall) next.wallCells[static_cast<std::size_t>(k)] = false;
+            else if (p.type == BuildingType::Floor && k < 4) next.floorCells[static_cast<std::size_t>(k)] = false;
+        }
+        UpdatePiecePlacement(m_pieces[i].component, next);
+    }
+    InvalidateRootCache();
+    return changed;
+}
+
+void BuildingManager::UpdatePendingCollapse(float deltaSeconds)
+{
+    for (std::size_t i = m_pendingCollapse.size(); i-- > 0; ) {
+        PendingCollapse& pending = m_pendingCollapse[i];
+        pending.delay -= std::max(0.0f, deltaSeconds);
+        if (pending.delay > 0.0f) {
+            continue;
+        }
+        if (pending.gameObject) {
+            pending.gameObject->Destroy();
+        }
+        m_pendingCollapse.erase(m_pendingCollapse.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+bool BuildingManager::IsPieceRooted(std::size_t pieceIndex) const
+{
+    EnsureRootCache();
+    return pieceIndex < m_rootedCache.size() && m_rootedCache[pieceIndex];
+}
+
+// -----------------------------
+//  見える化のデータ。毎回作り直す(数百個までなので軽い。かかった時間も数字で出す)。
+// -----------------------------
+void BuildingManager::BuildRootView(RootView& out) const
+{
+    out = RootView();
+    out.rule = m_supportRule;
+    out.pieceCount = m_pieces.size();
+    if (m_supportRule == SupportRule::Lines) {
+        BuildingConnectivity graph;
+        BuildConnectivity(graph, nullptr, nullptr, nullptr);
+        for (const BuildingConnectivity::Node& node : graph.GetNodes()) {
+            RootViewNode v;
+            v.position = node.center;
+            v.pieceIndex = node.pieceIndex;
+            v.cellMask = node.cellMask;
+            v.isGround = node.isGround;
+            v.step = node.step;
+            v.parent = node.parent;
+            out.nodes.push_back(v);
+        }
+        out.edges = graph.CollectEdges();
+        out.searchOrder = graph.GetSearchOrder();
+        out.maxStep = graph.GetMaxStep();
+        out.lineCount = graph.GetLineCount();
+        out.milliseconds = graph.GetLastMilliseconds();
+        return;
+    }
+
+    const auto startTime = std::chrono::high_resolution_clock::now();
+    std::vector<std::vector<CollisionRect>> rects;
+    rects.reserve(m_pieces.size());
+    for (const BuildingPieceRecord& r : m_pieces) {
+        rects.push_back(MakeSupportRects(r.placement));
+    }
+    std::vector<bool> rooted;
+    std::vector<int> parent;
+    std::vector<int> step;
+    ComputeLegacyRoots(rects, rooted, &parent, &step, &out.searchOrder, &out.comparisonCount, nullptr);
+    const auto endTime = std::chrono::high_resolution_clock::now();
+    out.milliseconds = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        const BuildingPieceRecord& r = m_pieces[i];
+        RootViewNode v;
+        v.position = r.placement.position;
+        v.pieceIndex = static_cast<int>(i);
+        v.cellMask = 0x1FF;
+        v.isGround = IsRootAnchor(r.placement);
+        v.step = step[i];
+        v.parent = parent[i];
+        out.maxStep = std::max(out.maxStep, v.step);
+        out.nodes.push_back(v);
+        if (parent[i] >= 0) {
+            out.edges.emplace_back(parent[i], static_cast<int>(i));
+        }
+        // 今の判定の2本目: 編集したピースの、何にも接していない塊のマス。
+        const BuildingPiecePlacement& p = r.placement;
+        const bool editable = (p.type == BuildingType::Wall || p.type == BuildingType::Floor) && !p.isFixedGeometry && !p.isMarker;
+        if (editable && r.component) {
+            std::array<bool, 9> floating{};
+            if (FindFloatingCellsWith(r.component, p, nullptr, nullptr, floating)) {
+                std::uint16_t mask = 0;
+                for (int k = 0; k < 9; ++k) if (floating[static_cast<std::size_t>(k)]) mask |= static_cast<std::uint16_t>(1u << k);
+                out.floatingCells.emplace_back(static_cast<int>(i), mask);
+            }
+        }
+    }
+}
+
+std::vector<std::pair<int, std::uint16_t>> BuildingManager::PredictCollapseIfRemoved(const BuildingPieceComponent* excluded) const
+{
+    std::vector<std::pair<int, std::uint16_t>> result;
+    if (!excluded) {
+        return result;
+    }
+    if (m_supportRule == SupportRule::Lines) {
+        // 壊した後の形でたどり、今は届いていて壊した後に届かなくなる点を集める。
+        const BuildingConnectivity& before = EnsureConnectivityCache();
+        std::vector<std::uint16_t> reachedBefore(m_pieces.size(), 0);
+        for (const BuildingConnectivity::Node& node : before.GetNodes()) {
+            if (node.step >= 0 && node.pieceIndex >= 0) {
+                reachedBefore[static_cast<std::size_t>(node.pieceIndex)] |= (node.cellMask == 0 ? 0xFFFFu : node.cellMask);
+            }
+        }
+        BuildingConnectivity after;
+        BuildConnectivity(after, nullptr, nullptr, excluded);
+        for (const BuildingConnectivity::Node& node : after.GetNodes()) {
+            if (node.step >= 0 || node.isGround || node.pieceIndex < 0) continue;
+            const std::uint16_t mask = (node.cellMask == 0) ? 0xFFFFu : node.cellMask;
+            if ((reachedBefore[static_cast<std::size_t>(node.pieceIndex)] & mask) == 0) continue;
+            result.emplace_back(node.pieceIndex, mask);
+        }
+        return result;
+    }
+    // 今の判定: 壊した後に根元が無くなるピース(ピースごと)。
+    std::vector<std::vector<CollisionRect>> rects;
+    rects.reserve(m_pieces.size());
+    for (const BuildingPieceRecord& r : m_pieces) {
+        rects.push_back(MakeSupportRects(r.placement));
+    }
+    std::vector<bool> before;
+    std::vector<bool> after;
+    ComputeLegacyRoots(rects, before, nullptr, nullptr, nullptr, nullptr, nullptr);
+    ComputeLegacyRoots(rects, after, nullptr, nullptr, nullptr, nullptr, excluded);
+    for (std::size_t i = 0; i < m_pieces.size(); ++i) {
+        if (m_pieces[i].component == excluded || IsRootAnchor(m_pieces[i].placement)) continue;
+        if (before[i] && !after[i]) {
+            result.emplace_back(static_cast<int>(i), static_cast<std::uint16_t>(0xFFFFu));
+        }
+    }
+    return result;
+}
+
 #pragma endregion
 
 std::size_t BuildingManager::GetPlayerPlacedCount() const
@@ -1851,6 +2275,12 @@ std::size_t BuildingManager::GetPlayerPlacedCount() const
             continue;
         }
         ++count;
+    }
+    // 崩れる途中(見た目だけ残っている)物は、消えるまで数に入れる(消えた時に「+1」が出るように)。
+    for (const PendingCollapse& pending : m_pendingCollapse) {
+        if (pending.countsAsPlayerBuild && pending.gameObject && !pending.gameObject->IsDestroyRequested()) {
+            ++count;
+        }
     }
     return count;
 }

@@ -100,6 +100,8 @@ void GameScene::OnInit()
     m_buildingManager.SetRootMode((m_isStageEditorEditor && !IsFreeBuildStage())
         ? BuildingManager::RootMode::StageGeometryOnly
         : BuildingManager::RootMode::GroundPlaneAndFixed);
+    // 根元判定はフリービルドだけ新しい判定(線の表)。docs/第3回審査会/根元判定_設計.md §7
+    ApplySupportRuleForStage();
 
     // 本番用Sceneに必要な最小リソースを準備する。
     CreateGroundObject();
@@ -1148,6 +1150,8 @@ void GameScene::RestoreEditablePiecesTo(const std::vector<BuildingPiecePlacement
             }
         }
     }
+    // 崩れる途中(見た目だけ残っている)物は、やり直しの前に消しておく。
+    m_buildingManager.UpdatePendingCollapse(1.0e6f);
     for (BuildingPieceComponent* c : toRemove) {
         m_buildingManager.RemovePiece(c);
     }
@@ -1326,6 +1330,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
 
     // ステージの範囲(見えない壁・範囲外の建築)を、ピースが変わっていれば作り直す。
     RebuildStageBoundsIfNeeded();
+
+    // 根元判定: 判定の選び直し・崩れる途中の物を消す・つながりの表示(GameSceneRootView.cpp)。
+    UpdateRootView(m_cameraFrameSeconds);
 
     // Camera方向を使って、壁建築のプレビューと入力を更新する。
     // 審査会パネルの上でクリックした時と、観察カメラの間(マウスはカメラの操作に使う)は、建築・編集を動かさない。
