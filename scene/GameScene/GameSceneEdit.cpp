@@ -176,17 +176,26 @@ bool GameScene::TryBeginWallEdit()
     m_isSelectingEditCells = false;
     m_editTargetWallComponent = targetRecord->component;
     m_lastEditMessage.clear();
-    if (m_tpsCamera) {
-        m_tpsCamera->SetMouseLookEnabled(false);
-    }
     SetupEditSelectionFromTarget();
 
-    // 編集開始時のカーソルは、どの壁を編集する場合も必ず3x3マスの真ん中
-    // (index 4)になるようにする。実際のマウスカーソルを対象壁の中心の
-    // 画面座標へ動かし、次フレーム以降のTryGetEditCellFromAimも自然に
-    // 真ん中を指すようにする(Fortnite等の編集開始時の挙動に合わせる)。
-    m_hoveredEditCell = (targetRecord->placement.type == BuildingType::Floor) ? 0 : 4;
-    CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
+    if (GameSettings::GetInstance().IsFortniteEditView()) {
+        // 編集の視点「Fortnite」(初め。2026-11-19 依頼者確定): カメラは止めず、マウス・右スティックで今までどおり回る。
+        // マスは画面の真ん中の照準で選ぶので、カーソルは動かさない(照準の当たっているマスから選び始める)。
+        m_padEditCursorActive = false;
+        TryGetEditCellFromAim(m_hoveredEditCell);
+    }
+    else {
+        // 編集の視点「カーソル」(11/18 までの作り): カメラを止めてカーソルでマスを選ぶ。
+        if (m_tpsCamera) {
+            m_tpsCamera->SetMouseLookEnabled(false);
+        }
+        // 編集開始時のカーソルは、どの壁を編集する場合も必ず3x3マスの真ん中
+        // (index 4)になるようにする。実際のマウスカーソルを対象壁の中心の
+        // 画面座標へ動かし、次フレーム以降のTryGetEditCellFromAimも自然に
+        // 真ん中を指すようにする。
+        m_hoveredEditCell = (targetRecord->placement.type == BuildingType::Floor) ? 0 : 4;
+        CenterMouseCursorOnWall(targetRecord->component->GetPlacement());
+    }
 
     UpdateEditPatternBodyParams();
     RefreshEditOverlay();
@@ -245,6 +254,11 @@ void GameScene::CenterMouseCursorOnWall(const BuildingPiecePlacement& placement)
 // -----------------------------
 void GameScene::UpdatePadEditCursor()
 {
+    if (GameSettings::GetInstance().IsFortniteEditView()) {
+        // 編集の視点「Fortnite」: 右スティックはカメラを回す(仮のカーソルは使わない)。
+        m_padEditCursorActive = false;
+        return;
+    }
     const auto& pad = GamepadInput::GetInstance();
     const auto& input = CDirectInput::GetInstance();
     if (input.GetMouseMoveX() != 0 || input.GetMouseMoveY() != 0) {
@@ -445,11 +459,15 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     Matrix4x4 view, projection;
     GetPickViewport(vpX, vpY, vpW, vpH, view, projection);
 
-    // コントローラーで編集している時は、右スティックで動かす仮のカーソルで狙う。
-    const float mouseX = (m_padEditCursorActive ? m_padEditCursorX
-        : static_cast<float>(CDirectInput::GetInstance().GetMousePosX())) - vpX;
-    const float mouseY = (m_padEditCursorActive ? m_padEditCursorY
-        : static_cast<float>(CDirectInput::GetInstance().GetMousePosY())) - vpY;
+    // 編集の視点「Fortnite」は画面の真ん中の照準で狙う(2026-11-19)。
+    // 「カーソル」は、コントローラーなら右スティックで動かす仮のカーソル、マウスならマウスのカーソルで狙う。
+    const bool aimAtCenter = GameSettings::GetInstance().IsFortniteEditView();
+    const float mouseX = aimAtCenter ? vpW * 0.5f
+        : (m_padEditCursorActive ? m_padEditCursorX
+            : static_cast<float>(CDirectInput::GetInstance().GetMousePosX())) - vpX;
+    const float mouseY = aimAtCenter ? vpH * 0.5f
+        : (m_padEditCursorActive ? m_padEditCursorY
+            : static_cast<float>(CDirectInput::GetInstance().GetMousePosY())) - vpY;
     m_debugEditMouseX = mouseX;
     m_debugEditMouseY = mouseY;
     m_debugEditPlaneHit = false;

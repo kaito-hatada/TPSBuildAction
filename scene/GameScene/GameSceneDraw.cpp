@@ -1604,23 +1604,38 @@ void GameScene::DrawGameSettingsUI()
 {
     // 行は「ゲームモード（難易度）」「ダッシュの入力」「ダッシュのカメラの揺れ」(コントローラーのタブと同じ作り。
     // 上下で行、左右で選ぶ。2026-11-11・ダッシュの2行は 2026-11-17 依頼者確定)。
-    constexpr int kRowCount = 3;
+    // 「建築のボタンの長押し」「編集の視点」は 2026-11-19 依頼者確定。
+    constexpr int kRowCount = 5;
     const char* const labels[kRowCount] = {
-        kUiDifficultyLabel, SETTINGS_JP("ダッシュの入力"), SETTINGS_JP("ダッシュのカメラの揺れ") };
+        kUiDifficultyLabel, SETTINGS_JP("ダッシュの入力"), SETTINGS_JP("ダッシュのカメラの揺れ"),
+        SETTINGS_JP("建築のボタンの長押し"), SETTINGS_JP("編集の視点") };
     const char* const dashToggleNames[2] = { SETTINGS_JP("切り替え"), SETTINGS_JP("押している間") };
     const char* const bobNames[2] = { SETTINGS_JP("オン"), SETTINGS_JP("オフ") };
+    const char* const holdPlaceNames[2] = { SETTINGS_JP("置く"), SETTINGS_JP("置かない") };
+    const char* const editViewNames[2] = { SETTINGS_JP("Fortnite"), SETTINGS_JP("カーソル") };
     GameSettingsSnapshot& s = m_editingSettings;
     // 行ごとの選んでいる番号(ボタンの並び順)と数。
     const auto choiceCount = [](int row) { return (row == 0) ? static_cast<int>(GameDifficulty::Count) : 2; };
     const auto getChoice = [&](int row) {
         if (row == 0) return static_cast<int>(s.difficulty);
         if (row == 1) return s.dashToggle ? 0 : 1;
-        return s.dashCameraBob ? 0 : 1;
+        if (row == 2) return s.dashCameraBob ? 0 : 1;
+        if (row == 3) return s.buildHoldPlace ? 0 : 1;
+        return s.fortniteEditView ? 0 : 1;
     };
     const auto setChoice = [&](int row, int index) {
         if (row == 0) s.difficulty = static_cast<GameDifficulty>(index);
         else if (row == 1) s.dashToggle = (index == 0);
-        else s.dashCameraBob = (index == 0);
+        else if (row == 2) s.dashCameraBob = (index == 0);
+        else if (row == 3) s.buildHoldPlace = (index == 0);
+        else s.fortniteEditView = (index == 0);
+    };
+    const auto choiceName = [&](int row, int index) -> const char* {
+        if (row == 0) return GetDifficultyDisplayName(static_cast<GameDifficulty>(index));
+        if (row == 1) return dashToggleNames[index];
+        if (row == 2) return bobNames[index];
+        if (row == 3) return holdPlaceNames[index];
+        return editViewNames[index];
     };
 
     const bool padFree = m_confirmDialog == PauseConfirmDialog::None && !m_settingsPadConsumed;
@@ -1657,8 +1672,7 @@ void GameScene::DrawGameSettingsUI()
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
             }
-            const char* name = (rowIndex == 0) ? GetDifficultyDisplayName(static_cast<GameDifficulty>(index))
-                : (rowIndex == 1) ? dashToggleNames[index] : bobNames[index];
+            const char* name = choiceName(rowIndex, index);
             ImGui::PushID(rowIndex * 16 + index);
             if (ImGui::Button(name, ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
                 setChoice(rowIndex, index);
@@ -1684,9 +1698,20 @@ void GameScene::DrawGameSettingsUI()
             "押している間: ダッシュのボタンを押している間だけ走ります。\n\n"
             "どちらも、走っている間は建築を持ちません（やめると、持っていた建築に戻ります）。");
     }
-    else {
+    else if (m_gameSettingsRow == 2) {
         body = SETTINGS_JP("走っている間、足が着くたびにカメラが小さくうなずきます。\n"
             "画面の揺れが苦手な時はオフにしてください（照準はどちらでも揺れません）。");
+    }
+    else if (m_gameSettingsRow == 3) {
+        body = SETTINGS_JP("置く: 建築のボタン（壁・床・階段）を押すとプレビューを持ち、長押しするとそのまま置きます。"
+            "押し続けると続けて置きます。\n"
+            "置かない: 押すとプレビューを持つだけです。置くには、もう一度押します。\n\n"
+            "どちらも、プレビュー中に同じボタンを押すと置きます。");
+    }
+    else {
+        body = SETTINGS_JP("Fortnite: 編集中もカメラが回ります。画面の真ん中の照準でマスを選びます"
+            "（押したまま視点を動かすとなぞれます）。\n"
+            "カーソル: 編集中はカメラが止まり、カーソル（コントローラーは右スティック）でマスを選びます。");
     }
     DrawSettingsHelpPane(listPos, listSize, labels[m_gameSettingsRow], body.c_str(), "");
 }
@@ -1853,7 +1878,10 @@ void GameScene::DrawControllerSettingsUI()
         case RowKind::EditSensitivityX:
         case RowKind::EditSensitivityY: {
             int& value = (row.kind == RowKind::EditSensitivityX) ? s.editSensitivityXPercent : s.editSensitivityYPercent;
+            // 編集の視点「Fortnite」の時は使わない(編集中も視点の感度でカメラが回る)ので暗くする(2026-11-19)。
+            ImGui::BeginDisabled(s.fortniteEditView);
             ImGui::SliderInt("##EditSensitivity", &value, GameSettings::kStickSensitivityMin, GameSettings::kStickSensitivityMax, "%d%%");
+            ImGui::EndDisabled();
             break;
         }
         case RowKind::InvertY:
@@ -1962,10 +1990,12 @@ void GameScene::DrawControllerSettingsUI()
         description = SETTINGS_JP("右スティックを縦に倒した時に、カメラが上下を向く速さです。(標準 100%)");
         break;
     case RowKind::EditSensitivityX:
-        description = SETTINGS_JP("編集中に右スティックを横に倒した時に、カーソルが動く速さです。(標準 60%)");
+        description = SETTINGS_JP("編集中に右スティックを横に倒した時に、カーソルが動く速さです。(標準 60%)\n\n"
+            "「ゲーム」タブの編集の視点が「カーソル」の時だけ使います（「Fortnite」の時は、編集中もカメラの感度で視点が回ります）。");
         break;
     case RowKind::EditSensitivityY:
-        description = SETTINGS_JP("編集中に右スティックを縦に倒した時に、カーソルが動く速さです。(標準 60%)");
+        description = SETTINGS_JP("編集中に右スティックを縦に倒した時に、カーソルが動く速さです。(標準 60%)\n\n"
+            "「ゲーム」タブの編集の視点が「カーソル」の時だけ使います（「Fortnite」の時は、編集中もカメラの感度で視点が回ります）。");
         break;
     case RowKind::InvertY:
         description = SETTINGS_JP("オンにすると、右スティックを上に倒した時にカメラが下を向きます。");

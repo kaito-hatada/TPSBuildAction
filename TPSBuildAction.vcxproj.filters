@@ -1109,6 +1109,12 @@
     <None Include="tests\scripts\Player\DashBuildScript.txt">
       <Filter>テスト\Player</Filter>
     </None>
+    <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Edit\EditViewScript.txt">
+      <Filter>テスト\Edit</Filter>
+    </None>
     <None Include="tests\scripts\Player\PadScript.txt">
       <Filter>テスト\Player</Filter>
     </None>

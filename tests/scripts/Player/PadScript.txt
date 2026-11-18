@@ -88,6 +88,8 @@ PAD_TRIGGER R 0
 WAIT 50
 ASSERT_PLAYER_PLACED_COUNT 1
 # ---- 7. B で編集を始め(仮のカーソルは壁の真ん中)、RT を押したままなぞって、離すと決まる。建築中に始めたので、終わると建築中に戻る(2026-11-11) ----
+# 7〜8b は編集の視点「カーソル」(11/18 までの作り)の仮のカーソルを確かめる(Fortnite の視点は EditView の台本。2026-11-19)
+EDIT_VIEW Cursor
 PAD_BUTTON B down
 WAIT 50
 PAD_BUTTON B up

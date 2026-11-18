@@ -264,6 +264,15 @@ void GameScene::DrawPlayerParametersEditor()
         }
     }
 
+    if (ImGui::CollapsingHeader("Build", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // 建築のボタンの長押しで置く(2026-11-19。設定の「ゲーム」タブでオンの時)。
+        if (sliderAndInputRow("Hold Place (s)", &m_buildHoldPlaceSeconds, 0.05f, 0.5f, "%.3f", 0.01f, 0.05f,
+            u8"建築のボタン(壁・床・階段)をこの秒数より長く押すと、プレビューのまま置く。短く押した時はプレビューを持つだけ。"
+            u8"Fortnite の「長押し時間」は 0.1 秒。")) {
+            m_buildHoldPlaceSeconds = std::clamp(m_buildHoldPlaceSeconds, 0.05f, 0.5f);
+        }
+    }
+
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool changed = false;
         changed |= sliderAndInputRow("Mouse Sensitivity", &m_tpsMouseSensitivity, 0.0001f, 0.02f, "%.4f", 0.0001f, 0.001f,

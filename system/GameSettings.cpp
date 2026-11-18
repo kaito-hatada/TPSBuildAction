@@ -262,6 +262,21 @@ void GameSettings::Load()
             }
             continue;
         }
+        // 建築のボタンの長押しで置く・編集の視点(2026-11-19。行が無い古いファイルは初めの値 = 長押しで置く・Fortnite)。
+        if (key == "BuildHoldPlace") {
+            int value = 1;
+            if (stream >> value) {
+                m_buildHoldPlace = value != 0;
+            }
+            continue;
+        }
+        if (key == "EditView") {
+            std::string name;
+            if (stream >> name) {
+                m_fortniteEditView = (name != "Cursor");
+            }
+            continue;
+        }
 
         if (key == "MouseSensitivityX") {
             int value = 0;
@@ -377,6 +392,8 @@ bool GameSettings::Save() const
     file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
     file << "DashToggle " << (m_dashToggle ? 1 : 0) << '\n';
     file << "DashCameraBob " << (m_dashCameraBob ? 1 : 0) << '\n';
+    file << "BuildHoldPlace " << (m_buildHoldPlace ? 1 : 0) << '\n';
+    file << "EditView " << (m_fortniteEditView ? "Fortnite" : "Cursor") << '\n';
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
     file << "MouseSensitivityY " << m_mouseSensitivityYPercent << '\n';
     for (std::size_t i = 0; i < m_bindings.size(); ++i) {
@@ -411,6 +428,8 @@ void GameSettings::ResetToDefault()
     m_editMode = EditInputMode::Cells;
     m_dashToggle = true;
     m_dashCameraBob = true;
+    m_buildHoldPlace = true;
+    m_fortniteEditView = true;
     const GameSettingsSnapshot defaults;
     m_stickSensitivityXPercent = defaults.stickSensitivityXPercent;
     m_stickSensitivityYPercent = defaults.stickSensitivityYPercent;
@@ -438,6 +457,8 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.rightDeadZonePercent = m_rightDeadZonePercent;
     snapshot.dashToggle = m_dashToggle;
     snapshot.dashCameraBob = m_dashCameraBob;
+    snapshot.buildHoldPlace = m_buildHoldPlace;
+    snapshot.fortniteEditView = m_fortniteEditView;
     return snapshot;
 }
 
@@ -468,6 +489,8 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     SetDeadZonePercents(snapshot.leftDeadZonePercent, snapshot.rightDeadZonePercent);
     m_dashToggle = snapshot.dashToggle;
     m_dashCameraBob = snapshot.dashCameraBob;
+    m_buildHoldPlace = snapshot.buildHoldPlace;
+    m_fortniteEditView = snapshot.fortniteEditView;
 }
 
 // -----------------------------
@@ -783,13 +806,13 @@ const char* GameSettings::GetPadActionDescription(InputAction action)
     switch (action) {
     case InputAction::Jump: return GS_JP("ジャンプします。");
     case InputAction::Sprint: return GS_JP("押すと走り出し、止まるまで走り続けます。");
-    case InputAction::BuildWall: return GS_JP("壁のプレビューを出します。壁のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
-    case InputAction::BuildFloor: return GS_JP("床のプレビューを出します。床のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
-    case InputAction::BuildStair: return GS_JP("階段のプレビューを出します。階段のプレビュー中にもう一度押すと置きます。押し続けると続けて置きます。");
+    case InputAction::BuildWall: return GS_JP("押すと壁のプレビューを出します。長押しすると、そのまま置きます（「ゲーム」タブの「建築のボタンの長押し」）。壁のプレビュー中にもう一度押しても置きます。押し続けると続けて置きます。");
+    case InputAction::BuildFloor: return GS_JP("押すと床のプレビューを出します。長押しすると、そのまま置きます（「ゲーム」タブの「建築のボタンの長押し」）。床のプレビュー中にもう一度押しても置きます。押し続けると続けて置きます。");
+    case InputAction::BuildStair: return GS_JP("押すと階段のプレビューを出します。長押しすると、そのまま置きます（「ゲーム」タブの「建築のボタンの長押し」）。階段のプレビュー中にもう一度押しても置きます。押し続けると続けて置きます。");
     case InputAction::CycleBuild: return GS_JP("建築中に押すと、種類を 壁→床→階段 と切り替えます。素手の時は、前に使った種類で建築を始めます。");
     case InputAction::CancelBuild: return GS_JP("建築をやめて素手に戻ります。");
     case InputAction::Edit: return GS_JP("狙っている壁・床の編集を始めます。編集中にもう一度押すと、形を変えていれば決めて、変えていなければそのまま抜けます。建築中に始めた時は、終わると建築中に戻ります。");
-    case InputAction::ConfirmEdit: return GS_JP("編集中に押したまま右スティックでマスをなぞります。離すと決まります。");
+    case InputAction::ConfirmEdit: return GS_JP("編集中に押したまま、照準（編集の視点が「カーソル」の時は右スティックのカーソル）でマスをなぞります。離すと決まります。");
     case InputAction::ResetEdit: return GS_JP("編集中に、選んでいるマスを元に戻します。");
     case InputAction::CancelEdit: return GS_JP("編集中に押すと、形を決めずに編集をやめます。建築中に始めた編集なら建築中に戻ります。(初め Y。建築をやめるのと同じボタン)");
     case InputAction::Destroy: return GS_JP("狙っている自分の建築を壊します。");

@@ -256,6 +256,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "DashBobBlendSeconds") {
             m_dashBobBlendSeconds = std::clamp(value, 0.01f, 1.0f);
         }
+        else if (key == "BuildHoldPlaceSeconds") {
+            m_buildHoldPlaceSeconds = std::clamp(value, 0.05f, 0.5f);
+        }
         else if (key == "PlayerYawFollowDeadzoneDegrees") {
             m_playerYawFollowDeadzoneDegrees = std::clamp(value, 0.0f, 180.0f);
         }
@@ -469,6 +472,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "TPSMouseSensitivity", u8"Player > Camera > Mouse Sensitivity" },
         { "DashBobDegrees", u8"Player > Camera > Dash Bob (deg)" },
         { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
+        { "BuildHoldPlaceSeconds", u8"Player > Build > Hold Place (s)" },
         { "FortniteTrialSizeAndSpeed", u8"Player > Fortnite 寄せ(試し) > 大きさと速さ(フリービルドだけ)" },
         { "FortniteTrialGrid", u8"Player > Fortnite 寄せ(試し) > グリッド" },
         { "FortniteTrialWalkCells", u8"Player > Fortnite 寄せ(試し) > 歩き(マス/秒)" },
@@ -578,6 +582,7 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
     file << "DashBobDegrees " << m_dashBobDegrees << '\n';
     file << "DashBobBlendSeconds " << m_dashBobBlendSeconds << '\n';
+    file << "BuildHoldPlaceSeconds " << m_buildHoldPlaceSeconds << '\n';
     AppendFortniteTrialSettingsText(file);
     // Fortnite 寄せ(試し)を当てている間は、元の値を書く(試しの値を保存しない)。
     file << "PlayerMoveSpeed " << (m_fortniteTrialApplied ? m_trialBaseMoveSpeed : m_playerMoveSpeed) << '\n';
@@ -1277,14 +1282,17 @@ void GameScene::OnUpdate(uint64_t deltatime)
         const bool editorAllowsMouseLook = !m_isStageEditorEditor || (m_editor && m_editor->IsGameViewFocused());
         // クリア・ゲームオーバーの画面の間と、やられた演出の間はカメラを動かさない(2026-11-06 依頼者指摘)。
         const bool playingAndAlive = m_gameState == GameState::Playing && !m_isDying;
+        // 編集中にカメラを止めるのは、編集の視点「カーソル」の時だけ(「Fortnite」は編集中も回る。2026-11-19)。
+        const bool editStopsCamera = m_isWallEditMode && !GameSettings::GetInstance().IsFortniteEditView();
         m_tpsCamera->SetMouseLookEnabled(
-            m_pauseUiState == PauseUiState::Gameplay && !m_isWallEditMode && !altCursorReleaseHeld && editorAllowsMouseLook
+            m_pauseUiState == PauseUiState::Gameplay && !editStopsCamera && !altCursorReleaseHeld && editorAllowsMouseLook
             && playingAndAlive);
     }
 
     if (m_pauseUiState != PauseUiState::Gameplay) {
         // ポーズから戻るクリックを押したままでも、続けて置かない。
         m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
         UpdateCursorCaptureState();
 #if GAME_ENABLE_DEBUG_UI
         // ポーズ画面の検証(撮影・Esc で閉じる)ができるよう、遠隔コマンドはポーズ中も進める。
@@ -1302,6 +1310,7 @@ void GameScene::OnUpdate(uint64_t deltatime)
     if (IsPresentationFrozen()) {
         SetGameObjectUpdateEnabled(false);
         m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
         CameraManager::Update(deltatime);
         UpdateCursorCaptureState();
 #if GAME_ENABLE_DEBUG_UI

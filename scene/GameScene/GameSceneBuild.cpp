@@ -25,6 +25,7 @@ void GameScene::UpdateBuildingSystem()
     if (m_gameState != GameState::Playing || m_isDying) {
         // Title/Clear/GameOver中と、やられた後の待ち時間中は建築・編集入力を受け付けない。
         m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
         }
@@ -48,6 +49,7 @@ void GameScene::UpdateBuildingSystem()
 
     if (m_isWallEditMode) {
         m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
         UpdateWallEditSystem(injectedWheel);
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
@@ -62,21 +64,34 @@ void GameScene::UpdateBuildingSystem()
 
     // 建築キー(壁/床/階段): 同じ種類を建築中にもう一度押すと建築モードを抜けてプレビューを消す。
     // 別の種類のキーならその種類へ切り替える(CreateStage Mode からは通常の建築へ戻す)。
-    const auto toggleBuildPiece = [this](BuildPieceMode mode) {
+    // 建築のボタンの長押しで置く(2026-11-19 依頼者確定): 素手・別の種類から押したボタンを覚えておき、
+    // 長く押し続けたら下で置く(短く押した時はプレビューを持つだけ)。設定の「ゲーム」タブでオフにできる。
+    const bool holdPlaceEnabled = settings.IsBuildHoldPlace() && !m_isCreateStageMode;
+    const auto beginBuildPress = [this, holdPlaceEnabled](InputAction action, bool isPad) {
+        if (!holdPlaceEnabled) {
+            return;
+        }
+        m_buildPressAction = action;
+        m_buildPressIsPad = isPad;
+        m_buildPressSeconds = 0.0f;
+        m_buildPressPlaced = false;
+    };
+    const auto toggleBuildPiece = [this, &beginBuildPress](InputAction action, BuildPieceMode mode) {
         if (m_isBuildingMode && !m_isCreateStageMode && m_buildPieceMode == mode) {
             m_isBuildingMode = false;
             return;
         }
         ActivateBuildPieceMode(mode);
+        beginBuildPress(action, false);
     };
     if (settings.IsActionTriggered(InputAction::BuildWall)) {
-        toggleBuildPiece(BuildPieceMode::EditableWall);
+        toggleBuildPiece(InputAction::BuildWall, BuildPieceMode::EditableWall);
     }
     if (settings.IsActionTriggered(InputAction::BuildFloor)) {
-        toggleBuildPiece(BuildPieceMode::EditableFloor);
+        toggleBuildPiece(InputAction::BuildFloor, BuildPieceMode::EditableFloor);
     }
     if (settings.IsActionTriggered(InputAction::BuildStair)) {
-        toggleBuildPiece(BuildPieceMode::PlainStairs);
+        toggleBuildPiece(InputAction::BuildStair, BuildPieceMode::PlainStairs);
     }
 
     // コントローラー(11/10 依頼者指摘で、キーボードと同じ流れに直した): 壁・床・階段のボタンを押すと
@@ -110,8 +125,9 @@ void GameScene::UpdateBuildingSystem()
                 padPlaceTriggered = true;
             }
             else {
-                // 素手から・別の種類から: プレビューに移る(まだ置かない)。
+                // 素手から・別の種類から: プレビューに移る(まだ置かない。長押しなら下で置く)。
                 ActivateBuildPieceMode(entry.second);
+                beginBuildPress(entry.first, true);
             }
         }
         // 「マスをなぞる」のボタン(キーボードの左クリック)でも、プレビュー中は置ける。
@@ -215,9 +231,29 @@ void GameScene::UpdateBuildingSystem()
     // 建築中に押し始めた時だけ続ける(編集の決定やメニューのクリックを押したままでは置かない)。
     constexpr float kBuildHoldFirstDelaySeconds = 0.18f;   // 普通のクリックで2つ置かないための間
     constexpr float kBuildHoldRepeatSeconds = 0.10f;       // 続けて置く間隔
-    const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered || padPlaceTriggered;
+    // 建築のボタンの長押し: 押し始めた建築を持ったまま m_buildHoldPlaceSeconds より長く押したら置く。
+    // 押し続けている間は、左クリックの長押しと同じく続けて置く。離した・建築をやめた・種類が変わった時は終わる。
+    bool longPressPlaceTriggered = false;
+    if (m_buildPressAction != InputAction::Count) {
+        const bool pressHeld = m_buildPressIsPad ? settings.IsPadActionPressed(m_buildPressAction)
+            : settings.IsActionPressed(m_buildPressAction);
+        if (!pressHeld || !holdPlaceEnabled || !m_isBuildingMode) {
+            m_buildPressAction = InputAction::Count;
+            m_buildPressPlaced = false;
+        }
+        else if (!m_buildPressPlaced) {
+            m_buildPressSeconds += m_cameraFrameSeconds;
+            if (m_buildPressSeconds >= m_buildHoldPlaceSeconds) {
+                longPressPlaceTriggered = true;
+                m_buildPressPlaced = true;
+            }
+        }
+    }
+    const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered || padPlaceTriggered
+        || longPressPlaceTriggered;
     const bool placeHeld = settings.IsActionPressed(InputAction::ConfirmEdit) || m_debugHoldPlace
-        || m_padBuildHoldAction != InputAction::Count;
+        || m_padBuildHoldAction != InputAction::Count
+        || (m_buildPressAction != InputAction::Count && m_buildPressPlaced);
     m_buildHoldCooldown = std::max(0.0f, m_buildHoldCooldown - m_cameraFrameSeconds);
     if (!m_isBuildingMode || m_isCreateStageMode || !placeHeld) {
         m_buildHoldArmed = false;
@@ -364,7 +400,7 @@ void GameScene::UpdateCursorCaptureState()
         const bool controllingGameView = m_editor->IsPlaying() && m_editor->IsGameViewFocused();
         // 壁編集モード中は編集セル選択にマウスを使うのでカーソルを出す(通常プレイと同じ挙動)。
         // コントローラーを最後に使っている間は、編集中でも隠す(仮のカーソルを使うため。2026-11-10 依頼者指摘)。
-        const bool hide = controllingGameView && !altHeld && (!m_isWallEditMode || GamepadInput::GetInstance().IsLastUsedPad());
+        const bool hide = controllingGameView && !altHeld && (!m_isWallEditMode || GameSettings::GetInstance().IsFortniteEditView() || GamepadInput::GetInstance().IsLastUsedPad());
         const bool confine = controllingGameView && !altHeld;
         m_cursorHideRequested = hide;
         input.UpdateCursorCapture(hide, confine);
@@ -377,7 +413,8 @@ void GameScene::UpdateCursorCaptureState()
     const bool isPlaying = (m_gameState == GameState::Playing && m_pauseUiState == PauseUiState::Gameplay);
     // 編集中は、マウスでマスをなぞるためカーソルを出す。ただしコントローラーを最後に使っている間は隠す(仮のカーソルを使うため。
     // マウスを動かすと「最後に使った」がマウスへ変わって、カーソルが出る。2026-11-10 依頼者指摘)。
-    const bool shouldHide = isPlaying && (!m_isWallEditMode || GamepadInput::GetInstance().IsLastUsedPad()) && !altHeld;
+    // 編集の視点「Fortnite」の編集中は、照準で選ぶのでカーソルを出さない(2026-11-19)。
+    const bool shouldHide = isPlaying && (!m_isWallEditMode || GameSettings::GetInstance().IsFortniteEditView() || GamepadInput::GetInstance().IsLastUsedPad()) && !altHeld;
     m_cursorHideRequested = shouldHide;
     const bool shouldConfine = isPlaying && !altHeld;
 
@@ -1777,6 +1814,7 @@ void GameScene::UpdateDashBareHands()
         }
         m_isBuildingMode = false;
         m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
         if (m_wallPreviewObject) {
             m_wallPreviewObject->SetActive(false);
         }

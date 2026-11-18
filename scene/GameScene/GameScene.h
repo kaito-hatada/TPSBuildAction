@@ -1502,6 +1502,14 @@ private:
     //  m_padEditCursor*: 編集中に右スティックで動かす仮のカーソル(ウィンドウのクライアント座標)。
     //   マウスが動いたら本物のカーソルへ戻す。
     InputAction m_padBuildHoldAction = InputAction::Count;
+    // 建築のボタンの長押しで置く(2026-11-19。設定の「ゲーム」タブでオンの時):
+    //  素手・別の種類から押した建築のボタンと、押している秒数・もう置いたか。キーボードとコントローラーのどちらで押したか。
+    //  m_buildHoldPlaceSeconds はこれより長く押すと置く秒数(Inspector の Player > Build。Apply To Stage で保存)。
+    InputAction m_buildPressAction = InputAction::Count;
+    bool m_buildPressIsPad = false;
+    float m_buildPressSeconds = 0.0f;
+    bool m_buildPressPlaced = false;
+    float m_buildHoldPlaceSeconds = 0.15f;
     // ポーズのメニューでコントローラーが選んでいる項目と、そのフレームの A をメニューで使ったか(確認の窓で続けて使わない)。
     int m_pauseMenuIndex = 0;
     bool m_padConfirmConsumed = false;

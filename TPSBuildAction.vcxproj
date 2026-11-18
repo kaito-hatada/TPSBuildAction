@@ -571,6 +571,8 @@
     <None Include="tests\scripts\Player\MoveSpeedScript.txt" />
     <None Include="tests\scripts\Player\JogAnimScript.txt" />
     <None Include="tests\scripts\Player\DashBuildScript.txt" />
+    <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
+    <None Include="tests\scripts\Edit\EditViewScript.txt" />
     <None Include="tests\scripts\Player\PadScript.txt" />
     <None Include="tests\scripts\UI\ClearScreenScript.txt" />
     <None Include="tests\scripts\UI\CueHudScript.txt" />

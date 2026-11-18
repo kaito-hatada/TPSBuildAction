@@ -230,6 +230,60 @@ void GameScene::DrawFortniteTrialSection()
 // -----------------------------
 bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& command, std::istringstream& args)
 {
+    const auto failWith = [this](const std::string& message) {
+        m_debugScriptStatus = message;
+        m_debugScriptActive = false;
+    };
+    // ---- 建築のボタンの長押しで置く・編集の視点(2026-11-19)----
+    if (command == "BUILD_SETTINGS") {
+        // BUILD_SETTINGS <長押しで置く 1|0> [秒] … 設定の「建築のボタンの長押し」と、置くまでの秒数(ファイルには書かない)。
+        int holdPlace = 1;
+        float seconds = m_buildHoldPlaceSeconds;
+        args >> holdPlace >> seconds;
+        GameSettings::GetInstance().SetBuildHoldPlace(holdPlace != 0);
+        m_buildHoldPlaceSeconds = std::clamp(seconds, 0.05f, 0.5f);
+        m_debugScriptStatus = "BUILD_SETTINGS: OK";
+        return true;
+    }
+    if (command == "EDIT_VIEW") {
+        // EDIT_VIEW Fortnite|Cursor … 設定の「編集の視点」(ファイルには書かない)。
+        std::string name;
+        args >> name;
+        GameSettings::GetInstance().SetFortniteEditView(name != "Cursor");
+        m_debugScriptStatus = "EDIT_VIEW: OK";
+        return true;
+    }
+    if (command == "ASSERT_EDIT_HOVER") {
+        // ASSERT_EDIT_HOVER <マス番号 1〜9(床は1〜4)|0> … 今狙っているマス(0 = どのマスも狙っていない)。
+        int want = 0;
+        args >> want;
+        int cell = -1;
+        TryGetEditCellFromAim(cell);
+        if (cell + 1 != want) failWith("ASSERT_EDIT_HOVER: want " + std::to_string(want) + " got " + std::to_string(cell + 1));
+        else m_debugScriptStatus = "ASSERT_EDIT_HOVER: OK";
+        return true;
+    }
+    if (command == "ASSERT_BUILD_PRESS") {
+        // ASSERT_BUILD_PRESS 1|0 … 建築のボタンの長押しを数えている途中か(押し始めの記録があるか)。外れた時は今の値を出す。
+        int want = 1;
+        args >> want;
+        const bool active = m_buildPressAction != InputAction::Count;
+        const std::string detail = std::string(active ? "1" : "0") + " seconds " + std::to_string(m_buildPressSeconds)
+            + " placed " + (m_buildPressPlaced ? "1" : "0") + " pad " + (m_buildPressIsPad ? "1" : "0")
+            + " frame " + std::to_string(m_cameraFrameSeconds);
+        if (active != (want != 0)) failWith("ASSERT_BUILD_PRESS: got " + detail);
+        else m_debugScriptStatus = "ASSERT_BUILD_PRESS: OK " + detail;
+        return true;
+    }
+    if (command == "ASSERT_CAMERA_LOOK") {
+        // ASSERT_CAMERA_LOOK 1|0 … マウス・右スティックでカメラが回る状態か。
+        int want = 1;
+        args >> want;
+        const bool look = m_tpsCamera && m_tpsCamera->IsMouseLookEnabled();
+        if (look != (want != 0)) failWith("ASSERT_CAMERA_LOOK: got " + std::string(look ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_CAMERA_LOOK: OK";
+        return true;
+    }
     if (command == "DASH_SETTINGS") {
         // DASH_SETTINGS <切り替え 1|押している間 0> <揺れ 1|0> … ダッシュの入力と揺れの設定(ファイルには書かない。2026-11-17)。
         int toggle = 1, bob = 1;

@@ -101,6 +101,11 @@ struct GameSettingsSnapshot
     bool dashToggle = true;
     // ダッシュ中のカメラの小さな揺れ(足が着くたびにうなずく。見た目だけ。初めはオン)。
     bool dashCameraBob = true;
+    // 建築のボタンを長押しすると置く(単押しはプレビューを持つだけ。2026-11-19 依頼者確定。初めはオン)。
+    bool buildHoldPlace = true;
+    // 編集の視点(2026-11-19 依頼者確定): true = Fortnite(編集中もカメラが回り、画面の真ん中の照準でマスを選ぶ。初め)/
+    // false = 今まで(カメラを止めて、カーソルでマスを選ぶ)。
+    bool fortniteEditView = true;
 
     // 設定画面で「保存していない変更があるか」を比べるため。
     bool operator==(const GameSettingsSnapshot&) const = default;
@@ -143,6 +148,11 @@ public:
     void SetDashToggle(bool toggle) { m_dashToggle = toggle; }
     bool IsDashCameraBob() const { return m_dashCameraBob; }
     void SetDashCameraBob(bool on) { m_dashCameraBob = on; }
+    // 建築のボタンの長押しで置く・編集の視点(2026-11-19)。
+    bool IsBuildHoldPlace() const { return m_buildHoldPlace; }
+    void SetBuildHoldPlace(bool on) { m_buildHoldPlace = on; }
+    bool IsFortniteEditView() const { return m_fortniteEditView; }
+    void SetFortniteEditView(bool on) { m_fortniteEditView = on; }
 
     int GetMouseSensitivityXPercent() const { return m_mouseSensitivityXPercent; }
     int GetMouseSensitivityYPercent() const { return m_mouseSensitivityYPercent; }
@@ -218,4 +228,6 @@ private:
     int m_rightDeadZonePercent = 10;
     bool m_dashToggle = true;
     bool m_dashCameraBob = true;
+    bool m_buildHoldPlace = true;
+    bool m_fortniteEditView = true;
 };
