@@ -26,6 +26,48 @@ GameScene::FortniteTrial& GameScene::GetFortniteTrial()
     return trial;
 }
 
+// -----------------------------
+//  設定ファイル(GameSceneDebugSettings.txt)の読み書き。保存は Apply To Stage(ほかの Player の値と同じ。2026-11-18 依頼者確定)。
+//  起動した時は保存したオン/オフをそのまま使う(大きさと速さはフリービルドの時だけ効く)。
+//  自走検証の起動では読まずに初めの値(全部オフ)のままにする: テストは依頼者の設定ファイルを写して流すので、
+//  保存した試しがオンだとテストの動きが変わってしまう。試しを確かめる台本は FORTNITE_TRIAL で切り替える。
+// -----------------------------
+bool GameScene::LoadFortniteTrialSetting(const std::string& key, float value)
+{
+    const bool automation = CDirectInput::IsAutomationLaunch();
+    FortniteTrial& trial = GetFortniteTrial();
+    const auto flag = [&](bool& target) { if (!automation) target = value != 0.0f; };
+    const auto number = [&](float& target, float lo, float hi) { if (!automation) target = std::clamp(value, lo, hi); };
+    if (key == "FortniteTrialSizeAndSpeed") { flag(trial.sizeAndSpeed); return true; }
+    if (key == "FortniteTrialGrid") { number(trial.gridSize, kTrialGridMin, kTrialGridMax); return true; }
+    if (key == "FortniteTrialWalkCells") { number(trial.walkCellsPerSecond, 0.5f, 4.0f); return true; }
+    if (key == "FortniteTrialDashCells") { number(trial.dashCellsPerSecond, 0.5f, 4.0f); return true; }
+    if (key == "FortniteTrialFloorAhead") { flag(trial.floorAhead); return true; }
+    if (key == "FortniteTrialPadPlace") { flag(trial.padPlaceOnSwitch); return true; }
+    if (key == "AnimMatchSpeed") { flag(m_animMatchSpeed); return true; }
+    if (key == "AnimWalkLean") { number(m_animWalkLean, -10.0f, 30.0f); return true; }
+    if (key == "AnimDashLean") { number(m_animDashLean, -10.0f, 40.0f); return true; }
+    if (key == "AnimWalkSwing") { number(m_animWalkSwing, 0.3f, 2.5f); return true; }
+    if (key == "AnimDashSwing") { number(m_animDashSwing, 0.3f, 2.5f); return true; }
+    return false;
+}
+
+void GameScene::AppendFortniteTrialSettingsText(std::ostream& out) const
+{
+    const FortniteTrial& trial = GetFortniteTrial();
+    out << "FortniteTrialSizeAndSpeed " << (trial.sizeAndSpeed ? 1 : 0) << '\n';
+    out << "FortniteTrialGrid " << trial.gridSize << '\n';
+    out << "FortniteTrialWalkCells " << trial.walkCellsPerSecond << '\n';
+    out << "FortniteTrialDashCells " << trial.dashCellsPerSecond << '\n';
+    out << "FortniteTrialFloorAhead " << (trial.floorAhead ? 1 : 0) << '\n';
+    out << "FortniteTrialPadPlace " << (trial.padPlaceOnSwitch ? 1 : 0) << '\n';
+    out << "AnimMatchSpeed " << (m_animMatchSpeed ? 1 : 0) << '\n';
+    out << "AnimWalkLean " << m_animWalkLean << '\n';
+    out << "AnimDashLean " << m_animDashLean << '\n';
+    out << "AnimWalkSwing " << m_animWalkSwing << '\n';
+    out << "AnimDashSwing " << m_animDashSwing << '\n';
+}
+
 bool GameScene::IsFortniteFloorAheadActive() const
 {
     return GetFortniteTrial().floorAhead && !m_isCreateStageMode;
@@ -81,12 +123,12 @@ void GameScene::DrawFortniteTrialSection()
         return;
     }
     FortniteTrial& trial = GetFortniteTrial();
-    ImGui::TextWrapped("%s", u8s(u8"Fortnite の動画と比べるための切り替え。保存されず、起動し直すと全部オフに戻る。"));
+    ImGui::TextWrapped("%s", u8s(u8"Fortnite の動画と比べるための切り替え。ほかの Player の値と同じく Apply To Stage で保存し、次の起動でもそのまま使う。"));
 
     bool sizeChanged = ImGui::Checkbox(u8s(u8"大きさと速さ(フリービルドだけ)"), &trial.sizeAndSpeed);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", u8s(u8"グリッドを大きくして(キャラが小さく見える)、歩き・ダッシュを Fortnite のマス/秒に寄せる。\n"
-            u8"フリービルドの時だけ効く。オンの間に変えたグリッド・歩く速さ・ダッシュの速さは保存されない。"));
+            u8"フリービルドの時だけ効く。オンの間も、ふだんのグリッド・歩く速さ・ダッシュの速さ(Movement の欄・建築の窓)は元の値のまま保存する。"));
     }
     // 数値は「項目名」「スライダー」「直接入力」の2段(当たり判定の欄と同じ形。2026-11-17 依頼者指定)。
     //  enterOnly: 直接入力は Enter で決めた時だけ反映する(グリッドは打っている途中の値で建築を作り直さないように)。
@@ -147,22 +189,21 @@ void GameScene::DrawFortniteTrialSection()
         ImGui::SetTooltip("%s", u8s(u8"Fortnite(ビルダープロ・ターボ建築)と同じ。素手から押した1回目はプレビューだけ。\n"
             u8"建築中は 壁・床・階段 のどのボタンでも押せば、その種類をすぐ置く(押し続けると続けて置く)。"));
     }
-    // 歩き・走りのアニメ(2026-11-17): 前のめり・腕の振り・足の運びを速さに合わせるか。保存されない(決まったら既定値にする)。
+    // 歩き・走りのアニメ(2026-11-17): 前のめり・腕の振り・足の運びを速さに合わせるか。ほかの値と同じく Apply To Stage で保存(2026-11-18)。
     if (m_playerAnimationComponent) {
-        PlayerAnimationSetupDesc& anim = m_playerAnimationComponent->GetLocomotionSetup();
         ImGui::TextUnformatted(u8s(u8"歩き・走りのアニメ(小走り)"));
         ImGui::Indent();
-        ImGui::Checkbox(u8s(u8"足の運びを動く速さに合わせる"), &anim.matchPlaybackToMoveSpeed);
+        ImGui::Checkbox(u8s(u8"足の運びを動く速さに合わせる"), &m_animMatchSpeed);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(約 211/秒)。オフにすると前の作り(足が滑る)。"));
         }
         ImGui::PushItemWidth(220.0f);
         constexpr const char8_t* kLeanTip = u8"上体を前に倒す角度(度)。背骨3本に等分して足す。マイナスで後ろへ反る。";
         constexpr const char8_t* kSwingTip = u8"1 = クリップのまま。大きいほど腕を前後に大きく振る。";
-        sliderAndInput(u8"前のめり ふだん(度)", "AnimLeanWalk", &anim.walkLeanDegrees, -10.0f, 30.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
-        sliderAndInput(u8"前のめり 走り(度)", "AnimLeanDash", &anim.dashLeanDegrees, -10.0f, 40.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
-        sliderAndInput(u8"腕の振り ふだん", "AnimSwingWalk", &anim.walkArmSwingScale, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
-        sliderAndInput(u8"腕の振り 走り", "AnimSwingDash", &anim.dashArmSwingScale, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"前のめり ふだん(度)", "AnimLeanWalk", &m_animWalkLean, -10.0f, 30.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
+        sliderAndInput(u8"前のめり 走り(度)", "AnimLeanDash", &m_animDashLean, -10.0f, 40.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
+        sliderAndInput(u8"腕の振り ふだん", "AnimSwingWalk", &m_animWalkSwing, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"腕の振り 走り", "AnimSwingDash", &m_animDashSwing, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
         ImGui::PopItemWidth();
         ImGui::Text(u8s(u8"今: 速さ %.0f / 再生の速さ %.2f"),
             m_playerAnimationComponent->GetActualHorizontalSpeed(), m_playerAnimationComponent->GetCurrentPlaybackSpeed());
@@ -280,7 +321,8 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         int on = 1;
         args >> on;
         if (m_playerAnimationComponent) {
-            m_playerAnimationComponent->GetLocomotionSetup().matchPlaybackToMoveSpeed = on != 0;
+            m_animMatchSpeed = on != 0;
+            m_playerAnimationComponent->GetLocomotionSetup().matchPlaybackToMoveSpeed = m_animMatchSpeed;
         }
         m_debugScriptStatus = "ANIM_MATCH_SPEED: OK";
         return true;

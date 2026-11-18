@@ -406,6 +406,10 @@ private:
     static FortniteTrial& GetFortniteTrial();
     // 大きさと速さの試しを、今のステージに当てる/外す(フリービルドの時だけ当てる)。
     void ApplyFortniteTrial();
+    // 試しの値と歩き・走りのアニメの見た目を設定ファイルに読み書きする(Apply To Stage で保存。2026-11-18)。
+    // 自走検証の起動では読まない(依頼者が保存した試しでテストの動きが変わらないように)。
+    bool LoadFortniteTrialSetting(const std::string& key, float value);
+    void AppendFortniteTrialSettingsText(std::ostream& out) const;
     bool IsFortniteFloorAheadActive() const;
     bool IsFortnitePadPlaceOnSwitchActive() const;
 
@@ -1407,6 +1411,12 @@ private:
     float m_dashBobBlendSeconds = 0.15f;
     float m_dashBobWeight = 0.0f;
     float m_dashBobPhase = 0.0f;
+    // 歩き・走りのアニメの見た目(Fortnite 寄せの欄。Apply To Stage で保存。2026-11-18)。ApplyPlayerDebugParameters でアニメへ渡す。
+    bool m_animMatchSpeed = true;
+    float m_animWalkLean = 4.0f;
+    float m_animDashLean = 14.0f;
+    float m_animWalkSwing = 0.8f;
+    float m_animDashSwing = 1.4f;
     // Floor/Stairsの厚み(縦方向のサイズ)。建築DebugUIのスライダーで個別調整する。
     float m_floorThickness = 20.0f;
     float m_stairsThickness = 20.0f;

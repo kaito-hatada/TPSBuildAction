@@ -1,7 +1,7 @@
 # ==== Fortnite 寄せ(試し)の切り替え(2026-11-16。docs/第3回審査会/Fortnite寄せの試し.md) ====
 # 実行: run_test.ps1 -Mode editor -Script tests/scripts/Build/FortniteTrialScript.txt -Stage FreeBuild -UseStageLayout -WorkOnCopy
 # エディタの Play のフリービルドで、試しのオン・オフで次が変わるか確かめる。
-#  ・大きさと速さ: グリッド 90 → 114、ダッシュ 324 → 約 144(1.26 マス/秒)。オフで元に戻る。設定は未保存にならない(保存しない)。
+#  ・大きさと速さ: グリッド 90 → 114、ダッシュ 324 → 約 144(1.26 マス/秒)。オフで元に戻る。試しの値は Apply To Stage で保存する(ふだんのグリッド・速さは元の値のまま)。
 #  ・床を1マス先: 前を水平に見ていても、1マス先に床のプレビューが出る(オフでは出ない)。
 #  ・コントローラー: 建築中に別の種類のボタンを押すと、すぐ置く(オフではプレビューに切り替わるだけ)。
 #  ・グリッドを変えると、置いてある床・階段・壁も同じマスのまま新しい大きさになる(範囲 90〜300)。
@@ -23,12 +23,12 @@ WAIT 200
 SET_BUILD_MODE EditableFloor
 WAIT 100
 ASSERT_PLACE_DENY NoTarget
-# ---- 2. 全部オン: グリッド 114・ダッシュ 1.26 マス/秒。設定は未保存にならない ----
+# ---- 2. 全部オン: グリッド 114・ダッシュ 1.26 マス/秒。試しの値は保存の対象なので「設定値が未保存」になる(2026-11-18 から) ----
 FORTNITE_TRIAL 1 1 1
 ASSERT_GRID_SIZE 114
 ASSERT_SPRINT_SPEED 140 150
 EXPECT_FAIL ASSERT_SPRINT_SPEED 300 330
-ASSERT_EDITOR_UNSAVED 0 0
+ASSERT_EDITOR_UNSAVED 0 1
 TELEPORT 171 0 171
 FACE_YAW 0
 CAMERA_YAW 0
@@ -87,3 +87,9 @@ WAIT 100
 ASSERT_PIECE_SIZE Floor 8 0 8 90
 ASSERT_PIECE_SIZE Stairs 10 0 8 90
 WAIT 100
+# ---- 6. 試しの値は設定値として保存される(Apply To Stage。2026-11-18): 変えると「設定値が未保存」になり、戻すと消える ----
+# (自走検証の起動では依頼者の保存した試しを読まないので、ここでは初めの値から変えて確かめる。上で置いたステージのピースで配置も未保存)
+FORTNITE_TRIAL 0 1 0 114
+ASSERT_EDITOR_UNSAVED 1 1
+FORTNITE_TRIAL 0 0 0 114
+ASSERT_EDITOR_UNSAVED 1 0

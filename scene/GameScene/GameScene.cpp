@@ -213,6 +213,10 @@ bool GameScene::LoadDebugSettings()
     std::string key;
     float value = 0.0f;
     while (file >> key >> value) {
+        // Fortnite 寄せ(試し)と歩き・走りのアニメの見た目(2026-11-18。GameSceneFortniteTrial.cpp)。
+        if (LoadFortniteTrialSetting(key, value)) {
+            continue;
+        }
         if (key == "TPSCameraDistance") {
             m_tpsCameraDistance = std::clamp(value, 60.0f, 500.0f);
         }
@@ -465,6 +469,17 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "TPSMouseSensitivity", u8"Player > Camera > Mouse Sensitivity" },
         { "DashBobDegrees", u8"Player > Camera > Dash Bob (deg)" },
         { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
+        { "FortniteTrialSizeAndSpeed", u8"Player > Fortnite 寄せ(試し) > 大きさと速さ(フリービルドだけ)" },
+        { "FortniteTrialGrid", u8"Player > Fortnite 寄せ(試し) > グリッド" },
+        { "FortniteTrialWalkCells", u8"Player > Fortnite 寄せ(試し) > 歩き(マス/秒)" },
+        { "FortniteTrialDashCells", u8"Player > Fortnite 寄せ(試し) > ダッシュ(マス/秒)" },
+        { "FortniteTrialFloorAhead", u8"Player > Fortnite 寄せ(試し) > 床を1マス先に出す" },
+        { "FortniteTrialPadPlace", u8"Player > Fortnite 寄せ(試し) > コントローラー: 建築中に別の種類を押したら、すぐ置く" },
+        { "AnimMatchSpeed", u8"Player > Fortnite 寄せ(試し) > 足の運びを動く速さに合わせる" },
+        { "AnimWalkLean", u8"Player > Fortnite 寄せ(試し) > 前のめり ふだん(度)" },
+        { "AnimDashLean", u8"Player > Fortnite 寄せ(試し) > 前のめり 走り(度)" },
+        { "AnimWalkSwing", u8"Player > Fortnite 寄せ(試し) > 腕の振り ふだん" },
+        { "AnimDashSwing", u8"Player > Fortnite 寄せ(試し) > 腕の振り 走り" },
         { "PlayerMoveSpeed", u8"Player > Movement > Move Speed" },
         { "PlayerSprintSpeed", u8"Player > Movement > Sprint Speed" },
         { "PlayerSideSpeedScale", u8"Player > Movement > Side Speed Scale" },
@@ -563,6 +578,7 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "TPSMouseSensitivity " << m_tpsMouseSensitivity << '\n';
     file << "DashBobDegrees " << m_dashBobDegrees << '\n';
     file << "DashBobBlendSeconds " << m_dashBobBlendSeconds << '\n';
+    AppendFortniteTrialSettingsText(file);
     // Fortnite 寄せ(試し)を当てている間は、元の値を書く(試しの値を保存しない)。
     file << "PlayerMoveSpeed " << (m_fortniteTrialApplied ? m_trialBaseMoveSpeed : m_playerMoveSpeed) << '\n';
     file << "PlayerSprintSpeed " << (m_fortniteTrialApplied ? m_trialBaseSprintSpeed : m_playerSprintSpeed) << '\n';

@@ -76,6 +76,15 @@ void GameScene::ApplyPlayerDebugParameters()
         m_tpsCamera->SetTargetOffset(Vector3(0.0f, m_tpsCameraTargetHeight, 0.0f));
         m_tpsCamera->SetMouseSensitivity(m_tpsMouseSensitivity);
     }
+    // 歩き・走りのアニメの見た目(Fortnite 寄せの欄で変え、Apply To Stage で保存する値。2026-11-18)。
+    if (m_playerAnimationComponent) {
+        PlayerAnimationSetupDesc& anim = m_playerAnimationComponent->GetLocomotionSetup();
+        anim.matchPlaybackToMoveSpeed = m_animMatchSpeed;
+        anim.walkLeanDegrees = std::clamp(m_animWalkLean, -10.0f, 30.0f);
+        anim.dashLeanDegrees = std::clamp(m_animDashLean, -10.0f, 40.0f);
+        anim.walkArmSwingScale = std::clamp(m_animWalkSwing, 0.3f, 2.5f);
+        anim.dashArmSwingScale = std::clamp(m_animDashSwing, 0.3f, 2.5f);
+    }
 
     UpdateCameraDistanceAndCollision();
 }
