@@ -116,7 +116,9 @@ namespace GameSceneInternal
 // (カメラを動かすと地面がチカチカする不具合)を避けるための値。
 const Vector3 kGroundInitialPosition(0.0f, -5.0f, 0.0f);
 const Vector3 kGroundInitialSize(1200.0f, 4.0f, 1200.0f);
-const Vector3 kFreeBuildGroundSize(3600.0f, 4.0f, 3600.0f);
+// フリービルドの地面は、カメラの見える遠さ(10000。camera.cpp)より広くする。3600 四方では地面の端(角)が遠くに斜めの線で見え、
+// 空との境目が階段状にギザギザに見えていた(2026-11-19 依頼者指摘)。端が見えなければ、境目は見える遠さの限界の線(真横)になる。
+const Vector3 kFreeBuildGroundSize(40000.0f, 4.0f, 40000.0f);
 const Color kGroundInitialColor(0.22f, 0.30f, 0.24f,    1.0f);
 
 constexpr float kPlayerFootOffset = 0.0f;

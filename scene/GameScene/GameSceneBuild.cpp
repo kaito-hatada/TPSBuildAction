@@ -159,7 +159,7 @@ void GameScene::UpdateBuildingSystem()
     // ダッシュ中にプレイヤーが建築を持った(建築のボタン・切り替え): ダッシュをやめて、その建築を持つ(2026-11-17 依頼者確定)。
     // 押している間のダッシュは、ボタンを押し直すまで走らない。ダッシュの前に持っていた建築へは戻さない(今持った物が優先)。
     if (!wasBuildingBeforeInput && m_isBuildingMode && m_playerControllerComponent
-        && m_playerControllerComponent->IsDashing()) {
+        && m_playerControllerComponent->IsDashActive()) {
         m_playerControllerComponent->CancelDash();
         m_dashRestoreBuild = false;
     }
@@ -1803,7 +1803,7 @@ void GameScene::RefreshPlacedWallsForGridSettings()
 // -----------------------------
 void GameScene::UpdateDashBareHands()
 {
-    const bool dashing = m_playerControllerComponent && m_playerControllerComponent->IsDashing() && !m_isCreateStageMode;
+    const bool dashing = m_playerControllerComponent && m_playerControllerComponent->IsDashActive() && !m_isCreateStageMode;
     if (m_isWallEditMode) {
         return;   // 編集中は編集のまま(終わった後にここで決める)
     }

@@ -168,6 +168,7 @@ void PlayerControllerComponent::CancelDash()
     m_dashLatched = false;
     m_dashHoldBlocked = true;
     m_isDashing = false;
+    m_dashActive = false;
 #if GAME_ENABLE_DEBUG_UI
     m_debugMoveDash = false;   // 自走検証の WALK のダッシュも、建築を持ったらやめる(歩きは続ける)
 #endif
@@ -239,20 +240,40 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
         if (!sprintHeld) {
             m_dashHoldBlocked = false;
         }
+        // 「止まった」は、動く入力が kDashStopGraceSeconds 続けて無い時だけ(A→D の持ち替えで、両方を押した・両方を離した
+        // 一瞬に止まったと見て切れていた。2026-11-19 依頼者指摘)。その一瞬もダッシュは続いている(m_dashActive)。
+        constexpr float kDashStopGraceSeconds = 0.15f;
+        if (isMoving) {
+            m_dashIdleSeconds = 0.0f;
+        }
+        else if (m_wasMovingForDash || m_dashIdleSeconds > 0.0f) {
+            m_dashIdleSeconds += deltaSeconds;
+        }
+        const bool movingOrGrace = isMoving || (m_dashIdleSeconds > 0.0f && m_dashIdleSeconds < kDashStopGraceSeconds);
         if (padSettings.IsDashToggle()) {
             if (sprintTriggered) {
                 m_dashLatched = !m_dashLatched;
             }
-            if (m_wasMovingForDash && !isMoving) {
+            if (m_dashIdleSeconds >= kDashStopGraceSeconds) {
                 m_dashLatched = false;
+                m_dashIdleSeconds = 0.0f;
             }
             dashInput = m_dashLatched;
         }
         else {
             m_dashLatched = false;
             dashInput = sprintHeld && !m_dashHoldBlocked;
+            if (m_dashIdleSeconds >= kDashStopGraceSeconds) {
+                m_dashIdleSeconds = 0.0f;
+            }
         }
-        m_wasMovingForDash = isMoving;
+        if (isMoving) {
+            m_wasMovingForDash = true;
+        }
+        else if (m_dashIdleSeconds <= 0.0f) {
+            m_wasMovingForDash = false;
+        }
+        m_dashActive = dashInput && movingOrGrace;
     }
 
     // カメラ方向への追従は移動入力の有無に関わらず毎フレーム判定する(立ち止まって
@@ -275,7 +296,11 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 
     auto& settings = GameSettings::GetInstance();
     m_isMoving = true;
-    m_isDashing = dashInput;
+    // 後ろ(斜め後ろも)へ動いている間は走らず、歩きの速さ(後ろ向きのダッシュはおかしい。2026-11-19 依頼者指摘)。
+    // ダッシュの状態(m_dashActive)は残すので、前・横へ動けばまた走る。真横(90°)は走る。
+    constexpr float kDashBackwardAngle = 112.5f * kDegreesToRadians;   // 真横(90°)と斜め後ろ(135°)の間
+    const bool movingBackward = std::abs(m_localMoveAngle) > kDashBackwardAngle;
+    m_isDashing = dashInput && !movingBackward;
 #if GAME_ENABLE_DEBUG_UI
     if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
         m_isDashing = true;   // 自走検証用: WALK の dash 指定

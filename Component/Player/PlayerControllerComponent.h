@@ -154,6 +154,8 @@ public:
     //  このフレームにダッシュ入力があるか確認する。
     // -----------------------------
     bool IsDashing() const { return m_isDashing; }
+    // ダッシュが続いているか(このフレームに走っていなくても: 後ろへ動いている間・左右の持ち替えの一瞬。2026-11-19)。
+    bool IsDashActive() const { return m_dashActive; }
 
     // ダッシュをやめる(建築を持った時。2026-11-17)。切り替えのダッシュは切り、押している間のダッシュは
     // ボタンを離して押し直すまで走らない。
@@ -288,6 +290,10 @@ private:
     bool m_dashHoldBlocked = false;
     // 前のフレームで動いていたか(動いていて止まった時に、切り替えのダッシュを切る)。
     bool m_wasMovingForDash = false;
+    // 動く入力が無くなってからの秒数(A→D の持ち替えなどの一瞬では、切り替えのダッシュを切らない。2026-11-19)。
+    float m_dashIdleSeconds = 0.0f;
+    // ダッシュが続いているか(後ろへ動いている間・持ち替えの一瞬も含む。素手にするか・建築で止めるかに使う)。
+    bool m_dashActive = false;
     float m_localMoveAngle = 0.0f;
 
     // このフレームにジャンプが開始されたか。

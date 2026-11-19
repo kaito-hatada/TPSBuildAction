@@ -263,6 +263,15 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         else m_debugScriptStatus = "ASSERT_EDIT_HOVER: OK";
         return true;
     }
+    if (command == "ASSERT_DASH_ACTIVE") {
+        // ASSERT_DASH_ACTIVE 0|1 … ダッシュが続いているか(後ろへ歩いている間・左右の持ち替えの一瞬も含む。2026-11-19)。
+        int want = 0;
+        args >> want;
+        const bool active = m_playerControllerComponent && m_playerControllerComponent->IsDashActive();
+        if (active != (want != 0)) failWith("ASSERT_DASH_ACTIVE: got " + std::string(active ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_DASH_ACTIVE: OK";
+        return true;
+    }
     if (command == "ASSERT_BUILD_PRESS") {
         // ASSERT_BUILD_PRESS 1|0 … 建築のボタンの長押しを数えている途中か(押し始めの記録があるか)。外れた時は今の値を出す。
         int want = 1;
