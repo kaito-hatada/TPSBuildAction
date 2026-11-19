@@ -1446,6 +1446,12 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("キーの割り当てを初めに戻す") }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
+    // 「ゲーム」タブの行の名前と選ぶボタン(2026-11-17・11-19 に足した行。焼いていないと文字化けする。2026-11-19 依頼者指摘)。
+    for (const char* text : {
+             SETTINGS_JP("ダッシュの入力 ダッシュのカメラの揺れ 建築のボタンの長押し 編集の視点"),
+             SETTINGS_JP("切り替え 押している間 オン オフ 置く 置かない Fortnite カーソル") }) {
+        ImGuiSystem::RequestHudGlyphs(text);
+    }
 }
 
 void GameScene::DrawSettingsUI()
