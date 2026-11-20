@@ -593,6 +593,8 @@ private:
     bool IsPlayerNearGoal() const;
     bool HasPlayerFallen() const;
     bool IsFreeBuildStage() const;
+    // 自分の建築を全部でいくつまで建てられるか(フリービルド 300・ほか 64。2026-11-21)。
+    std::size_t GetPlayerPieceLimit() const;
     bool DoesCurrentStageUseGoal() const;
     // やられた時の共通処理。ライフを1つ減らし、死因を表示してから respawnPosition へ戻す
     // (ライフが尽きたらゲームオーバー)。とげ・落下など、死ぬ条件はすべてここを通す。

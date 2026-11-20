@@ -247,7 +247,9 @@ inline const char* const kEditWarningOfWall = reinterpret_cast<const char*>(u8"�
 inline const char* const kEditWarningOfFloor = reinterpret_cast<const char*>(u8"の床");
 // できない理由(docs/できない理由とゴール矢印_仕様書.md §1・§2)。
 inline const char* const kPlaceDenyTooFar = reinterpret_cast<const char*>(u8"遠すぎて置けない");
-inline const char* const kPlaceDenyLimit = reinterpret_cast<const char*>(u8"これ以上は建てられない（64個まで）");
+// 「これ以上は建てられない（○個まで）」。○は今のステージの上限(フリービルド 300・ほか 64。2026-11-21)。
+inline const char* const kPlaceDenyLimitFormat = reinterpret_cast<const char*>(u8"これ以上は建てられない（%d個まで）");
+inline const char* const kPlaceDenyLimitGlyphs = reinterpret_cast<const char*>(u8"これ以上は建てられない（個まで）0123456789");
 // ステージの建築の上限(objects の BUILD_LIMIT。2026-11-11 依頼者確定)。
 inline const char* const kPlaceDenyStageLimit = reinterpret_cast<const char*>(u8"このステージで建てられる数を使い切った（壊すと戻る）");
 inline const char* const kHudTextBuildRemainingFormat = reinterpret_cast<const char*>(u8"あと %d 個");
@@ -330,6 +332,9 @@ constexpr int kBuildGridVerticalCellCount = 4;
 constexpr float kMinimumGridSize = 90.0f;
 constexpr float kMaximumGridSize = 600.0f;
 constexpr std::size_t kMaxWallCount = 64;
+// フリービルドだけは多く建てられる(2026-11-21 依頼者確定。300 個置いても1フレームの計算は約 4ms。docs/第3回審査会/FPSの計測.md)。
+// 自走検証の古いテスト用ステージは 64 のまま。GameScene::GetPlayerPieceLimit で選ぶ。
+constexpr std::size_t kFreeBuildMaxPlayerPieces = 300;
 constexpr const char* kDebugSettingsFileName = "GameSceneDebugSettings.txt";
 constexpr const char* kPlayerPrsSettingsFileName = "PlayerPRSSettings.txt";
 constexpr const char* kStageEditerAutoStopEnvVar = "TPS_STAGE_EDITER_AUTO_STOP";

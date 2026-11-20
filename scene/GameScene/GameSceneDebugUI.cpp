@@ -643,7 +643,7 @@ void GameScene::DrawBuildingDebugWindow()
 
     ImGui::Text("\xE3\x83\x97\xE3\x83\xAC\xE3\x82\xA4\xE3\x83\xA4\xE3\x83\xBC\xE5\xBB\xBA\xE7\xAF\x89: %d / %d",
         static_cast<int>(m_buildingManager.GetPlayerPlacedCount()),
-        static_cast<int>(kMaxWallCount));
+        static_cast<int>(GetPlayerPieceLimit()));
     ImGui::Text("\xE7\xB7\x8F\xE5\xBB\xBA\xE7\xAF\x89\xE6\x95\xB0: %d", static_cast<int>(m_buildingManager.GetPlacedCount()));
     ImGui::Text("\xE9\x85\x8D\xE7\xBD\xAE\xE5\x8F\xAF\xE8\x83\xBD: %s", m_isWallPreviewPlaceable ? "OK" : "NG");
     ImGui::Text("\xE7\xB7\xA8\xE9\x9B\x86\xE3\x83\xA2\xE3\x83\xBC\xE3\x83\x89: %s", m_isWallEditMode ? "\xE3\x82\xAA\xE3\x83\xB3" : "\xE3\x82\xAA\xE3\x83\x95");
@@ -850,7 +850,7 @@ void GameScene::DrawCreateStageDebugWindow()
 
     ImGui::Text("Player Pieces: %d / %d",
         static_cast<int>(m_buildingManager.GetPlayerPlacedCount()),
-        static_cast<int>(kMaxWallCount));
+        static_cast<int>(GetPlayerPieceLimit()));
     ImGui::Text("Total Pieces: %d", static_cast<int>(m_buildingManager.GetPlacedCount()));
 
     const char* currentModeName = "PlainWall";

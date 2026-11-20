@@ -1617,7 +1617,7 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
         return PlaceDenyReason::TooFar;
     }
 
-    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= kMaxWallCount) {
+    if (!placement.isFixedGeometry && m_buildingManager.GetPlayerPlacedCount() >= GetPlayerPieceLimit()) {
         return PlaceDenyReason::Limit;
     }
     // ステージの上限(今残っている自分の建築の数で数える。壊れた・崩れた分は戻る)。
@@ -1666,11 +1666,34 @@ int GameScene::GetStageBuildRemaining() const
     return std::max(0, m_stageObjects.buildLimit - used);
 }
 
+namespace {
+// 「これ以上は建てられない（○個まで）」の文(今のステージの上限を入れて作る。GetPlaceDenyText は static なのでここに持つ)。
+std::string& PlaceDenyLimitText()
+{
+    static std::string text;
+    return text;
+}
+}
+
+// -----------------------------
+//  自分の建築(壁・床・階段の合計)を全部でいくつまで建てられるか(2026-11-21)。
+//  フリービルドは 300、ほかは 64(ステージごとの「建てられる数」BUILD_LIMIT とは別の、全体の上限)。
+//  自走検証の古いテスト用ステージは、フリービルドの扱いでも 64 のまま(今までのテストの数え方を変えない)。
+// -----------------------------
+std::size_t GameScene::GetPlayerPieceLimit() const
+{
+    const std::size_t limit = (IsFreeBuildStage() && !m_useLegacyTestStage) ? kFreeBuildMaxPlayerPieces : kMaxWallCount;
+    char text[128];
+    std::snprintf(text, sizeof(text), kPlaceDenyLimitFormat, static_cast<int>(limit));
+    PlaceDenyLimitText() = text;
+    return limit;
+}
+
 const char* GameScene::GetPlaceDenyText(PlaceDenyReason reason)
 {
     switch (reason) {
     case PlaceDenyReason::TooFar:       return kPlaceDenyTooFar;
-    case PlaceDenyReason::Limit:        return kPlaceDenyLimit;
+    case PlaceDenyReason::Limit:        return PlaceDenyLimitText().empty() ? kPlaceDenyLimitGlyphs : PlaceDenyLimitText().c_str();
     case PlaceDenyReason::StageLimit:   return kPlaceDenyStageLimit;
     case PlaceDenyReason::OutOfArea:    return kPlaceDenyOutOfArea;
     case PlaceDenyReason::Occupied:     return kPlaceDenyOccupied;
