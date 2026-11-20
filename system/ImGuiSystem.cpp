@@ -226,6 +226,11 @@ void ImGuiSystem::BeginFrame()
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
+    if (IsMouseInputBlocked()) {
+        // ゲームを操作している間は、Win32 の部分が毎フレーム読むカーソルの位置も窓の外にする
+        // (隠れたカーソルがデバッグの窓の上にあっても、ImGui がマウスを使う扱いにならないように)。
+        ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    }
     ImGui::NewFrame();
 }
 
@@ -240,6 +245,50 @@ void ImGuiSystem::Dispose()
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
+}
+
+namespace {
+bool g_mouseInputBlocked = false;
+}
+
+void ImGuiSystem::SetMouseInputBlocked(bool blocked)
+{
+    if (blocked == g_mouseInputBlocked) {
+        return;
+    }
+    g_mouseInputBlocked = blocked;
+    if (blocked && ImGui::GetCurrentContext()) {
+        // 止める前に押していたボタンが、ImGui の中で押したままにならないように離す。位置も窓の外にする。
+        ImGuiIO& io = ImGui::GetIO();
+        for (int button = 0; button < ImGuiMouseButton_COUNT; ++button) {
+            io.AddMouseButtonEvent(button, false);
+        }
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    }
+}
+
+bool ImGuiSystem::IsMouseInputBlocked()
+{
+    return g_mouseInputBlocked;
+}
+
+bool ImGuiSystem::IsMouseMessage(unsigned int msg)
+{
+    switch (msg) {
+    case WM_MOUSEMOVE:
+    case WM_NCMOUSEMOVE:
+    case WM_MOUSELEAVE:
+    case WM_NCMOUSELEAVE:
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: case WM_MBUTTONUP:
+    case WM_XBUTTONDOWN: case WM_XBUTTONDBLCLK: case WM_XBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        return true;
+    default:
+        return false;
+    }
 }
 
 #endif

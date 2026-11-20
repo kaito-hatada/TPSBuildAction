@@ -11,6 +11,11 @@
 #include "scene/GameScene/GameSceneInternal.h"
 #include "system/FrameProfiler.h"
 
+#if GAME_ENABLE_IMGUI
+// 台本の WIN_CLICK raw で使う(Application.cpp と同じ宣言)。
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+#endif
+
 using namespace GameSceneInternal;
 
 namespace
@@ -293,12 +298,33 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         return true;
     }
     if (command == "ASSERT_IMGUI_MOUSE_BLOCKED") {
-        // ASSERT_IMGUI_MOUSE_BLOCKED 1|0 … ImGui の窓がマウスを受け取らない状態か(遊んでいる間は 1。2026-11-20)。
+        // ASSERT_IMGUI_MOUSE_BLOCKED 1|0 … マウスの知らせを ImGui に渡さない状態か(遊んでいる間は 1。2026-11-20)。
         int want = 1;
         args >> want;
-        const bool blocked = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse) != 0;
+        const bool blocked = ImGuiSystem::IsMouseInputBlocked();
         if (blocked != (want != 0)) failWith("ASSERT_IMGUI_MOUSE_BLOCKED: got " + std::string(blocked ? "1" : "0"));
         else m_debugScriptStatus = "ASSERT_IMGUI_MOUSE_BLOCKED: OK";
+        return true;
+    }
+    if (command == "WIN_CLICK") {
+        // WIN_CLICK <x> <y> [raw] … ウィンドウの (x, y)(クライアント座標)へ、本物と同じ左クリックの知らせを送る(2026-11-20)。
+        // ふつうは入口(Application::WndProc)を通る。raw を付けると入口の止めを通さず ImGui へ直接渡す(直す前の動きの再現)。
+        int x = 0, y = 0;
+        std::string mode;
+        args >> x >> y >> mode;
+        const HWND hwnd = Application::GetWindow();
+        const LPARAM pos = MAKELPARAM(x, y);
+        if (mode == "raw") {
+            ImGui_ImplWin32_WndProcHandler(hwnd, WM_MOUSEMOVE, 0, pos);
+            ImGui_ImplWin32_WndProcHandler(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, pos);
+            ImGui_ImplWin32_WndProcHandler(hwnd, WM_LBUTTONUP, 0, pos);
+        }
+        else {
+            SendMessage(hwnd, WM_MOUSEMOVE, 0, pos);
+            SendMessage(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, pos);
+            SendMessage(hwnd, WM_LBUTTONUP, 0, pos);
+        }
+        m_debugScriptStatus = "WIN_CLICK: OK";
         return true;
     }
     if (command == "ASSERT_DASH_ACTIVE") {

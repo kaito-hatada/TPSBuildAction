@@ -390,18 +390,13 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
 void GameScene::UpdateCursorCaptureState()
 {
     auto& input = CDirectInput::GetInstance();
-    // 遊んでいる間(カメラを操作している間)は、ImGui の窓にマウスを渡さない(2026-11-20 依頼者指摘)。
-    // 隠したカーソルが計測の窓・エディタのツールバーなどの上で左クリック(建築を置く)すると、その窓が選ばれて
-    // GameView から外れ、ゲームの入力が止まっていた。エディタの窓を触る時は Alt を押している間だけ(今までの決まり)。
+    // 遊んでいる間(カメラを操作している間)は、マウスの知らせを ImGui に渡さない(2026-11-20 依頼者指摘・案A)。
+    // 隠したカーソルのクリックが ImGui に届くと「何もない所のクリック」として選ばれた窓が外れ、エディタの GameView から
+    // 外れてカーソルが出ていた(cursor_log.txt で確かめた)。入口(Application::WndProc)で止める。
+    // エディタの窓を触る時は Alt を押している間だけ(今までの決まり)。
     const auto blockImGuiMouse = [](bool block) {
 #if GAME_ENABLE_IMGUI
-        ImGuiIO& io = ImGui::GetIO();
-        if (block) {
-            io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
-        }
-        else {
-            io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
-        }
+        ImGuiSystem::SetMouseInputBlocked(block);
 #else
         (void)block;
 #endif

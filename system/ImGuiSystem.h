@@ -45,6 +45,14 @@ public:
     // Renderer::Dispose() より前に呼び出す。
     static void Dispose();
 
+    // ゲームを操作している間(カーソルを隠してカメラを動かしている間)は、マウスの知らせ(クリック・ホイール・位置)を
+    // ImGui に渡さない(2026-11-20)。隠れたカーソルのクリックが ImGui に届くと「何もない所のクリック」として
+    // 選ばれた窓が外れ、エディタの GameView から外れてゲームが止まっていた。止め始めた時は、押したままの扱いを離す。
+    static void SetMouseInputBlocked(bool blocked);
+    static bool IsMouseInputBlocked();
+    // ウィンドウの知らせがマウスの物か(Application::WndProc で、止めている間は ImGui に渡さない)。
+    static bool IsMouseMessage(unsigned int msg);
+
 private:
     static void BuildFontAtlas();
 };

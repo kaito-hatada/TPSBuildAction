@@ -17,6 +17,7 @@
 // ImGui本体用
 #if GAME_ENABLE_IMGUI
 #include "system/imgui/imgui.h"
+#include "system/ImGuiSystem.h"
 #endif
 
 //-----------------------------------------------------------------------------
@@ -314,7 +315,10 @@ void Application::MainLoop()
 LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
 {
 #if GAME_ENABLE_IMGUI
-    if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp))
+    // ゲームを操作している間は、マウスの知らせを ImGui に渡さない(GameView から外れないように。2026-11-20)。
+    // ゲームは DirectInput でマウスを読むので、ここで止めても動きは変わらない。
+    const bool skipImGui = ImGuiSystem::IsMouseInputBlocked() && ImGuiSystem::IsMouseMessage(msg);
+    if (!skipImGui && ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp))
         return true;
 #endif
 
