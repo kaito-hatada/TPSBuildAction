@@ -482,6 +482,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "FortniteTrialGrid", u8"Player > Fortnite 寄せ(試し) > グリッド" },
         { "FortniteTrialWalkCells", u8"Player > Fortnite 寄せ(試し) > 歩き(マス/秒)" },
         { "FortniteTrialDashCells", u8"Player > Fortnite 寄せ(試し) > ダッシュ(マス/秒)" },
+        { "FortniteTrialWallHeight", u8"Player > Fortnite 寄せ(試し) > 壁の高さ(幅に対する割合)" },
         { "FortniteTrialFloorAhead", u8"Player > Fortnite 寄せ(試し) > 床を1マス先に出す" },
         { "FortniteTrialPadPlace", u8"Player > Fortnite 寄せ(試し) > コントローラー: 建築中に別の種類を押したら、すぐ置く" },
         { "AnimMatchSpeed", u8"Player > Fortnite 寄せ(試し) > 足の運びを動く速さに合わせる" },
@@ -1079,6 +1080,7 @@ void GameScene::PlaceDesignedEditableWall(int gridX, int gridZ, int yawQuarterTu
     placement.gridCoord = BuildingGridCoord{ gridX, gridY, gridZ };
     placement.yawQuarterTurns = yawQuarterTurns;
     placement.size = m_wallSize;
+    placement.levelHeight = GetPlacementLevelHeight();
     placement.gridSize = m_buildGridSpacing;
     placement.wallThickness = m_wallThickness;
     placement.isEditable = true;

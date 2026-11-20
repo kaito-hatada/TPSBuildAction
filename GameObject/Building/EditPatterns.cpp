@@ -226,14 +226,15 @@ void Catalog::Load(const std::string& path, std::vector<std::string>& log)
     Rebuild();
 }
 
-void Catalog::SetBodyParams(float gridSize, float bodyDiameter, float headHeight)
+void Catalog::SetBodyParams(float gridSize, float bodyDiameter, float headHeight, float levelHeight)
 {
-    if (gridSize == m_gridSize && bodyDiameter == m_bodyDiameter && headHeight == m_headHeight) {
+    if (gridSize == m_gridSize && bodyDiameter == m_bodyDiameter && headHeight == m_headHeight && levelHeight == m_levelHeight) {
         return;
     }
     m_gridSize = std::max(1.0f, gridSize);
     m_bodyDiameter = std::max(1.0f, bodyDiameter);
     m_headHeight = std::max(1.0f, headHeight);
+    m_levelHeight = std::max(0.0f, levelHeight);
     Rebuild();
 }
 
@@ -247,7 +248,7 @@ Info Catalog::GetInfo(Kind kind, std::uint16_t mask) const
         // 下の段を含む「縦 rows × 横 cols」がすべて開いていれば通れる(体の直径・頭の高さから必要なマス数を求める)。
         const float cell = m_gridSize / 3.0f;
         const int cols = CellsNeeded(m_bodyDiameter, cell);
-        const int rows = CellsNeeded(m_headHeight, cell);
+        const int rows = CellsNeeded(m_headHeight, ((m_levelHeight > 0.0f) ? m_levelHeight : m_gridSize) / 3.0f);   // 縦のマスは壁の高さ / 3
         if (cols <= 3 && rows <= 3) {
             for (int c0 = 0; c0 + cols <= 3 && !info.passable; ++c0) {
                 bool open = true;

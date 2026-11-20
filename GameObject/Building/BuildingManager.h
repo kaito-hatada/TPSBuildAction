@@ -347,6 +347,15 @@ public:
             m_rootCacheValid = false;
         }
     }
+    // 1段の高さ(0 = グリッドと同じ。フリービルドの試しの壁の高さ)。変わった時だけ作り直す。
+    void SetConnectivityLevelHeight(float levelHeight)
+    {
+        const float next = std::max(0.0f, levelHeight);
+        if (next != m_connectivityLevelHeight) {
+            m_connectivityLevelHeight = next;
+            m_rootCacheValid = false;
+        }
+    }
 
 #pragma endregion
 
@@ -457,6 +466,8 @@ private:
     // 高さ0の水平な線を地面にするか(フリービルドの地面)。
     bool UsesGroundPlane() const { return m_rootMode == RootMode::GroundPlaneAndFixed; }
     float GetConnectivityUnit() const { return std::max(1.0f, m_connectivityGridSize) / 6.0f; }
+    // 縦の単位(1段の高さ/6)。段の高さが無ければ横と同じ。
+    float GetConnectivityUnitY() const { return (m_connectivityLevelHeight > 0.0f) ? m_connectivityLevelHeight / 6.0f : GetConnectivityUnit(); }
     // 今のピースで表を作ってたどる。overrideTarget のピースは overridePlacement の形で、excluded のピースは無い物として数える。
     void BuildConnectivity(BuildingConnectivity& out, const BuildingPieceComponent* overrideTarget,
         const BuildingPiecePlacement* overridePlacement, const BuildingPieceComponent* excluded) const;
@@ -503,6 +514,7 @@ private:
     // 新しい判定(線の表)。
     SupportRule m_supportRule = SupportRule::Legacy;
     float m_connectivityGridSize = 90.0f;
+    float m_connectivityLevelHeight = 0.0f;   // 1段の高さ(0 = グリッドと同じ)
     mutable BuildingConnectivity m_connectivityCache;
     // 崩れる順番のずらし。崩れる物は一覧(m_pieces)からすぐ外し(当たり判定・支えから外れる)、見た目だけ残して時間が来たら消す。
     struct PendingCollapse

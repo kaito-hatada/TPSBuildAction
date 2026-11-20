@@ -1,0 +1,78 @@
+# ==== Fortnite 寄せ(試し)の「壁の高さ(幅に対する割合)」(2026-11-21) ====
+# 実行: run_test.ps1 -Mode editor -Script tests/scripts/Build/WallHeightTrialScript.txt -Stage FreeBuild -UseStageLayout -WorkOnCopy
+# 大きさと速さの試しがオンのフリービルドで、壁の高さ = グリッド × 割合(初め 0.75。Fortnite と同じ)になり、
+# 床を積む間隔・階段の登る高さ・編集の縦のマス・支え(根元判定の線)も同じ高さで動くか確かめる。
+ASSERT_EDITOR_PLAYING 0
+EDITOR_PLAY
+WAIT 300
+ASSERT_EDITOR_PLAYING 1
+SKIP_CUE
+WAIT 600
+# ---- 1. 試しオン: グリッド 114・壁の高さ 85.5(114 × 0.75) ----
+FORTNITE_TRIAL 1 0 0 114 0.75
+WAIT 100
+ASSERT_GRID_SIZE 114
+ASSERT_WALL_HEIGHT 85.5
+EXPECT_FAIL ASSERT_WALL_HEIGHT 114
+# ---- 2. 階段: 1段(85.5)を登り切って、上の床に乗れる ----
+PLACE_GRID Stairs 4 0 4 0 1 0 1
+PLACE_GRID Floor 4 1 5 0 1 0 1
+WAIT 100
+# 斜面の真ん中の歩ける面は 1段の半分(42.75)の近く(45 度なら 57)
+ASSERT_WALK_SURFACE_Y 513 120 513 42.75 12
+TELEPORT 513 0 380
+FACE_YAW 0
+WAIT 300
+WALK 0 1 20
+WAIT_POS z >= 640 6000
+WALK 0 0 0
+WAIT 300
+ASSERT_PLAYER_Y 80 92
+SCREENSHOT wallheight_stairs
+# ---- 3. 支え: 壁の上端(85.5)に床が付く・その上の段(171)は浮くので付かない ----
+PLACE_GRID Wall 8 0 8 0 1 0 1
+WAIT 100
+ASSERT_CAN_PLACE Floor 8 1 8 0 1
+ASSERT_CAN_PLACE Floor 8 2 8 0 0
+PLACE_GRID Floor 8 1 8 0 1 0 1
+PLACE_GRID Wall 8 1 9 0 1 0 1
+WAIT 100
+# 壁の上の床の上に、もう1段の壁が付く(床の高さ 85.5 から)
+ASSERT_CAN_PLACE Floor 8 2 9 0 1
+# ---- 4. 編集: 縦のマスは 28.5(85.5 ÷ 3)。下2段の縦の穴は 57 の高さで、体(胴の上端 53)が通れる ----
+ASSERT_EDIT_PASSABLE wall ###/#.#/#.# 1
+ASSERT_EDIT_PASSABLE wall ###/###/#.# 0
+PLACE_GRID Wall 2 0 10 0 1 0 1
+WAIT 100
+TELEPORT 285 0 1050
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+BEGIN_EDIT_AT Wall 2 0 10 0
+SELECT_CELLS ###/#.#/#.#
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 2 0 10 ###/#.#/#.# 0
+WAIT 200
+TELEPORT 285 0 1050
+WAIT 300
+WALK 0 1 20
+WAIT_POS z >= 1230 6000
+WALK 0 0 0
+# 見た目の確かめ(階段・壁の上の床・開けた壁を手前から)
+TELEPORT 680 0 250
+FACE_YAW 0
+CAMERA_YAW -20
+CAMERA_PITCH -15
+CAMERA_SNAP
+WAIT 400
+SCREENSHOT wallheight_overview
+# ---- 5. 割合 1.00 で今までと同じ正方形(壁の高さ = グリッド)。試しを切るとグリッド 90・高さ 90 に戻る ----
+FORTNITE_TRIAL 1 0 0 114 1.0
+WAIT 100
+ASSERT_WALL_HEIGHT 114
+FORTNITE_TRIAL 0 0 0 114 0.75
+WAIT 100
+ASSERT_GRID_SIZE 90
+ASSERT_WALL_HEIGHT 90
+LOG wallheight trial done

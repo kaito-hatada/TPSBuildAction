@@ -209,7 +209,7 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
             || !floorRecord.gameObject || floorRecord.gameObject->IsDestroyRequested()) {
             continue;
         }
-        const float landingHeight = std::max(1.0f, floorRecord.placement.gridSize) / 3.0f * 0.25f;
+        const float landingHeight = floorRecord.placement.Rise() / 3.0f * 0.25f;
         for (const CollisionRect& rect : MakeActiveCollisionRects(floorRecord.placement)) {
             const float heightAboveFloor = playerBottomY - (rect.center.y + rect.halfY);
             if (heightAboveFloor >= -kStandingSurfaceTolerance && heightAboveFloor <= landingHeight
@@ -249,7 +249,7 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
             // (2026-11-21。穴の上に残ったマスの余白で穴が低くなり、体の高さ 53 では高さ 60 の扉をくぐれなかった。
             //  通れる形の決まり EditPatterns の passable は余白なしの穴の高さで決めているので、それとそろえる)。
             // 段 0 が上・段 2 が下。
-            const float verticalPadding = cellSize * 0.25f;
+            const float verticalPadding = record.placement.Rise() / 3.0f * 0.25f;
             const bool openBelow = row < 2 && !record.placement.wallCells[(row + 1) * 3 + column];
             const bool openAbove = row > 0 && !record.placement.wallCells[(row - 1) * 3 + column];
             const float cellBottomY = rect.center.y - rect.halfY - (openBelow ? 0.0f : verticalPadding);
@@ -358,6 +358,7 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             // 下へ抜けた(10/3)。調整済みの値(10)のまま固定し、頭の半径の調整から切り離す。
             constexpr float stairsReach = kPlayerHeadRadius;
             const float halfSize = std::max(1.0f, record.placement.gridSize) * 0.5f;
+            const float slope = record.placement.StairsSlope();   // 斜面の傾き(高さ ÷ 奥行き)。ふだんは 1
             const Vector3 right = GetWallRight(record.placement.yawQuarterTurns);
             const Vector3 forward = GetWallForward(record.placement.yawQuarterTurns);
             const Vector3 toPlayer = position - record.placement.position;
@@ -370,8 +371,8 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             // 基準は「直近で接地していた面」。今の足元(ジャンプ中は高くなる)を使うと、
             // 地面からジャンプしただけで階段の高い所へ乗れてしまう(9/17 依頼者指定②)。
             const float stepUpBaseY = lastGroundedY + m_stairsStepUpHeight;
-            const float solidMinAlong = stepUpBaseY - record.placement.position.y;
-            const float solidMaxAlong = headY - record.placement.position.y;
+            const float solidMinAlong = (stepUpBaseY - record.placement.position.y) / slope;
+            const float solidMaxAlong = (headY - record.placement.position.y) / slope;
             const float clampedMin = std::max(solidMinAlong, -halfSize);
             const float clampedMax = std::min(solidMaxAlong, halfSize);
             if (clampedMin >= clampedMax) {
@@ -387,7 +388,7 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             // 体の中心がまだ階段の手前(低い端より前)でも、体の前の端が入る所の踏み面より足元が上なら止めない。
             // 中心で見る上の判定は手前では効かないので、下の階段から跳んで足元が十分上がっていても、
             // 前の端が入った所で空中で止められていた(2026-11-11 依頼者指摘)。
-            const float treadAtFrontY = record.placement.position.y + std::clamp(along + stairsReach, -halfSize, halfSize);
+            const float treadAtFrontY = record.placement.position.y + std::clamp(along + stairsReach, -halfSize, halfSize) * slope;
             if (along < -halfSize && feetY >= treadAtFrontY - kStairsLandingMargin) {
                 continue;
             }
@@ -395,7 +396,7 @@ bool BuildingManager::IsHeadInsideFloorSlab(const Vector3& position, float lastG
             // ではなく中心で見る。前の端で見ると、45度の斜面は前の端の所でさらに stairsReach だけ高いので、
             // 下端が登れる高さより stairsReach 低くないと乗れず、壁の上に置いた階段などへ「30 まで登れる」はずの
             // 段差で見えない壁に止められていた(2026-11-09 依頼者指摘)。中心が乗れば接地で踏み面の高さへ上がる。
-            const float treadUnderCenterY = record.placement.position.y + std::clamp(along, -halfSize, halfSize);
+            const float treadUnderCenterY = record.placement.position.y + std::clamp(along, -halfSize, halfSize) * slope;
             const float frontReach = (treadUnderCenterY <= stepUpBaseY) ? 0.0f : stairsReach;
             if (along + frontReach > clampedMin && along - stairsReach < clampedMax) {
                 return true;
@@ -477,7 +478,7 @@ bool BuildingManager::IsBodyInsidePiece(const Vector3& position, float radius, f
             }
             // 斜面が体を貫いている時だけ「中」とみなす。踏み面より上に立つのも、
             // 踏み面より下(階段の下に潜り込む)のも正常なので中にはしない。
-            const float treadY = record.placement.position.y + along;
+            const float treadY = record.placement.position.y + along * record.placement.StairsSlope();
             const float bodyHeadY = position.y + std::max(height, m_playerShape.headTop);
             if (treadY > position.y + kInsideMargin && treadY < bodyHeadY - kInsideMargin) {
                 return true;
@@ -553,7 +554,7 @@ bool BuildingManager::ResolvePlayerCeilingCollision(Vector3& position, const Vec
                 const Vector3 forward = GetWallForward(record.placement.yawQuarterTurns);
                 const Vector3 offset = position - record.placement.position;
                 const float along = std::clamp(offset.x * forward.x + offset.z * forward.z, -half, half);
-                ceilingBottomY = record.placement.position.y + along - rect.halfY;
+                ceilingBottomY = record.placement.position.y + along * record.placement.StairsSlope() - rect.halfY;
             }
             const float playerBottomY = position.y;
             const float previousPlayerTopY = previousPosition.y + headHeight;
@@ -626,7 +627,7 @@ bool BuildingManager::TryGetFloorSupportTopY(
             const float stairsHalf = std::max(1.0f, record.placement.gridSize) * 0.5f;
             const Vector3 toStairs = position - record.placement.position;
             const float stairsAlong = toStairs.Dot(GetWallForward(record.placement.yawQuarterTurns));
-            const float gateTopY = record.placement.position.y + std::clamp(stairsAlong - radius, -stairsHalf, stairsHalf);
+            const float gateTopY = record.placement.position.y + std::clamp(stairsAlong - radius, -stairsHalf, stairsHalf) * record.placement.StairsSlope();
             if (!ignoreUnassistedStepGate && (gateTopY - lastGroundedY) > m_stairsStepUpHeight) {
                 continue;
             }
@@ -875,7 +876,7 @@ bool BuildingManager::TryGetNearestCeilingBottomY(
             if (std::abs(lateral) > halfSize + radius || std::abs(along) > halfSize) {
                 continue;
             }
-            const float treadY = record.placement.position.y + along;   // TryGetStairsTopY と同じ理想対角線
+            const float treadY = record.placement.position.y + along * record.placement.StairsSlope();   // TryGetStairsTopY と同じ理想対角線
             const float bottomY = treadY - std::max(1.0f, record.placement.size.y);
             if (bottomY <= minBottomY) {
                 continue;
@@ -1404,9 +1405,10 @@ bool BuildingManager::SupportsWithRects(
     const float bMaxY = maxY(rb);
     const float bCenterY = (bMinY + bMaxY) * 0.5f;
     const float g = std::max(1.0f, supportee.gridSize);
+    const float gv = std::max(1.0f, supportee.Rise());   // 縦の目安は1段の高さ
 
     // supporter が supportee を「上からぶら下げているだけ」なら支えとみなさない。
-    if (aMinY > bCenterY + g * 0.4f) {
+    if (aMinY > bCenterY + gv * 0.4f) {
         return false;
     }
     // 壁は「真下の支え」だけで立つ(9/16 依頼者指定 ②)。床/階段は壁の底辺の高さにある時だけ支え、
@@ -1415,7 +1417,7 @@ bool BuildingManager::SupportsWithRects(
     if (supportee.type == BuildingType::Wall
         && (supporter.type == BuildingType::Floor || supporter.type == BuildingType::Stairs
             || supporter.type == BuildingType::Wall)) {
-        if (aMaxY > bMinY + g * 0.3f) {
+        if (aMaxY > bMinY + gv * 0.3f) {
             return false;
         }
 
@@ -1468,7 +1470,7 @@ std::vector<BuildingManager::CollisionRect> BuildingManager::MakeSupportRects(co
         for (int i = 0; i < 2; ++i) {
             const float s = (i == 0) ? -1.0f : 1.0f;   // 0 = 低い端、1 = 高い端
             CollisionRect& r = edges[static_cast<std::size_t>(i)];
-            r.center = placement.position + forward * (half * s) + Vector3(0.0f, half * s, 0.0f);
+            r.center = placement.position + forward * (half * s) + Vector3(0.0f, placement.Rise() * 0.5f * s, 0.0f);
             r.halfX = rightAlongX ? half : kEdgeHalf;
             r.halfZ = rightAlongX ? kEdgeHalf : half;
             r.halfY = kEdgeHalf;
@@ -1633,7 +1635,7 @@ bool BuildingManager::FindFloatingCellsWith(const BuildingPieceComponent* target
         std::vector<CollisionRect> rects = MakeActiveCollisionRects(*other);
         if (other->type == BuildingType::Stairs) {
             for (CollisionRect& rect : rects) {
-                rect.halfY = std::max(1.0f, other->gridSize) * 0.5f;
+                rect.halfY = other->Rise() * 0.5f;
             }
         }
         others.insert(others.end(), rects.begin(), rects.end());
@@ -1772,7 +1774,7 @@ bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& p
             return true;
         }
         std::vector<std::uint64_t> lines;
-        BuildingConnectivity::AppendLines(placement, 0xFFFFu, GetConnectivityUnit(), lines);
+        BuildingConnectivity::AppendLines(placement, 0xFFFFu, GetConnectivityUnit(), lines, GetConnectivityUnitY());
         return EnsureConnectivityCache().TouchesReachable(lines);
     }
     const std::vector<CollisionRect> candidateBounds = MakeSupportRects(placement);
@@ -1945,7 +1947,7 @@ void BuildingManager::BuildConnectivity(BuildingConnectivity& out, const Buildin
         input.pieceIndex = static_cast<int>(i);
         inputs.push_back(input);
     }
-    out.Build(inputs, GetConnectivityUnit(), UsesGroundPlane());
+    out.Build(inputs, GetConnectivityUnit(), UsesGroundPlane(), GetConnectivityUnitY());
 }
 
 const BuildingConnectivity& BuildingManager::EnsureConnectivityCache() const
@@ -2084,7 +2086,7 @@ std::size_t BuildingManager::CollapseByLines()
     std::vector<int> queue;
     std::vector<std::uint64_t> brokenLines;
     for (const BuildingPiecePlacement& p : broken) {
-        BuildingConnectivity::AppendLines(p, 0xFFFFu, GetConnectivityUnit(), brokenLines);
+        BuildingConnectivity::AppendLines(p, 0xFFFFu, GetConnectivityUnit(), brokenLines, GetConnectivityUnitY());
     }
     for (std::uint64_t key : brokenLines) {
         const auto it = table.find(key);
@@ -2548,11 +2550,12 @@ bool BuildingManager::TryGetStairsSlabHitDistance(
     const float dY = direction.y;
 
     const float r = std::max(0.0f, inflate);
-    constexpr float kSqrt2 = 1.41421356237f;
-    // 踏み面は TryGetStairsTopY と同じ理想対角線 = ローカルで平面 Y = A。
-    // その面からの垂直距離 |Y - A| / √2 が スラブ厚み/2 以内をスラブ実体とみなす。
+    // 踏み面は TryGetStairsTopY と同じ理想対角線 = ローカルで平面 Y = s * A(s は傾き。ふだん 1 = 45度)。
+    // その面からの垂直距離 |Y - sA| / √(1+s²) が スラブ厚み/2 以内をスラブ実体とみなす。
+    const float slope = placement.StairsSlope();
+    const float slopeNorm = std::sqrt(1.0f + slope * slope);
     const float slabHalfThickness = std::max(2.0f, placement.size.y * 0.5f) + r;
-    const float slabBand = slabHalfThickness * kSqrt2;
+    const float slabBand = slabHalfThickness * slopeNorm;
 
     float tMin = 0.0f;
     float tMax = maxDistance;
@@ -2587,8 +2590,8 @@ bool BuildingManager::TryGetStairsSlabHitDistance(
     clip(-1.0f, 0.0f, 0.0f, halfSize + r);   // -L <= h
     clip(0.0f, 1.0f, 0.0f, halfSize + r);    //  A <= h
     clip(0.0f, -1.0f, 0.0f, halfSize + r);   // -A <= h
-    clip(0.0f, -1.0f, 1.0f, slabBand);       //  (Y - A) <=  band   踏み面より上の面
-    clip(0.0f, 1.0f, -1.0f, slabBand);       // -(Y - A) <=  band   踏み面より下の面
+    clip(0.0f, -slope, 1.0f, slabBand);      //  (Y - sA) <=  band   踏み面より上の面
+    clip(0.0f, slope, -1.0f, slabBand);      // -(Y - sA) <=  band   踏み面より下の面
 
     if (separated || tMax < 0.0f) {
         return false;
@@ -2636,9 +2639,11 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
     // 厚みの半分だけ実際の踏み面より低い位置で足を止めてしまい、下半身が
     // めり込んで見えていた。踏み面は中心よりcos45度*厚み/2だけ高いため、
     // その分をここで足し上げて実際の見た目の上面に合わせる。
-    constexpr float kCosPitch45 = 0.70710678118654752440f;
+    // 傾きが 45 度でない時(フリービルドの試しの壁の高さ)は、その角度の cos を使う。
+    const float slope = placement.StairsSlope();
+    const float cosPitch = 1.0f / std::sqrt(1.0f + slope * slope);
     const float thickness = std::max(1.0f, placement.size.y);
-    const float treadRise = thickness * 0.5f * kCosPitch45;
+    const float treadRise = thickness * 0.5f * cosPitch;
 
     // 歩行アニメーションは物理位置と独立して動くため、45度斜面を歩く時に
     // 足の踏み込みモーションが踏み面よりわずかに低く沈んで見えることがある。
@@ -2647,9 +2652,9 @@ bool BuildingManager::TryGetStairsTopY(const BuildingPiecePlacement& placement, 
     constexpr float kStairsFootSinkMargin = 4.0f;
 
     const float clampedAlong = std::clamp(along, -halfSize, halfSize);
-    const float baseY = placement.position.y - halfSize;
+    const float baseY = placement.position.y - placement.Rise() * 0.5f;
     // 幾何的な踏み面(ピースの理想対角線)。上端で baseY + gridSize、下端で baseY。
-    const float geometricTopY = baseY + (clampedAlong + halfSize);
+    const float geometricTopY = baseY + (clampedAlong + halfSize) * slope;
 
     // 沈み込み防止の底上げ(treadRise + margin)は斜面の中ほどだけに効かせ、
     // 上端 / 下端付近では 0 へ収束させる。こうすると階段の端が隣接する平面 /

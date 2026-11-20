@@ -82,6 +82,15 @@ struct BuildingPiecePlacement
     // trueの場合、砲台の弾で壊れるステージのピース(壁と床。docs/砲台_仕様書.md §3)。
     // 印の無いステージのピースは弾が当たっても壊れない。プレイヤーが建てた物は印が無くても壊れる。
     bool isBreakable = false;
+
+    // 1段の高さ(壁の高さ・床を積む間隔・階段が登る高さ)。0 なら gridSize と同じ(今までどおり、横のマスと同じ高さ)。
+    // フリービルドの試し「壁の高さ(幅に対する割合)」で、横のマス(gridSize)とは別に低くできる(2026-11-21。Fortnite は 0.75)。
+    float levelHeight = 0.0f;
+
+    // 1段の高さ(levelHeight が無ければ gridSize)。縦の計算はこれを使う(横の計算は gridSize)。
+    float Rise() const { return (levelHeight > 0.0f) ? levelHeight : ((gridSize > 1.0f) ? gridSize : 1.0f); }
+    // 階段の傾き(高さ ÷ 奥行き)。今までは 1(45°)。
+    float StairsSlope() const { return Rise() / ((gridSize > 1.0f) ? gridSize : 1.0f); }
 };
 
 #pragma endregion

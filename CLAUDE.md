@@ -56,6 +56,7 @@
 過去の指示・調整で確定した仕様。理由なく変更しない。
 
 - **グリッド=1ピース**: 1グリッドセル = 1壁ピース = 3x3編集セル。このマッピングを変えない。
+- **縦の計算は「1段の高さ」（`BuildingPiecePlacement::Rise()`）、階段の傾きは `StairsSlope()` を使う**（2026-11-21。横は `gridSize`）。ふだんは 1段の高さ = グリッド（今までと同じ正方形・45°）。**フリービルドの試し「壁の高さ(幅に対する割合)」（大きさと速さがオンの時だけ。初め 0.75＝Fortnite）**で低くなる（`m_buildLevelHeight`・`levelHeight`）。新しく縦の位置・段・階段の高さを計算する時は `gridSize` を縦に使わない。根元判定の線の縦の単位は 1段の高さ ÷ 6（`GetConnectivityUnitY`）。テスト `WallHeightTrial`。docs/第3回審査会/Fortnite寄せの試し.md §7。
 - **Grid Size / Wall Size の値**: `BuildGridSpacing` / `WallSize` 等のチューニング済み数値は、明示的な依頼なしに上書きしない。
 - **壁はグリッド線上に配置**（セル中心ではない）。yaw 0/2 は壁面のZがグリッド線上、yaw 1/3 は壁面のXがグリッド線上。`GameScene::WorldPositionToGridCoord` / `GridCoordToWallWorldPosition` を参照。
 - **Fixed Geometry パターン**: ステージ固有の壁は `isFixedGeometry` フラグでライブ建築グリッド設定から独立させる。

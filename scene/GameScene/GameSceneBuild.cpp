@@ -661,9 +661,10 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
     constexpr float kWallReachGrid = 0.9f;
     constexpr float kStandingLayerEpsilon = 5.0f;
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);   // 1段の高さ(縦はこれで数える)
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
     const float feetY = playerPosition.y - kPlayerFootOffset;
-    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / gridSize));
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / rise));
     const Vector3 lookForward = CalculateCameraForward();
     const int yaw = CalculateYawQuarterTurnsFromForward(lookForward);
     const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
@@ -683,7 +684,7 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
     // 足元の段の床の面に照準が当たる距離(見下ろしている時だけ)。
     float planeDistance = -1.0f;
     if (aimDirection.y < -0.0001f) {
-        const float planeY = kBuildingGroundY + static_cast<float>(standingLayer) * gridSize;
+        const float planeY = kBuildingGroundY + static_cast<float>(standingLayer) * rise;
         const float t = (planeY - aimOrigin.y) / aimDirection.y;
         if (t > 0.0f) {
             planeDistance = t;
@@ -725,7 +726,7 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
         const float t = (planeCoord - axisOrigin) / axisDirection;
         if (t > 0.0f) {
             const float hitY = aimOrigin.y + aimDirection.y * t;
-            layer = static_cast<int>(std::floor((hitY - kBuildingGroundY) / gridSize));
+            layer = static_cast<int>(std::floor((hitY - kBuildingGroundY) / rise));
         }
     }
     layer = std::clamp(layer, standingLayer, topLayer);
@@ -811,6 +812,7 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
     }
 
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);   // 1段の高さ(縦はこれで数える)
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
     const float feetY = playerPosition.y - kPlayerFootOffset;
     const float shoulderY = feetY + kPlayerShoulderHeight;
@@ -819,7 +821,7 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
     // 足元の段 = 足元以下で一番近い床の高さ。ジャンプ中に四捨五入すると足より上の段になり、
     // 見下ろしたカーソルが壁より手前のその面に当たってしまうため切り捨てる(床の上面ぴったりの誤差分だけ余裕を持たせる)。
     constexpr float kStandingLayerEpsilon = 5.0f;
-    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / gridSize));
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / rise));
 
     // 照準の線は、肩越しオフセットを除いたカメラ位置から注視点(キャラ)を通ってカーソルの方向へ伸びる。
     const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
@@ -858,7 +860,7 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
 
     // カーソルが床の高さの面(見下ろし=足元の段 / 見上げ=頭上の段)に当たる距離。
     const int planeLayer = standingLayer + (lookingUp ? 1 : 0);
-    const float planeY = kBuildingGroundY + static_cast<float>(planeLayer) * gridSize;
+    const float planeY = kBuildingGroundY + static_cast<float>(planeLayer) * rise;
     float planeDistance = -1.0f;
     if (std::abs(aimDirection.y) > 0.0001f) {
         const float t = (planeY - aimOrigin.y) / aimDirection.y;
@@ -882,13 +884,13 @@ bool GameScene::TryCreateCursorFloorPlacement(BuildingPiecePlacement& outPlaceme
         const BuildingPiecePlacement& wall = hitWall->placement;
         int nearX = 0, nearZ = 0, farX = 0, farZ = 0;
         getWallSideCells(wall, nearX, nearZ, farX, farZ);
-        const float wallBottomY = kBuildingGroundY + static_cast<float>(wall.gridCoord.y) * gridSize;
-        if (shoulderY > wallBottomY + gridSize) {
+        const float wallBottomY = kBuildingGroundY + static_cast<float>(wall.gridCoord.y) * wall.Rise();
+        if (shoulderY > wallBottomY + wall.Rise()) {
             // ③ 例外: 肩〜頭が壁の上端より上に出ている時は、壁の奥の上端の高さに置く。
             return tryMakeFloor(farX, wall.gridCoord.y + 1, farZ);
         }
         const float hitY = aimOrigin.y + aimDirection.y * (skipDistance + wallHitDistance);
-        const bool upperSide = lookingUp || hitY > wallBottomY + gridSize * 0.5f;
+        const bool upperSide = lookingUp || hitY > wallBottomY + wall.Rise() * 0.5f;
         return tryMakeFloor(nearX, wall.gridCoord.y + (upperSide ? 1 : 0), nearZ);
     }
 
@@ -993,6 +995,7 @@ BuildingPiecePlacement GameScene::CreateWallPreviewPlacement() const
 BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type) const
 {
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);   // 1段の高さ(縦はこれで数える)
     // 空中で真下(−60°より下)を向いている時は、階段をキャラの真下のマスに、足元の段で出す
     // (そのまま着地できる。9/15 依頼者指定)。地面に立っている時は従来どおり1マス先。
     if (type == BuildingType::Stairs && !m_isCreateStageMode && m_playerObject
@@ -1002,7 +1005,7 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
         const float feetY = playerPosition.y - kPlayerFootOffset;
         const BuildingGridCoord belowCoord{
             static_cast<int>(std::floor(playerPosition.x / gridSize)),
-            static_cast<int>(std::floor((feetY - kBuildingGroundY) / gridSize)),
+            static_cast<int>(std::floor((feetY - kBuildingGroundY) / rise)),
             static_cast<int>(std::floor(playerPosition.z / gridSize)) };
         return CreateFloorOrStairsPlacementAtGrid(
             type, belowCoord, CalculateYawQuarterTurnsFromForward(CalculateCameraForward()));
@@ -1070,7 +1073,7 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
     int gridY = 0;
     if (m_isCreateStageMode) {
         // ステージ作りは従来どおり四捨五入(常に地面や床の上に立って組むため差が出ない)。
-        gridY = static_cast<int>(std::round(standingY / gridSize));
+        gridY = static_cast<int>(std::round(standingY / rise));
     }
     else {
         // 通常プレイは足元の段(切り捨て)に固定する。四捨五入だと地面からジャンプしただけで
@@ -1082,10 +1085,10 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
         if (m_playerGroundCollisionComponent && !m_playerGroundCollisionComponent->IsGrounded()
             && m_playerGroundCollisionComponent->GetVerticalVelocity() <= 0.0f
             && m_playerGroundCollisionComponent->GetLastGroundedY() > standingY
-            && m_playerGroundCollisionComponent->GetLastGroundedY() - standingY < gridSize) {   // 1マス以上落ちたら今の高さ
+            && m_playerGroundCollisionComponent->GetLastGroundedY() - standingY < rise) {   // 1マス以上落ちたら今の高さ
             standingY = m_playerGroundCollisionComponent->GetLastGroundedY() + 1.0f;
         }
-        gridY = static_cast<int>(std::floor((standingY - kBuildingGroundY) / gridSize));
+        gridY = static_cast<int>(std::floor((standingY - kBuildingGroundY) / rise));
         // ただし階段の上に立っている間は1段上に出す(登りながら続けて置けるようにするため)。
         if (type == BuildingType::Stairs) {
             const int playerCellX = static_cast<int>(std::floor(basePosition.x / gridSize));
@@ -1117,11 +1120,12 @@ BuildingPiecePlacement GameScene::CreateGroundWallPlacement() const
     // (Build Distanceのような固定距離ではなく、現在いるセルから見て必ず1マス先に
     // スナップさせることで、距離設定や立ち位置に関わらず狙った位置へ安定して置ける)
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);   // 1段の高さ(縦はこれで数える)
     Vector3 targetPosition = basePosition + forward * gridSize;
 
     // Playerが今いるグリッド層を基準にし、カーソルを見上げている間は1段上を候補にする
     // (以前は常に層0固定だったため、高い場所に立っている時に壁が置けなかった)。
-    const int baseLayerY = static_cast<int>(std::floor((basePosition.y - kBuildingGroundY) / gridSize));
+    const int baseLayerY = static_cast<int>(std::floor((basePosition.y - kBuildingGroundY) / rise));
     const int gridY = baseLayerY + CalculateCursorVerticalLayerOffset();
 
     const BuildingGridCoord gridCoord = WorldPositionToGridCoord(targetPosition, gridY, m_wallYawQuarterTurns);
@@ -1158,6 +1162,7 @@ bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement)
     placement.gridCoord.y = topWall->placement.gridCoord.y + 1;
     placement.position = GridCoordToWallWorldPosition(placement.gridCoord, placement.yawQuarterTurns);
     placement.size = m_wallSize;
+    placement.levelHeight = GetPlacementLevelHeight();
     placement.gridSize = m_buildGridSpacing;
     placement.wallThickness = m_wallThickness;
     return true;
@@ -1229,6 +1234,7 @@ BuildingPiecePlacement GameScene::CreateWallPlacementAtGrid(const BuildingGridCo
     placement.type = BuildingType::Wall;
     placement.size = m_wallSize;
     placement.gridSize = m_buildGridSpacing;
+    placement.levelHeight = GetPlacementLevelHeight();   // 壁の高さ(段の高さ)。ふだんは 0 = グリッドと同じ
     placement.wallThickness = m_wallThickness;
     placement.gridCoord = gridCoord;
     placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
@@ -1247,6 +1253,7 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacementAtGrid(BuildingTyp
     placement.type = type;
     placement.gridCoord = gridCoord;
     placement.gridSize = gridSize;
+    placement.levelHeight = GetPlacementLevelHeight();   // 床を積む間隔・階段が登る高さ。ふだんは 0 = グリッドと同じ
     placement.size = Vector3(gridSize, thickness, gridSize);
     placement.wallThickness = thickness;
     placement.yawQuarterTurns = (yawQuarterTurns % 4 + 4) % 4;
@@ -1259,11 +1266,12 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacementAtGrid(BuildingTyp
 
     const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
     const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
+    const float rise = placement.Rise();
     if (type == BuildingType::Stairs) {
-        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * rise + rise * 0.5f, worldZ);
     }
     else {
-        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+        placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * rise - thickness * 0.5f, worldZ);
     }
 
     return placement;
@@ -1492,10 +1500,9 @@ bool GameScene::TryPlacePreviewWall(bool silentIfDenied)
     // 置いた時の手の動き（参考: Fortnite。鉛筆の右手を置いた所へ突き出す）。
     //  頭より上（1段上の床・壁）に置いた時は右手を上へ突き上げる。
     if (m_playerAnimationComponent && m_playerObject) {
-        const float gridSize = std::max(1.0f, m_buildGridSpacing);
         const float heightAboveFeet = wallComponent->GetPlacement().position.y - m_playerObject->GetTransform().GetPosition().y;
         m_playerAnimationComponent->PlayOverlayClip(
-            (heightAboveFeet > gridSize * 0.8f) ? kBuildPlaceUpClipName : kBuildPlaceClipName);
+            (heightAboveFeet > std::max(1.0f, m_buildLevelHeight) * 0.8f) ? kBuildPlaceUpClipName : kBuildPlaceClipName);
     }
     return true;
 }
@@ -1755,10 +1762,20 @@ Vector3 GameScene::GridCoordToWallWorldPosition(const BuildingGridCoord& gridCoo
         ? (static_cast<float>(gridCoord.z) + 0.5f) * gridSize
         : static_cast<float>(gridCoord.z) * gridSize;
 
+    const float rise = std::max(1.0f, m_buildLevelHeight);
     return Vector3(
         worldX,
-        kBuildingGroundY + (static_cast<float>(gridCoord.y) + 0.5f) * gridSize,
+        kBuildingGroundY + (static_cast<float>(gridCoord.y) + 0.5f) * rise,
         worldZ);
+}
+
+// -----------------------------
+//  これから置く建築の levelHeight(1段の高さ)。ふだんは 0(= グリッドと同じ。今までと同じ値のまま保存・比べられるように)。
+//  フリービルドの試しで「壁の高さの割合」が 1 より小さい時だけ、グリッド × 割合 を入れる(2026-11-21)。
+// -----------------------------
+float GameScene::GetPlacementLevelHeight() const
+{
+    return (std::abs(m_buildLevelHeight - m_buildGridSpacing) > 0.01f) ? m_buildLevelHeight : 0.0f;
 }
 
 void GameScene::NormalizeBuildingGridSettings()
@@ -1767,7 +1784,10 @@ void GameScene::NormalizeBuildingGridSettings()
     m_wallThickness = std::clamp(m_wallThickness, kMinimumPieceThickness, kMaximumPieceThickness);
     m_floorThickness = std::clamp(m_floorThickness, kMinimumFloorThickness, kMaximumPieceThickness);
     m_stairsThickness = std::clamp(m_stairsThickness, kMinimumFloorThickness, kMaximumPieceThickness);
-    m_wallSize = Vector3(m_buildGridSpacing, m_buildGridSpacing, m_wallThickness);
+    // 1段の高さ = グリッド × 壁の高さの割合(ふだんは 1。フリービルドの試しで 0.5〜1.0)。
+    m_buildLevelRatio = std::clamp(m_buildLevelRatio, 0.5f, 1.0f);
+    m_buildLevelHeight = std::max(1.0f, m_buildGridSpacing * m_buildLevelRatio);
+    m_wallSize = Vector3(m_buildGridSpacing, m_buildLevelHeight, m_wallThickness);
     m_buildDistance = std::clamp(m_buildDistance, 1.0f, 900.0f);
     m_buildMaxDistance = std::clamp(std::max(m_buildMaxDistance, m_buildDistance), 1.0f, 1200.0f);
     m_editDistance = std::clamp(m_editDistance, 1.0f, 900.0f);
@@ -1790,19 +1810,22 @@ void GameScene::RefreshPlacedWallsForGridSettings()
         // 厚みはその建築の物のまま。グリッドが変わった時だけ作り直す(毎フレーム呼ばれるため・ほかの値は触らない)。
         // 位置の式は置く時(CreateFloorOrStairsPlacementAtGrid)と同じ。編集で開けたマスなどはそのまま残る。
         if (record.placement.type == BuildingType::Floor || record.placement.type == BuildingType::Stairs) {
-            if (record.placement.gridSize == m_buildGridSpacing) {
+            // 壁の高さの割合(1段の高さ)を変えた時も作り直す(2026-11-21)。
+            if (record.placement.gridSize == m_buildGridSpacing && record.placement.levelHeight == GetPlacementLevelHeight()) {
                 continue;
             }
             const float gridSize = std::max(1.0f, m_buildGridSpacing);
             const float thickness = record.placement.size.y;
             const BuildingGridCoord& c = record.placement.gridCoord;
             record.placement.gridSize = gridSize;
+            record.placement.levelHeight = GetPlacementLevelHeight();
+            const float rise = record.placement.Rise();
             record.placement.size = Vector3(gridSize, thickness, gridSize);
             record.placement.position = Vector3(
                 (static_cast<float>(c.x) + 0.5f) * gridSize,
                 (record.placement.type == BuildingType::Stairs)
-                    ? static_cast<float>(c.y) * gridSize + gridSize * 0.5f
-                    : static_cast<float>(c.y) * gridSize - thickness * 0.5f,
+                    ? static_cast<float>(c.y) * rise + rise * 0.5f
+                    : static_cast<float>(c.y) * rise - thickness * 0.5f,
                 (static_cast<float>(c.z) + 0.5f) * gridSize);
             record.component->SetPlacement(record.placement);
             m_buildingManager.InvalidateRootCache();
@@ -1819,11 +1842,13 @@ void GameScene::RefreshPlacedWallsForGridSettings()
         if (record.placement.size == m_wallSize
             && record.placement.gridSize == m_buildGridSpacing
             && record.placement.wallThickness == m_wallThickness
+            && record.placement.levelHeight == GetPlacementLevelHeight()
             && record.placement.position == newPosition) {
             continue;
         }
         record.placement.size = m_wallSize;
         record.placement.gridSize = m_buildGridSpacing;
+        record.placement.levelHeight = GetPlacementLevelHeight();
         record.placement.wallThickness = m_wallThickness;
         record.placement.position = newPosition;
         record.component->SetPlacement(record.placement);

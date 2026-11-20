@@ -558,22 +558,24 @@ bool GameScene::TryGetEditCellFromAim(int& cellIndex) const
     m_debugEditLocalY = localY;
     const float halfSize = placement.gridSize * 0.5f;
     const float cellSize = placement.gridSize / 3.0f;
+    const float halfHeight = placement.Rise() * 0.5f;   // 縦は壁の高さ(フリービルドの試しでは横より低い)
+    const float cellHeight = placement.Rise() / 3.0f;
 
     constexpr float kCellHitPadding = 3.0f;
     if (localX < -halfSize - kCellHitPadding || localX > halfSize + kCellHitPadding
-        || localY < -halfSize - kCellHitPadding || localY > halfSize + kCellHitPadding) {
+        || localY < -halfHeight - kCellHitPadding || localY > halfHeight + kCellHitPadding) {
         return false;
     }
     m_debugEditInsideWall = true;
 
     const float clampedLocalX = std::clamp(localX, -halfSize + 0.001f, halfSize - 0.001f);
-    const float clampedLocalY = std::clamp(localY, -halfSize + 0.001f, halfSize - 0.001f);
+    const float clampedLocalY = std::clamp(localY, -halfHeight + 0.001f, halfHeight - 0.001f);
     const int column = std::clamp(
         static_cast<int>((clampedLocalX + halfSize) / cellSize),
         0,
         2);
     const int row = std::clamp(
-        static_cast<int>((halfSize - clampedLocalY) / cellSize),
+        static_cast<int>((halfHeight - clampedLocalY) / cellHeight),
         0,
         2);
 
@@ -755,7 +757,7 @@ void GameScene::UpdateEditPatternBodyParams()
     // マス(グリッドの大きさ / 3)で何マス分かで決める。実際の当たり判定と同じ大きさを使う。
     const PlayerBodyShape& shape = m_buildingManager.GetPlayerBodyShape();
     EditPatterns::Get().SetBodyParams(m_buildGridSpacing, GetPlayerBodyRadius() * 2.0f,
-        std::max(shape.legTop, shape.torsoTop));
+        std::max(shape.legTop, shape.torsoTop), GetPlacementLevelHeight());
 }
 
 int GameScene::GetEditTargetKindIndex() const

@@ -115,3 +115,46 @@
 
 ## 6. 審査員に話す時（案）
 「Fortnite の動画をコマ送りで測ると、床→壁→編集→くぐるの1回が約 0.9 秒で、1回で1マス進んでいました。このゲームはダッシュで1マスを 0.28 秒で抜けるので、編集する前に壁に着いて止まっていました。これが『もっさり』の芯でした。キャラとマスの比と、マスで数えた速さを Fortnite に合わせると、1マスに 0.79 秒使えるようになりました。オン・オフで同じ所を比べられる切り替えにして、決める前に実際に触って確かめました。」
+
+---
+
+## 7. 壁の高さ（幅に対する割合）（2026-11-21 追加）
+
+Fortnite の壁は幅 512・高さ 384 で、**高さは幅の 0.75**（正方形ではない）。このゲームは今まで正方形だったので、試しの「大きさと速さ」に**壁の高さの割合**を足した。
+
+- 欄: 「Fortnite 寄せ(試し)」→「壁の高さ(幅に対する割合)」。範囲 0.50〜1.00、初め **0.75**。1.00 で今までと同じ正方形。
+- 効くのは**「大きさと速さ」がオンのフリービルドだけ**（グリッドと同じ条件）。ほかのステージ・試しがオフの時はいつも 1.00（今までと同じ）。
+- 保存は Apply To Stage（キー `FortniteTrialWallHeight`。Apply の窓には「Player > Fortnite 寄せ(試し) > 壁の高さ(幅に対する割合)」と出る）。
+- 低くなる物: **壁の高さ・床を積む間隔・階段の登る高さ**（階段の傾きは 45° より緩くなる。0.75 なら約 37°）。横（マスの幅・奥行き）は変わらない。
+- 編集: 縦のマスは **壁の高さ ÷ 3**（横はグリッド ÷ 3 のまま）。通れる形は「足元から体の太さ × 高さの穴」なので、縦のマスで数え直す（グリッド 114・割合 0.75 なら 1マス 28.5、体の高さ 53 → 下から縦2マス）。
+- 支え（根元判定の線）: 縦の単位を「1段の高さ ÷ 6」に分けた（横は今までどおりグリッド ÷ 6）。
+
+### 7.1 数字（グリッド 114・割合 0.75）
+| | 幅 | 高さ |
+|---|---|---|
+| 壁 | 114 | 85.5 |
+| 編集の1マス | 38 | 28.5 |
+| 階段 | 奥行き 114 | 登る高さ 85.5（傾き 0.75・約 37°） |
+
+### 7.2 変えた関数
+| 関数（ファイル） | 何をする |
+|---|---|
+| `BuildingPiecePlacement::Rise` / `StairsSlope`（`BuildingTypes.h`） | 1段の高さ（`levelHeight`。0 なら gridSize）と階段の傾き。縦の計算は全部これを使う |
+| `GameScene::NormalizeBuildingGridSettings` / `GetPlacementLevelHeight`（`GameSceneBuild.cpp`） | 段の高さ = グリッド × 割合。壁の大きさ（`m_wallSize`）の高さも段の高さにする |
+| `GameScene::CreateWallPlacementAtGrid` / `CreateFloorOrStairsPlacementAtGrid` / `GridCoordToWallWorldPosition` / `RefreshPlacedWallsForGridSettings`（同） | 置く位置の高さを段の高さで数える。割合を変えると置いてある自分の建築も作り直す |
+| `GameScene::CreateWallPlacement` / `TryCreateCursorFloorPlacement` / `CreateFloorOrStairsPlacement` / `CreateGroundWallPlacement`（同） | 立っている段・照準の当たる段を段の高さで数える |
+| `BuildingManager` の階段の判定（足場・登れる高さ・天井・中に入っているか・カメラの当たり・支えの端の線） | 踏み面の高さ = 中心 + 奥行き × 傾き |
+| `BuildingManager::SupportsWithRects` / `MakeSupportRects`（`BuildingManager.cpp`） | 支えの縦の目安を段の高さにする |
+| `BuildingConnectivity::AppendLines` / `Build` / `DecodeLine` | 根元判定の線の縦の単位を分ける（`unitY`） |
+| `BuildingPieceComponent`（描き方） | 階段を傾き（atan）で傾けて描く |
+| `EditPatterns::Catalog::SetBodyParams` / `GameScene::TryGetEditCellFromAim`・`UpdateEditPatternBodyParams`（`GameSceneEdit.cpp`） | 編集の縦のマス = 壁の高さ ÷ 3（通れる形・照準のマス） |
+| `GameScene::ApplyFortniteTrial` / `DrawFortniteTrialSection` / 設定の読み書き（`GameSceneFortniteTrial.cpp`） | 割合を当てる・欄・保存 |
+
+テスト: `tests/scripts/Build/WallHeightTrialScript.txt`（壁の高さ 85.5・階段を登り切って上の床に乗る・壁の上端に床が付く・下2段の縦の穴をくぐれる・割合 1.00 と試しオフで戻る）。
+
+### 7.3 合わせて直す候補の扱い
+- 直した: 階段の傾き（足場・天井・描き方・カメラ）、編集の縦のマスと通れる形、支え（根元判定の線）、置いた建築の作り直し。
+- 直していない: ステージのピース（エディタで置く物。試しはフリービルドだけなので要らない）、動く壁・とげ・砲台（フリービルドに無い）、手の動きの「頭より上」の目安以外のアニメ（段が低くなっても同じ動き）。
+
+### 7.4 審査員に話す時（案）
+「Fortnite の壁は正方形ではなく、高さが幅の 0.75 です。高さを決める数を1つ（1段の高さ）にまとめて、壁・床・階段・編集・支えの判定がみんなそれを使うようにしたので、割合を1か所変えるだけで全部がそろって変わります。」

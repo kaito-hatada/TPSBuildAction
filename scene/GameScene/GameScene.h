@@ -402,6 +402,7 @@ private:
         float gridSize = 114.0f;        // 壁の高さ ÷ 見た目の身長 ≒ 2.1(Fortnite と同じ)。通れる形(下から縦2マス)を保つため 120 未満
         float walkCellsPerSecond = 1.07f;   // Fortnite の走り 548/秒 ÷ マス 512
         float dashCellsPerSecond = 1.26f;   // Fortnite のダッシュ 647/秒 ÷ マス 512
+        float wallHeightRatio = 0.75f;      // 壁の高さ ÷ 幅(大きさと速さの試しがオンの時だけ効く。Fortnite は 384 ÷ 512 = 0.75。2026-11-21)
     };
     static FortniteTrial& GetFortniteTrial();
     // 大きさと速さの試しを、今のステージに当てる/外す(フリービルドの時だけ当てる)。
@@ -595,6 +596,8 @@ private:
     bool IsFreeBuildStage() const;
     // 自分の建築を全部でいくつまで建てられるか(フリービルド 300・ほか 64。2026-11-21)。
     std::size_t GetPlayerPieceLimit() const;
+    // これから置く建築の levelHeight(1段の高さ。ふだんは 0 = グリッドと同じ。2026-11-21)。
+    float GetPlacementLevelHeight() const;
     bool DoesCurrentStageUseGoal() const;
     // やられた時の共通処理。ライフを1つ減らし、死因を表示してから respawnPosition へ戻す
     // (ライフが尽きたらゲームオーバー)。とげ・落下など、死ぬ条件はすべてここを通す。
@@ -1330,6 +1333,9 @@ private:
     BuildingPiecePlacement m_wallPreviewPlacement;
     Vector3 m_wallSize = Vector3(300.0f, 300.0f, 20.0f);
     float m_buildGridSpacing = 300.0f;
+    // 1段の高さ(壁の高さ・床を積む間隔・階段が登る高さ)。ふだんはグリッドと同じ。フリービルドの試しで「壁の高さの割合」を掛ける(2026-11-21)。
+    float m_buildLevelHeight = 300.0f;
+    float m_buildLevelRatio = 1.0f;
     // Fortnite 寄せ(試し)を当てている間、元の値を控える(設定ファイルには元の値を書く)。
     bool m_fortniteTrialApplied = false;
     float m_trialBaseGridSize = 0.0f;

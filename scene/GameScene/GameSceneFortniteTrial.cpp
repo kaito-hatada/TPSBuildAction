@@ -23,6 +23,9 @@ namespace
 // 試しのグリッドの範囲(2026-11-17 依頼者「一応広げてください。基本は 153」)。
 constexpr float kTrialGridMin = 90.0f;
 constexpr float kTrialGridMax = 300.0f;
+// 壁の高さ ÷ 幅 の範囲(2026-11-21。Fortnite は 0.75)。
+constexpr float kTrialWallHeightMin = 0.5f;
+constexpr float kTrialWallHeightMax = 1.0f;
 }
 
 GameScene::FortniteTrial& GameScene::GetFortniteTrial()
@@ -48,6 +51,7 @@ bool GameScene::LoadFortniteTrialSetting(const std::string& key, float value)
     if (key == "FortniteTrialGrid") { number(trial.gridSize, kTrialGridMin, kTrialGridMax); return true; }
     if (key == "FortniteTrialWalkCells") { number(trial.walkCellsPerSecond, 0.5f, 4.0f); return true; }
     if (key == "FortniteTrialDashCells") { number(trial.dashCellsPerSecond, 0.5f, 4.0f); return true; }
+    if (key == "FortniteTrialWallHeight") { number(trial.wallHeightRatio, kTrialWallHeightMin, kTrialWallHeightMax); return true; }
     if (key == "FortniteTrialFloorAhead") { flag(trial.floorAhead); return true; }
     if (key == "FortniteTrialPadPlace") { flag(trial.padPlaceOnSwitch); return true; }
     if (key == "AnimMatchSpeed") { flag(m_animMatchSpeed); return true; }
@@ -65,6 +69,7 @@ void GameScene::AppendFortniteTrialSettingsText(std::ostream& out) const
     out << "FortniteTrialGrid " << trial.gridSize << '\n';
     out << "FortniteTrialWalkCells " << trial.walkCellsPerSecond << '\n';
     out << "FortniteTrialDashCells " << trial.dashCellsPerSecond << '\n';
+    out << "FortniteTrialWallHeight " << trial.wallHeightRatio << '\n';
     out << "FortniteTrialFloorAhead " << (trial.floorAhead ? 1 : 0) << '\n';
     out << "FortniteTrialPadPlace " << (trial.padPlaceOnSwitch ? 1 : 0) << '\n';
     out << "AnimMatchSpeed " << (m_animMatchSpeed ? 1 : 0) << '\n';
@@ -104,11 +109,14 @@ void GameScene::ApplyFortniteTrial()
         m_buildGridSpacing = grid;
         m_playerMoveSpeed = std::clamp(trial.walkCellsPerSecond * grid, 1.0f, 600.0f);
         m_playerSprintSpeed = std::clamp(std::max(trial.dashCellsPerSecond * grid, m_playerMoveSpeed), 1.0f, 900.0f);
+        // 壁の高さ = 幅 × 割合(Fortnite は 0.75)。床を積む間隔・階段の登る高さも同じだけ低くなる。
+        m_buildLevelRatio = std::clamp(trial.wallHeightRatio, kTrialWallHeightMin, kTrialWallHeightMax);
     }
     else if (m_fortniteTrialApplied) {
         m_buildGridSpacing = m_trialBaseGridSize;
         m_playerMoveSpeed = m_trialBaseMoveSpeed;
         m_playerSprintSpeed = m_trialBaseSprintSpeed;
+        m_buildLevelRatio = 1.0f;
         m_fortniteTrialApplied = false;
     }
     else {
@@ -168,11 +176,16 @@ void GameScene::DrawFortniteTrialSection()
         u8"Fortnite は 1.07 マス/秒。今のこのゲームは 1.35 マス/秒(グリッド 90・歩き 121)。", false);
     sizeChanged |= sliderAndInput(u8"ダッシュ(マス/秒)", "TrialDash", &trial.dashCellsPerSecond, 0.5f, 4.0f, "%.2f", 0.01f, 0.1f,
         u8"Fortnite は 1.26 マス/秒。今のこのゲームは 3.6 マス/秒(グリッド 90・ダッシュ 324)。", false);
+    sizeChanged |= sliderAndInput(u8"壁の高さ(幅に対する割合)", "TrialWallHeight", &trial.wallHeightRatio,
+        kTrialWallHeightMin, kTrialWallHeightMax, "%.2f", 0.01f, 0.05f,
+        u8"壁の高さ = グリッド × この割合。Fortnite は 0.75(幅 512・高さ 384)。1.00 で今までと同じ正方形。\n"
+        u8"床を積む間隔・階段の登る高さも同じだけ低くなり、階段の傾きは緩くなる。編集の縦のマスは 壁の高さ ÷ 3。", false);
     ImGui::PopItemWidth();
     if (m_fortniteTrialApplied) {
         ImGui::Text(u8s(u8"今: グリッド %.0f / 歩き %.0f / ダッシュ %.0f(元 %.0f / %.0f / %.0f)"),
             m_buildGridSpacing, m_playerMoveSpeed, m_playerSprintSpeed,
             m_trialBaseGridSize, m_trialBaseMoveSpeed, m_trialBaseSprintSpeed);
+        ImGui::Text(u8s(u8"今: 壁の高さ %.1f(編集の縦の1マス %.1f)"), m_buildLevelHeight, m_buildLevelHeight / 3.0f);
     }
     else if (trial.sizeAndSpeed) {
         ImGui::TextDisabled("%s", u8s(u8"フリービルドではないので、今は効いていない"));
@@ -182,6 +195,7 @@ void GameScene::DrawFortniteTrialSection()
         trial.gridSize = std::clamp(trial.gridSize, kTrialGridMin, kTrialGridMax);
         trial.walkCellsPerSecond = std::clamp(trial.walkCellsPerSecond, 0.5f, 4.0f);
         trial.dashCellsPerSecond = std::clamp(trial.dashCellsPerSecond, 0.5f, 4.0f);
+        trial.wallHeightRatio = std::clamp(trial.wallHeightRatio, kTrialWallHeightMin, kTrialWallHeightMax);
         ApplyFortniteTrial();
     }
 
@@ -437,11 +451,29 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         if (args >> grid) {
             trial.gridSize = std::clamp(grid, kTrialGridMin, kTrialGridMax);
         }
+        // 5つ目 = 壁の高さ(幅に対する割合)。書かなければ今の値(初め 0.75)。
+        float wallRatio = 0.0f;
+        if (args >> wallRatio) {
+            trial.wallHeightRatio = std::clamp(wallRatio, kTrialWallHeightMin, kTrialWallHeightMax);
+        }
         trial.sizeAndSpeed = size != 0;
         trial.floorAhead = floor != 0;
         trial.padPlaceOnSwitch = pad != 0;
         ApplyFortniteTrial();
         m_debugScriptStatus = "FORTNITE_TRIAL: OK";
+        return true;
+    }
+    if (command == "ASSERT_WALL_HEIGHT") {
+        // ASSERT_WALL_HEIGHT <高さ> … 今の1段の高さ(壁の高さ)。
+        float want = 0.0f;
+        args >> want;
+        if (std::abs(m_buildLevelHeight - want) > 0.5f) {
+            m_debugScriptStatus = "ASSERT_WALL_HEIGHT: want " + std::to_string(want) + " got " + std::to_string(m_buildLevelHeight);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_WALL_HEIGHT: OK";
+        }
         return true;
     }
     if (command == "ASSERT_GRID_SIZE") {

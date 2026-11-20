@@ -1127,6 +1127,9 @@
     <None Include="tests\scripts\Build\BuildLimitFreeBuildScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\WallHeightTrialScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Edit\EditViewScript.txt">
       <Filter>テスト\Edit</Filter>
     </None>

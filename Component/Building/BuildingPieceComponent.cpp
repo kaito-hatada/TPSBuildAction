@@ -240,7 +240,7 @@ void BuildingPieceComponent::SetPlacement(const BuildingPiecePlacement& placemen
 
     // Stairsは設置面に対してローカルZ+方向へ45度立ち上がるランプとして扱う。
     // ピッチを先に適用してからyawで向きを揃えることで、傾斜のまま4方向へ向けられる。
-    const float pitch = (placement.type == BuildingType::Stairs) ? -PI * 0.25f : 0.0f;
+    const float pitch = (placement.type == BuildingType::Stairs) ? -std::atan(placement.StairsSlope()) : 0.0f;   // ふだん 45 度。試しの壁の高さでは緩くなる
 
     owner->GetTransform().SetPosition(placement.position);
     owner->GetTransform().SetRotation(Vector3(pitch, static_cast<float>(placement.yawQuarterTurns) * PI * 0.5f, 0.0f));
@@ -457,7 +457,7 @@ void BuildingPieceComponent::DrawDeferredPreviews()
         const BuildingPiecePlacement& p = piece->m_placement;
         const Matrix4x4 world = owner->GetTransform().GetWorldMatrix();
         // 階段は 45 度傾けて描くので、斜面の長さは足場の奥行きを cos45 で割った長さ(普段の描き方と同じ)。
-        const float depth = (p.type == BuildingType::Stairs) ? p.size.z / std::cos(PI * 0.25f) : p.size.z;
+        const float depth = (p.type == BuildingType::Stairs) ? p.size.z / std::cos(std::atan(p.StairsSlope())) : p.size.z;
         // 既存のピースと同じ位置に出る時に面が重ならないよう、普段のプレビューと同じだけ少し膨らませる。
         constexpr float kInflate = 2.0f;
         const Vector3 size(std::max(1.0f, p.size.x) + kInflate, std::max(1.0f, p.size.y) + kInflate,
@@ -617,7 +617,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         // Stairsは45度傾けて描画するため、footprint(size.z)そのままだと斜面が短く見える。
         // 実際に描く箱の奥行きをcos45度分だけ伸ばし、footprint(判定用サイズ)は変えない。
         const float drawDepth = (m_placement.type == BuildingType::Stairs)
-            ? m_placement.size.z / std::cos(PI * 0.25f)
+            ? m_placement.size.z / std::cos(std::atan(m_placement.StairsSlope()))
             : m_placement.size.z;
 
         // 壁/床/階段のどれも同じ1枚のテクスチャを貼る(ステージ素材 or 建築素材)。

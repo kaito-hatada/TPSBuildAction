@@ -45,7 +45,7 @@ public:
     // 初期の決まり(全部開ける形だけ使えない)と初期のリスト。
     void ResetToDefaults();
     // 通れる/落ちられるの計算に使う大きさ(グリッドの大きさ・体の直径・頭の高さ)。変わったら決まりを当て直す。
-    void SetBodyParams(float gridSize, float bodyDiameter, float headHeight);
+    void SetBodyParams(float gridSize, float bodyDiameter, float headHeight, float levelHeight = 0.0f);   // levelHeight = 壁の高さ(0 = gridSize と同じ)
 
     bool IsAllowed(Kind kind, std::uint16_t mask) const;
     Info GetInfo(Kind kind, std::uint16_t mask) const;
@@ -84,6 +84,7 @@ private:
     float m_gridSize = 90.0f;
     float m_bodyDiameter = 36.0f;
     float m_headHeight = 55.0f;
+    float m_levelHeight = 0.0f;   // 壁の高さ(0 = グリッドと同じ。縦のマスは これ / 3)
     std::array<bool, 512> m_wallAllowed{};
     std::array<bool, 16> m_floorAllowed{};
 };

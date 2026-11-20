@@ -1604,6 +1604,8 @@ void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
     placement.type = type;
     placement.gridCoord = gridCoord;
     placement.gridSize = gridSize;
+    placement.levelHeight = GetPlacementLevelHeight();
+    const float rise = placement.Rise();
     placement.yawQuarterTurns = yawQuarterTurns;
     placement.isEditable = editableValue != 0;
     placement.isFixedGeometry = fixedValue != 0;
@@ -1619,10 +1621,10 @@ void GameScene::ExecuteDebugScriptPlaceGrid(std::istringstream& args)
         const float worldX = (static_cast<float>(gridCoord.x) + 0.5f) * gridSize;
         const float worldZ = (static_cast<float>(gridCoord.z) + 0.5f) * gridSize;
         if (type == BuildingType::Stairs) {
-            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize + gridSize * 0.5f, worldZ);
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * rise + rise * 0.5f, worldZ);
         }
         else {
-            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * gridSize - thickness * 0.5f, worldZ);
+            placement.position = Vector3(worldX, static_cast<float>(gridCoord.y) * rise - thickness * 0.5f, worldZ);
         }
     }
 

@@ -104,6 +104,7 @@ void GameScene::ApplySupportRuleForStage()
         m_buildingManager.SetSupportRule(rule);
     }
     m_buildingManager.SetConnectivityGridSize(m_buildGridSpacing);
+    m_buildingManager.SetConnectivityLevelHeight(GetPlacementLevelHeight());
 }
 
 void GameScene::UpdateRootView(float deltaSeconds)
@@ -636,6 +637,7 @@ bool GameScene::ExecuteDebugScriptRootCommand(const std::string& command, std::i
             placement.gridSize = std::max(1.0f, m_buildGridSpacing);
             placement.yawQuarterTurns = yaw;
             placement.size = m_wallSize;
+            placement.levelHeight = GetPlacementLevelHeight();
             placement.wallThickness = m_wallThickness;
             placement.position = GridCoordToWallWorldPosition(grid, yaw);
         }

@@ -27,11 +27,11 @@ Int3 operator*(const Int3& a, int s) { return Int3{ a.x * s, a.y * s, a.z * s };
 
 constexpr int kOffset = 32768;
 
-Int3 ToUnits(const Vector3& v, float unit)
+Int3 ToUnits(const Vector3& v, float unit, float unitY)
 {
     return Int3{
         static_cast<int>(std::lround(v.x / unit)),
-        static_cast<int>(std::lround(v.y / unit)),
+        static_cast<int>(std::lround(v.y / unitY)),
         static_cast<int>(std::lround(v.z / unit)) };
 }
 
@@ -84,9 +84,10 @@ bool CellOn(std::uint16_t mask, int index) { return ((mask >> index) & 1u) != 0;
 //   階段: 低い端・高い端の線と、両側面の斜めの線(編集できないので全部)。
 //  辺の6つの区切りは、それぞれ接しているマスが残っている時だけ持つ(壁の1マス = 2つ、床の1マス = 3つ)。
 // -----------------------------
-void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, std::uint16_t cellMask, float unit, std::vector<std::uint64_t>& out)
+void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, std::uint16_t cellMask, float unit, std::vector<std::uint64_t>& out, float unitY)
 {
     unit = std::max(0.001f, unit);
+    unitY = (unitY > 0.0f) ? std::max(0.001f, unitY) : unit;   // 縦の単位(1段の高さ/6。ふだんは横と同じ)
     const Int3 up{ 0, 1, 0 };
     const Int3 right = AxisInt(BuildingManager::GetWallRight(placement.yawQuarterTurns));
     const Int3 forward = AxisInt(BuildingManager::GetWallForward(placement.yawQuarterTurns));
@@ -95,12 +96,12 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
 
     if (placement.type == BuildingType::Wall) {
         const int nw = std::max(1, static_cast<int>(std::lround(placement.size.x / unit)));
-        const int nh = std::max(1, static_cast<int>(std::lround(placement.size.y / unit)));
+        const int nh = std::max(1, static_cast<int>(std::lround(placement.size.y / unitY)));
         // マスを見るのは 6×6(グリッドと同じ大きさ)の時だけ。違う大きさのステージの壁は全部のマスがある物として扱う。
         const bool cells = (nw == 6 && nh == 6);
         const auto on = [&](int row, int col) { return !cells || CellOn(cellMask, row * 3 + col); };
         const Vector3 cornerF = placement.position - rightF * (placement.size.x * 0.5f) - Vector3(0.0f, placement.size.y * 0.5f, 0.0f);
-        const Int3 c = ToUnits(cornerF, unit);
+        const Int3 c = ToUnits(cornerF, unit, unitY);
         const auto P = [&](int a, int b) { return c + right * a + up * b; };
         for (int a = 0; a < nw; ++a) {
             if (on(2, a / 2)) PushKey(out, P(a, 0), P(a + 1, 0));       // 下の辺
@@ -129,7 +130,7 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
         // 線は床の上面の高さ(壁の上の辺・下の辺、階段の端と同じ高さ)。
         Vector3 cornerF = placement.position - rightF * (placement.size.x * 0.5f) - forwardF * (placement.size.z * 0.5f);
         cornerF.y = placement.position.y + placement.size.y * 0.5f;
-        const Int3 c = ToUnits(cornerF, unit);
+        const Int3 c = ToUnits(cornerF, unit, unitY);
         const auto P = [&](int a, int f) { return c + right * a + forward * f; };
         for (int a = 0; a < nr; ++a) {
             const int col = (a * 2) / nr;
@@ -148,8 +149,8 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
         const float g = std::max(1.0f, placement.gridSize);
         const int n = std::max(1, static_cast<int>(std::lround(g / unit)));
         // 低い端の左(右向きの逆側)。斜面は 中心 - 半マス(前・上) から 中心 + 半マス。
-        const Vector3 lowLeft = placement.position - forwardF * (g * 0.5f) - rightF * (g * 0.5f) - Vector3(0.0f, g * 0.5f, 0.0f);
-        const Int3 c = ToUnits(lowLeft, unit);
+        const Vector3 lowLeft = placement.position - forwardF * (g * 0.5f) - rightF * (g * 0.5f) - Vector3(0.0f, placement.Rise() * 0.5f, 0.0f);
+        const Int3 c = ToUnits(lowLeft, unit, unitY);
         const auto P = [&](int a, int s) { return c + right * a + forward * s + up * s; };   // s = 斜面を登った量
         for (int a = 0; a < n; ++a) {
             PushKey(out, P(a, 0), P(a + 1, 0));   // 低い端
@@ -214,21 +215,22 @@ bool BuildingConnectivity::IsPlaneLine(std::uint64_t key)
     return (dir == 0 || dir == 2) && y == 0;
 }
 
-void BuildingConnectivity::DecodeLine(std::uint64_t key, float unit, Vector3& outA, Vector3& outB)
+void BuildingConnectivity::DecodeLine(std::uint64_t key, float unit, Vector3& outA, Vector3& outB, float unitY)
 {
     const int x = static_cast<int>(key & 0xFFFFu) - kOffset;
     const int y = static_cast<int>((key >> 16) & 0xFFFFu) - kOffset;
     const int z = static_cast<int>((key >> 32) & 0xFFFFu) - kOffset;
     const int dir = static_cast<int>((key >> 48) & 0x7u);
     static const int kDir[7][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 1, 1, 0 }, { -1, 1, 0 }, { 0, 1, 1 }, { 0, 1, -1 } };
-    outA = Vector3(x * unit, y * unit, z * unit);
-    outB = Vector3((x + kDir[dir][0]) * unit, (y + kDir[dir][1]) * unit, (z + kDir[dir][2]) * unit);
+    if (unitY <= 0.0f) { unitY = unit; }
+    outA = Vector3(x * unit, y * unitY, z * unit);
+    outB = Vector3((x + kDir[dir][0]) * unit, (y + kDir[dir][1]) * unitY, (z + kDir[dir][2]) * unit);
 }
 
 // -----------------------------
 //  ① 点(塊)ごとに線を並べて「線 → 点」の表を作る。② 地面から幅優先探索でたどる。
 // -----------------------------
-void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, bool groundPlane)
+void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, bool groundPlane, float unitY)
 {
     const auto startTime = std::chrono::high_resolution_clock::now();
     m_nodes.clear();
@@ -237,6 +239,7 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
     m_groundPlane = groundPlane;
     m_maxStep = 0;
     unit = std::max(0.001f, unit);
+    unitY = (unitY > 0.0f) ? std::max(0.001f, unitY) : unit;   // 縦の単位(1段の高さ/6。ふだんは横と同じ)
 
     for (const Input& input : inputs) {
         if (!input.placement) {
@@ -250,7 +253,7 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
             node.pieceIndex = input.pieceIndex;
             node.cellMask = mask;
             node.isGround = input.isGround;
-            AppendLines(p, (p.type == BuildingType::Stairs) ? 0xFFFFu : mask, unit, node.lines);
+            AppendLines(p, (p.type == BuildingType::Stairs) ? 0xFFFFu : mask, unit, node.lines, unitY);
             std::sort(node.lines.begin(), node.lines.end());
             node.lines.erase(std::unique(node.lines.begin(), node.lines.end()), node.lines.end());
             // 点の位置(表示用) = 塊のマスの真ん中の平均。
