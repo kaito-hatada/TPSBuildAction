@@ -1421,6 +1421,10 @@ void GameScene::OnDispose()
     ShadowMap::DisableSampling();
     // カメラ演出のズーム中に抜けても、次の Scene の視野角を元に戻す。
     CameraFov::Reset();
+#if GAME_ENABLE_IMGUI
+    // 遊んでいる間に止めていた ImGui のマウスを戻す(タイトルなどの画面でクリックできるように。UpdateCursorCaptureState)。
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+#endif
 
     // Scene破棄後にカーソル非表示/固定が残らないよう、Playing中に離脱しても解放する。
     CDirectInput::GetInstance().ReleaseCursorCaptureForFocusLoss();

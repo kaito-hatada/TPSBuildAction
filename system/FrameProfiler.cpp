@@ -8,6 +8,7 @@
 #include "system/renderer.h"
 #include "system/DebugOutputPath.h"
 #include "system/imgui/imgui.h"
+#include "system/imgui/imgui_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <map>
 #include <vector>
+#include <windows.h>
 #include <d3d11.h>
 #include <wrl/client.h>
 
@@ -308,6 +310,17 @@ void WriteSpike(const FrameRecord& record, const std::map<std::string, ObjectTim
     file << '\n';
 }
 
+// 今のモニターの更新の速さ(Hz)。取れなければ 0。
+int MonitorRefreshHz()
+{
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) {
+        return 0;
+    }
+    return static_cast<int>(mode.dmDisplayFrequency);
+}
+
 bool IsRecording()
 {
     return S().overlay || S().sessionActive;
@@ -490,16 +503,24 @@ void DrawOverlay()
     ImGui::SetNextWindowPos(ImVec2(20.0f, 120.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(520.0f, 780.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
-    if (!ImGui::Begin(JP(u8"FPS の計測 (F6)###FrameProfiler"), &st.overlay)) {
+    // 出した時に選ばれた窓にならないようにする(エディタは「GameView が選ばれているか」でゲームの入力を通すため、
+    // F6 で出した時に GameView から外れてゲームが止まっていた。2026-11-20 依頼者指摘)。
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoNav;
+    if (!ImGui::Begin(JP(u8"FPS の計測 (F6)###FrameProfiler"), &st.overlay, kFlags)) {
         ImGui::End();
         return;
     }
+    // ほかの窓(エディタの GameView など)が選ばれても隠れないように、いつも一番手前に描く(選ばれた窓は変えない)。
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     const ImVec4 good(0.55f, 0.95f, 0.55f, 1.0f);
     const ImVec4 bad(1.0f, 0.45f, 0.40f, 1.0f);
     ImGui::TextColored(stats.fps >= 59.0 ? good : bad, JP(u8"直近2秒: 平均 %.1f FPS  (%.2f ms)"), stats.fps, stats.avgMs);
     ImGui::TextColored(stats.maxMs <= kTargetMs + 1.0 ? good : bad, JP(u8"一番重いフレーム: %.2f ms"), stats.maxMs);
     ImGui::Text(JP(u8"16.7ms(60FPS)を超えた: %d / %d フレーム   20ms を超えた: %d"), stats.over60, stats.frames, stats.overSpike);
     ImGui::TextDisabled(JP(u8"20ms を超えたフレームは debug_output/frame_spikes.txt に記録 (%d 件)"), st.spikeCount);
+    // モニターの更新の速さ。画面待ち(Present)はこの間隔に合わせて待つので、65FPS の待ちとの重なり方が変わる。
+    ImGui::TextDisabled(JP(u8"モニターの更新: %d Hz"), MonitorRefreshHz());
     ImGui::Separator();
 
     // 部分ごと(棒の長さは 16.7ms に対する割合)。
@@ -583,8 +604,9 @@ bool EndSession(std::string& summary)
     std::filesystem::create_directories(DebugOutput::Dir(), ec);
     std::ofstream file(DebugOutput::Path("perf_" + st.sessionName + ".txt"));
     char line[256];
-    std::snprintf(line, sizeof(line), "name=%s frames=%d fps=%.2f avgMs=%.3f maxMs=%.3f over16_7=%d over20=%d gpuFrames=%d\n",
-        st.sessionName.c_str(), stats.frames, stats.fps, stats.avgMs, stats.maxMs, stats.over60, stats.overSpike, stats.gpuFrames);
+    std::snprintf(line, sizeof(line), "name=%s frames=%d fps=%.2f avgMs=%.3f maxMs=%.3f over16_7=%d over20=%d gpuFrames=%d monitorHz=%d\n",
+        st.sessionName.c_str(), stats.frames, stats.fps, stats.avgMs, stats.maxMs, stats.over60, stats.overSpike, stats.gpuFrames,
+        MonitorRefreshHz());
     file << line;
     for (int i = 0; i < kCpuCount; ++i) {
         std::snprintf(line, sizeof(line), "cpu %-18s avg=%.3f max=%.3f\n", CpuKey(i), stats.cpuAvg[i] / 1000.0, stats.cpuMax[i] / 1000.0);

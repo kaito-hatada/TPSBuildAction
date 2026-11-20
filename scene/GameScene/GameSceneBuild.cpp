@@ -390,6 +390,22 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
 void GameScene::UpdateCursorCaptureState()
 {
     auto& input = CDirectInput::GetInstance();
+    // 遊んでいる間(カメラを操作している間)は、ImGui の窓にマウスを渡さない(2026-11-20 依頼者指摘)。
+    // 隠したカーソルが計測の窓・エディタのツールバーなどの上で左クリック(建築を置く)すると、その窓が選ばれて
+    // GameView から外れ、ゲームの入力が止まっていた。エディタの窓を触る時は Alt を押している間だけ(今までの決まり)。
+    const auto blockImGuiMouse = [](bool block) {
+#if GAME_ENABLE_IMGUI
+        ImGuiIO& io = ImGui::GetIO();
+        if (block) {
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+        }
+        else {
+            io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+        }
+#else
+        (void)block;
+#endif
+    };
 
     // StageEditer エディタモードはゲーム進行状態(m_gameState)ではなく
     // エディタ自身の状態でカーソルを決める。
@@ -404,6 +420,7 @@ void GameScene::UpdateCursorCaptureState()
         const bool confine = controllingGameView && !altHeld;
         m_cursorHideRequested = hide;
         input.UpdateCursorCapture(hide, confine);
+        blockImGuiMouse(confine);
         return;
     }
 
@@ -419,6 +436,7 @@ void GameScene::UpdateCursorCaptureState()
     const bool shouldConfine = isPlaying && !altHeld;
 
     input.UpdateCursorCapture(shouldHide, shouldConfine);
+    blockImGuiMouse(shouldConfine);
 }
 
 // -----------------------------

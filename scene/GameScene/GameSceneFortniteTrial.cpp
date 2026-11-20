@@ -292,6 +292,15 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         m_debugScriptStatus = "PERF_OVERLAY: OK";
         return true;
     }
+    if (command == "ASSERT_IMGUI_MOUSE_BLOCKED") {
+        // ASSERT_IMGUI_MOUSE_BLOCKED 1|0 … ImGui の窓がマウスを受け取らない状態か(遊んでいる間は 1。2026-11-20)。
+        int want = 1;
+        args >> want;
+        const bool blocked = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse) != 0;
+        if (blocked != (want != 0)) failWith("ASSERT_IMGUI_MOUSE_BLOCKED: got " + std::string(blocked ? "1" : "0"));
+        else m_debugScriptStatus = "ASSERT_IMGUI_MOUSE_BLOCKED: OK";
+        return true;
+    }
     if (command == "ASSERT_DASH_ACTIVE") {
         // ASSERT_DASH_ACTIVE 0|1 … ダッシュが続いているか(後ろへ歩いている間・左右の持ち替えの一瞬も含む。2026-11-19)。
         int want = 0;
