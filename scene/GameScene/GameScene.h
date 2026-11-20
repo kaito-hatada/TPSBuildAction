@@ -432,8 +432,6 @@ private:
     //  Altキーを押している間や壁編集中だけ解放する。
     // -----------------------------
     void UpdateCursorCaptureState();
-    // [調査用 2026-11-20] カーソルが遊んでいる間に出る件の記録(debug_output/cursor_log.txt)。
-    void LogCursorDiagnostics(bool hide, bool confine, bool playing, bool gameViewFocused, bool altHeld);
 
     // -----------------------------
     //  壁プレビューの位置と配置可否を更新する。

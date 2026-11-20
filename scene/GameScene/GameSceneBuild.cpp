@@ -416,7 +416,6 @@ void GameScene::UpdateCursorCaptureState()
         m_cursorHideRequested = hide;
         input.UpdateCursorCapture(hide, confine);
         blockImGuiMouse(confine);
-        LogCursorDiagnostics(hide, confine, m_editor->IsPlaying(), m_editor->IsGameViewFocused(), altHeld);
         return;
     }
 
@@ -433,75 +432,6 @@ void GameScene::UpdateCursorCaptureState()
 
     input.UpdateCursorCapture(shouldHide, shouldConfine);
     blockImGuiMouse(shouldConfine);
-    LogCursorDiagnostics(shouldHide, shouldConfine, isPlaying, true, altHeld);
-}
-
-// -----------------------------
-//  [調査用 2026-11-20] マウスカーソルが遊んでいる間に出る件(依頼者の動画: 建築を置くと矢印が出る)。
-//  隠すはずの計算(hide)と、Windows が実際にカーソルを出しているか(GetCursorInfo)、カーソルの下の窓・前面の窓が
-//  このゲームの物か、などを、どれかが変わった時だけ debug_output/cursor_log.txt に1行ずつ書く(Debug / Develop だけ)。
-//  自走検証の起動ではカーソルを隠さない作りなので、依頼者の実機で記録して原因を確かめる。
-// -----------------------------
-void GameScene::LogCursorDiagnostics(bool hide, bool confine, bool playing, bool gameViewFocused, bool altHeld)
-{
-#if GAME_ENABLE_DEBUG_UI
-    if (CDirectInput::IsAutomationLaunch()) {
-        return;
-    }
-    CURSORINFO cursorInfo{};
-    cursorInfo.cbSize = sizeof(cursorInfo);
-    const bool osShowing = GetCursorInfo(&cursorInfo) && (cursorInfo.flags & CURSOR_SHOWING) != 0;
-    const HWND appWindow = Application::GetWindow();
-    const HWND underCursor = WindowFromPoint(cursorInfo.ptScreenPos);
-    DWORD underProcess = 0;
-    const DWORD underThread = underCursor ? GetWindowThreadProcessId(underCursor, &underProcess) : 0;
-    const bool underIsApp = underCursor && (underCursor == appWindow || IsChild(appWindow, underCursor));
-    const bool foregroundIsApp = GetForegroundWindow() == appWindow;
-    const bool sameThread = underThread == GetCurrentThreadId();
-    const bool leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-#if GAME_ENABLE_IMGUI
-    const bool imguiWantsMouse = ImGui::GetIO().WantCaptureMouse;
-#else
-    const bool imguiWantsMouse = false;
-#endif
-    // 変わった時だけ書く(左ボタンは押した・離した瞬間も書く)。
-    const std::uint32_t state = (hide ? 1u : 0u) | (confine ? 2u : 0u) | (osShowing ? 4u : 0u) | (underIsApp ? 8u : 0u)
-        | (foregroundIsApp ? 16u : 0u) | (sameThread ? 32u : 0u) | (playing ? 64u : 0u) | (gameViewFocused ? 128u : 0u)
-        | (altHeld ? 256u : 0u) | (m_isWallEditMode ? 512u : 0u) | (m_isBuildingMode ? 1024u : 0u) | (leftDown ? 2048u : 0u)
-        | (imguiWantsMouse ? 4096u : 0u);
-    static std::uint32_t lastState = 0xffffffffu;
-    static int lines = 0;
-    if (state == lastState || lines >= 20000) {
-        return;
-    }
-    lastState = state;
-    ++lines;
-    // ShowCursor の数(0 以上で出る)。1回足して戻すだけなので見た目は変わらない。
-    const int showCount = ShowCursor(TRUE) - 1;
-    ShowCursor(FALSE);
-    POINT client = cursorInfo.ptScreenPos;
-    ScreenToClient(appWindow, &client);
-    char className[64] = "";
-    if (underCursor) {
-        GetClassNameA(underCursor, className, sizeof(className));
-    }
-    static const auto start = std::chrono::steady_clock::now();
-    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    std::error_code ec;
-    std::filesystem::create_directories(DebugOutput::Dir(), ec);
-    std::ofstream log(DebugOutput::Path("cursor_log.txt"), std::ios::app);
-    char line[512];
-    std::snprintf(line, sizeof(line),
-        "t=%.3f hide=%d confine=%d osShowing=%d showCount=%d pos=(%ld,%ld) underIsApp=%d underClass=%s underPid=%lu sameThread=%d "
-        "foregroundIsApp=%d playing=%d gameViewFocused=%d alt=%d edit=%d build=%d lmb=%d imguiWantsMouse=%d\n",
-        t, hide ? 1 : 0, confine ? 1 : 0, osShowing ? 1 : 0, showCount, client.x, client.y, underIsApp ? 1 : 0, className,
-        static_cast<unsigned long>(underProcess), sameThread ? 1 : 0, foregroundIsApp ? 1 : 0, playing ? 1 : 0,
-        gameViewFocused ? 1 : 0, altHeld ? 1 : 0, m_isWallEditMode ? 1 : 0, m_isBuildingMode ? 1 : 0, leftDown ? 1 : 0,
-        imguiWantsMouse ? 1 : 0);
-    log << line;
-#else
-    (void)hide; (void)confine; (void)playing; (void)gameViewFocused; (void)altHeld;
-#endif
 }
 
 // -----------------------------
