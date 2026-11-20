@@ -3,6 +3,8 @@
 #include	"CAnimationMesh.h"
 #include	"utility.h"
 
+bool CAnimationMesh::s_InterpolateKeys = true;
+
 void CAnimationMesh::SetCurentAnimation(aiAnimation * currentanimation) {
 	m_CurrentAnimation = currentanimation;
 }
@@ -206,7 +208,7 @@ void CAnimationMesh::UpdateBoneMatrix(
 // ローカルポーズ生成
 void CAnimationMesh::BuildLocalPoseMap(
 	const aiAnimation* animationdata,
-	int& CurrentFrame,
+	float CurrentFrame,
 	std::unordered_map<std::string, SRTQ>& localposemap,
 	bool loop)
 {
@@ -231,11 +233,26 @@ void CAnimationMesh::BuildLocalPoseMap(
 			? GetLoopAwarePositionKeyCount(nodeAnim)
 			: nodeAnim->mNumPositionKeys;
 
-		f = SampleFrameIndex(CurrentFrame, rotationKeyCount, loop);
+		// Keys are one per frame. Blend the key at floor(frame) with the next one by the fraction,
+		// so the pose changes every game frame (60FPS) even though clips have 30 keys/sec (2026-11-21).
+		const float baseFrame = std::floor(CurrentFrame);
+		const int frame0 = static_cast<int>(baseFrame);
+		const float blend = s_InterpolateKeys ? std::clamp(CurrentFrame - baseFrame, 0.0f, 1.0f) : 0.0f;
+		f = SampleFrameIndex(frame0, rotationKeyCount, loop);
 		aiQuaternion rot = nodeAnim->mRotationKeys[f].mValue;
+		if (blend > 0.0f) {
+			const int f1 = SampleFrameIndex(frame0 + 1, rotationKeyCount, loop);
+			aiQuaternion blended;
+			aiQuaternion::Interpolate(blended, rot, nodeAnim->mRotationKeys[f1].mValue, blend);
+			rot = blended.Normalize();
+		}
 
-		f = SampleFrameIndex(CurrentFrame, positionKeyCount, loop);
+		f = SampleFrameIndex(frame0, positionKeyCount, loop);
 		aiVector3D pos = nodeAnim->mPositionKeys[f].mValue;
+		if (blend > 0.0f) {
+			const int f1 = SampleFrameIndex(frame0 + 1, positionKeyCount, loop);
+			pos = pos + (nodeAnim->mPositionKeys[f1].mValue - pos) * blend;
+		}
 
 		Vector3 s = { 1.0f,1.0f,1.0f };
 		Vector3 t = { pos.x,pos.y,pos.z };
@@ -256,12 +273,12 @@ void CAnimationMesh::BuildLocalPoseMap(
 	}
 }
 
-void CAnimationMesh::Update(BoneCombMatrix& bonecombarray,int& CurrentFrame)
+void CAnimationMesh::Update(BoneCombMatrix& bonecombarray, float CurrentFrame)
 {
 	Update(bonecombarray, CurrentFrame, true);
 }
 
-void CAnimationMesh::Update(BoneCombMatrix& bonecombarray, int& CurrentFrame, bool loop)
+void CAnimationMesh::Update(BoneCombMatrix& bonecombarray, float CurrentFrame, bool loop)
 {
 	// アニメーションデータ取得
 	aiAnimation* animation = m_CurrentAnimation;

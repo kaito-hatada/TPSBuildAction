@@ -2339,6 +2339,16 @@ float PlayerAnimationComponent::CalculateFrameStep(uint64_t deltatime) const
     return deltaSeconds * std::max(1.0f, m_setup.animationFrameRate) * std::max(0.0f, GetCurrentPlaybackSpeed());
 }
 
+bool PlayerAnimationComponent::GetBoneModelMatrix(const std::string& boneName, Matrix4x4& outMatrix) const
+{
+    return m_animationMesh && m_animationMesh->GetBoneModelMatrix(boneName, outMatrix);
+}
+
+void PlayerAnimationComponent::SetKeyInterpolation(bool enabled)
+{
+    CAnimationMesh::s_InterpolateKeys = enabled;
+}
+
 float PlayerAnimationComponent::GetDashStepPhase() const
 {
     if (!IsDashLoopState(m_currentState) || !m_animationObject || !HasClip(m_currentState)) {

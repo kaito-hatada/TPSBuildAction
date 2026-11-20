@@ -59,14 +59,14 @@ void CAnimationMeshBlender::BlendLocalPose(
     }
 }
 
-void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, int& CurrentFrame)
+void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, float CurrentFrame)
 {
-    int fromFrame = CurrentFrame;
-    int toFrame = CurrentFrame;
+    const float fromFrame = CurrentFrame;
+    const float toFrame = CurrentFrame;
     UpdateBlended(bonecombarray, fromFrame, toFrame);
 }
 
-void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, int& fromFrame, int& toFrame)
+void CAnimationMeshBlender::UpdateBlended(BoneCombMatrix& bonecombarray, float fromFrame, float toFrame)
 {
     std::unordered_map<std::string, SRTQ> localposefrom;
     std::unordered_map<std::string, SRTQ> localposeto;

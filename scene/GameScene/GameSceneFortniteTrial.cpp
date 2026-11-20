@@ -26,6 +26,23 @@ constexpr float kTrialGridMax = 300.0f;
 // 壁の高さ ÷ 幅 の範囲(2026-11-21。Fortnite は 0.75)。
 constexpr float kTrialWallHeightMin = 0.5f;
 constexpr float kTrialWallHeightMax = 1.0f;
+
+// 台本の ASSERT_POSE_STILL: 数えている間の状態(何フレーム見たか・ポーズが前のフレームと同じだったフレーム数)。
+struct PoseTrack
+{
+    bool active = false;
+    int framesLeft = 0;
+    int still = 0;
+    int counted = 0;
+    Matrix4x4 last;
+    // なめらかさ: 1フレームの動き(手の位置の差)が、前のフレームの動きからどれだけ変わったかの合計 ÷ 動きの合計。
+    // 一定の速さで動けば 0 に近く、近いキーに飛ぶ(動く・止まるをくり返す)と大きい。
+    Vector3 lastDelta;
+    bool hasDelta = false;
+    float sumJerk = 0.0f;
+    float sumMove = 0.0f;
+};
+PoseTrack g_poseTrack;
 }
 
 GameScene::FortniteTrial& GameScene::GetFortniteTrial()
@@ -485,6 +502,82 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         else {
             m_debugScriptStatus = "ASSERT_GRID_SIZE: OK";
+        }
+        return true;
+    }
+    if (command == "ANIM_INTERP") {
+        // ANIM_INTERP 0|1 … アニメのキーの間を補間するか(0 = 11/20 までの、近いキーのポーズに飛ぶ動き。比べる用)。
+        int on = 1;
+        args >> on;
+        PlayerAnimationComponent::SetKeyInterpolation(on != 0);
+        m_debugScriptStatus = std::string("ANIM_INTERP: ") + (on != 0 ? "on" : "off");
+        return true;
+    }
+    if (command == "ASSERT_POSE_STILL") {
+        // ASSERT_POSE_STILL <ボーン名> <フレーム数> <最小> <最大> … 続くフレームのうち、ボーンのポーズが前のフレームと
+        // 同じだったフレームが最小〜最大か(補間が効いていれば、動いている間は毎フレーム変わる。2026-11-21)。
+        // 6つ目(省略可) = なめらかさ(動きの変わり方の合計 ÷ 動きの合計)の最大。
+        std::string bone;
+        int frames = 60;
+        int minStill = 0;
+        int maxStill = 0;
+        float maxJerk = 1000.0f;
+        args >> bone >> frames >> minStill >> maxStill;
+        if (!(args >> maxJerk)) {
+            maxJerk = 1000.0f;
+        }
+        Matrix4x4 now;
+        if (!m_playerAnimationComponent || !m_playerAnimationComponent->GetBoneModelMatrix(bone, now)) {
+            m_debugScriptStatus = "ASSERT_POSE_STILL: no bone " + bone;
+            m_debugScriptActive = false;
+            g_poseTrack = PoseTrack{};
+            return true;
+        }
+        if (!g_poseTrack.active) {
+            g_poseTrack = PoseTrack{};
+            g_poseTrack.active = true;
+            g_poseTrack.framesLeft = std::max(1, frames);
+            g_poseTrack.last = now;
+        }
+        else {
+            bool same = true;
+            for (int r = 0; r < 4 && same; ++r) {
+                for (int c = 0; c < 4; ++c) {
+                    if (std::abs(now.m[r][c] - g_poseTrack.last.m[r][c]) > 1.0e-5f) {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            g_poseTrack.still += same ? 1 : 0;
+            const Vector3 delta = now.Translation() - g_poseTrack.last.Translation();
+            if (g_poseTrack.hasDelta) {
+                g_poseTrack.sumJerk += (delta - g_poseTrack.lastDelta).Length();
+                g_poseTrack.sumMove += delta.Length();
+            }
+            g_poseTrack.lastDelta = delta;
+            g_poseTrack.hasDelta = true;
+            ++g_poseTrack.counted;
+            g_poseTrack.last = now;
+            --g_poseTrack.framesLeft;
+        }
+        if (g_poseTrack.framesLeft > 0) {
+            --m_debugScriptIndex;
+            m_debugScriptYield = true;   // 次のフレームでもう一度
+            return true;
+        }
+        const int still = g_poseTrack.still;
+        const int counted = g_poseTrack.counted;
+        const float jerk = (g_poseTrack.sumMove > 1.0e-4f) ? g_poseTrack.sumJerk / g_poseTrack.sumMove : 0.0f;
+        g_poseTrack = PoseTrack{};
+        const std::string detail = "still " + std::to_string(still) + " / " + std::to_string(counted) + " jerk " + std::to_string(jerk);
+        if (still < minStill || still > maxStill || jerk > maxJerk) {
+            m_debugScriptStatus = "ASSERT_POSE_STILL: " + detail
+                + " want still [" + std::to_string(minStill) + "," + std::to_string(maxStill) + "] jerk <= " + std::to_string(maxJerk);
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_POSE_STILL: OK " + detail;
         }
         return true;
     }

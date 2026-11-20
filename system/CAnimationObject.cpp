@@ -12,9 +12,8 @@ void CAnimationObject::Update(float dt, bool loop)
 		return;
 	}
 
-	int frame = static_cast<int>(m_CurrentFrame);
-	// Update animation mesh
-	m_AnimMesh->Update(m_BoneCombMatrix, frame, loop);
+	// Update animation mesh (fractional frame: blended between keys)
+	m_AnimMesh->Update(m_BoneCombMatrix, m_CurrentFrame, loop);
 	m_CurrentFrame += dt;
 }
 
@@ -24,10 +23,8 @@ void CAnimationObject::BlendUpdate(float dt)
 		return;
 	}
 
-	int frame = static_cast<int>(m_CurrentFrame);
-
 	// Update animation mesh
-	m_AnimMesh->UpdateBlended(m_BoneCombMatrix, frame);
+	m_AnimMesh->UpdateBlended(m_BoneCombMatrix, m_CurrentFrame);
 
 	m_CurrentFrame += dt;
 }
@@ -38,11 +35,8 @@ void CAnimationObject::BlendUpdate(float dt, float fromFrame, float toFrame)
 		return;
 	}
 
-	int fromFrameIndex = static_cast<int>(fromFrame);
-	int toFrameIndex = static_cast<int>(toFrame);
-
 	// Update animation mesh
-	m_AnimMesh->UpdateBlended(m_BoneCombMatrix, fromFrameIndex, toFrameIndex);
+	m_AnimMesh->UpdateBlended(m_BoneCombMatrix, fromFrame, toFrame);
 
 	m_CurrentFrame += dt;
 }

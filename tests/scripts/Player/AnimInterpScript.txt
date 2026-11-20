@@ -1,0 +1,36 @@
+# ==== アニメのキーの間を補間する(2026-11-21 依頼者「移動がラグく見える」) ====
+# 実行: run_test.ps1 -Script tests/scripts/Player/AnimInterpScript.txt -Stage FreeBuild -UseStageLayout
+# クリップは 1秒 30 キー、ゲームは 60FPS。前は近いキーのポーズに飛んでいたので、手足のポーズが 2フレームに1回しか変わらず、
+# 足の運びの速さを合わせると変わる間が不ぞろいになっていた(体はなめらかに進むのに手足だけカクつく)。
+# 補間すると、動いている間は毎フレーム手のポーズが変わる。ANIM_INTERP 0 で前の動きに戻して比べる。
+# なめらかさ(ASSERT_POSE_STILL の6つ目)= 手の1フレームの動きが前のフレームからどれだけ変わったかの合計 ÷ 動きの合計。
+# 11/21 の測定: 補間なし 歩き 1.86・ダッシュ 1.12・横 1.88・後ろ 2.00(60 フレーム中 50 フレーム止まる)・待機 1.95(30 フレーム止まる)
+#              補間あり 歩き 0.21・ダッシュ 0.57・横 0.18・後ろ 0.20・待機 0.08
+START_PLAYING
+WAIT 1500
+TELEPORT 0 0 0
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 300
+# ---- 1. 歩き: 補間あり → 60 フレームのうち、手のポーズが前と同じフレームはほぼ無い ----
+WALK_CAM 0 1 4
+WAIT 600
+ASSERT_POSE_STILL mixamorig:LeftHand 60 0 3 0.5
+# ---- 2. ダッシュ: 同じ ----
+WALK_CAM 0 1 4 1
+WAIT 600
+ASSERT_POSE_STILL mixamorig:LeftHand 60 0 3 0.8
+WALK 0 0 0
+WAIT 500
+# ---- 3. 補間なし(11/20 までの動き): 手のポーズが前と同じフレームがたくさんある ----
+ANIM_INTERP 0
+WALK_CAM 0 -1 4
+WAIT 600
+ASSERT_POSE_STILL mixamorig:LeftHand 60 15 60
+WALK 0 0 0
+ANIM_INTERP 1
+WAIT 300
+# ---- 4. 止まっている(待機)時も、補間ありなら毎フレーム少しずつ動く ----
+ASSERT_POSE_STILL mixamorig:LeftHand 60 0 3 0.5
+LOG anim interp done

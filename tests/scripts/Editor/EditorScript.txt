@@ -1744,10 +1744,10 @@ ASSERT_PREVIEW Wall 40 0 41 0 0
 CAMERA_PITCH 35
 CAMERA_SNAP
 ASSERT_PREVIEW Wall 40 0 41 0 0
-# 接地中は上を向いても壁の上(1段上)には出さない(9/16 夜 依頼者指定 ③)
+# 接地中でも、照準が下の壁の上の端を越えるまで見上げたら壁の上(1段上)に出す(2026-11-21 依頼者確定。9/16 の「接地中は出さない」を変えた)
 CAMERA_PITCH 60
 CAMERA_SNAP
-ASSERT_PREVIEW Wall 40 0 41 0 0
+ASSERT_PREVIEW Wall 40 1 41 0 1
 EDITOR_SCREENSHOT wall_cursor_tier
 EDITOR_STOP
 WAIT 200

@@ -28,7 +28,7 @@ protected:
 	// ローカルポーズ生成
 	void BuildLocalPoseMap(
 		const aiAnimation* animationdata,
-		int& CurrentFrame,
+		float CurrentFrame,
 		std::unordered_map<std::string, SRTQ>& localposemap,
 		bool loop = true);
 
@@ -41,8 +41,11 @@ public:
 	void UpdateBoneMatrix(CTreeNode<std::string>* ptree, Matrix4x4 matrix);		// 20240714 DX化	
 
 	// アニメーションの更新
-	void Update(BoneCombMatrix& bonecombarray, int& CurrentFrame);
-	void Update(BoneCombMatrix& bonecombarray, int& CurrentFrame, bool loop);
+	void Update(BoneCombMatrix& bonecombarray, float CurrentFrame);
+	void Update(BoneCombMatrix& bonecombarray, float CurrentFrame, bool loop);
+
+	// Blend between the keys before and after a fractional frame (2026-11-21). false = nearest key (old behavior).
+	static bool s_InterpolateKeys;
 
 	bool CalculateSkinnedBounds(Vector3& outMin, Vector3& outMax) const;
 

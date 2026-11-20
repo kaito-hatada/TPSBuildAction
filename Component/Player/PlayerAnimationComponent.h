@@ -346,6 +346,10 @@ public:
     // 走りのクリップの1歩の中の位置(0 = 足が着いた瞬間 → 1 = 次に着く直前)。走りでない・クリップが無い時は負の値。
     // ダッシュ中のカメラの揺れを足の着地に合わせるのに使う(2026-11-17)。
     float GetDashStepPhase() const;
+    // ボーンのモデル空間の行列(最後のアニメの更新の後)。台本の ASSERT_POSE_STILL で、ポーズが毎フレーム変わるかを見るのに使う。
+    bool GetBoneModelMatrix(const std::string& boneName, Matrix4x4& outMatrix) const;
+    // アニメのキーの間を補間するか(初めは true。false = 近いキーのポーズに飛ぶ前の動き。台本の ANIM_INTERP で比べる用)。
+    static void SetKeyInterpolation(bool enabled);
     // ダッシュ中でも壁に押し付けて進んでいない(歩きの姿勢にしている)か(11/09 の決まり)。
     bool IsDashBlockedByWall() const { return m_dashBlockedByWall; }
     // 検証用: 腰のひねりを指定の角度（度）に固定する / 解除する（止まったまま向きを確かめるため）。
