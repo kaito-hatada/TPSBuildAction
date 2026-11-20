@@ -5,6 +5,7 @@
 // -----------------------------
 
 #include "scene/GameScene/GameSceneInternal.h"
+#include "system/FrameProfiler.h"
 
 using namespace GameSceneInternal;
 
@@ -1351,17 +1352,22 @@ void GameScene::OnUpdate(uint64_t deltatime)
     }
 
     // Active Cameraだけを更新する。TPSCameraはPlayerのTransformを追従する。
+    FrameProfiler::BeginCpu(FrameProfiler::Cpu::UpdateCamera);
     CameraManager::Update(deltatime);
+    FrameProfiler::EndCpu(FrameProfiler::Cpu::UpdateCamera);
 
     // ステージの範囲(見えない壁・範囲外の建築)を、ピースが変わっていれば作り直す。
     RebuildStageBoundsIfNeeded();
 
     // 根元判定: 判定の選び直し・崩れる途中の物を消す・つながりの表示(GameSceneRootView.cpp)。
+    FrameProfiler::BeginCpu(FrameProfiler::Cpu::UpdateRoot);
     UpdateRootView(m_cameraFrameSeconds);
+    FrameProfiler::EndCpu(FrameProfiler::Cpu::UpdateRoot);
 
     // Camera方向を使って、壁建築のプレビューと入力を更新する。
     // 審査会パネルの上でクリックした時と、観察カメラの間(マウスはカメラの操作に使う)は、建築・編集を動かさない。
     if (!IsPresentationPanelCapturingMouse() && !IsPresentationObserving()) {
+        FrameProfiler::CpuScope buildScope(FrameProfiler::Cpu::UpdateBuild);
         UpdateBuildingSystem();
     }
 
@@ -1369,7 +1375,9 @@ void GameScene::OnUpdate(uint64_t deltatime)
     UpdateDashCameraBob(m_cameraFrameSeconds);
 
     // Title/Clear/GameOverの入力待ちと、ゴール到達/落下判定を更新する。
+    FrameProfiler::BeginCpu(FrameProfiler::Cpu::UpdateGameState);
     UpdateGameStateSystem(deltatime);
+    FrameProfiler::EndCpu(FrameProfiler::Cpu::UpdateGameState);
 
     // プレイ中はマウスカーソルを非表示+ウィンドウ内固定にする(Alt押下中/壁編集中は解放)。
     UpdateCursorCaptureState();

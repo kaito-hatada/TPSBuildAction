@@ -1,8 +1,10 @@
 ﻿#include "system/Scene/SceneBase.h"
 #include "GameObject/Core/GameObject.h"
 #include "system/BoxDrawRecorder.h"
+#include "system/FrameProfiler.h"
 
 #include <algorithm>
+#include <chrono>
 
 void SceneBase::init()
 {
@@ -106,19 +108,39 @@ const GameObject* SceneBase::FindGameObject(const std::string& name) const
 void SceneBase::UpdateGameObjects(uint64_t deltatime)
 {
     // GameObject自身がActive/Destroy状態を見て、必要なComponentだけを更新する。
+    FrameProfiler::CpuScope scope(FrameProfiler::Cpu::UpdateObjects);
+    // FPS の計測を出している間は、GameObject ごとの時間も測る(名前の末尾の番号を除いてまとめる)。
+    const bool timeObjects = FrameProfiler::IsObjectTimingEnabled();
     for (auto& gameObject : m_gameObjects) {
+        if (!timeObjects) {
+            gameObject->Update(deltatime);
+            continue;
+        }
+        const auto start = std::chrono::steady_clock::now();
         gameObject->Update(deltatime);
+        FrameProfiler::AddObjectTime(gameObject->GetName(), false,
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
     }
 }
 
 void SceneBase::DrawGameObjects(uint64_t deltatime)
 {
     // GameObject自身がActive/Destroy状態を見て、必要なComponentだけを描画する。
+    FrameProfiler::CpuScope cpuScope(FrameProfiler::Cpu::DrawObjects);
+    FrameProfiler::GpuScope gpuScope(FrameProfiler::Gpu::Objects);
+    const bool timeObjects = FrameProfiler::IsObjectTimingEnabled();
     for (auto& gameObject : m_gameObjects) {
         if (BoxDrawRecorder::IsRecording()) {
             BoxDrawRecorder::SetCurrentObjectName(gameObject->GetName());   // 自走検証: どの物が描いた箱か
         }
+        if (!timeObjects) {
+            gameObject->Draw(deltatime);
+            continue;
+        }
+        const auto start = std::chrono::steady_clock::now();
         gameObject->Draw(deltatime);
+        FrameProfiler::AddObjectTime(gameObject->GetName(), true,
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
     }
     if (BoxDrawRecorder::IsRecording()) {
         BoxDrawRecorder::SetCurrentObjectName("(after objects)");

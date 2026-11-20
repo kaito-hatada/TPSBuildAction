@@ -9,6 +9,7 @@
 #include "scene/GameScene/GameSceneInternal.h"
 #include "scene/LoadingScene.h"
 #include "system/imgui/imgui.h"
+#include "system/FrameProfiler.h"
 
 using namespace GameSceneInternal;
 
@@ -586,6 +587,11 @@ void GameScene::DrawPresentationPanel()
     bool infiniteLives = PresentationMode::IsInfiniteLives();
     if (ImGui::Checkbox(U8(u8"ハートが減らない"), &infiniteLives)) {
         PresentationMode::SetInfiniteLives(infiniteLives);
+    }
+    // FPS の計測(部分ごとの時間。2026-11-19)。審査会で「60FPS を保っている」と見せる時に使う。
+    bool frameProfiler = FrameProfiler::IsOverlayVisible();
+    if (ImGui::Checkbox(U8(u8"FPS の計測を出す（F6）"), &frameProfiler)) {
+        FrameProfiler::SetOverlayVisible(frameProfiler);
     }
 
     // ---- 画面 ----

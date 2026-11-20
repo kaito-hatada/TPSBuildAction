@@ -5,6 +5,7 @@
 
 #include "scene/GameScene/GameSceneInternal.h"
 #include "system/LineDrawer.h"
+#include "system/FrameProfiler.h"
 
 using namespace GameSceneInternal;
 
@@ -20,6 +21,8 @@ void GameScene::RenderShadowPass()
     if (!m_playerObject) {
         return;
     }
+    FrameProfiler::CpuScope cpuScope(FrameProfiler::Cpu::DrawShadow);
+    FrameProfiler::GpuScope gpuScope(FrameProfiler::Gpu::Shadow);
 
     const auto& shadow = ShadowMap::GetSettings();
     Vector3 focus = m_playerObject->GetTransform().GetPosition();
@@ -42,11 +45,17 @@ void GameScene::OnDraw(uint64_t deltatime)
     // StageEditer(SceneView/GameView 同時表示エディタ)モードでは、通常のフルスクリーン
     // world 描画・ゲームUIは行わず、m_editor が2つのRenderTargetへ描き分けて ImGui パネルへ出す。
     if (m_isStageEditorEditor && m_editor) {
-        m_editor->Draw(deltatime);
+        {
+            // エディタは SceneView と GameView の2回、世界を描く(中の物・透ける物・空は、それぞれの部分にも入る)。
+            FrameProfiler::CpuScope cpuScope(FrameProfiler::Cpu::DrawEditor);
+            FrameProfiler::GpuScope gpuScope(FrameProfiler::Gpu::Editor);
+            m_editor->Draw(deltatime);
+        }
 #if GAME_ENABLE_GAME_UI
         // Play 中は GameView パネル上に本編の HUD(タイマー/照準/操作案内/Clear・GameOver)を重ねる。
         // 描画基準は StageEditorController::DrawGameViewPanel が SetGameUiViewport 済み。
         if (m_editor->IsPlaying()) {
+            FrameProfiler::CpuScope uiScope(FrameProfiler::Cpu::DrawGameUi);
             DrawGameUI();
         }
         // ステージを開いた時のフェードイン(エディタの画面全体に掛ける)。
@@ -67,12 +76,18 @@ void GameScene::OnDraw(uint64_t deltatime)
     // Active CameraのView/ProjectionをRendererへ反映する。
     CameraManager::Draw();
     // 空は世界より先に描く(深度を書かないので、この後に描く物が必ず手前に出る)。
-    SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
+    {
+        FrameProfiler::CpuScope cpuScope(FrameProfiler::Cpu::DrawSky);
+        FrameProfiler::GpuScope gpuScope(FrameProfiler::Gpu::Sky);
+        SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
+    }
     DrawPlayerCollisionGizmos();
     (void)deltatime;
 
 #if GAME_ENABLE_GAME_UI
+    FrameProfiler::BeginCpu(FrameProfiler::Cpu::DrawGameUi);
     DrawGameUI();
+    FrameProfiler::EndCpu(FrameProfiler::Cpu::DrawGameUi);
     // フェードは HUD・クリア画面より上に重ねる。
     DrawScreenFade();
 #endif
@@ -87,6 +102,8 @@ void GameScene::OnDraw(uint64_t deltatime)
 void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
 {
     (void)deltatime;
+    FrameProfiler::CpuScope cpuScope(FrameProfiler::Cpu::DrawAfterObjects);
+    FrameProfiler::GpuScope gpuScope(FrameProfiler::Gpu::AfterObjects);
     BuildingPieceComponent::DrawDeferredGlass();
     // 目印の光の柱(半透明)も最後にまとめて描く。
     StageMarkerRenderComponent::DrawDeferredBeams();

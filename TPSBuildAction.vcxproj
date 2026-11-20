@@ -277,6 +277,7 @@
     <ClInclude Include="system\CylinderDrawer.h" />
     <ClInclude Include="system\BuildConfig.h" />
     <ClInclude Include="system\DebugUI.h" />
+    <ClInclude Include="system\FrameProfiler.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
     <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\GamepadInput.h" />
@@ -418,6 +419,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="system\DirectWrite.cpp" />
+    <ClCompile Include="system\FrameProfiler.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
     <ClCompile Include="system\ImGuiSystem.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp">
@@ -573,6 +575,8 @@
     <None Include="tests\scripts\Player\DashBuildScript.txt" />
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
     <None Include="tests\scripts\Edit\EditViewScript.txt" />
+    <None Include="tests\scripts\Flow\PerfFreeBuildScript.txt" />
+    <None Include="tests\scripts\Flow\PerfStageScript.txt" />
     <None Include="tests\scripts\Player\PadScript.txt" />
     <None Include="tests\scripts\UI\ClearScreenScript.txt" />
     <None Include="tests\scripts\UI\CueHudScript.txt" />

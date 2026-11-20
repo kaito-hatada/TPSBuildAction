@@ -9,6 +9,7 @@
 // -----------------------------
 
 #include "scene/GameScene/GameSceneInternal.h"
+#include "system/FrameProfiler.h"
 
 using namespace GameSceneInternal;
 
@@ -261,6 +262,34 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         TryGetEditCellFromAim(cell);
         if (cell + 1 != want) failWith("ASSERT_EDIT_HOVER: want " + std::to_string(want) + " got " + std::to_string(cell + 1));
         else m_debugScriptStatus = "ASSERT_EDIT_HOVER: OK";
+        return true;
+    }
+    // ---- FPS の計測(2026-11-19。system/FrameProfiler)----
+    if (command == "PERF_BEGIN") {
+        // PERF_BEGIN <名前> … ここから PERF_END までの、フレームの時間の平均・最悪・部分ごとの内訳を測る。
+        std::string name = "perf";
+        args >> name;
+        FrameProfiler::BeginSession(name);
+        m_debugScriptStatus = "PERF_BEGIN: " + name;
+        return true;
+    }
+    if (command == "PERF_END") {
+        // PERF_END … 測り終えて debug_output/perf_<名前>.txt に書く。
+        std::string summary;
+        if (!FrameProfiler::EndSession(summary)) {
+            failWith("PERF_END: no PERF_BEGIN");
+        }
+        else {
+            m_debugScriptStatus = "PERF_END: " + summary;
+        }
+        return true;
+    }
+    if (command == "PERF_OVERLAY") {
+        // PERF_OVERLAY 1|0 … F6 の表示を出す・消す(撮影用)。
+        int on = 1;
+        args >> on;
+        FrameProfiler::SetOverlayVisible(on != 0);
+        m_debugScriptStatus = "PERF_OVERLAY: OK";
         return true;
     }
     if (command == "ASSERT_DASH_ACTIVE") {

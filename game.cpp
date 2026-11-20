@@ -29,6 +29,7 @@
 #include	"scene/StageSelection.h"
 #include	"system/PresentationMode.h"
 #include	"fpscontrol.h"
+#include	"system/FrameProfiler.h"
 
 #if GAME_ENABLE_DEBUG_UI
 #if GAME_ENABLE_DEBUG_UI
@@ -169,12 +170,23 @@ void gameinit()
 
 void gameupdate(uint64_t deltatime)
 {
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Input);
 	CDirectInput::GetInstance().GetKeyBuffer();		// キーボードの状態を取得
 	CDirectInput::GetInstance().GetMouseState();	// マウスの状態を取得
 	GamepadInput::GetInstance().Update();			// コントローラー(XInput)の状態を取得
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Input);
+
+#if GAME_ENABLE_DEBUG_UI
+	// F6: FPS の計測の表示(部分ごとの時間。2026-11-19)。
+	if (CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_F6)) {
+		FrameProfiler::ToggleOverlay();
+	}
+#endif
 
 	// シーンマネージャの更新
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Update);
 	SceneManager::Update(deltatime);
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Update);
 
 	// SoundManagerの更新(鳴り終わったSE Voiceの後片付け)
 	SoundManager::Update(deltatime);
@@ -222,6 +234,9 @@ static void DebugSceneShot()
 
 void gamedraw(uint64_t deltatime) 
 {
+	// GPU の時間を測るフレームの始まり(Debug / Develop だけ)。
+	FrameProfiler::BeginGpuFrame();
+
 	// レンダリング前処理
 	Renderer::Begin();
 
@@ -232,23 +247,33 @@ void gamedraw(uint64_t deltatime)
 #endif
 
 	// シーンマネージャの描画
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Draw);
 	SceneManager::Draw(deltatime);
 
 	// デバッグUIの描画
 #if GAME_ENABLE_DEBUG_UI
 	DebugUI::Render();
+	FrameProfiler::DrawOverlay();
 #endif
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Draw);
 
 	// ImGuiの描画を確定してDirectX11へ送る。
 #if GAME_ENABLE_IMGUI
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::ImGuiRender);
+	FrameProfiler::BeginGpu(FrameProfiler::Gpu::ImGuiRender);
 	ImGuiSystem::EndFrame();
+	FrameProfiler::EndGpu(FrameProfiler::Gpu::ImGuiRender);
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::ImGuiRender);
 #endif
 #if GAME_ENABLE_DEBUG_UI
 	DebugSceneShot();
 #endif
+	FrameProfiler::EndGpuFrame();
 
-	// レンダリング後処理
+	// レンダリング後処理(画面に出す。モニターの更新に合わせて待つ)
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Present);
 	Renderer::End();
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Present);
 }
 
 void gamedispose() 
@@ -288,6 +313,9 @@ void gameloop()
 	// フレームの待ち時間を計算する
 	static FPS fpsrate(65);
 
+	// FPS の計測: 前のフレームを締めて記録する(Debug / Develop だけ)。
+	FrameProfiler::BeginFrame();
+
 	// 前回実行されてからの経過時間を計算する
 	delta_time = fpsrate.BeginFrame();
 
@@ -296,7 +324,9 @@ void gameloop()
 	gamedraw(delta_time);
 
 	// 規定時間までWAIT
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Wait);
 	fpsrate.EndFrame();
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Wait);
 
 }
 

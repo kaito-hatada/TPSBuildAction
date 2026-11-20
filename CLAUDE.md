@@ -150,6 +150,7 @@
 - 実装: `scene/GameScene.h` / `scene/GameScene.cpp` の `LoadDebugScriptIfPresent` / `UpdateDebugScript` / `ExecuteDebugScriptLine` 系関数。
 - 対応コマンド例: `TELEPORT` `FACE_YAW` `WAIT` `SET_BUILD_MODE` `PLACE` `BEGIN_EDIT` `SELECT_PATTERN` `APPLY_EDIT` `SCREENSHOT` `WALK`（指定の向きへ指定秒数だけ歩く。移動が絡む当たり判定は静止した位置の判定だけでなく、これで実際に歩かせて確かめる）
 - **チラつき（同じ平面に重なる面）は `ZFIGHT_CHECK <名前> [隙間 広さ]` で探す**（2026-11-06）。1フレームで描いた箱を全部調べ、`debug_output/zfight_report.txt` に書き出す。足元の矢印・ガラスは奥行きを書かないので重なってもチラつかない。迫る壁の板と帯は**見た目だけ両端を縮めてある**（板 0.6・帯 1.0。当たり判定は板の箱を使っていない）。
+- **FPS は推測で直さず、先に測る**（2026-11-19。docs/第3回審査会/FPSの計測.md）。`system/FrameProfiler` が1フレームを部分ごと（CPU: 入力・更新の内訳・描画の内訳・ImGui・画面待ち・65FPS の待ち／GPU: 影・空・物・透ける物・エディタ・ImGui）に測る。ゲームは **F6**（エディタは Debug Information の「計測 (F6)」、審査会パネルにも行）で表示、20ms を超えたフレームは `debug_output/frame_spikes.txt`。台本は `PERF_BEGIN 名前` / `PERF_END`（`perf_名前.txt`）。測る台本は分類 `perf`（1本ずつ流す）。**新しい更新・描画の処理を足す時は、どの部分（`FrameProfiler::Cpu`）に入るかを考え、大きければ部分を足す**。11/19 の測定では 300 個置いても計算は約 4ms で、60FPS を割る原因は画面待ち（Present）だった。65FPS の待ちを外すと悪くなる（外さない）。
 - 見た目確認が必要な場合は、このスクリプト経由で自動操作しスクリーンショットを取得するフローを優先する（依頼者の手動操作を減らす）。
 - 既存のゲームロジック（Player操作・建築配置・座標変換・当たり判定等）を、AI検証用に別実装しない。既存 private 関数等を安全に呼び出す薄い経路を追加する形で実現する。
 - DebugScript / AI検証機能・ImGui・Screenshot検証等は、原則 Debug/Develop ビルド限定とし、Release バイナリから除外される構成を維持する。

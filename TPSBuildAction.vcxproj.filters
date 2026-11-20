@@ -261,6 +261,12 @@
     <ClInclude Include="system\DebugUI.h">
       <Filter>ソース ファイル\system\Debug</Filter>
     </ClInclude>
+    <ClInclude Include="system\FrameProfiler.h">
+      <Filter>ソース ファイル\system\Debug</Filter>
+    </ClInclude>
+    <ClCompile Include="system\FrameProfiler.cpp">
+      <Filter>ソース ファイル\system\Debug</Filter>
+    </ClCompile>
     <ClInclude Include="system\DirectWrite.h">
       <Filter>ソース ファイル\system\Render</Filter>
     </ClInclude>
@@ -1114,6 +1120,12 @@
     </None>
     <None Include="tests\scripts\Edit\EditViewScript.txt">
       <Filter>テスト\Edit</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\PerfFreeBuildScript.txt">
+      <Filter>テスト\Flow</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\PerfStageScript.txt">
+      <Filter>テスト\Flow</Filter>
     </None>
     <None Include="tests\scripts\Player\PadScript.txt">
       <Filter>テスト\Player</Filter>

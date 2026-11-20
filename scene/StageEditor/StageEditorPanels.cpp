@@ -6,6 +6,7 @@
 #include "scene/StageEditor/StageEditorInternal.h"
 #include "Application.h"
 #include "system/GamepadInput.h"
+#include "system/FrameProfiler.h"
 
 namespace
 {
@@ -238,6 +239,12 @@ void StageEditorController::DrawDebugInfoPanel()
     ImGui::Begin("Debug Information###StageEditerDebugInfo", nullptr, kPanelFlags);
 
     ImGui::Text("%.1f FPS  /  %.2f ms/frame", fps, 1000.0f / fps);
+    // FPS の計測(2026-11-19): 直近2秒の最悪の ms と 60FPS を割ったフレーム数。ボタンか F6 で部分ごとの内訳を出す。
+    ImGui::SameLine();
+    if (ImGui::SmallButton(reinterpret_cast<const char*>(u8"計測 (F6)"))) {
+        FrameProfiler::ToggleOverlay();
+    }
+    ImGui::TextWrapped("%s", FrameProfiler::GetSummaryLine().c_str());
 
     ImGui::End();
 }

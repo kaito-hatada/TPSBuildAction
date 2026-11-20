@@ -1,0 +1,27 @@
+# ==== FPS の計測: ステージ(チュートリアル1・ステージ1 など)で、カメラを回した時と建築のプレビューを出した時を測る(2026-11-19) ====
+# 実行: run_test.ps1 -Script tests/scripts/Flow/PerfStageScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# 結果は debug_output/perf_stage_turn.txt / perf_stage_build.txt。合否は見ない(数字を集めるだけ)。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 2500
+PAD_CONNECT 1
+CAMERA_PITCH -15
+CAMERA_SNAP
+WAIT 500
+PERF_BEGIN stage_turn
+PAD_STICK R 1 0
+WAIT 3000
+PAD_STICK R 0 0
+PERF_END
+SET_BUILD_MODE EditableWall
+WAIT 300
+PERF_BEGIN stage_build
+PAD_STICK R 1 0
+WAIT 3000
+PAD_STICK R 0 0
+PERF_END
+SET_BUILD_MODE Off
+PAD_RELEASE
+PAD_CONNECT 0

@@ -57,7 +57,7 @@ inline const char* U8(const char8_t* s) { return reinterpret_cast<const char*>(s
 constexpr float kSceneViewReservedHeight = 0.0f;
 constexpr float kGameViewReservedHeight = 0.0f;
 constexpr float kToolbarHeight = 84.0f;   // 2 段レイアウト(操作行 / ギズモ・スナップ行)
-constexpr float kDebugInfoHeight = 56.0f;
+constexpr float kDebugInfoHeight = 96.0f;   // FPS の計測の要約(2行)を出すため 56 → 96(2026-11-19)
 constexpr float kSplitterThickness = 6.0f;
 
 // エディタの各パネル共通フラグ。位置/サイズは ComputeLayout が毎フレーム決めるので
