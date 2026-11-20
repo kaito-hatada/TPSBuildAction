@@ -245,9 +245,15 @@ bool BuildingManager::ResolvePlayerCollision(Vector3& position, const PlayerBody
             }
 
             const CollisionRect rect = MakeCollisionRect(record.placement, cellIndex);
+            // 上下の余白は、マスとマスのつなぎ目・壁の上下の端にだけ付ける。編集で開けた穴に面する側には付けない
+            // (2026-11-21。穴の上に残ったマスの余白で穴が低くなり、体の高さ 53 では高さ 60 の扉をくぐれなかった。
+            //  通れる形の決まり EditPatterns の passable は余白なしの穴の高さで決めているので、それとそろえる)。
+            // 段 0 が上・段 2 が下。
             const float verticalPadding = cellSize * 0.25f;
-            const float cellBottomY = rect.center.y - rect.halfY - verticalPadding;
-            const float cellTopY = rect.center.y + rect.halfY + verticalPadding;
+            const bool openBelow = row < 2 && !record.placement.wallCells[(row + 1) * 3 + column];
+            const bool openAbove = row > 0 && !record.placement.wallCells[(row - 1) * 3 + column];
+            const float cellBottomY = rect.center.y - rect.halfY - (openBelow ? 0.0f : verticalPadding);
+            const float cellTopY = rect.center.y + rect.halfY + (openAbove ? 0.0f : verticalPadding);
 
             if (rect.center.y + rect.halfY <= nearbyStairsSupportTopY + m_stairsStepUpHeight) {
                 // このWallセルの上端が、近くのStairsが今この位置で提供している支持面から

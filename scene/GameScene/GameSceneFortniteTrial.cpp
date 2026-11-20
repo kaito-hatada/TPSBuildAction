@@ -269,9 +269,22 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         else m_debugScriptStatus = "ASSERT_EDIT_HOVER: OK";
         return true;
     }
+    if (command == "SET_PLAYER_BODY") {
+        // SET_PLAYER_BODY <胴の上端> [胴と脚の半径] … 体の当たり判定の高さ・太さを変える(ファイルには書かない。2026-11-21)。
+        float torsoTop = m_playerCollisionHeight;
+        float radius = m_playerCollisionRadius;
+        args >> torsoTop >> radius;
+        m_playerCollisionHeight = std::clamp(torsoTop, 1.0f, 300.0f);
+        m_playerCollisionRadius = std::clamp(radius, 1.0f, 120.0f);
+        m_playerLegRadius = m_playerCollisionRadius;
+        ApplyPlayerDebugParameters();
+        m_debugScriptStatus = "SET_PLAYER_BODY: OK";
+        return true;
+    }
     // ---- FPS の計測(2026-11-19。system/FrameProfiler)----
     if (command == "PERF_BEGIN") {
         // PERF_BEGIN <名前> … ここから PERF_END までの、フレームの時間の平均・最悪・部分ごとの内訳を測る。
+        // (下の SET_PLAYER_BODY は、依頼者の設定に左右されずに体の大きさで確かめる命令。2026-11-21)
         std::string name = "perf";
         args >> name;
         FrameProfiler::BeginSession(name);
