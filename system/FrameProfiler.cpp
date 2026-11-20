@@ -7,6 +7,7 @@
 
 #include "system/renderer.h"
 #include "system/DebugOutputPath.h"
+#include "system/FramePacing.h"
 #include "system/imgui/imgui.h"
 #include "system/imgui/imgui_internal.h"
 
@@ -43,7 +44,7 @@ const char* CpuName(int i)
     static const char8_t* const kNames[kCpuCount] = {
         u8"入力", u8"更新", u8"  カメラ", u8"  根元判定", u8"  建築(プレビュー・判定)", u8"  ゲームの状態(ギミック)",
         u8"  GameObject", u8"描画", u8"  影", u8"  空", u8"  ゲームの UI", u8"  エディタ", u8"  物", u8"  透ける物",
-        u8"ImGui を描く", u8"画面待ち(Present)", u8"65FPS の待ち" };
+        u8"ImGui を描く", u8"画面待ち(Present)", u8"待ち(画面の待ち合わせ・65FPS)" };
     return JP(kNames[i]);
 }
 const char* CpuKey(int i)
@@ -519,8 +520,9 @@ void DrawOverlay()
     ImGui::TextColored(stats.maxMs <= kTargetMs + 1.0 ? good : bad, JP(u8"一番重いフレーム: %.2f ms"), stats.maxMs);
     ImGui::Text(JP(u8"16.7ms(60FPS)を超えた: %d / %d フレーム   20ms を超えた: %d"), stats.over60, stats.frames, stats.overSpike);
     ImGui::TextDisabled(JP(u8"20ms を超えたフレームは debug_output/frame_spikes.txt に記録 (%d 件)"), st.spikeCount);
-    // モニターの更新の速さ。画面待ち(Present)はこの間隔に合わせて待つので、65FPS の待ちとの重なり方が変わる。
-    ImGui::TextDisabled(JP(u8"モニターの更新: %d Hz"), MonitorRefreshHz());
+    // モニターの更新の速さと、画面の出し方(system/FramePacing。2026-11-20)。
+    ImGui::TextDisabled(JP(u8"モニターの更新: %d Hz / 画面の出し方: %s"), MonitorRefreshHz(),
+        FramePacing::IsFlipActive() ? JP(u8"新しい方式(フリップ・待ち合わせ)") : JP(u8"今まで(65FPS の待ち)"));
     ImGui::Separator();
 
     // 部分ごと(棒の長さは 16.7ms に対する割合)。

@@ -30,6 +30,7 @@
 #include	"system/PresentationMode.h"
 #include	"fpscontrol.h"
 #include	"system/FrameProfiler.h"
+#include	"system/FramePacing.h"
 
 #if GAME_ENABLE_DEBUG_UI
 #if GAME_ENABLE_DEBUG_UI
@@ -316,6 +317,12 @@ void gameloop()
 	// FPS の計測: 前のフレームを締めて記録する(Debug / Develop だけ)。
 	FrameProfiler::BeginFrame();
 
+	// 新しい画面の出し方(フリップモデル)の時は、次の画面の塗り替えに間に合う所まで待ってからフレームを始める
+	// (入力を読む前に待つので、入力から画面に出るまでの遅れも短くなる。2026-11-20 案Y。system/FramePacing)。
+	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Wait);
+	FramePacing::WaitForFrame();
+	FrameProfiler::EndCpu(FrameProfiler::Cpu::Wait);
+
 	// 前回実行されてからの経過時間を計算する
 	delta_time = fpsrate.BeginFrame();
 
@@ -323,9 +330,12 @@ void gameloop()
 	gameupdate(delta_time);
 	gamedraw(delta_time);
 
-	// 規定時間までWAIT
+	// 規定時間までWAIT。新しい画面の出し方の時は上の待ち合わせでペースがそろうので使わない
+	// (古い方式では 65FPS の待ちと 60Hz の画面待ちが食い違い、時々 1フレームが 2回分の長さになっていた)。
 	FrameProfiler::BeginCpu(FrameProfiler::Cpu::Wait);
-	fpsrate.EndFrame();
+	if (!FramePacing::IsFlipActive()) {
+		fpsrate.EndFrame();
+	}
 	FrameProfiler::EndCpu(FrameProfiler::Cpu::Wait);
 
 }

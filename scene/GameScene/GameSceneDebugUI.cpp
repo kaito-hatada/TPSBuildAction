@@ -4,6 +4,7 @@
 // -----------------------------
 
 #include "scene/GameScene/GameSceneInternal.h"
+#include "system/FramePacing.h"
 
 using namespace GameSceneInternal;
 
@@ -271,6 +272,18 @@ void GameScene::DrawPlayerParametersEditor()
             u8"Fortnite の「長押し時間」は 0.1 秒。")) {
             m_buildHoldPlaceSeconds = std::clamp(m_buildHoldPlaceSeconds, 0.05f, 0.5f);
         }
+    }
+
+    if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // 画面の出し方(2026-11-20 案Y。system/FramePacing)。デバイスを作る時に決まるので、起動し直すと効く。
+        ImGui::Checkbox(reinterpret_cast<const char*>(u8"新しい画面の出し方(フリップ)"), &m_flipPresent);
+        ImGui::SetItemTooltip("%s", reinterpret_cast<const char*>(
+            u8"オン: 画面の塗り替えに合わせてフレームを始める(60FPS がそろう・カクつきが減る)。\n"
+            u8"オフ: 11/20 までの出し方(65FPS の待ち)。\n"
+            u8"Apply To Stage で保存し、起動し直すと効く。"));
+        ImGui::TextDisabled("%s", reinterpret_cast<const char*>(FramePacing::IsFlipActive()
+            ? u8"今: 新しい出し方で動いている"
+            : (FramePacing::IsFlipRequested() ? u8"今: 今までの出し方(新しい出し方を作れなかった・自走検証)" : u8"今: 今までの出し方")));
     }
 
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {

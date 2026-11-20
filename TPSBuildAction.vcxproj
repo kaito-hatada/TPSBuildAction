@@ -278,6 +278,7 @@
     <ClInclude Include="system\BuildConfig.h" />
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\FrameProfiler.h" />
+    <ClInclude Include="system\FramePacing.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
     <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\GamepadInput.h" />
@@ -420,6 +421,7 @@
     </ClCompile>
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\FrameProfiler.cpp" />
+    <ClCompile Include="system\FramePacing.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
     <ClCompile Include="system\ImGuiSystem.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp">

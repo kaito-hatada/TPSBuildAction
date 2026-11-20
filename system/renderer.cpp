@@ -8,6 +8,7 @@
 
 #include <stdexcept>
 #include "renderer.h"
+#include "FramePacing.h"
 #include "../Application.h"
 
 //------------------------------------------------------------------------------
@@ -65,9 +66,7 @@ void Renderer::Init()
     swapChainDesc.SampleDesc.Quality = 0;
     swapChainDesc.Windowed = TRUE;
 
-    hr = D3D11CreateDeviceAndSwapChain(
-        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
+    hr = FramePacing::CreateDeviceAndSwapChain(swapChainDesc,
         m_SwapChain.GetAddressOf(),
         m_Device.GetAddressOf(),
         &m_FeatureLevel,
@@ -252,7 +251,7 @@ void Renderer::Resize(unsigned int width, unsigned int height)
     m_RenderTargetView.Reset();
     m_DepthStencilView.Reset();
 
-    HRESULT hr = m_SwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    HRESULT hr = m_SwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, FramePacing::GetSwapChainFlags());
     if (FAILED(hr)) {
         return;
     }
@@ -338,6 +337,8 @@ void Renderer::Begin()
 {
     float clearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
 
+    m_DeviceContext->OMSetRenderTargets(1, m_RenderTargetView.GetAddressOf(), m_DepthStencilView.Get());
+
     m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), clearColor);
     m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 }
@@ -350,7 +351,7 @@ void Renderer::Begin()
  */
 void Renderer::End()
 {
-    m_SwapChain->Present(1, 0);
+    m_SwapChain->Present(FramePacing::GetPresentInterval(), 0);
 }
 
 /**

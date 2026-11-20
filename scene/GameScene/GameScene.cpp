@@ -260,6 +260,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "BuildHoldPlaceSeconds") {
             m_buildHoldPlaceSeconds = std::clamp(value, 0.05f, 0.5f);
         }
+        else if (key == "FlipPresent") {
+            m_flipPresent = value != 0.0f;   // 画面の出し方(起動した時に FramePacing が読む。ここは Inspector の表示と保存用)
+        }
         else if (key == "PlayerYawFollowDeadzoneDegrees") {
             m_playerYawFollowDeadzoneDegrees = std::clamp(value, 0.0f, 180.0f);
         }
@@ -474,6 +477,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "DashBobDegrees", u8"Player > Camera > Dash Bob (deg)" },
         { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
         { "BuildHoldPlaceSeconds", u8"Player > Build > Hold Place (s)" },
+        { "FlipPresent", u8"Player > Display > 新しい画面の出し方(フリップ。起動し直しで効く)" },
         { "FortniteTrialSizeAndSpeed", u8"Player > Fortnite 寄せ(試し) > 大きさと速さ(フリービルドだけ)" },
         { "FortniteTrialGrid", u8"Player > Fortnite 寄せ(試し) > グリッド" },
         { "FortniteTrialWalkCells", u8"Player > Fortnite 寄せ(試し) > 歩き(マス/秒)" },
@@ -584,6 +588,7 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "DashBobDegrees " << m_dashBobDegrees << '\n';
     file << "DashBobBlendSeconds " << m_dashBobBlendSeconds << '\n';
     file << "BuildHoldPlaceSeconds " << m_buildHoldPlaceSeconds << '\n';
+    file << "FlipPresent " << (m_flipPresent ? 1 : 0) << '\n';
     AppendFortniteTrialSettingsText(file);
     // Fortnite 寄せ(試し)を当てている間は、元の値を書く(試しの値を保存しない)。
     file << "PlayerMoveSpeed " << (m_fortniteTrialApplied ? m_trialBaseMoveSpeed : m_playerMoveSpeed) << '\n';
