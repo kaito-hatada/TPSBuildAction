@@ -694,6 +694,9 @@ private:
     bool IsEditSelectionChanged() const;
     // F / Enter: 形が変わっていれば決定、変わっていなければやめる(docs/練習場と編集の直し_仕様書.md §2.4)。
     void ConfirmOrExitWallEdit();
+    // 編集中に建築のボタン(壁・床・階段・コントローラーの切り替え)を押したら、編集を終えて(形を変えていれば決めて)
+    // その建築を持つ(2026-11-21 依頼者確定)。編集の操作と同じキー・ボタンは編集の操作のまま。建築に移ったら true。
+    bool TryLeaveEditForBuildButton();
     void RefreshEditOverlay();
     void SelectCurrentEditCell();
     // なぞり: 押し始め(足す/外すを決める)・1マス・離した時(形が変わっていれば決定)。

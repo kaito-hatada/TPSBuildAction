@@ -47,6 +47,12 @@ void GameScene::UpdateBuildingSystem()
         }
     }
 
+    if (m_isWallEditMode && TryLeaveEditForBuildButton()) {
+        // 押したボタンの建築を持った。プレビューと長押しで置くのは次のフレームから(同じ押下で下の切り替えが二重に効かないように)。
+        ClearAimedPieceHighlight();
+        return;
+    }
+
     if (m_isWallEditMode) {
         m_buildHoldArmed = false;
         m_buildPressAction = InputAction::Count;
@@ -281,6 +287,96 @@ void GameScene::UpdateBuildingSystem()
             NotifyDestroyDenied();
         }
     }
+}
+
+bool GameScene::TryLeaveEditForBuildButton()
+{
+    if (!m_isWallEditMode || m_isCreateStageMode || m_pauseUiState != PauseUiState::Gameplay) {
+        return false;
+    }
+    auto& settings = GameSettings::GetInstance();
+
+    // 編集の操作に使っているキー・ボタンは編集の操作のまま(初めの割り当ての階段「3」はお手本の 3 番と重なるなど)。
+    const InputAction editActions[] = {
+        InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::SwitchEditMode, InputAction::CancelEdit };
+    const auto keyUsedByEdit = [&](const InputBinding& binding) {
+        if (binding.device == InputBindingDevice::Keyboard) {
+            const int editKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9, DIK_UP, DIK_DOWN, DIK_RETURN };
+            for (int key : editKeys) {
+                if (binding.code == key) {
+                    return true;
+                }
+            }
+        }
+        for (InputAction action : editActions) {
+            if (settings.GetBinding(action) == binding) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto padUsedByEdit = [&](PadButton button) {
+        if (button == PadButton::None || button == PadButton::DPadUp || button == PadButton::DPadDown) {
+            return true;
+        }
+        for (InputAction action : editActions) {
+            if (settings.GetPadBinding(action) == button) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const std::pair<InputAction, BuildPieceMode> builds[] = {
+        { InputAction::BuildWall, BuildPieceMode::EditableWall },
+        { InputAction::BuildFloor, BuildPieceMode::EditableFloor },
+        { InputAction::BuildStair, BuildPieceMode::PlainStairs },
+    };
+    InputAction pressedAction = InputAction::Count;
+    bool pressedIsPad = false;
+    BuildPieceMode mode = m_buildPieceMode;
+    for (const auto& entry : builds) {
+        if (!keyUsedByEdit(settings.GetBinding(entry.first)) && settings.IsActionTriggered(entry.first)) {
+            pressedAction = entry.first;
+            mode = entry.second;
+            break;
+        }
+        if (!padUsedByEdit(settings.GetPadBinding(entry.first)) && settings.IsPadActionTriggered(entry.first)) {
+            pressedAction = entry.first;
+            pressedIsPad = true;
+            mode = entry.second;
+            break;
+        }
+    }
+    // コントローラーの「建築の種類を切り替え」(初め LB): 前に持っていた種類の建築を出す(長押しでは置かない)。
+    bool cycle = false;
+    if (pressedAction == InputAction::Count
+        && !padUsedByEdit(settings.GetPadBinding(InputAction::CycleBuild)) && settings.IsPadActionTriggered(InputAction::CycleBuild)) {
+        cycle = true;
+    }
+    if (pressedAction == InputAction::Count && !cycle) {
+        return false;
+    }
+
+    // F と同じ: 形を変えていれば決める(決められない形なら、理由を出して編集を続ける)。変えていなければそのまま抜ける。
+    ConfirmOrExitWallEdit();
+    if (m_isWallEditMode) {
+        return false;
+    }
+    ActivateBuildPieceMode(mode);
+    // 素手から押した時と同じく、長く押し続けたらそのまま置く(設定の「建築のボタンの長押し」)。
+    if (!cycle && settings.IsBuildHoldPlace()) {
+        m_buildPressAction = pressedAction;
+        m_buildPressIsPad = pressedIsPad;
+        m_buildPressSeconds = 0.0f;
+        m_buildPressPlaced = false;
+    }
+    // ダッシュ中に建築を持った時と同じく、ダッシュをやめる(2026-11-17 の決まり)。
+    if (m_playerControllerComponent && m_playerControllerComponent->IsDashActive()) {
+        m_playerControllerComponent->CancelDash();
+    }
+    m_dashRestoreBuild = false;
+    return true;
 }
 
 void GameScene::UpdateWallEditSystem(int injectedWheel)
@@ -669,10 +765,10 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
     const int yaw = CalculateYawQuarterTurnsFromForward(lookForward);
     const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
     const Vector3 aimDirection = CalculateCursorAimDirection();
-    // 接地中は自分が立っている段まで。1段上(前の壁の上)に積めるのはジャンプ中だけ
-    // (9/16 依頼者指定 ③)。
+    // 1段上(前の壁の上)まで。ジャンプ中はいつでも、接地中は照準が下の壁の上の端より上を向き、
+    // その段に支えがある時だけ(2026-11-21 依頼者「ジャンプしなくても視点を上げたら置けるように」。9/16 の「接地中は足元の段まで」を変えた)。
     const bool isGrounded = !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded();
-    const int topLayer = standingLayer + (isGrounded ? 0 : 1);
+    const int topLayer = standingLayer + 1;
 
     // 置ける線は「今いるマスの前の辺」1本だけ(9/16 依頼者指定 ②)。横は左右1マスまで残す。
     const bool wallRunsAlongZ = (yaw % 2) != 0;
@@ -747,6 +843,17 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
     //    (階段は遮蔽物にしない = 階段越しには置ける。9/16 の例外はそのまま)。
     if (span != playerSpanCell && IsWallBlockedFromPlayer(coord, yaw)) {
         span = playerSpanCell;
+    }
+
+    // 接地中に1段上を選んだ時は、そこに支えがある時だけ(下に壁がある・床の端に付くなど)。支えが無ければ足元の段に戻す
+    // (何も無い所で見上げただけで、プレビューが出なくなるのを防ぐ)。
+    if (isGrounded && coord.y > standingLayer) {
+        BuildingPiecePlacement upper = CreateWallPlacementAtGrid(coord, yaw);
+        applyMode(upper);
+        upper.isFixedGeometry = false;
+        if (!m_buildingManager.IsGroundOrSupportReachable(upper)) {
+            coord.y = standingLayer;
+        }
     }
 
     // ④ ジャンプ中だけ、その列に壁があればその上に積む(カーソルの左右で列を選べるようにする。

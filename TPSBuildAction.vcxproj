@@ -578,6 +578,7 @@
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
     <None Include="tests\scripts\Build\BuildLimitFreeBuildScript.txt" />
     <None Include="tests\scripts\Build\WallHeightTrialScript.txt" />
+    <None Include="tests\scripts\Build\EditToBuildScript.txt" />
     <None Include="tests\scripts\Edit\EditViewScript.txt" />
     <None Include="tests\scripts\Flow\PerfFreeBuildScript.txt" />
     <None Include="tests\scripts\Flow\PerfStageScript.txt" />
