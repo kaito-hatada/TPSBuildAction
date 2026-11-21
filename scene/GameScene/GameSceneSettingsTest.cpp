@@ -340,8 +340,9 @@ void GameScene::TogglePreview()
     SoundManager::PlaySE(SeId::UiSelect);
 }
 
-// ---- 台本 ----
+// ---- 台本(Debug / Develop だけ) ----
 
+#if GAME_ENABLE_DEBUG_UI
 bool GameScene::ExecuteDebugScriptSettingTestCommand(const std::string& command, std::istringstream& args)
 {
     const auto fail = [this](const std::string& message) {
@@ -466,3 +467,4 @@ bool GameScene::ExecuteDebugScriptSettingTestCommand(const std::string& command,
     }
     return false;
 }
+#endif
