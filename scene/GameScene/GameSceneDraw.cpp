@@ -841,6 +841,8 @@ void GameScene::DrawGameUI()
         DrawCollisionViewLabels();
         // 根元判定のつながりの数字(何歩目か・隅の数字)。
         DrawRootViewOverlay();
+        // 設定のテスト中の札とクイックホイール(2026-11-21)。
+        DrawSettingTestOverlay();
 
         // 左上はライフ表示用に空けておき、フリービルドの時だけモード名を出す。
         // 操作の案内は常時の文章ではなく、下中央のガイド・右下の建築バー・照準の近くの札で状況に応じて出す。
@@ -867,7 +869,10 @@ void GameScene::DrawGameUI()
             // 審査会の観察カメラ(F4)の間は操作しないので、照準・札・操作ガイド・建築バーを出さない。
             const bool observing = IsPresentationObserving();
             if (!observing) {
-                DrawBuildCursor();
+                // 設定のテストのクイックホイールを開いている間は、照準をホイールの真ん中に重ねない(2026-11-21)。
+                if (!m_settingWheelOpen) {
+                    DrawBuildCursor();
+                }
                 DrawPadEditCursor();
                 DrawEditPrompt();
                 DrawDestroyPrompt();
@@ -1469,6 +1474,16 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("切り替え 押している間 オン オフ 置く 置かない Fortnite カーソル") }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
+    // 設定のテストの札・クイックホイール・プレビュー(2026-11-21)。
+    for (const char* text : {
+             SETTINGS_JP("テスト中: （）% クイックホイール 設定に戻る 切り替え この設定に決める キャンセル 設定のテスト"),
+             SETTINGS_JP("右スティックで選ぶ 決める 閉じる ↑↓←→ / マウス 選ぶ Enter / クリック Tab / Esc"),
+             SETTINGS_JP("設定画面のこの行へ戻ります。試している値は「保存していない変更」として残り、保存すると入ります。"),
+             SETTINGS_JP("もう一方に切り替えて、すぐ試せます。今: と、テストの前の値を入れ替えて比べます。"),
+             SETTINGS_JP("を、この設定だけ保存して、テストを終えます。に戻して"),
+             SETTINGS_JP("テスト プレビュー 0123456789") }) {
+        ImGuiSystem::RequestHudGlyphs(text);
+    }
 }
 
 void GameScene::DrawSettingsUI()
@@ -1513,6 +1528,30 @@ void GameScene::DrawSettingsUI()
         else if (pad.IsTriggered(PadButton::X) && HasUnsavedSettings()) {
             m_confirmDialog = PauseConfirmDialog::DiscardEdits;
             SoundManager::PlaySE(SeId::UiSelect);
+        }
+        else if (pad.IsTriggered(PadButton::LT) && GetSelectedPreviewName()) {
+            TogglePreview();   // プレビュー(2026-11-21)
+        }
+        else if (pad.IsTriggered(PadButton::RT) && GetSelectedSettingTestId() != SettingTestId::None) {
+            BeginSettingTest();   // テスト(2026-11-21)。今のゲームに戻る
+        }
+    }
+    // キーボード: T でテスト、P でプレビュー(キーの割り当てを待っている間・確認の窓の間は使わない)。
+    if (m_confirmDialog == PauseConfirmDialog::None && m_waitingForInputAction == InputAction::Count
+        && m_waitingPadBindAction == InputAction::Count && m_pauseUiState == PauseUiState::Settings) {
+        auto& keys = CDirectInput::GetInstance();
+        if (keys.CheckKeyBufferTrigger(DIK_P) && GetSelectedPreviewName()) {
+            TogglePreview();
+        }
+        else if (keys.CheckKeyBufferTrigger(DIK_T) && GetSelectedSettingTestId() != SettingTestId::None) {
+            BeginSettingTest();
+        }
+    }
+    // 選んでいる行がプレビューの行でなくなったら、流している映像を止める。
+    if (!m_previewName.empty() && m_previewName != "test") {
+        const char* previewName = GetSelectedPreviewName();
+        if (!previewName || m_previewName != previewName) {
+            ClosePreview();
         }
     }
 
@@ -1589,7 +1628,8 @@ void GameScene::DrawSettingsFooterUI()
     const ImVec2 buttonSize(170.0f, 46.0f);
     const float gap = 10.0f;
     const float top = screenHeight - 76.0f;
-    const float left = screenWidth - 64.0f - buttonSize.x * 3.0f - gap * 2.0f;
+    // テスト・プレビュー(2026-11-21)と、保存・キャンセル・戻るの5つ。
+    const float left = screenWidth - 64.0f - buttonSize.x * 5.0f - gap * 4.0f;
 
     // 左に、保存していない変更があることか、直前の操作の結果を出す。
     ImGui::SetCursorPos(ImVec2(96.0f, top + 12.0f));
@@ -1602,6 +1642,19 @@ void GameScene::DrawSettingsFooterUI()
 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
     ImGui::SetCursorPos(ImVec2(left, top));
+    // テスト: 選んでいる行の値だけを今のゲームに入れて試す。プレビュー: 選んでいる行の映像を右に流す(使えない行では暗くする)。
+    ImGui::BeginDisabled(GetSelectedSettingTestId() == SettingTestId::None);
+    if (SettingsButtonWithPadGlyph(showPad ? SETTINGS_JP("テスト") : SETTINGS_JP("テスト (T)"), "SettingsTest", buttonSize, "RT", showPad)) {
+        BeginSettingTest();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, gap);
+    ImGui::BeginDisabled(GetSelectedPreviewName() == nullptr);
+    if (SettingsButtonWithPadGlyph(showPad ? SETTINGS_JP("プレビュー") : SETTINGS_JP("プレビュー (P)"), "SettingsPreview", buttonSize, "LT", showPad)) {
+        TogglePreview();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, gap);
     ImGui::BeginDisabled(!dirty);
     if (SettingsButtonWithPadGlyph(SETTINGS_JP("保存"), "SettingsSave", buttonSize, "Y", showPad)) {
         m_confirmDialog = PauseConfirmDialog::SaveSettings;
@@ -1736,7 +1789,45 @@ void GameScene::DrawGameSettingsUI()
             "（押したまま視点を動かすとなぞれます）。\n"
             "カーソル: 編集中はカメラが止まり、カーソル（コントローラーは右スティック）でマスを選びます。");
     }
+    // テスト・プレビューの案内(2026-11-21)。
+    if (GetSelectedSettingTestId() != SettingTestId::None) {
+        body += SETTINGS_JP("\n\nテスト: 今のゲームに戻って、この値で試せます。");
+    }
+    if (GetSelectedPreviewName()) {
+        body += SETTINGS_JP("\nプレビュー: オンとオフの違いを映像で見られます。");
+    }
     DrawSettingsHelpPane(listPos, listSize, labels[m_gameSettingsRow], body.c_str(), "");
+    // プレビューの映像は説明欄の下側に出す。
+    const float helpX = listPos.x + listSize.x + 40.0f;
+    const float paneWidth = std::max(200.0f, static_cast<float>(Application::GetWidth()) - helpX - 60.0f);
+    DrawPreviewVideo(helpX, listPos.y, paneWidth, listPos.y + listSize.y);
+}
+
+// -----------------------------
+//  設定のプレビューの映像(2026-11-21)。流している時は説明欄の下に、映像が無い時はその知らせを出す。
+// -----------------------------
+void GameScene::DrawPreviewVideo(float paneX, float paneY, float paneWidth, float paneBottom)
+{
+    if (m_previewName.empty()) {
+        return;
+    }
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 windowPos = ImGui::GetWindowPos();
+    const float x = windowPos.x + paneX;
+    const float bottom = windowPos.y + paneBottom;
+    if (m_previewMissing || !m_preview || !m_preview->IsOpen()) {
+        const std::string text = std::string(SETTINGS_JP("プレビューの映像はまだありません（assets/preview/"))
+            + m_previewName + SETTINGS_JP(".mp4）");
+        drawList->AddText(ImVec2(x, bottom - 30.0f), IM_COL32(255, 200, 90, 255), text.c_str());
+        return;
+    }
+    m_preview->Update(ImGui::GetIO().DeltaTime);
+    const float width = std::min(480.0f, paneWidth);
+    const float height = width * static_cast<float>(m_preview->GetHeight()) / std::max(1.0f, static_cast<float>(m_preview->GetWidth()));
+    const ImVec2 p0(x, std::max(windowPos.y + paneY + 160.0f, bottom - height));
+    const ImVec2 p1(p0.x + width, p0.y + height);
+    drawList->AddRectFilled(ImVec2(p0.x - 4.0f, p0.y - 4.0f), ImVec2(p1.x + 4.0f, p1.y + 4.0f), IM_COL32(255, 214, 60, 255), 6.0f);
+    drawList->AddImage(reinterpret_cast<ImTextureID>(m_preview->GetSRV()), p0, p1);
 }
 
 
@@ -2058,6 +2149,166 @@ void GameScene::DrawControllerSettingsUI()
         : SETTINGS_JP("A: 決定"));
     ImGui::TextDisabled("%s", SETTINGS_JP("LB / RB: タブを切り替える"));
     ImGui::EndChild();
+}
+
+// -----------------------------
+//  設定のテスト中の札と、クイックホイール(2026-11-21 依頼者確定)。
+//  札: 画面の上に「テスト中: 項目（値）」と、ホイールを出すボタン・設定に戻るボタン。
+//  ホイール: 4つの欄(上 設定に戻る / 右 切り替え / 下 この設定に決める / 左 キャンセル)。選んでいる欄は黄色。
+//  選んでいる欄の説明はホイールの右、操作の札は大きめにホイールの下(依頼者指定)。
+// -----------------------------
+void GameScene::DrawSettingTestOverlay()
+{
+    if (!m_settingTestActive) {
+        return;
+    }
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const bool showPad = GamepadInput::GetInstance().IsLastUsedPad();
+    const ImU32 yellow = IM_COL32(255, 214, 60, 255);
+    const ImU32 white = IM_COL32(255, 255, 255, 255);
+    const ImU32 soft = IM_COL32(220, 226, 240, 255);
+
+    // キーボードのキーの札(角の丸い四角に文字)。幅を返す。
+    const auto keyCap = [&](const ImVec2& pos, float height, const char* text) {
+        const ImVec2 size = CalcHudTextSize(HudFont::Body, text);
+        const float width = std::max(height, size.x + 20.0f);
+        drawList->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), IM_COL32(236, 240, 248, 255), 6.0f);
+        DrawHudText(drawList, HudFont::Body, ImVec2(pos.x + (width - size.x) * 0.5f, pos.y + (height - size.y) * 0.5f),
+            IM_COL32(20, 24, 40, 255), text, false);
+        return width;
+    };
+    // 操作の札を1つ描き、次の札の x を返す(コントローラーはボタンの絵、キーボードはキーの札)。
+    const auto hint = [&](float x, float y, float height, PadButton pad, const char* key, const char* label) {
+        float width = 0.0f;
+        if (showPad) {
+            width = height * 1.4f;
+            DrawSettingsPadGlyph(drawList, ImVec2(x + width * 0.5f, y + height * 0.5f), height, pad, soft);
+        }
+        else {
+            width = keyCap(ImVec2(x, y), height, key);
+        }
+        const ImVec2 size = CalcHudTextSize(HudFont::Body, label);
+        DrawHudText(drawList, HudFont::Body, ImVec2(x + width + 10.0f, y + (height - size.y) * 0.5f), white, label, true);
+        return x + width + 10.0f + size.x + 34.0f;
+    };
+
+    // ---- 画面の上の札 ----
+    const std::string title = std::string(SETTINGS_JP("テスト中: ")) + GetSettingTestName(m_settingTestId)
+        + SETTINGS_JP("（") + FormatSettingTestValue(m_settingTestId, m_settingTestApplied) + SETTINGS_JP("）");
+    const ImVec2 titleSize = CalcHudTextSize(HudFont::Body, title.c_str());
+    const float bannerWidth = std::max(titleSize.x, 620.0f) + 60.0f;
+    const ImVec2 b0((screenWidth - bannerWidth) * 0.5f, 70.0f);
+    const ImVec2 b1(b0.x + bannerWidth, b0.y + titleSize.y + 64.0f);
+    drawList->AddRectFilled(b0, b1, IM_COL32(12, 20, 40, 225), 10.0f);
+    drawList->AddRect(b0, b1, yellow, 10.0f, 0, 2.0f);
+    DrawHudText(drawList, HudFont::Body, ImVec2((screenWidth - titleSize.x) * 0.5f, b0.y + 10.0f), yellow, title.c_str(), true);
+    {
+        const float rowY = b0.y + titleSize.y + 20.0f;
+        float x = b0.x + 30.0f;
+        x = hint(x, rowY, 30.0f, PadButton::RStick, "Tab", SETTINGS_JP("クイックホイール"));
+        hint(x, rowY, 30.0f, PadButton::Menu, "Esc", SETTINGS_JP("設定に戻る"));
+    }
+
+    if (!m_settingWheelOpen) {
+        return;
+    }
+
+    // ---- クイックホイール ----
+    drawList->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(screenWidth, screenHeight), IM_COL32(4, 8, 20, 120));
+    const ImVec2 center(screenWidth * 0.5f, screenHeight * 0.5f);
+    constexpr float kOuter = 170.0f;
+    constexpr float kInner = 62.0f;
+    constexpr float kPi = 3.14159265f;
+    const char* const items[4] = { SETTINGS_JP("設定に戻る"), SETTINGS_JP("切り替え"), SETTINGS_JP("この設定に決める"), SETTINGS_JP("キャンセル") };
+    drawList->AddCircleFilled(center, kOuter + 8.0f, IM_COL32(10, 16, 34, 235), 64);
+    for (int i = 0; i < 4; ++i) {
+        // 上(0)・右(1)・下(2)・左(3)。それぞれ 90 度の扇。
+        const float mid = -kPi * 0.5f + static_cast<float>(i) * kPi * 0.5f;
+        const bool selected = (i == m_settingWheelIndex);
+        const ImU32 fill = selected ? IM_COL32(255, 214, 60, 210) : IM_COL32(40, 56, 92, 230);
+        constexpr int kSteps = 12;
+        const float gapAngle = 0.03f;
+        for (int s = 0; s < kSteps; ++s) {
+            const float a0 = mid - kPi * 0.25f + gapAngle + (kPi * 0.5f - gapAngle * 2.0f) * static_cast<float>(s) / kSteps;
+            const float a1 = mid - kPi * 0.25f + gapAngle + (kPi * 0.5f - gapAngle * 2.0f) * static_cast<float>(s + 1) / kSteps;
+            drawList->AddQuadFilled(
+                ImVec2(center.x + std::cos(a0) * kInner, center.y + std::sin(a0) * kInner),
+                ImVec2(center.x + std::cos(a0) * kOuter, center.y + std::sin(a0) * kOuter),
+                ImVec2(center.x + std::cos(a1) * kOuter, center.y + std::sin(a1) * kOuter),
+                ImVec2(center.x + std::cos(a1) * kInner, center.y + std::sin(a1) * kInner), fill);
+        }
+        const float labelRadius = (kOuter + kInner) * 0.5f;
+        const ImVec2 size = CalcHudTextSize(HudFont::Body, items[i]);
+        const ImVec2 labelCenter(center.x + std::cos(mid) * labelRadius, center.y + std::sin(mid) * labelRadius);
+        DrawHudText(drawList, HudFont::Body, ImVec2(labelCenter.x - size.x * 0.5f, labelCenter.y - size.y * 0.5f),
+            selected ? IM_COL32(20, 24, 40, 255) : white, items[i], !selected);
+    }
+    drawList->AddCircle(center, kOuter + 8.0f, yellow, 64, 2.0f);
+    {
+        const char* centerText = SETTINGS_JP("設定のテスト");
+        const ImVec2 size = CalcHudTextSize(HudFont::Body, centerText);
+        DrawHudText(drawList, HudFont::Body, ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f), soft, centerText, true);
+    }
+
+    // 選んでいる欄の説明(ホイールの右。選んでいる欄だけ)。
+    std::string description;
+    const std::string tested = FormatSettingTestValue(m_settingTestId, m_settingTestValue);
+    const std::string before = FormatSettingTestValue(m_settingTestId, m_settingTestBefore);
+    const std::string applied = FormatSettingTestValue(m_settingTestId, m_settingTestApplied);
+    switch (m_settingWheelIndex) {
+    case 0:
+        description = SETTINGS_JP("設定画面のこの行へ戻ります。\n試している値（") + tested
+            + SETTINGS_JP("）は「保存していない変更」として残り、保存すると入ります。");
+        break;
+    case 1:
+        description = IsSettingTestOnOff(m_settingTestId)
+            ? std::string(SETTINGS_JP("もう一方に切り替えて、すぐ試せます。\n今: ")) + applied
+            : std::string(SETTINGS_JP("試している値（")) + tested + SETTINGS_JP("）と、テストの前の値（") + before
+                + SETTINGS_JP("）を入れ替えて比べます。\n今: ") + applied;
+        break;
+    case 2:
+        description = SETTINGS_JP("今の値（") + applied + SETTINGS_JP("）を、この設定だけ保存して、テストを終えます。");
+        break;
+    default:
+        description = SETTINGS_JP("テストの前の値（") + before + SETTINGS_JP("）に戻して、テストを終えます。");
+        break;
+    }
+    {
+        const float panelX = center.x + kOuter + 50.0f;
+        const float panelWidth = std::min(420.0f, screenWidth - panelX - 40.0f);
+        const ImVec2 p0(panelX, center.y - 90.0f);
+        ImFont* font = GetHudFontOrDefault(HudFont::Body);
+        const ImVec2 textSize = font->CalcTextSizeA(font->FontSize, 10000.0f, panelWidth - 32.0f, description.c_str());
+        const ImVec2 headSize = CalcHudTextSize(HudFont::Body, items[m_settingWheelIndex]);
+        const ImVec2 p1(panelX + panelWidth, p0.y + headSize.y + textSize.y + 52.0f);
+        drawList->AddRectFilled(p0, p1, IM_COL32(12, 20, 40, 235), 10.0f);
+        drawList->AddRect(p0, p1, yellow, 10.0f, 0, 2.0f);
+        DrawHudText(drawList, HudFont::Body, ImVec2(p0.x + 16.0f, p0.y + 14.0f), yellow, items[m_settingWheelIndex], true);
+        drawList->AddText(font, font->FontSize, ImVec2(p0.x + 16.0f, p0.y + headSize.y + 30.0f), white, description.c_str(), nullptr,
+            panelWidth - 32.0f);
+    }
+
+    // 操作の札(大きめに、ホイールの下)。
+    {
+        const float height = 40.0f;
+        const float y = center.y + kOuter + 46.0f;
+        // 先に幅を測って真ん中にそろえる(だいたいの幅)。
+        const float approxWidth = showPad ? 640.0f : 760.0f;
+        float x = (screenWidth - approxWidth) * 0.5f;
+        if (showPad) {
+            // 右スティックの絵は無いので、「RS」の札で「右スティック」を表す。
+            x = hint(x, y, height, PadButton::RStick, "", SETTINGS_JP("右スティックで選ぶ"));
+            x = hint(x, y, height, PadButton::A, "", SETTINGS_JP("決める"));
+            hint(x, y, height, PadButton::Menu, "", SETTINGS_JP("閉じる"));
+        }
+        else {
+            x = hint(x, y, height, PadButton::None, SETTINGS_JP("↑↓←→ / マウス"), SETTINGS_JP("選ぶ"));
+            x = hint(x, y, height, PadButton::None, SETTINGS_JP("Enter / クリック"), SETTINGS_JP("決める"));
+            hint(x, y, height, PadButton::None, SETTINGS_JP("Tab / Esc"), SETTINGS_JP("閉じる"));
+        }
+    }
 }
 
 // ボタンの割り当て待ちの間、画面を暗くして「どれかボタンを押してください」を出す(Fortnite と同じ)。

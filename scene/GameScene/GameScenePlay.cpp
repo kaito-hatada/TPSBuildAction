@@ -669,6 +669,11 @@ void GameScene::UpdatePauseUiInput()
     }
 
     if (m_pauseUiState == PauseUiState::Gameplay) {
+        // 設定のテスト中は、Esc / Menu で設定の行へ戻り、Tab / 右スティックの押し込みでクイックホイール(2026-11-21)。
+        if (m_settingTestActive) {
+            UpdateSettingTestInput();
+            return;
+        }
         // 遊んでいる途中でコントローラーが外れた時もポーズにする(docs/コントローラー対応_仕様書.md §3)。
         // エディタの Play はキーボードとマウスで操作するので対象外。
         const bool padLost = GamepadInput::GetInstance().JustDisconnected() && !m_isStageEditorEditor;

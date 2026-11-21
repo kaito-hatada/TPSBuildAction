@@ -24,6 +24,7 @@
 #include "system/CTexture.h"
 #include "system/RemoteControlServer.h"
 #include "system/GameSettings.h"
+#include "system/VideoPreview.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
 #include "scene/StageSelection.h"
@@ -656,6 +657,31 @@ private:
     void OpenSettings();
     void StepBackPauseUi();
     void ApplyEditedSettings();
+    // ---- 設定のテストとプレビュー(2026-11-21 依頼者確定。docs/第3回審査会/設定のテストとプレビュー.md) ----
+    // テスト: 設定画面で選んだ行の値だけを今のゲームに入れて遊んでみる。クイックホイールで 設定に戻る・切り替え・決める・キャンセル。
+    enum class SettingTestId { None, DashToggle, DashBob, BuildHoldPlace, EditView, MouseSensX, MouseSensY,
+        PadSensX, PadSensY, PadEditSensX, PadEditSensY, PadInvertY, PadDeadLeft, PadDeadRight };
+    SettingTestId GetSelectedSettingTestId() const;   // 設定画面で今選んでいる行(テストできない行は None)
+    static const char* GetSettingTestName(SettingTestId id);
+    static bool IsSettingTestOnOff(SettingTestId id);   // 2つから選ぶ行か(数値の行でないか)
+    static int ReadSettingTestValue(const GameSettingsSnapshot& s, SettingTestId id);
+    static void WriteSettingTestValue(GameSettingsSnapshot& s, SettingTestId id, int value);
+    static std::string FormatSettingTestValue(SettingTestId id, int value);
+    bool BeginSettingTest();          // 設定画面のテストのボタン
+    void ApplySettingTestValue(int value);
+    void ReturnToTestedSetting();     // ホイールの「設定に戻る」・テスト中の Esc / Menu
+    void ToggleSettingTest();         // ホイールの「切り替え」
+    void ConfirmSettingTest();        // ホイールの「この設定に決める」(その行だけ保存)
+    void CancelSettingTest();         // ホイールの「キャンセル」(テストの前の値に戻す)
+    void ExecuteSettingWheelItem(int index);
+    void UpdateSettingTestInput();    // テスト中の入力(ゲーム中)
+    void DrawSettingTestOverlay();    // テスト中の札とクイックホイール
+    // プレビュー: 選んでいる行の映像(assets/preview/<名前>.mp4)を右の説明欄に流す。対象の行だけ名前を返す(ほかは nullptr)。
+    const char* GetSelectedPreviewName() const;
+    void TogglePreview();
+    void ClosePreview();
+    void DrawPreviewVideo(float paneX, float paneY, float paneWidth, float paneBottom);
+    bool ExecuteDebugScriptSettingTestCommand(const std::string& command, std::istringstream& args);
     void CancelEditedSettings();
     void BeginBindingWait(InputAction action);
     void CommitPendingBinding(bool replaceExisting);
@@ -1549,6 +1575,23 @@ private:
     PadButton m_pendingPadBindButton = PadButton::None;
     // このフレームのコントローラーの入力を、設定画面の更新(UpdatePauseUiInput)で使ったか(描画の側で二重に使わない)。
     bool m_settingsPadConsumed = false;
+    // 設定のテスト(2026-11-21)。
+    bool m_settingTestActive = false;
+    SettingTestId m_settingTestId = SettingTestId::None;
+    int m_settingTestValue = 0;     // 試している値(設定画面で選んだ値)
+    int m_settingTestBefore = 0;    // テストの前の値
+    int m_settingTestApplied = 0;   // 今ゲームに入っている値(切り替えで変わる)
+    SettingsTab m_settingTestTab = SettingsTab::Game;
+    int m_settingTestRow = 0;
+    GameSettingsSnapshot m_settingTestEditing;   // テストを始めた時の設定画面の中身(戻った時に続きから)
+    bool m_settingWheelOpen = false;
+    int m_settingWheelIndex = 0;    // 0 設定に戻る / 1 切り替え / 2 この設定に決める / 3 キャンセル
+    float m_settingWheelMouseX = 0.0f;   // ホイールをマウスで選ぶ時に動かした量
+    float m_settingWheelMouseY = 0.0f;
+    // 設定のプレビュー(2026-11-21)。
+    std::unique_ptr<VideoPreview> m_preview;
+    std::string m_previewName;      // 流している(または見つからなかった)映像の名前
+    bool m_previewMissing = false;
     // 前のフレームに出していた確認の窓(出した最初のフレームは、開いた時のボタンで続けて決めない)。
     PauseConfirmDialog m_lastDrawnConfirmDialog = PauseConfirmDialog::None;
     // 設定画面から出てポーズへ戻る(保存していない変更は捨てる)。

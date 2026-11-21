@@ -279,6 +279,7 @@
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\FrameProfiler.h" />
     <ClInclude Include="system\FramePacing.h" />
+    <ClInclude Include="system\VideoPreview.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
     <ClInclude Include="system\GameSettings.h" />
     <ClInclude Include="system\GamepadInput.h" />
@@ -328,6 +329,7 @@
     <ClCompile Include="scene\GameScene\GameScene.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneBuild.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp" />
+    <ClCompile Include="scene\GameScene\GameSceneSettingsTest.cpp" />
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneRootView.cpp" />
@@ -422,6 +424,7 @@
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\FrameProfiler.cpp" />
     <ClCompile Include="system\FramePacing.cpp" />
+    <ClCompile Include="system\VideoPreview.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />
     <ClCompile Include="system\ImGuiSystem.cpp" />
     <ClCompile Include="system\imgui\imgui.cpp">
@@ -591,5 +594,6 @@
     <None Include="tests\scripts\UI\LessonEditScript.txt" />
     <None Include="tests\scripts\UI\LessonScript.txt" />
     <None Include="tests\scripts\UI\PresentationScript.txt" />
+    <None Include="tests\scripts\UI\SettingsTestScript.txt" />
   </ItemGroup>
 </Project>

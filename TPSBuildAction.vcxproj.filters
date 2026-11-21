@@ -273,6 +273,12 @@
     <ClCompile Include="system\FramePacing.cpp">
       <Filter>ソース ファイル\system\Render</Filter>
     </ClCompile>
+    <ClInclude Include="system\VideoPreview.h">
+      <Filter>ソース ファイル\system\Render</Filter>
+    </ClInclude>
+    <ClCompile Include="system\VideoPreview.cpp">
+      <Filter>ソース ファイル\system\Render</Filter>
+    </ClCompile>
     <ClInclude Include="system\DirectWrite.h">
       <Filter>ソース ファイル\system\Render</Filter>
     </ClInclude>
@@ -708,6 +714,9 @@
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp">
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
+    </ClCompile>
+    <ClCompile Include="scene\GameScene\GameSceneSettingsTest.cpp">
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp">
@@ -1167,6 +1176,9 @@
       <Filter>テスト\UI</Filter>
     </None>
     <None Include="tests\scripts\UI\PresentationScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
+    <None Include="tests\scripts\UI\SettingsTestScript.txt">
       <Filter>テスト\UI</Filter>
     </None>
   </ItemGroup>

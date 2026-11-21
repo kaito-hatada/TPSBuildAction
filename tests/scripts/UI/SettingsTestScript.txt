@@ -1,0 +1,89 @@
+# ==== 設定のテストとプレビュー(2026-11-21 依頼者確定。docs/第3回審査会/設定のテストとプレビュー.md) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/SettingsTestScript.txt -Stage FreeBuild -UseStageLayout
+# テスト: 設定画面で選んだ行の値だけを今のゲームに入れる。クイックホイールの 0 設定に戻る / 1 切り替え / 2 この設定に決める / 3 キャンセル。
+#   ホイールを開いていない時の Esc / Menu は、その設定の行へ一度に戻る(試していた値は「保存していない変更」として残る)。
+# プレビュー: 対象の行で、assets/preview/<名前>.mp4 を右の説明欄に流す(無ければ知らせ)。再生は tests/preview_test.mp4 で確かめる。
+# 自走検証では設定を保存しても元と同じ値になるようにする(写した設定ファイルを変えない)。
+START_PLAYING
+WAIT 1500
+DEBUG_UI 0
+# ---- 1. ダッシュのカメラの揺れ: 設定画面でオフを選んでテスト → ゲームだけオフになる ----
+SETTING_SELECT game 2
+SETTING_EDIT dashBob 0
+ASSERT_SETTING_LIVE dashBob 1
+SETTING_TEST
+WAIT 100
+ASSERT_PAUSED 0
+ASSERT_SETTING_TEST 1 0
+ASSERT_SETTING_LIVE dashBob 0
+SCREENSHOT settings_test_banner
+# ---- 2. ホイール: 開くとゲームが止まる。切り替えるとオン → もう一度でオフ ----
+SETTING_WHEEL open
+WAIT 100
+ASSERT_SETTING_TEST 1 1
+SCREENSHOT settings_test_wheel
+SETTING_WHEEL 1
+ASSERT_SETTING_LIVE dashBob 1
+ASSERT_SETTING_TEST 1 0
+SETTING_WHEEL 1
+ASSERT_SETTING_LIVE dashBob 0
+# ---- 3. Esc / Menu: ホイールが開いていれば閉じるだけ。閉じていれば設定の行へ戻る(ゲームの値は元へ、設定画面には試した値が残る) ----
+SETTING_WHEEL open
+SETTING_TEST_ESC
+ASSERT_SETTING_TEST 1 0
+SETTING_TEST_ESC
+WAIT 100
+ASSERT_SETTING_TEST 0
+ASSERT_PAUSED 1
+ASSERT_SETTING_LIVE dashBob 1
+ASSERT_SETTING_EDITING dashBob 0
+SCREENSHOT settings_test_back
+# ---- 4. キャンセル: テストの前の値に戻ってテストを終える ----
+SETTING_TEST
+WAIT 100
+ASSERT_SETTING_LIVE dashBob 0
+SETTING_WHEEL 3
+ASSERT_SETTING_TEST 0
+ASSERT_SETTING_LIVE dashBob 1
+ASSERT_PAUSED 0
+# ---- 5. 数値の行(カメラの感度・横): 切り替えは「試している値」と「テストの前の値」を入れ替える ----
+SETTING_SELECT mouse 0
+SETTING_EDIT mouseX 87
+SETTING_TEST
+WAIT 100
+ASSERT_SETTING_LIVE mouseX 87
+SETTING_WHEEL 1
+EXPECT_FAIL ASSERT_SETTING_LIVE mouseX 87
+SETTING_WHEEL 1
+ASSERT_SETTING_LIVE mouseX 87
+# もう一度入れ替えて前の値にしてから決める(写した設定ファイルを変えないため)
+SETTING_WHEEL 1
+SETTING_WHEEL 2
+ASSERT_SETTING_TEST 0
+EXPECT_FAIL ASSERT_SETTING_LIVE mouseX 87
+# ---- 6. テストできない行(難易度)はテストできない ----
+SETTING_SELECT game 0
+EXPECT_FAIL SETTING_TEST
+SETTING_SELECT controller 0
+SETTING_TEST
+WAIT 100
+ASSERT_SETTING_TEST 1 0
+SETTING_WHEEL 3
+# ---- 7. プレビュー: 映像が無い名前は知らせ、ある映像は流れて頭へ戻る ----
+SETTING_SELECT game 2
+PREVIEW_TOGGLE
+ASSERT_PREVIEW_VIDEO 0
+PREVIEW_OPEN_FILE tests/preview_test.mp4
+ASSERT_PREVIEW_VIDEO 1 1
+PREVIEW_UPDATE 0.05
+PREVIEW_UPDATE 0.05
+PREVIEW_UPDATE 0.05
+ASSERT_PREVIEW_VIDEO 1 3
+# 2秒の映像を過ぎても止まらない(頭へ戻る)
+PREVIEW_UPDATE 2.5
+PREVIEW_UPDATE 0.05
+PREVIEW_UPDATE 0.05
+ASSERT_PREVIEW_VIDEO 1 6
+WAIT 300
+SCREENSHOT settings_preview
+LOG settings test done

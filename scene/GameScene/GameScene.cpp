@@ -1260,7 +1260,8 @@ void GameScene::OnUpdate(uint64_t deltatime)
     }
 
     UpdatePauseUiInput();
-    SetGameObjectUpdateEnabled(m_pauseUiState == PauseUiState::Gameplay);
+    // 設定のテストのクイックホイールを開いている間もゲームを止める(2026-11-21)。
+    SetGameObjectUpdateEnabled(m_pauseUiState == PauseUiState::Gameplay && !m_settingWheelOpen);
 
 #if GAME_ENABLE_DEBUG_UI
     // 直前フレームでSCREENSHOTが予約されていれば、今フレームのRenderer::Begin()が
@@ -1293,11 +1294,11 @@ void GameScene::OnUpdate(uint64_t deltatime)
         // 編集中にカメラを止めるのは、編集の視点「カーソル」の時だけ(「Fortnite」は編集中も回る。2026-11-19)。
         const bool editStopsCamera = m_isWallEditMode && !GameSettings::GetInstance().IsFortniteEditView();
         m_tpsCamera->SetMouseLookEnabled(
-            m_pauseUiState == PauseUiState::Gameplay && !editStopsCamera && !altCursorReleaseHeld && editorAllowsMouseLook
+            m_pauseUiState == PauseUiState::Gameplay && !m_settingWheelOpen && !editStopsCamera && !altCursorReleaseHeld && editorAllowsMouseLook
             && playingAndAlive);
     }
 
-    if (m_pauseUiState != PauseUiState::Gameplay) {
+    if (m_pauseUiState != PauseUiState::Gameplay || m_settingWheelOpen) {
         // ポーズから戻るクリックを押したままでも、続けて置かない。
         m_buildHoldArmed = false;
         m_buildPressAction = InputAction::Count;
@@ -1426,6 +1427,9 @@ void GameScene::OnDispose()
 {
     // 影を使わない他のSceneへ影響しないよう、GameSceneを抜ける時は必ず無効化する。
     ShadowMap::DisableSampling();
+    // 設定のテスト中に抜けたら、テストの前の値に戻す(保存していない値をほかの場面へ持ち越さない。2026-11-21)。
+    CancelSettingTest();
+    ClosePreview();
     // カメラ演出のズーム中に抜けても、次の Scene の視野角を元に戻す。
     CameraFov::Reset();
 #if GAME_ENABLE_IMGUI
