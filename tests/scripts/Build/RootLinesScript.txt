@@ -119,6 +119,32 @@ ASSERT_ROOTED Wall -13 1 -10 0 1
 ROOT_DESTROY Wall -13 0 -10 0
 ASSERT_PIECE_CELLS Wall -13 1 -10 ..#/..#/..# 0
 ASSERT_ROOTED Wall -13 1 -10 0 1
+# 崩れるマスは当たり判定・支えからすぐ外れ、見た目だけの写しが近い順の時間まで残ってから消える(2026-11-22)
+ASSERT_PENDING_COLLAPSE 1
+WAIT_COLLAPSE
+ASSERT_PENDING_COLLAPSE 0
+ASSERT_PIECE_CELLS Wall -13 1 -10 ..#/..#/..# 0
+# 周りの階段が浮く編集は止め、警告文は「階段」と言う(前は「壁」と言っていた。2026-11-22)。
+# 壁の上の床の奥の辺から階段が続く。床の奥の2マスを開けると、階段が浮く。
+PLACE_GRID Wall 20 0 20 0 1 0 1
+PLACE_GRID Floor 20 1 20 0 1 0 1
+PLACE_GRID Stairs 20 1 21 0 1 0 1
+WAIT 100
+ASSERT_ROOTED Stairs 20 1 21 0 1
+TELEPORT 1845 0 1700
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH 20
+CAMERA_SNAP
+WAIT 300
+BEGIN_EDIT_AT Floor 20 1 20 0
+SELECT_CELLS ../##
+CONFIRM_EDIT
+WAIT 50
+ASSERT_WARNING 奥の階段が宙に浮くので、この形にはできない
+EXPECT_FAIL ASSERT_WARNING 奥の壁が宙に浮くので、この形にはできない
+CANCEL_EDIT
+WAIT 30
 
 # ---- 5. 見える化(撮るだけ。審査会の資料・前後の比べる素材) ----
 ROOT_VIEW on

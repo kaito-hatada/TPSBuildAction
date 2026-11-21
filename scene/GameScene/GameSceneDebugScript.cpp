@@ -2838,6 +2838,32 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         m_debugScriptStatus = "SET_PAD_SENSITIVITY: OK";
         return true;
     }
+    if (command == "PAD_SETTINGS_DEFAULT") {
+        // コントローラーの設定(ボタンの割り当て・感度・デッドゾーン・上下の反転)だけを初めの値にする(ファイルには書かない)。
+        // 依頼者が割り当てを変えていても、コントローラーの台本が初めの割り当てで確かめられるように(2026-11-22)。
+        auto& settings = GameSettings::GetInstance();
+        GameSettingsSnapshot live = settings.CreateSnapshot();
+        const GameSettingsSnapshot defaults = GameSettings::CreateDefaultSnapshot();
+        live.padBindings = defaults.padBindings;
+        live.stickSensitivityXPercent = defaults.stickSensitivityXPercent;
+        live.stickSensitivityYPercent = defaults.stickSensitivityYPercent;
+        live.editSensitivityXPercent = defaults.editSensitivityXPercent;
+        live.editSensitivityYPercent = defaults.editSensitivityYPercent;
+        live.stickInvertY = defaults.stickInvertY;
+        live.leftDeadZonePercent = defaults.leftDeadZonePercent;
+        live.rightDeadZonePercent = defaults.rightDeadZonePercent;
+        settings.ApplySnapshot(live);
+        m_debugScriptStatus = "PAD_SETTINGS_DEFAULT: OK";
+        return true;
+    }
+    if (command == "SET_PAD_DEADZONE") {
+        // SET_PAD_DEADZONE <左> <右> … スティックのデッドゾーン(%)を変える(ファイルには書かない)。依頼者の設定に左右されないように。
+        int left = 10, right = 10;
+        args >> left >> right;
+        GameSettings::GetInstance().SetDeadZonePercents(left, right);
+        m_debugScriptStatus = "SET_PAD_DEADZONE: OK";
+        return true;
+    }
     if (command == "SET_PAD_EDIT_SENSITIVITY") {
         // SET_PAD_EDIT_SENSITIVITY <横> <縦> … 編集の感度を変える(ファイルには書かない)。
         int x = 60, y = 60;

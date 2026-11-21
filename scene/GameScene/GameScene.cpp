@@ -103,6 +103,22 @@ void GameScene::OnInit()
         : BuildingManager::RootMode::GroundPlaneAndFixed);
     // 根元判定はフリービルドだけ新しい判定(線の表)。docs/第3回審査会/根元判定_設計.md §7
     ApplySupportRuleForStage();
+    // 一部の塊だけ崩れる時の「見た目だけの写し」(BuildingManager には登録しない = 当たり判定・支えに入らない。2026-11-22)。
+    m_buildingManager.SetCollapseGhostSpawner([this](const BuildingPiecePlacement& placement, const BuildingPieceComponent* source) -> GameObject* {
+        GameObject* obj = CreateGameObject("CollapseGhost");
+        if (!obj) {
+            return nullptr;
+        }
+        auto* comp = obj->AddComponent<BuildingPieceComponent>();
+        if (!comp) {
+            obj->Destroy();
+            return nullptr;
+        }
+        comp->SetPreview(false);
+        comp->SetPlacement(placement);
+        comp->SetColor(source ? source->GetColor() : kWallPlacedColor);
+        return obj;
+    });
 
     // 本番用Sceneに必要な最小リソースを準備する。
     CreateGroundObject();
@@ -876,7 +892,7 @@ void GameScene::CreateBuildingObjects()
         ImGuiSystem::RequestHudGlyphs(kEditWarningFloating);
         for (const char* text : { kEditWarningNeighborFloatingFormat, kEditWarningDirUp, kEditWarningDirDown, kEditWarningDirLeft,
                                   kEditWarningDirRight, kEditWarningDirNear, kEditWarningDirFar, kEditWarningAnd,
-                                  kEditWarningOfWall, kEditWarningOfFloor }) {
+                                  kEditWarningOfWall, kEditWarningOfFloor, kEditWarningOfStairs }) {
             ImGuiSystem::RequestHudGlyphs(text);
         }
         for (const char* text : { kPlaceDenyTooFar, kPlaceDenyLimitGlyphs, kPlaceDenyStageLimit, kHudTextBuildRemainingGlyphs, kPlaceDenyOutOfArea, kPlaceDenyOccupied, kPlaceDenyCrusher, kPlaceDenyCrusherTop,

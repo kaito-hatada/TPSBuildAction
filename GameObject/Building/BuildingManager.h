@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -304,6 +305,10 @@ public:
     // 崩れる途中(見た目だけ残っている)物を、時間が来たら消す。毎フレーム呼ぶ。
     void UpdatePendingCollapse(float deltaSeconds);
     std::size_t GetPendingCollapseCount() const { return m_pendingCollapse.size(); }
+    // 一部の塊だけ崩れる時に、崩れるマスだけの「見た目だけの写し」を出す関数(GameScene が渡す。当たり判定・支えには入れない)。
+    // 写しは近い順の時間が来たら消える(ピースごと崩れる時と同じく、その場で順に消える。2026-11-22)。
+    using CollapseGhostSpawner = std::function<GameObject*(const BuildingPiecePlacement&, const BuildingPieceComponent*)>;
+    void SetCollapseGhostSpawner(CollapseGhostSpawner spawner) { m_collapseGhostSpawner = std::move(spawner); }
 
     // -----------------------------
     //  見える化(つながりを見せる)用のデータ。今の判定・新しい判定のどちらでも同じ形で返す。
@@ -524,6 +529,7 @@ private:
         bool countsAsPlayerBuild = false;
     };
     std::vector<PendingCollapse> m_pendingCollapse;
+    CollapseGhostSpawner m_collapseGhostSpawner;
     std::vector<BuildingPiecePlacement> m_recentlyBroken;
     float m_collapseStepSeconds = 0.3f;
 

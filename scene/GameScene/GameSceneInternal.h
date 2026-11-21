@@ -245,6 +245,7 @@ inline const char* const kEditWarningDirFar = reinterpret_cast<const char*>(u8"�
 inline const char* const kEditWarningAnd = reinterpret_cast<const char*>(u8"と");
 inline const char* const kEditWarningOfWall = reinterpret_cast<const char*>(u8"の壁");
 inline const char* const kEditWarningOfFloor = reinterpret_cast<const char*>(u8"の床");
+inline const char* const kEditWarningOfStairs = reinterpret_cast<const char*>(u8"の階段");   // 周りの階段が浮く時(2026-11-22。前は「壁」と言っていた)
 // できない理由(docs/できない理由とゴール矢印_仕様書.md §1・§2)。
 inline const char* const kPlaceDenyTooFar = reinterpret_cast<const char*>(u8"遠すぎて置けない");
 // 「これ以上は建てられない（○個まで）」。○は今のステージの上限(フリービルド 300・ほか 64。2026-11-21)。

@@ -2126,7 +2126,20 @@ std::size_t BuildingManager::CollapseByLines()
             QueueCollapse(i, static_cast<float>(pieceStep[i]) * m_collapseStepSeconds);
             continue;
         }
-        // 一部の塊だけ浮く: そのマスだけ崩す(すぐ)。
+        // 一部の塊だけ浮く: そのマスだけ崩す。当たり判定・支えからはすぐ外し、見た目は「崩れるマスだけの写し」を
+        // 近い順の時間まで残してから消す(ピースごと崩れる時と同じく、その場で順に消える。2026-11-22)。
+        const float delay = static_cast<float>(pieceStep[i]) * m_collapseStepSeconds;
+        if (delay > 0.0f && m_collapseGhostSpawner) {
+            BuildingPiecePlacement ghost = p;
+            for (int k = 0; k < 9; ++k) {
+                const bool fallingCell = ((fallingMask[i] >> k) & 1u) != 0;
+                if (p.type == BuildingType::Wall) ghost.wallCells[static_cast<std::size_t>(k)] = fallingCell && p.wallCells[static_cast<std::size_t>(k)];
+                else if (p.type == BuildingType::Floor && k < 4) ghost.floorCells[static_cast<std::size_t>(k)] = fallingCell && p.floorCells[static_cast<std::size_t>(k)];
+            }
+            if (GameObject* ghostObject = m_collapseGhostSpawner(ghost, m_pieces[i].component)) {
+                m_pendingCollapse.push_back({ ghostObject, delay, false });
+            }
+        }
         BuildingPiecePlacement next = p;
         for (int k = 0; k < 9; ++k) {
             if (((fallingMask[i] >> k) & 1u) == 0) continue;

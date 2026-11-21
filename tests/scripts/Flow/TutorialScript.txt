@@ -2,6 +2,8 @@
 # 実行: TPS_ENABLE_DEBUG_SCRIPT=1 / TPS_DEBUG_SCRIPT_FILE=TutorialScript.txt / TPS_SCRIPT_USE_STAGE_LAYOUT=1
 #       DebugStage.txt に Tutorial、DebugBootScene.txt に GameScene
 # 仕様: docs/チュートリアルステージ_実装仕様書.md §8.5。座標は docs/チュートリアルステージ_配置図.html。
+# 依頼者のカメラの距離の調整に左右されないよう、作った時の値にそろえる(2026-11-22。迫る壁の板の手前でカメラが止まる確かめなど)
+CAMERA_DISTANCE 128.671
 # ---- F-1 読み込み ----
 ASSERT_STAGE_ID Tutorial
 ASSERT_LAYOUT_LINES 1085

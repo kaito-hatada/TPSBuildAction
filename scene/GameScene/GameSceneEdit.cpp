@@ -859,6 +859,7 @@ void GameScene::NotifyEditPatternDenied()
         // 物(壁・床)ごとに、出てきた順に向きをためる(同じ向きは1回だけ)。
         std::vector<std::string> wallDirs;
         std::vector<std::string> floorDirs;
+        std::vector<std::string> stairsDirs;
         for (const BuildingManager::FloatingPiece& piece : m_editFloatingNeighbors) {
             const BuildingPieceRecord* record = piece.component ? m_buildingManager.FindRecordByComponent(piece.component) : nullptr;
             if (!record) {
@@ -878,7 +879,8 @@ void GameScene::NotifyEditPatternDenied()
             else {
                 dir = (depth > 0.0f) ? kEditWarningDirFar : kEditWarningDirNear;
             }
-            std::vector<std::string>& dirs = (record->placement.type == BuildingType::Floor) ? floorDirs : wallDirs;
+            std::vector<std::string>& dirs = (record->placement.type == BuildingType::Floor) ? floorDirs
+                : (record->placement.type == BuildingType::Stairs) ? stairsDirs : wallDirs;
             if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) {
                 dirs.push_back(dir);
             }
@@ -901,6 +903,7 @@ void GameScene::NotifyEditPatternDenied()
         };
         appendGroup(wallDirs, kEditWarningOfWall);
         appendGroup(floorDirs, kEditWarningOfFloor);
+        appendGroup(stairsDirs, kEditWarningOfStairs);
         if (!subject.empty()) {
             char buffer[256] = {};
             std::snprintf(buffer, sizeof(buffer), kEditWarningNeighborFloatingFormat, subject.c_str());
