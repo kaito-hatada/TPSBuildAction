@@ -462,6 +462,9 @@ private:
     bool TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacement) const;
     // 候補の壁の位置との間に別の壁が挟まっているか(壁越し禁止。階段は遮蔽物にしない)。
     bool IsWallBlockedFromPlayer(const BuildingGridCoord& gridCoord, int yawQuarterTurns) const;
+    // 床・階段の端に立って、端を越えたすぐ先の下を見下ろしているか(2026-11-21 依頼者確定。Fortnite の「端から下を見ると1段下」)。
+    // true なら、端の向こうのマス(outBeyondX/Z)・足元の段・端の向き(見ている向きの yaw)を返す。地面の段・空中では false。
+    bool TryGetEdgeLookDown(int& outBeyondX, int& outBeyondZ, int& outStandingLayer, int& outYaw) const;
     BuildingPiecePlacement CreateWallPreviewPlacement() const;
     BuildingPiecePlacement CreateGroundWallPlacement() const;
     bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;

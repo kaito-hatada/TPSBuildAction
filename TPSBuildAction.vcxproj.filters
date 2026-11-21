@@ -1136,6 +1136,9 @@
     <None Include="tests\scripts\Build\EditToBuildScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\EdgeLookDownScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Edit\EditViewScript.txt">
       <Filter>テスト\Edit</Filter>
     </None>

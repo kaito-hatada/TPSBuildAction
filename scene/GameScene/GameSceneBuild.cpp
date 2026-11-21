@@ -721,7 +721,24 @@ bool GameScene::TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) 
     // 通常プレイの床だけ、カーソル基準の新しい置き方にする(CreateStage Mode のステージ作りは従来どおり)。
     const bool isFloorMode = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor);
     if (isFloorMode && !m_isCreateStageMode) {
-        return TryCreateCursorFloorPlacement(outPlacement);
+        const bool found = TryCreateCursorFloorPlacement(outPlacement);
+        // 床・階段の端に立って端の先の下を見下ろした時、同じ段の床に支えが無く、1段下の床なら支えがある時だけ1段下にする
+        // (2026-11-21 依頼者確定。段の違う床どうしは線が合わないので、多くは下に壁がある時)。
+        int beyondX = 0, beyondZ = 0, edgeLayer = 0, edgeYaw = 0;
+        if (TryGetEdgeLookDown(beyondX, beyondZ, edgeLayer, edgeYaw)) {
+            BuildingPiecePlacement same = found ? outPlacement : BuildingPiecePlacement{};
+            const bool sameOk = found && m_buildingManager.IsGroundOrSupportReachable(same);
+            if (!sameOk) {
+                BuildingPiecePlacement lower = CreateFloorOrStairsPlacementAtGrid(
+                    BuildingType::Floor, BuildingGridCoord{ beyondX, edgeLayer - 1, beyondZ }, 0);
+                lower.isFixedGeometry = false;
+                if (m_buildingManager.IsGroundOrSupportReachable(lower)) {
+                    outPlacement = lower;
+                    return true;
+                }
+            }
+        }
+        return found;
     }
     const bool isWallMode = (m_buildPieceMode == BuildPieceMode::EditableWall || m_buildPieceMode == BuildPieceMode::PlainWall);
     if (isWallMode && !m_isCreateStageMode) {
@@ -867,8 +884,87 @@ bool GameScene::TryCreateCursorWallPlacement(BuildingPiecePlacement& outPlacemen
         }
     }
 
+    // 床・階段の端に立って端の先の下を見下ろしたら、その端から下へぶら下がる壁(1段下)にする(2026-11-21 依頼者確定)。
+    // 支えがある時だけ(新しい判定のフリービルドでは床の辺に付く。ほかのステージは今のまま)。
+    {
+        int beyondX = 0, beyondZ = 0, edgeLayer = 0, edgeYaw = 0;
+        if (coord.y == standingLayer && TryGetEdgeLookDown(beyondX, beyondZ, edgeLayer, edgeYaw)
+            && ((edgeYaw % 2) != 0) == wallRunsAlongZ && edgeLayer == standingLayer) {
+            BuildingGridCoord lower = coord;
+            lower.y = standingLayer - 1;
+            BuildingPiecePlacement hanging = CreateWallPlacementAtGrid(lower, yaw);
+            applyMode(hanging);
+            hanging.isFixedGeometry = false;
+            if (m_buildingManager.IsGroundOrSupportReachable(hanging)) {
+                coord = lower;
+            }
+        }
+    }
+
     outPlacement = CreateWallPlacementAtGrid(coord, yaw);
     applyMode(outPlacement);
+    return true;
+}
+
+// -----------------------------
+//  床・階段の端に立って、端を越えたすぐ先の下を見下ろしているか(2026-11-21)。
+//  照準が足元の段の面に当たる点が、今いるマスの隣のマスにあり、端の線から半マスより近く、
+//  そのマスの足元の段に床・階段が無い(端の先が空いている)時。地面の段に立っている時・空中では使わない。
+// -----------------------------
+bool GameScene::TryGetEdgeLookDown(int& outBeyondX, int& outBeyondZ, int& outStandingLayer, int& outYaw) const
+{
+    if (!m_playerObject || !m_tpsCamera || m_isCreateStageMode) {
+        return false;
+    }
+    if (m_playerGroundCollisionComponent && !m_playerGroundCollisionComponent->IsGrounded()) {
+        return false;
+    }
+    constexpr float kStandingLayerEpsilon = 5.0f;
+    constexpr float kEdgeLookDownReach = 0.5f;   // 端の線から何マス先までを「端のすぐ下」とみなすか
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);
+    const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
+    const float feetY = playerPosition.y - kPlayerFootOffset;
+    const int standingLayer = static_cast<int>(std::floor((feetY - kBuildingGroundY + kStandingLayerEpsilon) / rise));
+    if (standingLayer <= 0) {
+        return false;   // 地面の段(下は無い)
+    }
+    const Vector3 aimOrigin = m_tpsCamera->GetAimOrigin();
+    const Vector3 aimDirection = CalculateCursorAimDirection();
+    if (aimDirection.y > -0.0001f) {
+        return false;
+    }
+    const float planeY = kBuildingGroundY + static_cast<float>(standingLayer) * rise;
+    const float t = (planeY - aimOrigin.y) / aimDirection.y;
+    if (t <= 0.0f) {
+        return false;
+    }
+    const Vector3 hit = aimOrigin + aimDirection * t;
+    const int playerCellX = static_cast<int>(std::floor(playerPosition.x / gridSize));
+    const int playerCellZ = static_cast<int>(std::floor(playerPosition.z / gridSize));
+    const int beyondX = static_cast<int>(std::floor(hit.x / gridSize));
+    const int beyondZ = static_cast<int>(std::floor(hit.z / gridSize));
+    const int dx = beyondX - playerCellX;
+    const int dz = beyondZ - playerCellZ;
+    if (std::abs(dx) + std::abs(dz) != 1) {
+        return false;   // 今いるマスの中・斜めのマス・2マス以上先
+    }
+    const float past = (dx > 0) ? hit.x - static_cast<float>(playerCellX + 1) * gridSize
+        : (dx < 0) ? static_cast<float>(playerCellX) * gridSize - hit.x
+        : (dz > 0) ? hit.z - static_cast<float>(playerCellZ + 1) * gridSize
+        : static_cast<float>(playerCellZ) * gridSize - hit.z;
+    if (past > gridSize * kEdgeLookDownReach) {
+        return false;   // 端から遠い(前の段へ伸ばす時の見下ろし方)
+    }
+    const BuildingGridCoord beyond{ beyondX, standingLayer, beyondZ };
+    if (m_buildingManager.FindPieceAtGrid(BuildingType::Floor, beyond)
+        || m_buildingManager.FindPieceAtGrid(BuildingType::Stairs, beyond)) {
+        return false;   // 端の先も同じ段の足場が続いている
+    }
+    outBeyondX = beyondX;
+    outBeyondZ = beyondZ;
+    outStandingLayer = standingLayer;
+    outYaw = CalculateYawQuarterTurnsFromForward(Vector3(static_cast<float>(dx), 0.0f, static_cast<float>(dz)));
     return true;
 }
 
@@ -1116,6 +1212,19 @@ BuildingPiecePlacement GameScene::CreateFloorOrStairsPlacement(BuildingType type
             static_cast<int>(std::floor(playerPosition.z / gridSize)) };
         return CreateFloorOrStairsPlacementAtGrid(
             type, belowCoord, CalculateYawQuarterTurnsFromForward(CalculateCameraForward()));
+    }
+    // 床・階段の端に立って端の先の下を見下ろしたら、端から下へ降りる階段(1段下。高い端が立っている足場の端に付く向き)
+    // にする(2026-11-21 依頼者確定。Fortnite の「床の端から下へ降りる階段」)。支えがある時だけ。
+    if (type == BuildingType::Stairs) {
+        int beyondX = 0, beyondZ = 0, edgeLayer = 0, edgeYaw = 0;
+        if (TryGetEdgeLookDown(beyondX, beyondZ, edgeLayer, edgeYaw)) {
+            BuildingPiecePlacement down = CreateFloorOrStairsPlacementAtGrid(
+                type, BuildingGridCoord{ beyondX, edgeLayer - 1, beyondZ }, (edgeYaw + 2) % 4);
+            down.isFixedGeometry = false;
+            if (m_buildingManager.IsGroundOrSupportReachable(down)) {
+                return down;
+            }
+        }
     }
     if (type == BuildingType::Floor) {
         BuildingPiecePlacement attachedPlacement;
