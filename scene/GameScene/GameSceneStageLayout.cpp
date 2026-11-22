@@ -390,7 +390,7 @@ int GameScene::CountMisalignedStagePieces(std::string* firstMisaligned) const
             }
             continue;
         }
-        // 床: 上面の高さ(段)と、マスの真ん中(半分の床は、横幅が半マスで、マスの中の左右どちらかの半分)。
+        // 床: 上面の高さ(段)と、マスの真ん中(半分の床は、横幅が半マスで、マスの中の左右どちらかの半分、またはマスの真ん中の細い橋。チュートリアル1 の吊り橋)。
         const float top = p.position.y + p.size.y * 0.5f;
         const float expectedTop = kBuildingGroundY + static_cast<float>(p.gridCoord.y) * rise;
         const bool half = std::abs(p.size.x - grid * 0.5f) < kTolerance;
@@ -402,7 +402,8 @@ int GameScene::CountMisalignedStagePieces(std::string* firstMisaligned) const
         else if (half) {
             const float cellMinX = static_cast<float>(p.gridCoord.x) * grid;
             const float offsetX = p.position.x - cellMinX;
-            ok = ok && (std::abs(offsetX - grid * 0.25f) <= kTolerance || std::abs(offsetX - grid * 0.75f) <= kTolerance)
+            ok = ok && (std::abs(offsetX - grid * 0.25f) <= kTolerance || std::abs(offsetX - grid * 0.75f) <= kTolerance
+                || std::abs(offsetX - grid * 0.5f) <= kTolerance)
                 && std::abs(p.position.z - expected.position.z) <= kTolerance;
         }
         else {
