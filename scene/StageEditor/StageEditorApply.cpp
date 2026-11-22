@@ -94,6 +94,30 @@ void StageEditorController::BuildApplyRows()
 //  未保存の確認(2026-11-04 依頼者指定)
 // =============================================================
 
+// ステージの倍率が変わった時(2026-11-22)。ピースとステージオブジェクトは GameScene が同じ比で掛けたので、
+// 比べる元(保存した時の控え)・消したピースの控え・グループの中心も同じ比で掛ける(倍率を変えただけで「未保存」にしない)。
+void StageEditorController::OnStageScaled(const StageScale::Factor& previous, const StageScale::Factor& next)
+{
+    // 前の倍率で割ってファイルの数へ戻し(小数4桁へ丸める)、新しい倍率を掛ける(GameScene::RebuildStageForScale と同じ)。
+    const StageScale::Factor toFile = previous.Inverse();
+    for (auto& entry : m_baseline) {
+        StageScale::ScalePlacement(entry.second, toFile);
+        StageScale::ScalePlacement(entry.second, next);
+        m_owner.FinalizeStagePlacement(entry.second);
+    }
+    for (auto& deleted : m_deletedPieces) {
+        StageScale::ScalePlacement(deleted.second, toFile);
+        StageScale::ScalePlacement(deleted.second, next);
+        m_owner.FinalizeStagePlacement(deleted.second);
+    }
+    StageScale::ScaleObjects(m_objectsBaseline, toFile);
+    StageScale::ScaleObjects(m_objectsBaseline, next);
+    for (SceneGroup& group : m_groups) {
+        group.pivot = next.Point(toFile.Point(group.pivot));
+    }
+    m_savedHierarchySignature = BuildHierarchySignature();
+}
+
 // Apply To Stage で保存する物(BuildApplyRows と同じ対象)に、保存した時から変わった物があるか。
 bool StageEditorController::HasUnsavedStageEdits() const
 {

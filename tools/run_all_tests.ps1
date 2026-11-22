@@ -15,7 +15,9 @@ param(
     # 同時に流す本数(2026-11-16。このPCはメモリが少ないので初めは2)。
     [int]$Parallel = 2,
     # 空きメモリがこれより少ない時は、次のテストを始めずに待つ(MB)。
-    [int]$MinFreeMB = 1500
+    [int]$MinFreeMB = 1500,
+    # ステージの倍率の確かめ(2026-11-22): 全部のテストを "<グリッド>[,<壁の高さの割合>]" で流す(run_test.ps1 の -Grid)。
+    [string]$Grid = ""
 )
 # 分類: core=動き全般 / ground=足場・落下・段差 / build=建築 / edit=編集 / crusher=迫る壁 / lesson=やることリスト / ui=画面の表示 /
 #       editor=ステージエディタ / flow=ステージの流れ / death=やられた時 / spike=とげ / turret=砲台 / pad=コントローラー / shinsa=審査会モード / t1,t2,t3,s1,tutorial,prototype=ステージ
@@ -26,7 +28,7 @@ $tagMap = @{
     Tutorial1Playthrough = 't1,flow,ground'; Tutorial2Playthrough = 't2,flow,lesson,ground'; Tutorial3Playthrough = 't3,flow,lesson,edit,ground'
     TutorialChain = 'flow,ui'; EditorChain = 'flow,editor,ui'
     CrusherRule = 'crusher,t2'; EditPattern = 'edit'; BuildWheel = 'build'; BuildHold = 'build'; CueHud = 'ui,t1'; DashGap = 'ground,t1'; FootEdge = 'ground,t1'; StairsJump = 'ground'; MoveSpeed = 'move,t1'; CrusherCheckpoint = 'crusher,t2'; DenyReason = 'build,edit,ui'; GuideArrow = 'ui,t1'
-    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'; EditorPause = 'editor,pad,ui'; EditorFreeBuild = 'editor,build'; FortniteTrial = 'build,pad,editor'; JogAnim = 'move,anim,t1'; DashBuild = 'move,build,pad,t1'; BuildHoldPlace = 'build,pad,t1'; EditView = 'edit,pad,t1'; PerfFreeBuild = 'perf'; PerfTutorial1 = 'perf,t1'; BuildLimitFreeBuild = 'build'; WallHeightTrial = 'build,edit,root,editor'; EditToBuild = 'build,edit,pad'; AnimInterp = 'move,anim'; EdgeLookDown = 'build,root'; SettingsTest = 'ui,pad'
+    CrusherHint = 'crusher,t2,ui'; EditReEdit = 'edit'; Lesson = 'lesson'; LessonEdit = 'lesson,edit,t3'; ClearScreen = 'ui,flow'; CrusherBacks = 'crusher'; LessonEditor = 'lesson,editor'; EditorUnsaved = 'editor'; EditorPause = 'editor,pad,ui'; EditorFreeBuild = 'editor,build'; FortniteTrial = 'build,pad,editor'; JogAnim = 'move,anim,t1'; DashBuild = 'move,build,pad,t1'; BuildHoldPlace = 'build,pad,t1'; EditView = 'edit,pad,t1'; PerfFreeBuild = 'perf'; PerfTutorial1 = 'perf,t1'; BuildLimitFreeBuild = 'build'; WallHeightTrial = 'build,edit,root,editor'; EditToBuild = 'build,edit,pad'; AnimInterp = 'move,anim'; EdgeLookDown = 'build,root'; SettingsTest = 'ui,pad'; StageScaleT1 = 'scale,t1'; StageScaleT2 = 'scale,t2'; StageScaleT3 = 'scale,t3'; StageScaleS1 = 'scale,s1'
     DeathSequence = 'death,ui,flow,t1'; RisingSpikes = 'spike,death,t1'; Turret = 'turret,death,build,edit,t1'; CrusherRide = 'crusher,ground,build,t1'; Pad = 'pad,ui,build,edit,t1'; Presentation = 'shinsa,ui,flow,death,t2'; CrusherSqueeze = 'crusher,death,t2'; CrusherOpening = 'crusher,death,t1'; DashWall = 'move,ground'; StairsWall = 'ground,build'; CollisionProbe = 'move,ground,build'; CrusherWallSqueeze = 'crusher,death,t2'; FloatNeighbor = 'edit,build'; BuildLimit = 'build,ui'; FloorHoleFall = 'ground,edit'; Tutorial2Gap = 't2,ground,lesson'; StairsStack = 'build,ground,t1'; StairsBehind = 'build,ground,t2'; RootLines = 'build,edit,root'; CrusherRespawnT1 = 'crusher,death,t1'; CrusherRespawnT2 = 'crusher,death,t2'; CrusherRespawnS1 = 'crusher,death,s1'
 }
 $run = Join-Path $PSScriptRoot "run_test.ps1"
@@ -51,7 +53,7 @@ $suites = @(
     @{ Name = "Tutorial3Playthrough"; Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/Tutorial3PlaythroughScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 200 } },
     @{ Name = "TutorialChain";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/TutorialChain_%STAGE%.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/%STAGE%Layout.txt"; AutoNextStage = $true; TimeoutSec = 300 } },
     # 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)。
-    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
+    @{ Name = "CrusherRule";          Args = @{ Mode = "debug";  Script = "tests/scripts/Gimmick/CrusherRuleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/CrusherRuleLayout.txt"; TimeoutSec = 300 } },
     # 編集の見直し(docs/編集の見直し_仕様書.md)。
     @{ Name = "EditPattern";          Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/EditPatternScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 300 } },
     # エディタの Play でチュートリアルを続けて進む(1 → 2 → 3 → ステージ1)。
@@ -81,6 +83,10 @@ $suites = @(
     @{ Name = "AnimInterp";           Args = @{ Mode = "debug";  Script = "tests/scripts/Player/AnimInterpScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "EdgeLookDown";         Args = @{ Mode = "debug";  Script = "tests/scripts/Build/EdgeLookDownScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "SettingsTest";         Args = @{ Mode = "debug";  Script = "tests/scripts/UI/SettingsTestScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
+    @{ Name = "StageScaleT1";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/StageScaleScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "StageScaleT2";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/StageScaleScript.txt"; Stage = "Tutorial2"; UseStageLayout = $true; LayoutFile = "tests/Tutorial2Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "StageScaleT3";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/StageScaleScript.txt"; Stage = "Tutorial3"; UseStageLayout = $true; LayoutFile = "tests/Tutorial3Layout.txt"; TimeoutSec = 150 } },
+    @{ Name = "StageScaleS1";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/StageScaleScript.txt"; Stage = "Stage1"; UseStageLayout = $true; LayoutFile = "tests/Stage1Layout.txt"; TimeoutSec = 150 } },
     @{ Name = "EditView";             Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/EditViewScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
     @{ Name = "PerfFreeBuild";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/PerfFreeBuildScript.txt"; Stage = "FreeBuild"; TimeoutSec = 150 } },
     @{ Name = "PerfTutorial1";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/PerfStageScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 90 } },
@@ -179,7 +185,7 @@ foreach ($j in ($jobs | Sort-Object { -$_.Est })) { $queue.Enqueue($j) }
 
 # 1つの組を流す(バックグラウンドの PowerShell の中で動く)。
 $runGroup = {
-    param($run, $config, $root, $outDir, $suiteJson)
+    param($run, $config, $root, $outDir, $suiteJson, $grid)
     Set-Location $root
     $outFull = Join-Path $root $outDir
     if (Test-Path $outFull) { Remove-Item $outFull -Recurse -Force -ErrorAction SilentlyContinue }
@@ -190,6 +196,7 @@ $runGroup = {
         foreach ($p in $s.Args.psobject.Properties) { $a[$p.Name] = $p.Value }
         if ($a.ContainsKey('LayoutFile')) { $a['LayoutFile'] = $a['LayoutFile'].Replace('%OUT%', $outDir) }
         $watch = [Diagnostics.Stopwatch]::StartNew()
+        if ($grid) { $a["Grid"] = $grid }
         $out = & $run -Config $config -OutDir $outDir @a
         $seconds = [int]$watch.Elapsed.TotalSeconds
         $line = ($out | Select-String "^Line " | Select-Object -First 1)
@@ -215,7 +222,7 @@ while ($queue.Count -gt 0 -or $running.Count -gt 0) {
         $j = $queue.Dequeue()
         $outDir = "debug_output/run/$($j.Key)"
         $suiteJson = ConvertTo-Json -Depth 6 -Compress -InputObject @($j.Suites | ForEach-Object { @{ Name = $_.Name; Args = $_.Args } })
-        $job = Start-Job -ScriptBlock $runGroup -ArgumentList $run, $Config, $root, $outDir, $suiteJson
+        $job = Start-Job -ScriptBlock $runGroup -ArgumentList $run, $Config, $root, $outDir, $suiteJson, $Grid
         $running += $job
         $maxRunning = [Math]::Max($maxRunning, $running.Count)
         Start-Sleep -Milliseconds 1500   # 起動の重なり(読み込みが一番重い)を少しずらす

@@ -91,6 +91,9 @@ void GameScene::OnInit()
     }
     LoadDebugSettings();
     NormalizeBuildingGridSettings();
+    // Fortnite 寄せ(試し)の大きさは、ステージを置く前に決める(ステージの倍率がグリッドで決まるため。2026-11-22)。
+    // ここではグリッドと速さの数だけ変え、キャラなどへの反映は OnInit の最後の ApplyFortniteTrial で行う。
+    ApplyFortniteTrial(false);
     // 編集の形の決まり(EditPatterns.txt。docs/編集の見直し_仕様書.md §3)。
     LoadEditPatterns();
 
@@ -205,7 +208,7 @@ void GameScene::OnInit()
     LoadEditorScriptIfPresent();
 #endif
 
-    // Fortnite 寄せ(試し)がオンなら、このステージにも当てる(フリービルドの時だけ。起動の間だけ覚えている)。
+    // Fortnite 寄せ(試し)がオンなら、このステージにも当てる(フリービルド・チュートリアル・ステージ1。起動の間だけ覚えている)。
     ApplyFortniteTrial();
 
     // 未保存の判定の基準。エディタ用の初期設定(グリッドを隠す等)が済んだ後の値を控える。
@@ -494,7 +497,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
         { "BuildHoldPlaceSeconds", u8"Player > Build > Hold Place (s)" },
         { "FlipPresent", u8"Player > Display > 新しい画面の出し方(フリップ。起動し直しで効く)" },
-        { "FortniteTrialSizeAndSpeed", u8"Player > Fortnite 寄せ(試し) > 大きさと速さ(フリービルドだけ)" },
+        { "FortniteTrialSizeAndSpeed", u8"Player > Fortnite 寄せ(試し) > 大きさと速さ(フリービルド・チュートリアル・ステージ1)" },
         { "FortniteTrialGrid", u8"Player > Fortnite 寄せ(試し) > グリッド" },
         { "FortniteTrialWalkCells", u8"Player > Fortnite 寄せ(試し) > 歩き(マス/秒)" },
         { "FortniteTrialDashCells", u8"Player > Fortnite 寄せ(試し) > ダッシュ(マス/秒)" },
@@ -677,6 +680,8 @@ std::string GameScene::BuildDebugSettingsText() const
 void GameScene::ApplyDebugSettings()
 {
     NormalizeBuildingGridSettings();
+    // グリッド・壁の高さが変わって倍率が変わったら、ステージもその場で合わせる(2026-11-22)。
+    RebuildStageForScale();
 
     if (m_tpsCamera) {
         auto& settings = GameSettings::GetInstance();
@@ -749,11 +754,11 @@ void GameScene::CreatePlayerObject()
     desc.scale = kPlayerInitialScale;
     desc.moveSpeed = m_playerMoveSpeed;
     desc.dashSpeedMultiplier = std::max(1.0f, m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
-    desc.jumpVelocity = m_playerJumpPower;
+    desc.jumpVelocity = GetScaledJumpPower();
     desc.controlCameraName = "TPSCamera";
     desc.groundObject = m_groundObject;
     desc.footOffset = kPlayerFootOffset;
-    desc.gravity = m_playerGravity;
+    desc.gravity = GetScaledGravity();
     desc.debugWindowName = "Player Information";
 
     const PlayerCreateResult result = PlayerFactory::Create(*this, desc);
@@ -914,7 +919,7 @@ void GameScene::CreateBuildingObjects()
             m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
             m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);
         }
-        m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
+        m_buildingManager.SetStairsStepUpHeight(GetScaledStairsStepUpHeight());
         m_buildingManager.SetPlayerBodyShape(MakePlayerBodyShape());
     }
 }
@@ -960,6 +965,9 @@ void GameScene::CreateStageObjects()
         }
     }
 
+    // ステージの倍率(グリッド 90・1段 90 で書いたファイルを、今のグリッドと1段の高さに合わせる。2026-11-22)。
+    m_stageScale = ComputeStageScale();
+
     // ステージ本体はPlain Wall/Floor/Stairsを使って手動で組み立てるため、
     // ここでは障害物を自動生成しない。保存済みレイアウトがあれば読み込む。
     LoadStageLayout();
@@ -985,6 +993,7 @@ void GameScene::CreateStageObjects()
     if constexpr (kSpawnDesignedEditableWalls) {
         CreateDesignedEditableWalls();
     }
+    m_stageBuilt = true;
 }
 
 // -----------------------------

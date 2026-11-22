@@ -65,6 +65,7 @@ void StageEditorController::ApplyPlacement(
         placement.position = snapped;
     }
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ(壁の高さの試しで低くなる。縦はこちら)
 
     // 壁が乗るべき正しいグリッド位置(向きにより「線に乗る軸」と「セルをまたぐ軸」が入れ替わる)。
     // Y の階は「今の position の高さ」から求める(gridCoord.y が古いまま残っていても直す)。
@@ -74,7 +75,7 @@ void StageEditorController::ApplyPlacement(
     // 床との重なり回避(1マス持ち上げ)はかけない。ステージの形に合わせにくくなるため
     // (9/14 依頼者と合意: 端吸着と Move の丸めだけ残す。Grid/Floor のチェックは明示操作なので従う)。
     const bool isRespawnZone = placement.isRespawnZone;
-    const int derivedLevel = std::max(0, static_cast<int>(std::lround(placement.position.y / g - 0.5f)));
+    const int derivedLevel = std::max(0, static_cast<int>(std::lround(placement.position.y / rise - 0.5f)));
     BuildingGridCoord wallCoord = isWall
         ? m_owner.WorldPositionToGridCoord(placement.position, derivedLevel, placement.yawQuarterTurns)
         : BuildingGridCoord{};
@@ -96,7 +97,7 @@ void StageEditorController::ApplyPlacement(
         else if (isStairs) {
             placement.position.x = (std::floor(placement.position.x / g) + 0.5f) * g;
             placement.position.z = (std::floor(placement.position.z / g) + 0.5f) * g;
-            placement.position.y = static_cast<float>(derivedLevel) * g + g * 0.5f;
+            placement.position.y = static_cast<float>(derivedLevel) * rise + rise * 0.5f;
             reason = reason.empty() ? "Grid slot snap" : (reason + " / grid slot snap");
         }
         else {
@@ -120,7 +121,7 @@ void StageEditorController::ApplyPlacement(
         else if (isStairs) {
             placement.position.x = (std::floor(placement.position.x / g) + 0.5f) * g;
             placement.position.z = (std::floor(placement.position.z / g) + 0.5f) * g;
-            placement.position.y = static_cast<float>(derivedLevel) * g + g * 0.5f;
+            placement.position.y = static_cast<float>(derivedLevel) * rise + rise * 0.5f;
         }
         else {
             placement.position.x = std::round(placement.position.x / g) * g;
@@ -172,12 +173,13 @@ void StageEditorController::ApplyPlacement(
 void StageEditorController::ClampPlacementToPlatform(BuildingPiecePlacement& placement) const
 {
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ(壁の高さの試しで低くなる。縦はこちら)
     if (placement.type == BuildingType::Wall) {
         if (placement.gridCoord.y < 0) {
             placement.gridCoord.y = 0;
         }
         // 壁の最下段セル中心 = g*0.5。これより下は不可。
-        placement.position.y = std::max(placement.position.y, g * 0.5f);
+        placement.position.y = std::max(placement.position.y, rise * 0.5f);
     }
     else {
         // 床 / 階段 / マーカーは地面床タイル(pos.y=0)より下へ行かない。
@@ -215,6 +217,7 @@ bool StageEditorController::ResolveFloorStack(BuildingPiecePlacement& placement,
         return false;
     }
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ(壁の高さの試しで低くなる。縦はこちら)
     const int cx = static_cast<int>(std::floor(placement.position.x / g));
     const int cz = static_cast<int>(std::floor(placement.position.z / g));
 
@@ -241,7 +244,7 @@ bool StageEditorController::ResolveFloorStack(BuildingPiecePlacement& placement,
                 continue;
             }
             // 高さ差が半セル未満なら「同じ高さ」とみなす(= 同一平面 → Z-fight)。
-            if (std::abs(r.placement.position.y - placement.position.y) < g * 0.5f) {
+            if (std::abs(r.placement.position.y - placement.position.y) < rise * 0.5f) {
                 hit = true;
                 blockerTopY = std::max(blockerTopY, r.placement.position.y);
             }
@@ -249,7 +252,7 @@ bool StageEditorController::ResolveFloorStack(BuildingPiecePlacement& placement,
         if (!hit) {
             break;
         }
-        placement.position.y = blockerTopY + g;   // 1 グリッド上へ
+        placement.position.y = blockerTopY + rise;   // 1段上へ
         moved = true;
     }
     return moved;
@@ -285,6 +288,7 @@ void StageEditorController::RotateSelected(int quarterTurnDelta)
     //  高さ(階)は維持し、階の変更は移動側で行う。
     if (p.type == BuildingType::Wall) {
         const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ(壁の高さの試しで低くなる。縦はこちら)
         const bool oldRunsAlongZ = (oldYaw % 2) != 0;
         BuildingGridCoord cell = p.gridCoord;
         if (oldRunsAlongZ) {
@@ -295,7 +299,7 @@ void StageEditorController::RotateSelected(int quarterTurnDelta)
             cell.x = static_cast<int>(std::floor(p.position.x / g));
             cell.z = static_cast<int>(std::lround(p.position.z / g));
         }
-        cell.y = std::max(0, static_cast<int>(std::lround(p.position.y / g - 0.5f)));
+        cell.y = std::max(0, static_cast<int>(std::lround(p.position.y / rise - 0.5f)));
         p.gridCoord = cell;
         const float keepY = p.position.y;
         p.position = m_owner.GridCoordToWallWorldPosition(cell, p.yawQuarterTurns);
@@ -330,9 +334,10 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     p.yawQuarterTurns = 0;
 
     const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ(壁の高さの試しで低くなる。縦はこちら)
     p.gridSize = g;
     if (type == BuildingType::Wall) {
-        p.size = Vector3(g, g, m_owner.m_wallThickness);
+        p.size = Vector3(g, rise, m_owner.m_wallThickness);
         p.wallThickness = m_owner.m_wallThickness;
     }
     else {
@@ -349,7 +354,7 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
     // 注視点が「入っている階」= floor(camY / g)。round だと mid-story(y=45 等)で
     // 1 つ上の階へ跳ね、壁/床が足場から浮いて未接地→撤去される事故になる。足場より下は禁止。
     Vector3 pos = m_camera.target;
-    const int aimLevel = std::max(0, static_cast<int>(std::floor(pos.y / g)));
+    const int aimLevel = std::max(0, static_cast<int>(std::floor(pos.y / rise)));
     if (type == BuildingType::Wall) {
         const BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(pos, aimLevel, p.yawQuarterTurns);
         pos = m_owner.GridCoordToWallWorldPosition(wc, p.yawQuarterTurns);
@@ -360,7 +365,7 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         pos.z = (std::floor(pos.z / g) + 0.5f) * g;
         if (type == BuildingType::Stairs) {
             // 段の中心高さへ(ゲーム本体 CreateFloorOrStairsPlacementAtGrid と同じ)。
-            pos.y = static_cast<float>(aimLevel) * g + g * 0.5f;
+            pos.y = static_cast<float>(aimLevel) * rise + rise * 0.5f;
 
             // 既存の階段の高い端(= 進行方向 1 セル手前・1 段下・同 yaw)に繋がる位置なら、
             // その延長として正確にスナップし、継ぎ目の段差を無くす。
@@ -369,7 +374,7 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
                 if (!r.component || r.placement.type != BuildingType::Stairs) continue;
                 if ((((r.placement.yawQuarterTurns % 4) + 4) % 4)
                     != (((p.yawQuarterTurns % 4) + 4) % 4)) continue;
-                const Vector3 cont = r.placement.position + fwd * g + Vector3(0.0f, g, 0.0f);
+                const Vector3 cont = r.placement.position + fwd * g + Vector3(0.0f, rise, 0.0f);
                 if (std::abs(cont.x - pos.x) < g * 0.75f
                     && std::abs(cont.z - pos.z) < g * 0.75f
                     && std::abs(cont.y - pos.y) < g * 0.75f) {
@@ -380,7 +385,7 @@ void StageEditorController::PaletteAdd(BuildingType type, bool editable)
         }
         else {
             // 既存の地面床タイル(pos.y = レベル * グリッド)と同じ基準。
-            pos.y = static_cast<float>(aimLevel) * g;
+            pos.y = static_cast<float>(aimLevel) * rise;
         }
     }
     p.position = pos;
@@ -895,6 +900,7 @@ void StageEditorController::LoadStageHierarchyFile(const std::string& path)
             SceneGroup g;
             int n = 0;
             ss >> g.pivot.x >> g.pivot.y >> g.pivot.z >> g.yawQuarterTurns >> n;
+            g.pivot = m_owner.m_stageScale.Point(g.pivot);   // ファイルはグリッド 90 の数(ステージの倍率。2026-11-22)
             for (int i = 0; i < n; ++i) {
                 int row = -1;
                 if (!(ss >> row)) break;
@@ -970,7 +976,8 @@ void StageEditorController::WriteStageHierarchyFile(const std::vector<int>& rowT
             if (it != idToRow.end()) rows.push_back(it->second);
         }
         if (rows.empty()) continue;
-        file << "GROUP " << g.pivot.x << ' ' << g.pivot.y << ' ' << g.pivot.z << ' '
+        const Vector3 pivotInFile = m_owner.m_stageScale.Inverse().Point(g.pivot);   // ファイルはグリッド 90 の数
+        file << "GROUP " << pivotInFile.x << ' ' << pivotInFile.y << ' ' << pivotInFile.z << ' '
             << g.yawQuarterTurns << ' ' << rows.size();
         for (int r : rows) file << ' ' << r;
         file << '\n';

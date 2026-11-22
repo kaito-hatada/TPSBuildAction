@@ -589,7 +589,7 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             p.isFixedGeometry = true;
             p.yawQuarterTurns = 0;
             p.gridSize = g;
-            p.size = Vector3(g, g, m_owner.m_wallThickness);
+            p.size = Vector3(g, std::max(1.0f, m_owner.m_buildLevelHeight), m_owner.m_wallThickness);
             p.wallThickness = m_owner.m_wallThickness;
             p.gridCoord = BuildingGridCoord{ 3, level, 3 };
             p.position = m_owner.GridCoordToWallWorldPosition(p.gridCoord, 0);
@@ -1173,6 +1173,8 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
     if (command == "ASSERT_PLAYER_NEAR" || command == "ASSERT_GOAL_NEAR") {
         float x = 0.0f, z = 0.0f, tol = 20.0f;
         args >> x >> z >> tol;
+        x *= m_owner.m_stageScale.h;   // 台本の数はグリッド 90 の時の数(ステージの倍率。2026-11-22)
+        z *= m_owner.m_stageScale.h;
         Vector3 p;
         if (command == "ASSERT_PLAYER_NEAR") {
             if (!m_owner.m_playerObject) return "ASSERT_PLAYER_NEAR: no player";
@@ -1193,6 +1195,8 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         // プレイヤーの足元の高さが [minY, maxY] に入っているか(着地・床のすり抜けの検証用)。
         float minY = 0.0f, maxY = 0.0f;
         if (!(args >> minY >> maxY)) return "ASSERT_PLAYER_Y: bad args";
+        minY *= m_owner.m_stageScale.v;   // 台本の数はグリッド 90 の時の数
+        maxY *= m_owner.m_stageScale.v;
         if (!m_owner.m_playerObject) return "ASSERT_PLAYER_Y: no player";
         const float y = m_owner.m_playerObject->GetTransform().GetPosition().y;
         if (y < minY || y > maxY) {
@@ -1364,6 +1368,19 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         return (worstStep <= maxStep) ? ""
             : ("ASSERT_WALK_SURFACE_CONTINUOUS: worst step " + std::to_string(worstStep)
                 + " > " + std::to_string(maxStep));
+    }
+
+    // ステージの倍率(2026-11-22): 置いてあるピースとステージオブジェクトが、ファイルの数に今の倍率を掛けた物と全部同じか(ゲームの台本と同じ判定)。
+    if (command == "ASSERT_STAGE_MATCHES_FILE") {
+        std::string firstPiece;
+        std::string firstObject;
+        const int pieces = m_owner.CountStagePiecesMismatchingFile(&firstPiece);
+        const int objects = m_owner.CountStageObjectsMismatchingFile(&firstObject);
+        if (pieces != 0 || objects != 0) {
+            return command + ": pieces " + std::to_string(pieces) + " (" + firstPiece + ") objects " + std::to_string(objects)
+                + " (" + firstObject + ")";
+        }
+        return "";
     }
 
     return command + ": unknown editor command";

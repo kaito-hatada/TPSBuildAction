@@ -1,18 +1,19 @@
 # TPSBuildAction stage objects v1
 SPAWN pos=2925,450,2925 yaw=270
 GOAL pos=-19.7123,90,2947.5 radius=42 pole=240 clothYaw=0
+BUILD_LIMIT count=30
 NOBUILD name=NB_EDIT box=0,60,2705..3060,900,3150
 CAMCUE name=CAM_INTRO start=spawn look=-19.7123,90,2947.5 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
-MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
-TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
-TEXTUI name=TX_TITLE text="チュートリアル3　編集" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=2880,420,2790..3060,700,3060 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
-TEXTUI name=TX_DESC text="壁と床を編集して通り道を開けろ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=2880,420,2790..3060,700,3060 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 plate=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
+TEXTUI name=TX_TITLE text="チュートリアル3　編集" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 plate=1 area=2880,420,2790..3060,700,3060 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="壁と床を編集して通り道を開けろ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=2880,420,2790..3060,700,3060 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
 LESSON name=L_EDIT title="編集の練習" area=1980,420,2790..3060,700,3060 doneText="練習おしまい！ この先は自分で開けて進もう"
-STEP lesson=L_EDIT order=1 text="木目の壁を見て F を押そう（灰色の壁は編集できない）" done="edit:start" key=edit
-STEP lesson=L_EDIT order=2 text="【お手本で編集】ホイールで「右のドア」を選ぼう（黄色いマスと同じ形）" padtext="【お手本で編集】十字ボタンの上下で「右のドア」を選ぼう（黄色いマスと同じ形）" done="edit:pattern|edit:applied" key=wheel
-STEP lesson=L_EDIT order=3 text="F で決定して、扉を開けよう（お手本は F で決まる）" padtext="{Edit} で決定して、扉を開けよう（お手本は {Edit} で決まる）" done="open:GE_DOOR" key=confirm
+STEP lesson=L_EDIT order=1 text="木目の壁を見て F を押そう" padtext="木目の壁を見て B を押そう" done="edit:start" key=edit
+STEP lesson=L_EDIT order=2 text="【お手本で編集】ホイールで「左のドア」を選ぼう（黄色いマスと同じ形）" padtext="【お手本で編集】十字ボタンの上下で「左のドア」を選ぼう（黄色いマスと同じ形）" done="edit:pattern|edit:applied" key=wheel
+STEP lesson=L_EDIT order=3 text="F で決定して、扉を開けよう（お手本は F で決める）" padtext="{Edit} で決定して、扉を開けよう（お手本は {Edit} で決める）" done="open:GE_DOOR" key=confirm
 STEP lesson=L_EDIT order=4 text="開けた扉を通ろう" done="area:1980,420,2790..2500,560,3060"
 STEP lesson=L_EDIT order=5 text="【なぞって編集】木目の床を見て F を押し、黄色いマスを左ドラッグでなぞって離そう" padtext="【なぞって編集】木目の床を見て {Edit} を押し、{ConfirmEdit} を押したまま黄色いマスをなぞって離そう" done="open:GE_FLOOR" key=drag
 STEP lesson=L_EDIT order=6 text="開けた穴から下へ降りよう" done="area:1890,330,2700..2160,420,3150"
 GHOST name=GE_DOOR kind=editwall grid=28,5,32 yaw=1 cells=###/#../#.. step=L_EDIT:3
-GHOST name=GE_FLOOR kind=editfloor grid=22,5,32 yaw=0 cells=.#/.# step=L_EDIT:5
+GHOST name=GE_FLOOR kind=editfloor grid=22,5,32 yaw=0 cells=#./#. step=L_EDIT:5

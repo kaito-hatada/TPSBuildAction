@@ -1418,8 +1418,9 @@ void StageEditorController::DrawInspectorPanel()
     if (ImGui::Button("Snap To Grid")) {
         PushUndo();
         const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
+        const float rise = std::max(1.0f, m_owner.m_buildLevelHeight);   // 1段の高さ
         BuildingPiecePlacement p = placement;
-        const int lvl = std::max(0, static_cast<int>(std::lround(p.position.y / g - 0.5f)));
+        const int lvl = std::max(0, static_cast<int>(std::lround(p.position.y / rise - 0.5f)));
         if (p.type == BuildingType::Wall) {
             // 壁は「線に乗る軸 + セル中心軸 + 階の中央」の正しいスロットへ。
             BuildingGridCoord wc = m_owner.WorldPositionToGridCoord(p.position, lvl, p.yawQuarterTurns);
@@ -1429,7 +1430,7 @@ void StageEditorController::DrawInspectorPanel()
         else if (p.type == BuildingType::Stairs) {
             p.position.x = (std::floor(p.position.x / g) + 0.5f) * g;
             p.position.z = (std::floor(p.position.z / g) + 0.5f) * g;
-            p.position.y = static_cast<float>(lvl) * g + g * 0.5f;
+            p.position.y = static_cast<float>(lvl) * rise + rise * 0.5f;
         }
         else {
             p.position.x = std::round(p.position.x / g) * g;

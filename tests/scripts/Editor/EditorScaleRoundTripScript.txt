@@ -1,0 +1,27 @@
+# ==== ステージの倍率: エディタで保存してもファイルの数がずれないか(2026-11-22。docs/第3回審査会/ステージの倍率.md) ====
+# 実行: tools/test_stage_scale_roundtrip.ps1(グリッド 90・114・153×0.75 などで流し、保存したファイルを比べる)
+# 開いた直後は未保存が無い(倍率を掛けて置いても、ファイルと同じと見なす)。
+# 壁を1枚・とげ床を1つ足して Apply To Stage すると、ファイルは全部書き直される。元の行は全部そのまま残り、足した物だけ増える(比べるのは ps1)。
+SELFTEST_BEGIN EDITOR_SCALE_ROUNDTRIP
+WAIT 500
+ASSERT_EDITOR_UNSAVED 0 0
+ASSERT_STAGE_MATCHES_FILE
+EDITOR_PLAY
+WAIT 800
+EDITOR_STOP
+WAIT 200
+ASSERT_EDITOR_UNSAVED 0 0
+ASSERT_STAGE_MATCHES_FILE
+EDITOR_PALETTE_ADD EditableWall
+WAIT 150
+EDITOR_PALETTE_ADD SpikeField
+WAIT 150
+ASSERT_EDITOR_UNSAVED 1 0
+EDITOR_APPLY_OPEN
+WAIT 100
+EDITOR_APPLY_CONFIRM
+WAIT 150
+ASSERT_EDITOR_UNSAVED 0 0
+EDITOR_ASSERT_OBJECTS_FILE
+ASSERT_DIRTY_COUNT 0
+SELFTEST_END

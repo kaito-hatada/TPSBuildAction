@@ -1,5 +1,6 @@
 # ==== 迫る壁の止め方(docs/迫る壁_止め方_仕様書.md)の自走テスト ====
-# 実行: run_test.ps1 -Script CrusherRuleScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 実行: run_test.ps1 -Script CrusherRuleScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/CrusherRuleLayout.txt
+# 11/22: 依頼者の配置ではレーンの南(z 1800)に壁があり、板2枚の決まりを見られないので、11/21 までのチュートリアル2 の写し(CrusherRuleLayout)で流す。
 # チュートリアル2 の迫る壁B(CR_B。軸 Z、中心 900,90,1935、レーン 270 = z 1800〜2070、長さ 540 = x 630〜1170)で確かめる。
 # 向かい合う壁 = 向き0(面が Z 向き)。沿った壁 = 向き1。PLACE_GRID の最後の 1 = プレイヤーが建てた物。
 LIFE_STOCK 9

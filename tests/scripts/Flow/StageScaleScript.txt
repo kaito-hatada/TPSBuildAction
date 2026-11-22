@@ -1,0 +1,60 @@
+# ==== ステージの倍率(2026-11-22 依頼者確定。docs/第3回審査会/ステージの倍率.md) ====
+# 実行: run_test.ps1 -Script tests/scripts/Flow/StageScaleScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+#       (Tutorial1 / Tutorial2 / Tutorial3 / Stage1 で同じ台本を流す)
+# ステージのファイルはグリッド 90・1段 90 の数。読み込む時・遊んでいる途中でグリッドや壁の高さを変えた時に、
+#  ① 全部のステージのピースが今のグリッドの線と段に乗っている(ASSERT_STAGE_ALIGNED。ずれ 0)
+#  ② 置いてあるピースとステージオブジェクトが、ファイルの数に今の倍率を掛けた物と全部同じ(ASSERT_STAGE_MATCHES_FILE)
+# を、いろいろなグリッド・壁の高さで確かめる。途中で何度変えても(掛け直しを重ねても)ずれないことも見る。
+LIFE_STOCK 9
+DEATH_FEEDBACK 0
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 500
+DEBUG_UI off
+# ---- 1. 今のグリッド(90): 倍率 1。ずれているピースの数を覚える(ファイルの数がもともと線から外れている物。チュートリアル1 の x -177.395 の壁 18 枚など)。
+#      ほかのグリッドでも、その数のまま増えないこと(倍率を掛けても新しいずれが出ないこと)を見る ----
+ASSERT_STAGE_SCALE 1 1
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+# ---- 2. グリッド 114(試しの初め) ----
+STAGE_GRID 114
+WAIT 200
+ASSERT_STAGE_SCALE 1.26667 1.26667
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+SCREENSHOT stage_scale_114
+# ---- 3. グリッド 153・壁の高さ 0.75(Fortnite と同じ比) ----
+STAGE_GRID 153 0.75
+WAIT 200
+ASSERT_STAGE_SCALE 1.7 1.275
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+SCREENSHOT stage_scale_153_075
+# ---- 4. グリッド 114・壁の高さ 0.75 ----
+STAGE_GRID 114 0.75
+WAIT 200
+ASSERT_STAGE_SCALE 1.26667 0.95
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+# ---- 5. 大きく・小さく(範囲の端): グリッド 300・壁の高さ 0.5 / グリッド 90・壁の高さ 0.5 ----
+STAGE_GRID 300 0.5
+WAIT 200
+ASSERT_STAGE_SCALE 3.33333 1.66667
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+STAGE_GRID 90 0.5
+WAIT 200
+ASSERT_STAGE_SCALE 1 0.5
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+# ---- 6. 何度も変えた後に試しを切ると、元の 90 に戻り、ファイルの数と同じ ----
+STAGE_GRID 120
+STAGE_GRID 141 0.8
+STAGE_GRID 99 0.9
+STAGE_GRID off
+WAIT 200
+ASSERT_STAGE_SCALE 1 1
+ASSERT_STAGE_ALIGNED base
+ASSERT_STAGE_MATCHES_FILE
+LOG stage scale done

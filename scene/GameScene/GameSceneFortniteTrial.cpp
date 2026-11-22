@@ -1,7 +1,7 @@
 ﻿// -----------------------------
 //  Fortnite 寄せ(試し)。依頼者が Fortnite の動画と比べるための切り替え(2026-11-16)。
 //  仕様と数字の元: docs/第3回審査会/Fortnite寄せの試し.md / Fortnite動画の研究_1116.md
-//  ・大きさと速さ(フリービルドだけ): グリッドを大きくし、歩き・ダッシュを Fortnite のマス/秒に寄せる。
+//  ・大きさと速さ(フリービルド・チュートリアル・ステージ1): グリッドを大きくし、歩き・ダッシュを Fortnite のマス/秒に寄せる。
 //  ・床を1マス先: 前を水平に見ていても、床のプレビューを1マス先に出す(TryCreateCursorFloorPlacement)。
 //  ・コントローラー: 建築中に別の種類のボタンを押したら、すぐ置く(UpdateBuildSystem)。
 //  起動の間だけ覚え、設定ファイルには書かない(初めは全部オフ = 今までと同じ動き)。
@@ -54,7 +54,7 @@ GameScene::FortniteTrial& GameScene::GetFortniteTrial()
 
 // -----------------------------
 //  設定ファイル(GameSceneDebugSettings.txt)の読み書き。保存は Apply To Stage(ほかの Player の値と同じ。2026-11-18 依頼者確定)。
-//  起動した時は保存したオン/オフをそのまま使う(大きさと速さはフリービルドの時だけ効く)。
+//  起動した時は保存したオン/オフをそのまま使う(大きさと速さはフリービルド・チュートリアル・ステージ1 で効く)。
 //  自走検証の起動では読まずに初めの値(全部オフ)のままにする: テストは依頼者の設定ファイルを写して流すので、
 //  保存した試しがオンだとテストの動きが変わってしまう。試しを確かめる台本は FORTNITE_TRIAL で切り替える。
 // -----------------------------
@@ -109,12 +109,36 @@ bool GameScene::IsFortnitePadPlaceOnSwitchActive() const
 // -----------------------------
 //  大きさと速さの試しを当てる/外す。
 //  当てる時は元の値(グリッド・歩き・ダッシュ)を控え、外す時に戻す。
-//  フリービルド以外はステージのピースが 90 で作られているので当てない。
+//  フリービルドと、objects を使うステージ(チュートリアル・ステージ1)で当てる。ステージはグリッド 90 の数で書いてあり、
+//  ステージの倍率でグリッドに合わせて置く(2026-11-22。docs/第3回審査会/ステージの倍率.md)。プロトタイプには当てない。
+//  applySettings = false は OnInit の初め(ステージを置く前)用で、グリッドと速さの数だけ変える。
 // -----------------------------
-void GameScene::ApplyFortniteTrial()
+void GameScene::ApplyFortniteTrial(bool applySettings)
 {
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証: TPS_TEST_GRID=<グリッド>[,<壁の高さの割合>] なら、大きさの試しをオンにして始める(速さはマス/秒で今と同じ。
+    // 台本の WALK の秒数がどのグリッドでも同じマス数になるように)。ステージの倍率の確かめ用。
+    if (!applySettings && CDirectInput::IsAutomationLaunch()) {
+        const std::string value = DebugOutput::GetEnv("TPS_TEST_GRID");
+        if (!value.empty()) {
+            FortniteTrial& testTrial = GetFortniteTrial();
+            float grid = 90.0f;
+            float ratio = 1.0f;
+            if (sscanf_s(value.c_str(), "%f,%f", &grid, &ratio) >= 1) {
+                const float baseGrid = std::max(1.0f, m_buildGridSpacing);
+                testTrial.sizeAndSpeed = true;
+                testTrial.gridSize = std::clamp(grid, kTrialGridMin, kTrialGridMax);
+                testTrial.wallHeightRatio = std::clamp(ratio, kTrialWallHeightMin, kTrialWallHeightMax);
+                testTrial.walkCellsPerSecond = m_playerMoveSpeed / baseGrid;
+                testTrial.dashCellsPerSecond = m_playerSprintSpeed / baseGrid;
+            }
+        }
+    }
+#endif
     const FortniteTrial& trial = GetFortniteTrial();
-    const bool want = trial.sizeAndSpeed && IsFreeBuildStage();
+    const bool trialStage = IsFreeBuildStage()
+        || (!m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesObjectsFile);
+    const bool want = trial.sizeAndSpeed && trialStage;
     if (want) {
         if (!m_fortniteTrialApplied) {
             m_trialBaseGridSize = m_buildGridSpacing;
@@ -139,7 +163,12 @@ void GameScene::ApplyFortniteTrial()
     else {
         return;   // 何も変わらない
     }
+    if (!applySettings) {
+        NormalizeBuildingGridSettings();   // ステージを置く前: 1段の高さなどの数だけ決める
+        return;
+    }
     // グリッドを変えると、置いてある自分の建築も新しい大きさになる(グリッドサイズのスライダーと同じ)。
+    // ステージの倍率が変わったら、ステージもその場で合わせる(ApplyDebugSettings の中の RebuildStageForScale)。
     ApplyDebugSettings();
 }
 
@@ -156,10 +185,10 @@ void GameScene::DrawFortniteTrialSection()
     FortniteTrial& trial = GetFortniteTrial();
     ImGui::TextWrapped("%s", u8s(u8"Fortnite の動画と比べるための切り替え。ほかの Player の値と同じく Apply To Stage で保存し、次の起動でもそのまま使う。"));
 
-    bool sizeChanged = ImGui::Checkbox(u8s(u8"大きさと速さ(フリービルドだけ)"), &trial.sizeAndSpeed);
+    bool sizeChanged = ImGui::Checkbox(u8s(u8"大きさと速さ(フリービルド・チュートリアル・ステージ1)"), &trial.sizeAndSpeed);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", u8s(u8"グリッドを大きくして(キャラが小さく見える)、歩き・ダッシュを Fortnite のマス/秒に寄せる。\n"
-            u8"フリービルドの時だけ効く。オンの間も、ふだんのグリッド・歩く速さ・ダッシュの速さ(Movement の欄・建築の窓)は元の値のまま保存する。"));
+            u8"フリービルドと、チュートリアル・ステージ1 で効く(ステージはグリッドに合わせて大きさが変わる)。オンの間も、ふだんのグリッド・歩く速さ・ダッシュの速さ(Movement の欄・建築の窓)は元の値のまま保存する。"));
     }
     // 数値は「項目名」「スライダー」「直接入力」の2段(当たり判定の欄と同じ形。2026-11-17 依頼者指定)。
     //  enterOnly: 直接入力は Enter で決めた時だけ反映する(グリッドは打っている途中の値で建築を作り直さないように)。

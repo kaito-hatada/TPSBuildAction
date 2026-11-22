@@ -205,12 +205,61 @@ void GameScene::LoadStageObjects()
         m_stageObjectsLog.push_back("objects file not found: " + GetActiveStageObjectsFileName());
         return;
     }
+    // ファイルの数(グリッド 90・1段 90)に今の倍率を掛ける(2026-11-22。docs/第3回審査会/ステージの倍率.md)。
+    StageScale::ScaleObjects(loaded, m_stageScale);
     m_stageObjects = loaded;
 }
 
 bool GameScene::SaveStageObjectsFile() const
 {
-    return StageObjectsIO::Save(GetActiveStageObjectsFileName(), m_stageObjects);
+    // 書く数は、いつもグリッド 90・1段 90 の時の数(今の倍率で割って戻す)。
+    StageObjectSet toFile = m_stageObjects;
+    StageScale::ScaleObjects(toFile, m_stageScale.Inverse());
+    return StageObjectsIO::Save(GetActiveStageObjectsFileName(), toFile);
+}
+
+// -----------------------------
+//  今のステージオブジェクトを倍率で割って戻した物が、ファイルと同じか(合わない行の数。台本の ASSERT_STAGE_MATCHES_FILE)。
+//  どちらも同じ書き方(StageObjectsIO::Save)で文字にして、行ごとに比べる(小さな誤差は書く時の桁で消える)。
+// -----------------------------
+int GameScene::CountStageObjectsMismatchingFile(std::string* firstMismatch) const
+{
+    if (!m_stageObjectsActive) {
+        return 0;
+    }
+    std::vector<std::string> log;
+    StageObjectSet fromFile;
+    if (!StageObjectsIO::Load(GetActiveStageObjectsFileName(), fromFile, log)) {
+        if (firstMismatch) *firstMismatch = "objects file not found";
+        return -1;
+    }
+    StageObjectSet currentInFileUnits = m_stageObjects;
+    StageScale::ScaleObjects(currentInFileUnits, m_stageScale.Inverse());
+    const std::string pathA = DebugOutput::Path("stage_scale_objects_file.txt");
+    const std::string pathB = DebugOutput::Path("stage_scale_objects_current.txt");
+    StageObjectsIO::Save(pathA, fromFile);
+    StageObjectsIO::Save(pathB, currentInFileUnits);
+    const auto readLines = [](const std::string& path) {
+        std::vector<std::string> lines;
+        std::ifstream file(path);
+        std::string line;
+        while (std::getline(file, line)) {
+            lines.push_back(line);
+        }
+        return lines;
+    };
+    const std::vector<std::string> a = readLines(pathA);
+    const std::vector<std::string> b = readLines(pathB);
+    int mismatches = static_cast<int>(a.size() > b.size() ? a.size() - b.size() : b.size() - a.size());
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        if (a[i] != b[i]) {
+            ++mismatches;
+            if (firstMismatch && firstMismatch->empty()) {
+                *firstMismatch = "file: " + a[i] + " / now: " + b[i];
+            }
+        }
+    }
+    return mismatches;
 }
 
 void GameScene::ApplyStageObjectSpawnGoal()
@@ -2389,6 +2438,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         // ASSERT_CUE_CAMERA_ABOVE_PLAYER 高さ  … 演出カメラがキャラの足元よりこれ以上高いか(俯瞰になっているか)
         float minHeight = 0.0f;
         args >> minHeight;
+        minHeight *= m_stageScale.v;
         if (!m_cueCamera || !m_playerObject) { fail(command + ": no cue camera"); return true; }
         const float height = m_cueCamera->GetPosition().y - m_playerObject->GetTransform().GetPosition().y;
         if (height < minHeight) fail(command + ": height " + std::to_string(height));
@@ -2400,6 +2450,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         Vector3 point;
         float maxDegrees = 10.0f;
         args >> point.x >> point.y >> point.z >> maxDegrees;
+        point = m_stageScale.Point(point);   // 台本の数はグリッド 90 の時の数
         if (!m_cueCamera) { fail(command + ": no cue camera"); return true; }
         Vector3 forward = m_cueCamera->GetLookat() - m_cueCamera->GetPosition();
         Vector3 toPoint = point - m_cueCamera->GetPosition();
@@ -2848,6 +2899,7 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string axis, op;
         float value = 0.0f, timeoutMs = 10000.0f;
         if (!(args >> axis >> op >> value >> timeoutMs)) { fail(command + ": bad args"); return true; }
+        value *= (axis == "y") ? m_stageScale.v : m_stageScale.h;   // 台本の数はグリッド 90 の時の数(ステージの倍率)
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
         const float v = (axis == "x") ? p.x : (axis == "y") ? p.y : p.z;
         const bool reached = (op == ">=") ? (v >= value) : (v <= value);
@@ -2872,6 +2924,58 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         --m_debugScriptIndex;
         m_debugScriptYield = true;   // 次のフレームでこの行をもう一度実行する
         m_debugScriptStatus = command + ": waiting";
+        return true;
+    }
+    if (command == "AIM_PREVIEW") {
+        // AIM_PREVIEW Wall|Floor|Stairs gx gy gz [yaw] … プレビューがそのマス(置ける状態)に出るまで、視点の上下を今の角度から
+        //  0・-1・+1・-2・+2 … ±45 度と1フレームずつ振る(人が狙いを合わせるのと同じ。2026-11-22 ステージの倍率)。
+        //  台本の CAMERA_PITCH はグリッド 90 の時の角度なので、グリッドが大きいと同じ角度では1マス手前に出る。
+        //  今の角度で出ていれば何もしない(グリッド 90 では今までと同じ)。
+        std::string typeName;
+        BuildingGridCoord want;
+        int wantYaw = -1;
+        if (!(args >> typeName >> want.x >> want.y >> want.z)) { fail(command + ": bad args"); return true; }
+        args >> wantYaw;
+        const BuildingType wantType = (typeName == "Wall") ? BuildingType::Wall
+            : (typeName == "Floor") ? BuildingType::Floor : BuildingType::Stairs;
+        static std::size_t s_aimLine = static_cast<std::size_t>(-1);
+        static float s_aimBasePitch = 0.0f;
+        static int s_aimStep = 0;
+        if (!m_tpsCamera) { fail(command + ": no camera"); return true; }
+        if (s_aimLine != m_debugScriptIndex) {
+            s_aimLine = m_debugScriptIndex;
+            s_aimBasePitch = m_tpsCamera->GetPitch();
+            s_aimStep = 0;
+        }
+        RefreshWallPreview();
+        const BuildingPiecePlacement& actual = m_wallPreviewPlacement;
+        const bool match = m_wallPreviewHasTarget && m_isWallPreviewPlaceable && actual.type == wantType
+            && actual.gridCoord == want && (wantYaw < 0 || ((actual.yawQuarterTurns % 4 + 4) % 4) == (wantYaw % 4));
+        if (match) {
+            s_aimLine = static_cast<std::size_t>(-1);
+            ok(command);
+            return true;
+        }
+        ++s_aimStep;
+        constexpr int kMaxDegrees = 45;
+        if (s_aimStep > kMaxDegrees * 2) {
+            s_aimLine = static_cast<std::size_t>(-1);
+            m_tpsCamera->SetPitch(s_aimBasePitch);
+            fail(command + ": not found (last " + (m_wallPreviewHasTarget
+                ? (std::to_string(actual.gridCoord.x) + "," + std::to_string(actual.gridCoord.y) + "," + std::to_string(actual.gridCoord.z)
+                   + " placeable=" + std::to_string(m_isWallPreviewPlaceable ? 1 : 0))
+                : std::string("none")) + ")");
+            return true;
+        }
+        // 0 → -1 → +1 → -2 → +2 …(下を向く方を先に)
+        const int degrees = (s_aimStep + 1) / 2 * ((s_aimStep % 2 == 1) ? -1 : 1);
+        const float pitch = std::clamp(s_aimBasePitch + static_cast<float>(degrees) * kPi / 180.0f,
+            -80.0f * kPi / 180.0f, 80.0f * kPi / 180.0f);
+        m_tpsCamera->SetPitch(pitch);
+        m_tpsCamera->SnapToTarget();
+        --m_debugScriptIndex;
+        m_debugScriptYield = true;
+        m_debugScriptStatus = command + ": aiming";
         return true;
     }
     if (command == "WAIT_GAME_STATE") {
@@ -3176,9 +3280,93 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         Vector3 want;
         float tol = 1.0f;
         args >> want.x >> want.y >> want.z >> tol;
+        want = m_stageScale.Point(want);   // 台本の数はグリッド 90 の時の数(ステージの倍率)
         const Vector3 actual = GetGuideTargetPosition();
         if ((actual - want).Length() > tol) {
             fail(command + ": got (" + std::to_string(actual.x) + "," + std::to_string(actual.y) + "," + std::to_string(actual.z) + ")");
+        }
+        else ok(command);
+        return true;
+    }
+    // ---- ステージの倍率(2026-11-22。docs/第3回審査会/ステージの倍率.md) ----
+    if (command == "ASSERT_STAGE_ALIGNED") {
+        // ASSERT_STAGE_ALIGNED [<許す数>] … 全部のステージのピースが、今のグリッドの線と段に乗っているか(ずれている数が許す数以下か)。
+        // 許す数は、グリッド 90 の時からファイルでずれているピースの数(チュートリアル1 の x -177.395 の壁 18 枚など)。
+        //  base … グリッド 90(倍率 1)で初めて流した時の数を覚え、ほかのグリッドでも同じ数か(倍率でずれが増えない)を見る。
+        std::string allowedText;
+        args >> allowedText;
+        std::string first;
+        const int misaligned = CountMisalignedStagePieces(&first);
+        static int s_alignedBaseline = -1;
+        int allowed = 0;
+        if (allowedText == "base") {
+            if (s_alignedBaseline < 0 && m_stageScale.IsIdentity()) {
+                s_alignedBaseline = misaligned;
+            }
+            allowed = s_alignedBaseline;
+            m_debugScriptStatus = command + ": baseline " + std::to_string(s_alignedBaseline);
+        }
+        else if (!allowedText.empty()) {
+            allowed = std::atoi(allowedText.c_str());
+        }
+        if (misaligned != allowed) fail(command + ": " + std::to_string(misaligned) + " misaligned, first " + first);
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_STAGE_MATCHES_FILE") {
+        // 置いてあるステージのピースとステージオブジェクトが、ファイルの数に今の倍率を掛けた物と全部同じか。
+        std::string firstPiece;
+        std::string firstObject;
+        const int pieces = CountStagePiecesMismatchingFile(&firstPiece);
+        const int objects = CountStageObjectsMismatchingFile(&firstObject);
+        if (pieces != 0 || objects != 0) {
+            fail(command + ": pieces " + std::to_string(pieces) + " (" + firstPiece + ") objects " + std::to_string(objects)
+                + " (" + firstObject + ")");
+        }
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_STAGE_SCALE") {
+        // ASSERT_STAGE_SCALE <横> <縦> … 今のステージの倍率。
+        float wantH = 1.0f, wantV = 1.0f;
+        args >> wantH >> wantV;
+        if (std::abs(m_stageScale.h - wantH) > 0.002f || std::abs(m_stageScale.v - wantV) > 0.002f) {
+            fail(command + ": got " + std::to_string(m_stageScale.h) + " " + std::to_string(m_stageScale.v));
+        }
+        else ok(command);
+        return true;
+    }
+    if (command == "STAGE_GRID") {
+        // STAGE_GRID <グリッド> [<壁の高さの割合>] … 遊んでいる途中で大きさの試しをオンにしてグリッドを変える
+        // (速さは今のマス/秒のまま)。STAGE_GRID off で外す。
+        std::string first;
+        args >> first;
+        FortniteTrial& trial = GetFortniteTrial();
+        if (first == "off") {
+            trial.sizeAndSpeed = false;
+        }
+        else {
+            float ratio = 1.0f;
+            args >> ratio;
+            const float currentGrid = std::max(1.0f, m_buildGridSpacing);
+            trial.walkCellsPerSecond = m_playerMoveSpeed / currentGrid;
+            trial.dashCellsPerSecond = m_playerSprintSpeed / currentGrid;
+            trial.gridSize = static_cast<float>(std::atof(first.c_str()));
+            trial.wallHeightRatio = ratio;
+            trial.sizeAndSpeed = true;
+        }
+        ApplyFortniteTrial();
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_GOAL_POS") {
+        // ASSERT_GOAL_POS x y z tol … ゴールの位置(台本の数はグリッド 90 の時の数)。
+        Vector3 want;
+        float tol = 1.0f;
+        args >> want.x >> want.y >> want.z >> tol;
+        want = m_stageScale.Point(want);
+        if ((m_goalPosition - want).Length() > tol) {
+            fail(command + ": got (" + std::to_string(m_goalPosition.x) + "," + std::to_string(m_goalPosition.y) + "," + std::to_string(m_goalPosition.z) + ")");
         }
         else ok(command);
         return true;
@@ -3187,6 +3375,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         Vector3 want;
         float tol = 1.0f;
         args >> want.x >> want.y >> want.z >> tol;
+        want = m_stageScale.Point(want);   // 台本の数はグリッド 90 の時の数
+        tol *= std::max(m_stageScale.h, m_stageScale.v);
         const Vector3 actual = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
         if ((actual - want).Length() > tol) {
             fail(command + ": got (" + std::to_string(actual.x) + "," + std::to_string(actual.y) + "," + std::to_string(actual.z) + ")");
@@ -3199,6 +3389,11 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         std::string axis;
         float lo = 0.0f, hi = 0.0f;
         args >> axis >> lo >> hi;
+        {
+            const float axisScale = (axis == "y") ? m_stageScale.v : m_stageScale.h;   // 台本の数はグリッド 90 の時の数
+            lo *= axisScale;
+            hi *= axisScale;
+        }
         const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3(0.0f, 0.0f, 0.0f);
         const float v = (axis == "x") ? p.x : (axis == "y") ? p.y : p.z;
         if (v < lo || v > hi) fail(command + ": " + axis + "=" + std::to_string(v) + " out of [" + std::to_string(lo) + "," + std::to_string(hi) + "]");

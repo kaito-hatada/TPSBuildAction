@@ -453,6 +453,9 @@
     <ClInclude Include="GameObject\Stage\StageObjects.h">
       <Filter>ソース ファイル\GameObject\Stage</Filter>
     </ClInclude>
+    <ClInclude Include="GameObject\Stage\StageScale.h">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
+    </ClInclude>
     <ClInclude Include="system\Camera\CameraFov.h">
       <Filter>ソース ファイル\system\Camera</Filter>
     </ClInclude>
@@ -773,6 +776,9 @@
     <ClCompile Include="GameObject\Stage\StageObjects.cpp">
       <Filter>ソース ファイル\GameObject\Stage</Filter>
     </ClCompile>
+    <ClCompile Include="GameObject\Stage\StageScale.cpp">
+      <Filter>ソース ファイル\GameObject\Stage</Filter>
+    </ClCompile>
     <ClCompile Include="scene\LoadingScene.cpp">
       <Filter>ソース ファイル\scene</Filter>
     </ClCompile>
@@ -1027,6 +1033,12 @@
     </None>
     <None Include="tests\scripts\Editor\EditorUnsavedScript.txt">
       <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Editor\EditorScaleRoundTripScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
+    <None Include="tests\scripts\Flow\StageScaleScript.txt">
+      <Filter>テスト\Flow</Filter>
     </None>
     <None Include="tests\scripts\Editor\LessonEditorScript.txt">
       <Filter>テスト\Editor</Filter>

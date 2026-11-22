@@ -487,7 +487,7 @@ void GameScene::DrawPlayerCollisionGizmos() const
             const float lineRadius = std::max(1.0f, m_buildGridSpacing) * 0.5f;
             drawHeightLine(lastGroundedY, lineRadius,
                 Color(0.75f, 0.35f, 0.95f, 0.40f));   // 直近の接地面
-            drawHeightLine(lastGroundedY + m_playerStairsStepUpHeight, lineRadius,
+            drawHeightLine(lastGroundedY + GetScaledStairsStepUpHeight(), lineRadius,
                 Color(0.95f, 0.25f, 0.65f, 0.45f));   // 歩いて乗れる段差の上限
         }
     }

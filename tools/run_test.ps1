@@ -17,7 +17,9 @@ param(
     [switch]$AutoNextStage,
     # 書き出し先(ルートからの相対)。スクリーンショット・状態ファイル・imgui.ini・テストが保存する設定はここへ書く。
     # 同時に流す時は1本ごとに別のフォルダにする(run_all_tests.ps1 は debug_output/run/<名前>)。
-    [string]$OutDir = "debug_output"
+    [string]$OutDir = "debug_output",
+    # ステージの倍率の確かめ(2026-11-22): "<グリッド>[,<壁の高さの割合>]" で、大きさの試しをオンにして始める(TPS_TEST_GRID)。
+    [string]$Grid = ""
 )
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
@@ -35,7 +37,7 @@ $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $exe
 $psi.WorkingDirectory = $root
 $psi.UseShellExecute = $false
-foreach ($k in @("TPS_ENABLE_DEBUG_SCRIPT","TPS_ENABLE_EDITOR_SCRIPT","TPS_DEBUG_SCRIPT_FILE","TPS_EDITOR_SCRIPT_FILE","TPS_SCRIPT_USE_STAGE_LAYOUT","TPS_SCRIPT_LAYOUT_FILE","TPS_AUTO_NEXT_STAGE","TPS_OUTPUT_DIR","TPS_BOOT_SCENE","TPS_DEBUG_STAGE")) {
+foreach ($k in @("TPS_ENABLE_DEBUG_SCRIPT","TPS_ENABLE_EDITOR_SCRIPT","TPS_DEBUG_SCRIPT_FILE","TPS_EDITOR_SCRIPT_FILE","TPS_SCRIPT_USE_STAGE_LAYOUT","TPS_SCRIPT_LAYOUT_FILE","TPS_AUTO_NEXT_STAGE","TPS_OUTPUT_DIR","TPS_BOOT_SCENE","TPS_DEBUG_STAGE","TPS_TEST_GRID")) {
     if ($psi.EnvironmentVariables.ContainsKey($k)) { $psi.EnvironmentVariables.Remove($k) }
 }
 $psi.EnvironmentVariables["TPS_OUTPUT_DIR"] = $OutDir
@@ -60,6 +62,7 @@ if ($WorkOnCopy -and $LayoutFile) {
 }
 if ($UseStageLayout) { $psi.EnvironmentVariables["TPS_SCRIPT_USE_STAGE_LAYOUT"] = "1" }
 if ($LayoutFile) { $psi.EnvironmentVariables["TPS_SCRIPT_LAYOUT_FILE"] = $LayoutFile }
+if ($Grid) { $psi.EnvironmentVariables["TPS_TEST_GRID"] = $Grid }
 
 $p = [System.Diagnostics.Process]::Start($psi)
 $sw = [Diagnostics.Stopwatch]::StartNew()

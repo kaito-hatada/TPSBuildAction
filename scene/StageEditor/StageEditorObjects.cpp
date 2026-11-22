@@ -434,7 +434,7 @@ void StageEditorController::MoveObjectAnchorTo(ObjKind kind, int index, const Ve
         const float g = std::max(1.0f, m_owner.m_buildGridSpacing);
         GhostDef& ghost = s.ghosts[index];
         ghost.gridX += static_cast<int>(std::floor(d.x / g + 0.5f));
-        ghost.gridY += static_cast<int>(std::floor(d.y / g + 0.5f));
+        ghost.gridY += static_cast<int>(std::floor(d.y / std::max(1.0f, m_owner.m_buildLevelHeight) + 0.5f));
         ghost.gridZ += static_cast<int>(std::floor(d.z / g + 0.5f));
         break;
     }
@@ -2096,7 +2096,13 @@ std::vector<std::string> StageEditorController::GetUnsavedObjectLines() const
     if (!m_owner.UsesStageObjects() || !IsObjectsDirty()) {
         return {};
     }
-    return StageObjectsIO::DescribeChanges(m_objectsBaseline, m_owner.m_stageObjects);
+    // 数はファイルと同じ「グリッド 90」の数で出す(ステージの倍率。2026-11-22)。
+    StageObjectSet before = m_objectsBaseline;
+    StageObjectSet after = m_owner.m_stageObjects;
+    const StageScale::Factor toFile = m_owner.m_stageScale.Inverse();
+    StageScale::ScaleObjects(before, toFile);
+    StageScale::ScaleObjects(after, toFile);
+    return StageObjectsIO::DescribeChanges(before, after);
 }
 
 void StageEditorController::WriteObjectsForApply()
@@ -2433,6 +2439,7 @@ bool StageEditorController::ExecuteObjectScriptCommand(const std::string& comman
         std::vector<std::string> log;
         if (!StageObjectsIO::Load(m_owner.GetActiveStageObjectsFileName(), loaded, log)) { error = command + ": file not found"; return true; }
         StageObjectSet current = m_owner.m_stageObjects;
+        StageScale::ScaleObjects(current, m_owner.m_stageScale.Inverse());   // ファイルはグリッド 90 の数(ステージの倍率)
         std::stable_sort(current.guides.begin(), current.guides.end(), [](const GuideDef& a, const GuideDef& b) { return a.order < b.order; });
         // 書き出しは %.4f なので、比較も同じ精度へ丸めてから行う(読み直した値どうしを比べる)。
         const std::string tmp = m_owner.GetActiveStageObjectsFileName() + ".cmp";

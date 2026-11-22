@@ -1408,6 +1408,8 @@ void GameScene::ExecuteDebugScriptTeleport(std::istringstream& args)
         return;
     }
 
+    // 台本の座標はグリッド 90 の時の数。ステージの倍率を掛ける(どのグリッドでも同じ台本で確かめられるように。2026-11-22)。
+    position = m_stageScale.Point(position);
     m_playerTeleportPosition = position;
     TeleportPlayerToDebugPosition();
 }
@@ -1801,7 +1803,7 @@ void GameScene::ExecuteDebugScriptBeginEditAt(std::istringstream& args)
 
 void GameScene::ExecuteDebugScriptJump()
 {
-    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestJump(m_playerJumpPower)) {
+    if (!m_playerGroundCollisionComponent || !m_playerGroundCollisionComponent->RequestJump(GetScaledJumpPower())) {
         m_debugScriptStatus = "JUMP: failed (not grounded)";
     }
 }

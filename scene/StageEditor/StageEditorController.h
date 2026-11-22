@@ -26,6 +26,7 @@
 #include "scene/StageSelection.h"
 #include "system/CommonTypes.h"
 #include "GameObject/Building/BuildingTypes.h"
+#include "GameObject/Stage/StageScale.h"
 #include "GameObject/Stage/StageObjects.h"
 
 struct ImVec2;
@@ -353,6 +354,8 @@ public:
     bool IsEditorFrozenByPause() const;
     void ConsumeStepFrameIfAny();
     bool IsMaximized() const { return m_maxPanel != MaxPanel::None; }
+    // ステージの倍率が変わった時(グリッド・壁の高さを変えた時)、未保存の比べる元(控え)・グループの中心も同じ比で掛ける(2026-11-22)。
+    void OnStageScaled(const StageScale::Factor& previous, const StageScale::Factor& next);
 private:
 
     // ---- F9: Edge Snap ----

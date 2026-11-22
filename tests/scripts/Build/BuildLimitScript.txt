@@ -9,7 +9,9 @@ WAIT 1200
 TELEPORT 135 90 1935
 OBJ_SET CR_B openHold 100
 WAIT_CRUSHER CR_B OpenHold 15000
-# ---- 1. 上限なし(初め)----
+# ---- 1. 上限: チュートリアル2 は 30(11/22 依頼者の配置)。0 にすると上限なし ----
+ASSERT_BUILD_REMAINING 30
+SET_BUILD_LIMIT 0
 ASSERT_BUILD_REMAINING -1
 # ---- 2. 上限 2: 2つ置くと残り 0、3つ目は「使い切った」で置けない ----
 SET_BUILD_LIMIT 2

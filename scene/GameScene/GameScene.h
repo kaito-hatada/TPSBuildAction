@@ -19,6 +19,7 @@
 
 #include "GameObject/Building/BuildingManager.h"
 #include "GameObject/Stage/StageObjects.h"
+#include "GameObject/Stage/StageScale.h"
 #include "GameObject/Stage/StageBounds.h"
 #include "system/BuildConfig.h"
 #include "system/CTexture.h"
@@ -353,6 +354,24 @@ private:
     //  スタート/ゴールの目印を作成し、保存済みステージ配置を読み込む。
     // -----------------------------
     void CreateStageObjects();
+    // ステージの大きさの倍率(2026-11-22。docs/第3回審査会/ステージの倍率.md)。ステージのファイルはグリッド 90・1段 90 の数で書き、
+    // 読み込む時に 今のグリッド ÷ 90(横)・今の1段の高さ ÷ 90(縦)を掛ける。objects を使うステージ(チュートリアル・ステージ1)だけ。
+    StageScale::Factor ComputeStageScale() const;
+    // グリッド・壁の高さが変わって倍率が変わった時、ステージ(ピース・ステージオブジェクト)を新しい倍率で読み直す。
+    // キャラは同じマスの所へ移す。自分の建築は今までどおり作り直される(RefreshPlacedWallsForGridSettings)。
+    void RebuildStageForScale();
+    // 全部のステージのピースが、今のグリッドの線と段に乗っているか(ずれている数を返す。台本の ASSERT_STAGE_ALIGNED)。
+    int CountMisalignedStagePieces(std::string* firstMisaligned = nullptr) const;
+    // ステージのピースの gridSize・1段の高さ・マスの番号を、位置と大きさから決める(読み込み・倍率の変更・エディタで置いた時)。
+    void FinalizeStagePlacement(BuildingPiecePlacement& placement) const;
+    // 置いてあるステージのピース・ステージオブジェクトが、ファイルの数に今の倍率を掛けた物と同じか(合わない数。台本の ASSERT_STAGE_MATCHES_FILE)。
+    int CountStagePiecesMismatchingFile(std::string* firstMismatch = nullptr) const;
+    int CountStageObjectsMismatchingFile(std::string* firstMismatch = nullptr) const;
+    // 1段の高さの倍率(今の1段の高さ ÷ 90)。ジャンプの高さと登れる段差はこれに合わせる(段が高くなっても届く段は同じ。2026-11-22)。
+    float GetLevelHeightScale() const;
+    float GetScaledJumpPower() const;            // ジャンプの初めの速さ(倍率を掛ける)
+    float GetScaledGravity() const;              // 重力(倍率を掛ける。速さと重力を同じ倍率にすると、跳ぶ高さは倍率倍・空にいる時間は同じ)
+    float GetScaledStairsStepUpHeight() const;   // 歩いて登れる段差(倍率を掛ける)
 
     // -----------------------------
     //  仕様書指定の4枚の編集壁(直線通路2枚+曲がり角2枚)を固定ジオメトリとして
@@ -397,7 +416,7 @@ private:
     // 起動の間だけ覚える(ファイルに書かない)。初めは全部オフ = 今までと同じ動き。
     struct FortniteTrial
     {
-        bool sizeAndSpeed = false;      // フリービルドだけ: グリッドを大きく・速さを Fortnite のマス/秒に
+        bool sizeAndSpeed = false;      // フリービルド・チュートリアル・ステージ1: グリッドを大きく・速さを Fortnite のマス/秒に
         bool floorAhead = false;        // 前を水平に見ていても、床を1マス先に出す
         bool padPlaceOnSwitch = false;  // コントローラー: 建築中に別の種類のボタンを押したら、すぐ置く
         float gridSize = 114.0f;        // 壁の高さ ÷ 見た目の身長 ≒ 2.1(Fortnite と同じ)。通れる形(下から縦2マス)を保つため 120 未満
@@ -406,8 +425,8 @@ private:
         float wallHeightRatio = 0.75f;      // 壁の高さ ÷ 幅(大きさと速さの試しがオンの時だけ効く。Fortnite は 384 ÷ 512 = 0.75。2026-11-21)
     };
     static FortniteTrial& GetFortniteTrial();
-    // 大きさと速さの試しを、今のステージに当てる/外す(フリービルドの時だけ当てる)。
-    void ApplyFortniteTrial();
+    // 大きさと速さの試しを、今のステージに当てる/外す(フリービルド・チュートリアル・ステージ1 で当てる)。
+    void ApplyFortniteTrial(bool applySettings = true);
     // 試しの値と歩き・走りのアニメの見た目を設定ファイルに読み書きする(Apply To Stage で保存。2026-11-18)。
     // 自走検証の起動では読まない(依頼者が保存した試しでテストの動きが変わらないように)。
     bool LoadFortniteTrialSetting(const std::string& key, float value);
@@ -1631,6 +1650,8 @@ private:
 
     // ---- ステージオブジェクト(設定値と、動いている状態) ----
     StageObjectSet m_stageObjects;
+    StageScale::Factor m_stageScale;   // 今のステージを置いた時の倍率
+    bool m_stageBuilt = false;          // CreateStageObjects が済んだか(倍率が変わった時の読み直しはその後だけ)
     // このステージで objects ファイル(ギミック・UI)を使っているか。
     bool m_stageObjectsActive = false;
     // ステージの範囲(見えない壁)と、ぶつかった時の見た目・警告。

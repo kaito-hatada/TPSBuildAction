@@ -51,7 +51,7 @@ void GameScene::ApplyPlayerDebugParameters()
     m_playerStairsStepUpHeight = std::clamp(m_playerStairsStepUpHeight, 0.0f, 90.0f);
     m_tpsMouseSensitivity = std::clamp(m_tpsMouseSensitivity, 0.0001f, 0.02f);
 
-    m_buildingManager.SetStairsStepUpHeight(m_playerStairsStepUpHeight);
+    m_buildingManager.SetStairsStepUpHeight(GetScaledStairsStepUpHeight());
     m_buildingManager.SetPlayerBodyShape(MakePlayerBodyShape());
 
     if (m_playerControllerComponent) {
@@ -59,12 +59,12 @@ void GameScene::ApplyPlayerDebugParameters()
         m_playerControllerComponent->SetDashSpeedMultiplier(m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
         m_playerControllerComponent->SetDirectionSpeedScale(m_playerSideSpeedScale, m_playerBackSpeedScale);
         m_playerControllerComponent->SetStopSeconds(m_playerWalkStopSeconds, m_playerDashStopSeconds);
-        m_playerControllerComponent->SetJumpVelocity(m_playerJumpPower);
+        m_playerControllerComponent->SetJumpVelocity(GetScaledJumpPower());
         m_playerControllerComponent->SetYawFollowDeadzoneDegrees(m_playerYawFollowDeadzoneDegrees);
         m_playerControllerComponent->SetYawFollowTurnSpeedDegrees(m_playerYawFollowTurnSpeedDegrees);
     }
     if (m_playerGroundCollisionComponent) {
-        m_playerGroundCollisionComponent->SetGravity(m_playerGravity);
+        m_playerGroundCollisionComponent->SetGravity(GetScaledGravity());
         m_playerGroundCollisionComponent->SetPlayerRadius(GetPlayerBodyRadius());
         m_playerGroundCollisionComponent->SetPlayerHeight(m_playerCollisionHeight);
         m_playerGroundCollisionComponent->SetFootSupportMargin(m_playerFootSupportMargin);

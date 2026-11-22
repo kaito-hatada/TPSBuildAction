@@ -213,6 +213,7 @@
     <ClInclude Include="Component\Renderer\StageBoundaryRenderComponent.h" />
     <ClInclude Include="GameObject\Stage\StageBounds.h" />
     <ClInclude Include="GameObject\Stage\StageObjects.h" />
+    <ClInclude Include="GameObject\Stage\StageScale.h" />
     <ClInclude Include="system\Camera\CameraFov.h" />
     <ClInclude Include="Component\Renderer\GoalFlagRenderComponent.h" />
     <ClInclude Include="Component\Debug\TransformDebugControlComponent.h" />
@@ -348,6 +349,7 @@
     <ClCompile Include="scene\StageEditor\StageEditorScript.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorObjects.cpp" />
     <ClCompile Include="GameObject\Stage\StageObjects.cpp" />
+    <ClCompile Include="GameObject\Stage\StageScale.cpp" />
     <ClCompile Include="scene\LoadingScene.cpp" />
     <ClCompile Include="scene\TitleScene.cpp" />
     <ClCompile Include="scene\GameOverScene.cpp" />
@@ -544,6 +546,8 @@
     <None Include="tests\scripts\Editor\EditorFreeBuildScript.txt" />
     <None Include="tests\scripts\Editor\EditorScript.txt" />
     <None Include="tests\scripts\Editor\EditorUnsavedScript.txt" />
+    <None Include="tests\scripts\Editor\EditorScaleRoundTripScript.txt" />
+    <None Include="tests\scripts\Flow\StageScaleScript.txt" />
     <None Include="tests\scripts\Editor\LessonEditorScript.txt" />
     <None Include="tests\scripts\Editor\Stage1EditorScript.txt" />
     <None Include="tests\scripts\Editor\Stage1ReloadScript.txt" />

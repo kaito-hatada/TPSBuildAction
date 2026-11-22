@@ -1,0 +1,28 @@
+# TPSBuildAction stage objects v1
+SPAWN pos=-1215,90,1935 yaw=90
+GOAL pos=2025,360,2925 radius=42 pole=240 clothYaw=0
+CRUSHER name=CR_B mode=Cycle axis=Z center=765,90,1935 lane=270 length=990 height=180 thickness=135 closeSpeed=140 openSpeed=300 closedHold=1.5 openHold=0.4 startDelay=0 kill=1 respawn=135,90,1935 plates=1 side=B
+SPIKES name=SP_TRENCH min=1440,1800 max=1800,2070 baseY=0 killY=45 radius=18 height=70 spacing=50
+SPIKES name=SP_YARD min=0,2070 max=1890,2700 baseY=0 killY=45 radius=18 height=70 spacing=80
+NOBUILD name=NB_YARD box=0,-10,2075..1885,900,2695
+GUIDE order=1 pos=2025,90,1935 radius=135
+CAMCUE name=CAM_INTRO start=spawn look=2025,360,2925 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
+MARKER name=MK_GOAL target=goal kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
+TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
+TEXTUI name=TX_TITLE text="チュートリアル2　建築" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 area=-1260,60,1800..-1080,360,2070 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 area=-1260,60,1800..-1080,360,2070 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_CRB text="壁を1枚置いて、迫る壁を止めろ！" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 area=90,60,1800..270,270,2070 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
+CRUSHER name=CR_PRACTICE mode=Cycle axis=Z center=-990,90,1935 lane=270 length=180 height=180 thickness=90 closeSpeed=50 openSpeed=60 closedHold=1 openHold=1.5 startDelay=0 kill=0 respawn=-1215,90,1935 plates=1 side=B
+LESSON name=L_BUILD title="建築の練習" area=-1260,0,1800..0,450,2070 doneText="練習おしまい！ この先は自分で建てて進もう"
+STEP lesson=L_BUILD order=1 text="T を押して、壁の建築モードにしよう" done="build:wall" key=wall
+STEP lesson=L_BUILD order=2 text="黄色い所を見て、左クリックで壁を置こう（迫る壁が止まる）" done="ghost:G_WALL" key=place
+STEP lesson=L_BUILD order=3 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel
+STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、穴を渡ろう" done="area:-450,60,1800..-360,300,2070" key=place
+STEP lesson=L_BUILD order=5 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
+STEP lesson=L_BUILD order=6 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
+GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:2
+GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR3 kind=floor grid=-7,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_FLOOR4 kind=floor grid=-6,1,21 yaw=0 step=L_BUILD:4
+GHOST name=G_STAIRS kind=stairs grid=-4,1,21 yaw=1 step=L_BUILD:6
