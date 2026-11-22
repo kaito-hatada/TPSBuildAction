@@ -1,4 +1,6 @@
-Version 1
+Version 3
+Difficulty Beginner
+EditMode Cells
 MouseSensitivityX 35
 MouseSensitivityY 35
 Bind MoveForward Keyboard 17
@@ -6,8 +8,8 @@ Bind MoveBackward Keyboard 31
 Bind MoveLeft Keyboard 30
 Bind MoveRight Keyboard 32
 Bind Jump Keyboard 57
-Bind Sprint Keyboard 48
-Bind Crouch None 0
+Bind Sprint Keyboard 42
+Bind Crouch Keyboard 29
 Bind Climb Keyboard 18
 Bind BuildWall Keyboard 20
 Bind BuildFloor Keyboard 47
@@ -18,3 +20,34 @@ Bind ResetEdit Mouse 1
 Bind Destroy Keyboard 45
 Bind UndoBuild Keyboard 14
 Bind Pause Keyboard 1
+Bind SwitchEditMode Keyboard 15
+Bind CancelBuild None 0
+Bind CycleBuild None 0
+Bind CancelEdit None 0
+PadBind MoveForward None
+PadBind MoveBackward None
+PadBind MoveLeft None
+PadBind MoveRight None
+PadBind Jump A
+PadBind Sprint LS
+PadBind Crouch None
+PadBind Climb None
+PadBind BuildWall RT
+PadBind BuildFloor RB
+PadBind BuildStair LT
+PadBind Edit B
+PadBind ConfirmEdit RT
+PadBind ResetEdit LT
+PadBind Destroy Y
+PadBind UndoBuild View
+PadBind Pause Menu
+PadBind SwitchEditMode None
+PadBind CancelBuild X
+PadBind CycleBuild LB
+PadBind CancelEdit X
+StickSensitivityX 200
+StickSensitivityY 200
+PadEditSensitivityX 60
+PadEditSensitivityY 60
+StickInvertY 0
+PadDeadZonePercent 10 0

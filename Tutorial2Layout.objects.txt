@@ -1,6 +1,7 @@
 # TPSBuildAction stage objects v1
 SPAWN pos=-1215,90,1935 yaw=90
 GOAL pos=2025,360,2925 radius=42 pole=240 clothYaw=0
+BUILD_LIMIT count=30
 CRUSHER name=CR_B mode=Cycle axis=Z center=765,90,1935 lane=270 length=990 height=180 thickness=135 closeSpeed=140 openSpeed=300 closedHold=1.5 openHold=0.4 startDelay=0 kill=1 respawn=135,90,1935 plates=1 side=B
 CRUSHER name=CR_PRACTICE mode=Cycle axis=Z center=-990,90,1935 lane=270 length=180 height=180 thickness=90 closeSpeed=50 openSpeed=60 closedHold=1 openHold=1.5 startDelay=0 kill=0 respawn=-1215,90,1935 plates=1 side=B
 SPIKES name=SP_TRENCH min=1440,1800 max=1800,2070 baseY=0 killY=45 radius=18 height=70 spacing=50

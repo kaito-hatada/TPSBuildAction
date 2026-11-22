@@ -1,17 +1,26 @@
 # TPSBuildAction custom animation clip v1
-# 建築した時の腕振り（Mixamo の待機・歩きの上に重ねる）。右腕を前へ素早く振り出して戻す。
 CLIP name=BuildSwing fps=30 duration=0.45 loop=0 blend=Additive fadeIn=0.05 fadeOut=0.15
-KEY bone=mixamorig:RightArm ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
-KEY bone=mixamorig:RightArm ch=RotX t=0.12 v=62 in=0 out=0 interp=Hermite tangent=Auto
-KEY bone=mixamorig:RightArm ch=RotX t=0.22 v=70 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:RightArm ch=RotX t=0 v=9 in=-12.5 out=-12.5 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotX t=0.12 v=7.5 in=-34.4444 out=-34.4444 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotX t=0.18 v=2.8 in=25 out=25 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotX t=0.22 v=10 in=0 out=0 interp=Hermite tangent=Flat
 KEY bone=mixamorig:RightArm ch=RotX t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
-KEY bone=mixamorig:RightArm ch=RotZ t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotY t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotY t=0.12 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotY t=0.18 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotY t=0.22 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotZ t=0 v=0 in=64.4628 out=64.4628 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotZ t=0.12 v=7.73554 in=62.6596 out=62.6596 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightArm ch=RotZ t=0.18 v=11.2787 in=42.6446 out=42.6446 interp=Hermite tangent=Auto
 KEY bone=mixamorig:RightArm ch=RotZ t=0.22 v=12 in=0 out=0 interp=Hermite tangent=Flat
 KEY bone=mixamorig:RightArm ch=RotZ t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
-KEY bone=mixamorig:RightForeArm ch=RotX t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
-KEY bone=mixamorig:RightForeArm ch=RotX t=0.12 v=20 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightForeArm ch=RotX t=0 v=0 in=166.667 out=166.667 interp=Hermite tangent=Auto
+KEY bone=mixamorig:RightForeArm ch=RotX t=0.12 v=20 in=36.3636 out=36.3636 interp=Hermite tangent=Auto
 KEY bone=mixamorig:RightForeArm ch=RotX t=0.22 v=8 in=0 out=0 interp=Hermite tangent=Flat
 KEY bone=mixamorig:RightForeArm ch=RotX t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
-KEY bone=mixamorig:Spine2 ch=RotY t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:Spine2 ch=RotY t=0 v=0 in=-55.5556 out=-55.5556 interp=Hermite tangent=Auto
 KEY bone=mixamorig:Spine2 ch=RotY t=0.18 v=-10 in=0 out=0 interp=Hermite tangent=Flat
 KEY bone=mixamorig:Spine2 ch=RotY t=0.45 v=0 in=0 out=0 interp=Hermite tangent=Flat
+KEY bone=mixamorig:LeftArm ch=RotX t=0 v=9 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftArm ch=RotY t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto
+KEY bone=mixamorig:LeftArm ch=RotZ t=0 v=0 in=0 out=0 interp=Hermite tangent=Auto

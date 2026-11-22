@@ -1,9 +1,9 @@
-PositionX 352.724
-PositionY 1
-PositionZ 622.474
+PositionX 399.824
+PositionY 91
+PositionZ 326.675
 RotationX 0
-RotationY -1.57709
+RotationY 0.0290776
 RotationZ 0
-ScaleX 23
-ScaleY 23
-ScaleZ 27
+ScaleX 30
+ScaleY 30
+ScaleZ 30
