@@ -2304,7 +2304,7 @@ void GameScene::ExecuteDebugScriptAssertRayHit(std::istringstream& args)
     direction.Normalize();
 
     float hitDistance = 0.0f;
-    const bool actual = m_buildingManager.FindNearestPieceHitDistance(origin, direction, m_buildMaxDistance, hitDistance);
+    const bool actual = m_buildingManager.FindNearestPieceHitDistance(origin, direction, GetScaledBuildMaxDistance(), hitDistance);
     const bool expected = expectedValue != 0;
     if (actual != expected) {
         m_debugScriptStatus = std::string("ASSERT_RAY_HIT: expected ")

@@ -1360,7 +1360,7 @@ bool GameScene::TryCreateStackedWallPlacement(BuildingPiecePlacement& placement)
     const BuildingPieceRecord* frontWall = m_buildingManager.FindWallInFront(
         playerPosition,
         forward,
-        m_buildMaxDistance,
+        GetScaledBuildMaxDistance(),
         lateralRange);
     if (!frontWall) {
         return false;
@@ -1399,7 +1399,7 @@ bool GameScene::TryCreateAttachedWallPlacement(BuildingPiecePlacement& placement
     context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     context.aimDirection = CalculateCursorAimDirection();
     context.gridSize = std::max(1.0f, m_buildGridSpacing);
-    context.buildMaxDistance = m_buildMaxDistance;
+    context.buildMaxDistance = GetScaledBuildMaxDistance();
     context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
     context.createWallPlacement = [this](const BuildingGridCoord& gridCoord, int yawQuarterTurns)
     {
@@ -1429,7 +1429,7 @@ bool GameScene::TryCreateAttachedFloorPlacement(BuildingPiecePlacement& placemen
     context.aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     context.aimDirection = CalculateCursorAimDirection();
     context.gridSize = std::max(1.0f, m_buildGridSpacing);
-    context.buildMaxDistance = m_buildMaxDistance;
+    context.buildMaxDistance = GetScaledBuildMaxDistance();
     context.cursorVerticalLayerOffset = CalculateCursorVerticalLayerOffset();
     context.createFloorOrStairsPlacement = [this](BuildingType type, const BuildingGridCoord& gridCoord, int yawQuarterTurns)
     {
@@ -1836,7 +1836,7 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
     // 安い距離判定を先に行う(下の個数上限・スロット重複・根本判定はどれも全ピースを走査する)。
     Vector3 distance = placement.position - m_playerObject->GetTransform().GetPosition();
     distance.y = 0.0f;
-    if (distance.LengthSquared() > m_buildMaxDistance * m_buildMaxDistance) {
+    if (distance.LengthSquared() > GetScaledBuildMaxDistance() * GetScaledBuildMaxDistance()) {
         return PlaceDenyReason::TooFar;
     }
 

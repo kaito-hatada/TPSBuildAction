@@ -370,6 +370,9 @@ private:
     // 1段の高さの倍率(今の1段の高さ ÷ 90)。ジャンプの高さと登れる段差はこれに合わせる(段が高くなっても届く段は同じ。2026-11-22)。
     float GetLevelHeightScale() const;
     float GetScaledJumpPower() const;            // ジャンプの初めの速さ(倍率を掛ける)
+    // 建築・編集の届く距離(設定の値 × 今のグリッド ÷ 90)。「1マス以内」がどのグリッドでも届くように(2026-11-22 依頼者確定)。
+    float GetScaledBuildMaxDistance() const;
+    float GetScaledEditDistance() const;
     float GetScaledGravity() const;              // 重力(倍率を掛ける。速さと重力を同じ倍率にすると、跳ぶ高さは倍率倍・空にいる時間は同じ)
     float GetScaledStairsStepUpHeight() const;   // 歩いて登れる段差(倍率を掛ける)
 

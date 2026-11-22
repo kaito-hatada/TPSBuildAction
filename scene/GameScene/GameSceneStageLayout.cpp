@@ -440,6 +440,18 @@ float GameScene::GetScaledStairsStepUpHeight() const
     return m_playerStairsStepUpHeight * GetLevelHeightScale();
 }
 
+// 建築・編集の届く距離は設定の値(グリッド 90 の時の長さ)に 今のグリッド ÷ 90 を掛ける。グリッドが 90 より小さくても縮めない。
+// 照準を打ち切る長さ・置けるかの距離・壊す/編集の照準の全部がこの値を使う(2026-11-22 依頼者確定)。
+float GameScene::GetScaledBuildMaxDistance() const
+{
+    return m_buildMaxDistance * std::max(1.0f, m_buildGridSpacing / StageScale::kAuthoredGrid);
+}
+
+float GameScene::GetScaledEditDistance() const
+{
+    return m_editDistance * std::max(1.0f, m_buildGridSpacing / StageScale::kAuthoredGrid);
+}
+
 // -----------------------------
 //  今置いてあるステージのピースが、ファイルの数に今の倍率を掛けた物と全部同じか(台本の ASSERT_STAGE_MATCHES_FILE)。
 //  種類・向き・位置・大きさ・印(編集できる・ガラス・壊せる・復活の範囲)が合わない数(足りない + 余分)を返す。

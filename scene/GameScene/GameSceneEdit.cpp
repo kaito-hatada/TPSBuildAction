@@ -21,7 +21,7 @@ BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
     const Vector3 playerPosition = m_playerObject->GetTransform().GetPosition();
     const Vector3 forward = CalculateCameraForward();
     const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.6f);
-    const float editReach = m_editDistance + m_buildGridSpacing * 0.5f;
+    const float editReach = GetScaledEditDistance() + m_buildGridSpacing * 0.5f;
     return m_buildingManager.FindEditableWallInFront(
         playerPosition,
         forward,
@@ -33,7 +33,7 @@ BuildingPieceRecord* GameScene::FindEditablePieceUnderCursor()
 {
     const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     const Vector3 aimDirection = CalculateCursorAimDirection();
-    const float editReach = m_tpsCameraDistance + m_editDistance + m_buildGridSpacing * 0.5f;
+    const float editReach = m_tpsCameraDistance + GetScaledEditDistance() + m_buildGridSpacing * 0.5f;
 
     return m_buildingManager.FindEditablePieceAlongRay(
         cameraPosition,
@@ -55,7 +55,7 @@ const BuildingPieceRecord* GameScene::FindDestructiblePieceUnderCursor() const
     return m_buildingManager.FindDestructiblePieceAlongRay(
         cameraPosition,
         aimDirection,
-        m_buildMaxDistance,
+        GetScaledBuildMaxDistance(),
         lateralRange);
 }
 
@@ -123,7 +123,7 @@ void GameScene::NotifyDestroyDenied()
         return;
     }
     const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
-    const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(cameraPosition, CalculateCursorAimDirection(), m_buildMaxDistance, true);
+    const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(cameraPosition, CalculateCursorAimDirection(), GetScaledBuildMaxDistance(), true);
     // プレイヤーが建てた物(階段など)は対象外。ステージのピース(固定の形)の時だけ知らせる。
     if (!hit || hit->placement.isRespawnZone || !hit->placement.isFixedGeometry
         || (hit->component && hit->component->IsPlayerPlaced())) {
@@ -143,7 +143,7 @@ void GameScene::NotifyEditBeginDenied()
         return;
     }
     const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
-    const float editReach = m_tpsCameraDistance + m_editDistance + m_buildGridSpacing * 0.5f;
+    const float editReach = m_tpsCameraDistance + GetScaledEditDistance() + m_buildGridSpacing * 0.5f;
     const BuildingPieceRecord* hit = m_buildingManager.FindPieceAlongRay(cameraPosition, CalculateCursorAimDirection(), editReach, true);
     if (!hit || hit->placement.isRespawnZone || hit->placement.isEditable) {
         return;
