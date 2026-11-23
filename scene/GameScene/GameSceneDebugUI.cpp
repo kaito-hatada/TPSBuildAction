@@ -284,6 +284,16 @@ void GameScene::DrawPlayerParametersEditor()
         ImGui::TextDisabled("%s", reinterpret_cast<const char*>(FramePacing::IsFlipActive()
             ? u8"今: 新しい出し方で動いている"
             : (FramePacing::IsFlipRequested() ? u8"今: 今までの出し方(新しい出し方を作れなかった・自走検証)" : u8"今: 今までの出し方")));
+        // ゲームのUIの大きさ(2026-11-24 依頼者)。HUD・ポーズ・設定・確かめる窓・クリア画面・ステージの文に掛ける。
+        // 変えるとフォントを焼き直すので、スライダーを離した時に入れる。
+        sliderAndInputRow(reinterpret_cast<const char*>(u8"UIの大きさ"), &m_uiScale, ImGuiSystem::kUiScaleMin, ImGuiSystem::kUiScaleMax,
+            "%.2f", 0.05f, 0.25f,
+            u8"ゲームの画面に出すUI(ハート・建築バー・照準・警告文・やることリスト・ポーズ・設定・クリア画面・ステージの文など)の大きさ。\n"
+            u8"1 = 今まで。0.05 刻み。スライダーを離すと文字を焼き直して入る。Apply To Stage で保存(全ステージ共通)。");
+        m_uiScale = std::clamp(m_uiScale, ImGuiSystem::kUiScaleMin, ImGuiSystem::kUiScaleMax);
+        if (!ImGui::IsAnyItemActive()) {
+            ImGuiSystem::SetUiScale(m_uiScale);
+        }
     }
 
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {

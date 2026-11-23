@@ -27,8 +27,23 @@ public:
     // 焼いたHUDフォントを返す(読み込み失敗時はnullptr)。描画サイズは必ず font->FontSize を使う。
     static ImFont* GetHudFont(HudFont font);
 
-    // HUDの寸法に掛けるDPI倍率(96dpi=1.0)。HUDフォントもこの倍率で焼いてある。
+    // HUDの寸法に掛ける倍率(DPI(96dpi=1.0) × UIの大きさ)。HUDフォントもこの倍率で焼いてある。
     static float GetHudScale();
+
+    // ゲームのUIの大きさ(2026-11-24 依頼者。Inspector の Player > Display)。1 = 今まで。
+    // HUD の寸法(GetHudScale)とメニュー(ポーズ・設定・確かめる窓・クリア画面)の寸法に掛ける。
+    // 変えると次の BeginFrame でフォントを焼き直し、それまでは GetUiScale は前の値を返す。
+    static constexpr float kUiScaleMin = 0.5f;
+    static constexpr float kUiScaleMax = 2.0f;
+    static void SetUiScale(float scale);
+    static float GetUiScale();
+    // メニュー(ポーズ・設定・確かめる窓)の倍率。UIの大きさ。ただし画面に収まる大きさ(1280×720 を基準にした比)まで。
+    static float GetMenuScale();
+    // メニューを描く間だけ、HUD の寸法(GetHudScale)と HUD の文字をメニューの倍率に合わせる(End で戻す)。
+    static void BeginMenuScale();
+    static void EndMenuScale();
+    // メニューの文字(18px × メニューの倍率で焼いた物。1 の時は既定のフォント)。
+    static ImFont* GetMenuFont();
 
     // ImGui本体を初期化する。
     // ReleaseでもゲームUIで使用するため、DebugUIとは分けて管理する。

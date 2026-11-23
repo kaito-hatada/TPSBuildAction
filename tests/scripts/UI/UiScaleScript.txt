@@ -1,0 +1,72 @@
+# ==== ゲームのUIの大きさ(2026-11-24 依頼者「ゲームのUIのサイズを Inspector で変更できるように」) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/UiScaleScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# UI_SCALE で 1 → 0.5 → 2 と変え、HUD・ポーズ・設定(各タブ)・確かめる窓・クリア画面・ゲームオーバー画面を撮る。
+# 撮った絵は debug_output/ui_<倍率>_<場面>.png。見て、はみ出し・重なり・文字のにじみが無いかを確かめる。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 1500
+# やることリストを出す(チュートリアル1 のスタートの所)
+OBJ_ADD LESSON name=L_UI title="UIの大きさの練習" area=0,0,0..270,400,450 doneText="おしまい"
+OBJ_ADD STEP lesson=L_UI order=1 text="T を押して、壁の建築モードにしよう" done=build:wall key=wall
+OBJ_ADD STEP lesson=L_UI order=2 text="黄色い所に壁を置こう" done=build:floor key=place
+TELEPORT 135 90 150
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_SNAP
+SET_BUILD_MODE wall
+WAIT 500
+# ---- 1. 倍率 1(今まで) ----
+UI_SCALE 1
+WAIT 200
+SCREENSHOT ui_100_hud
+OPEN_SETTINGS GAME
+WAIT 200
+SCREENSHOT ui_100_settings_game
+OPEN_SETTINGS CONTROLLER
+WAIT 200
+SCREENSHOT ui_100_settings_pad
+OPEN_SETTINGS KEYBOARD
+WAIT 200
+SCREENSHOT ui_100_settings_key
+# ---- 2. 倍率 0.5 ----
+UI_SCALE 0.5
+WAIT 200
+SCREENSHOT ui_050_settings_key
+OPEN_SETTINGS GAME
+WAIT 200
+SCREENSHOT ui_050_settings_game
+RESUME_GAMEPLAY
+WAIT 300
+SCREENSHOT ui_050_hud
+# ---- 3. 倍率 2 ----
+UI_SCALE 2
+WAIT 300
+SCREENSHOT ui_200_hud
+OPEN_SETTINGS GAME
+WAIT 200
+SCREENSHOT ui_200_settings_game
+OPEN_SETTINGS MOUSE
+WAIT 200
+SCREENSHOT ui_200_settings_mouse
+OPEN_SETTINGS CONTROLLER
+WAIT 200
+SCREENSHOT ui_200_settings_pad
+OPEN_SETTINGS KEYBOARD
+WAIT 200
+SCREENSHOT ui_200_settings_key
+PAUSE_MENU
+WAIT 200
+SCREENSHOT ui_200_pause
+CONFIRM_DIALOG restart
+WAIT 200
+SCREENSHOT ui_200_confirm
+CONFIRM_DIALOG none
+RESUME_GAMEPLAY
+WAIT 200
+PRESENTATION_ACTION clear
+WAIT 2500
+SCREENSHOT ui_200_clear
+UI_SCALE 1
+LOG ui scale done

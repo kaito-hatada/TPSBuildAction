@@ -566,11 +566,52 @@ constexpr float kHudChipGap = 10.0f;     // 札どうしの間隔
 constexpr float kHudSlotSize = 64.0f;    // 建築バーのスロット1個の大きさ
 constexpr float kHudSlotGap = 12.0f;     // スロットどうしの間隔
 
-// DPI倍率を掛けて整数ピクセルへ丸める(線や文字を半端な位置に置かず、にじませない)。
+// DPI倍率 × UIの大きさを掛けて整数ピクセルへ丸める(線や文字を半端な位置に置かず、にじませない)。
 float HudPx(float basePixels)
 {
     return std::round(basePixels * ImGuiSystem::GetHudScale());
 }
+
+// メニュー(ポーズ・設定・確かめる窓)の寸法に UIの大きさを掛ける(2026-11-24)。
+// メニューは DPI を掛けずに作ってあったので、UIの大きさだけを掛ける(1 なら今までと同じ)。
+float MenuPx(float basePixels)
+{
+    return std::round(basePixels * ImGuiSystem::GetMenuScale());
+}
+
+// メニューを描く間だけ、文字を UIの大きさで焼いたメニューの文字にし、ImGui の余白・角の丸み・枠の太さなどにも同じ倍率を掛ける。
+struct MenuScaleScope
+{
+    ImGuiStyle backup;
+    bool scaled = false;
+    bool fontPushed = false;
+    MenuScaleScope()
+    {
+        const float s = ImGuiSystem::GetMenuScale();
+        if (std::abs(s - 1.0f) > 0.001f) {
+            backup = ImGui::GetStyle();
+            ImGui::GetStyle().ScaleAllSizes(s);
+            scaled = true;
+        }
+        if (ImFont* font = ImGuiSystem::GetMenuFont()) {
+            ImGui::PushFont(font);
+            fontPushed = true;
+        }
+        ImGuiSystem::BeginMenuScale();
+    }
+    ~MenuScaleScope()
+    {
+        ImGuiSystem::EndMenuScale();
+        if (fontPushed) {
+            ImGui::PopFont();
+        }
+        if (scaled) {
+            ImGui::GetStyle() = backup;
+        }
+    }
+    MenuScaleScope(const MenuScaleScope&) = delete;
+    MenuScaleScope& operator=(const MenuScaleScope&) = delete;
+};
 
 ImFont* GetHudFontOrDefault(HudFont font)
 {
@@ -581,7 +622,7 @@ ImFont* GetHudFontOrDefault(HudFont font)
 ImVec2 CalcHudTextSize(HudFont font, const char* text)
 {
     ImFont* hudFont = GetHudFontOrDefault(font);
-    return hudFont->CalcTextSizeA(hudFont->FontSize, 10000.0f, 0.0f, text);
+    return hudFont->CalcTextSizeA(hudFont->FontSize * hudFont->Scale, 10000.0f, 0.0f, text);
 }
 
 // HUDの文字を焼いたサイズのまま描く。3D背景に直接置く文字は、読みやすいよう右下へ影を落とす。
@@ -592,10 +633,10 @@ void DrawHudText(ImDrawList* drawList, HudFont font, const ImVec2& pos, ImU32 co
     if (withShadow) {
         const float offset = std::max(1.0f, HudPx(1.0f));
         const ImU32 alpha = (color >> IM_COL32_A_SHIFT) & 0xFF;
-        drawList->AddText(hudFont, hudFont->FontSize, ImVec2(snapped.x + offset, snapped.y + offset),
+        drawList->AddText(hudFont, hudFont->FontSize * hudFont->Scale, ImVec2(snapped.x + offset, snapped.y + offset),
             IM_COL32(0, 0, 0, alpha * 2 / 3), text);
     }
-    drawList->AddText(hudFont, hudFont->FontSize, snapped, color, text);
+    drawList->AddText(hudFont, hudFont->FontSize * hudFont->Scale, snapped, color, text);
 }
 
 // キー設定の表示名(設定画面向けの長い英大文字)を、キーキャップに収まる短い表記にする。
@@ -1059,6 +1100,8 @@ void GameScene::DrawPauseAndSettingsUI()
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(screenWidth, screenHeight), ImGuiCond_Always);
+    // UIの大きさ(2026-11-24): ポーズ・設定・確かめる窓の文字と余白に同じ倍率を掛ける(寸法は MenuPx)。
+    MenuScaleScope menuScale;
     ImGui::Begin("##PauseSettingsShell", nullptr, shellFlags);
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -1088,16 +1131,16 @@ void GameScene::DrawPauseAndSettingsUI()
 
 void GameScene::DrawPauseMenuUI()
 {
-    ImGui::SetCursorPos(ImVec2(96.0f, 92.0f));
+    ImGui::SetCursorPos(ImVec2(MenuPx(96.0f), MenuPx(92.0f)));
     // 拡大(SetWindowFontScale)ではなく、そのサイズで焼いたHUDフォントで描いてにじませない。
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Large));
     ImGui::Text("%s", reinterpret_cast<const char*>(u8"ポーズ"));
     ImGui::PopFont();
 
-    ImGui::SetCursorPos(ImVec2(96.0f, 170.0f));
+    ImGui::SetCursorPos(ImVec2(MenuPx(96.0f), MenuPx(170.0f)));
     ImGui::BeginGroup();
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(24.0f, 14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, MenuPx(7.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(MenuPx(24.0f), MenuPx(14.0f)));
 
     // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
     // 選んでいる項目は明るい色にする(コントローラーを使っている時だけ)。
@@ -1121,7 +1164,7 @@ void GameScene::DrawPauseMenuUI()
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.72f, 0.18f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.08f, 0.12f, 1.0f));
         }
-        bool pressed = ImGui::Button(label, ImVec2(330.0f, 52.0f));
+        bool pressed = ImGui::Button(label, ImVec2(MenuPx(330.0f), MenuPx(52.0f)));
         if (selected) {
             ImGui::PopStyleColor(2);
         }
@@ -1205,8 +1248,8 @@ bool SettingsButtonWithPadGlyph(const char* label, const char* id, const ImVec2&
     if (showPad && padName) {
         const ImVec2 itemMin = ImGui::GetItemRectMin();
         const ImVec2 itemMax = ImGui::GetItemRectMax();
-        const float h = std::min(26.0f, (itemMax.y - itemMin.y) - 12.0f);
-        const ImVec2 center(itemMin.x + 14.0f + h * 0.5f, (itemMin.y + itemMax.y) * 0.5f);
+        const float h = std::min(MenuPx(26.0f), (itemMax.y - itemMin.y) - MenuPx(12.0f));
+        const ImVec2 center(itemMin.x + MenuPx(14.0f) + h * 0.5f, (itemMin.y + itemMax.y) * 0.5f);
         DrawSettingsPadGlyph(ImGui::GetWindowDrawList(), center, h, GamepadInput::ButtonFromName(padName), kSettingsLabel);
     }
     return clicked;
@@ -1214,7 +1257,7 @@ bool SettingsButtonWithPadGlyph(const char* label, const char* id, const ImVec2&
 
 // ---- 設定画面の行の共通の部品(どのタブも、コントローラーのタブと同じ作り。2026-11-11 依頼者確定) ----
 //  左に行の一覧(選んでいる行は黄色い枠)、右に選んでいる行の説明。
-constexpr float kSettingsRowHeight = 44.0f;
+float SettingsRowHeight() { return MenuPx(44.0f); }   // 行の高さ(UIの大きさを掛ける)
 
 struct SettingsRowRect
 {
@@ -1230,8 +1273,8 @@ void GetSettingsListRect(ImVec2& outPos, ImVec2& outSize)
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
-    outPos = ImVec2(110.0f, 150.0f);
-    outSize = ImVec2(std::min(780.0f, screenWidth * 0.55f), std::max(240.0f, screenHeight - outPos.y - 100.0f));
+    outPos = ImVec2(MenuPx(110.0f), MenuPx(150.0f));
+    outSize = ImVec2(std::min(MenuPx(780.0f), screenWidth * 0.55f), std::max(MenuPx(240.0f), screenHeight - outPos.y - MenuPx(100.0f)));
 }
 
 // 見出し(移動・建築など)。前の行と違う時だけ出す。
@@ -1241,13 +1284,13 @@ void DrawSettingsSection(const char* section, std::string& lastSection, bool fir
         return;
     }
     if (*section) {
-        ImGui::Dummy(ImVec2(0.0f, first ? 0.0f : 8.0f));
+        ImGui::Dummy(ImVec2(0.0f, first ? 0.0f : MenuPx(8.0f)));
         ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
         ImGui::Text("%s", section);
         ImGui::PopFont();
     }
     else {
-        ImGui::Dummy(ImVec2(0.0f, 14.0f));
+        ImGui::Dummy(ImVec2(0.0f, MenuPx(14.0f)));
     }
     lastSection = section;
 }
@@ -1257,16 +1300,16 @@ SettingsRowRect BeginSettingsRow(const char* label, bool selected)
 {
     SettingsRowRect r;
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    const float rowWidth = ImGui::GetContentRegionAvail().x - 6.0f;
-    const float valueOffset = std::min(360.0f, rowWidth * 0.48f);
+    const float rowWidth = ImGui::GetContentRegionAvail().x - MenuPx(6.0f);
+    const float valueOffset = std::min(MenuPx(360.0f), rowWidth * 0.48f);
     r.p0 = ImGui::GetCursorScreenPos();
-    r.p1 = ImVec2(r.p0.x + rowWidth, r.p0.y + kSettingsRowHeight);
+    r.p1 = ImVec2(r.p0.x + rowWidth, r.p0.y + SettingsRowHeight());
     r.valueX = r.p0.x + valueOffset;
-    r.valueWidth = rowWidth - valueOffset - 14.0f;
-    r.controlY = r.p0.y + (kSettingsRowHeight - ImGui::GetFrameHeight()) * 0.5f;
+    r.valueWidth = rowWidth - valueOffset - MenuPx(14.0f);
+    r.controlY = r.p0.y + (SettingsRowHeight() - ImGui::GetFrameHeight()) * 0.5f;
     r.hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(r.p0, r.p1);
-    drawList->AddRectFilled(r.p0, r.p1, selected ? kSettingsRowSelectedFill : kSettingsRowFill, 8.0f);
-    drawList->AddText(ImVec2(r.p0.x + 18.0f, r.p0.y + (kSettingsRowHeight - ImGui::GetFontSize()) * 0.5f),
+    drawList->AddRectFilled(r.p0, r.p1, selected ? kSettingsRowSelectedFill : kSettingsRowFill, MenuPx(8.0f));
+    drawList->AddText(ImVec2(r.p0.x + MenuPx(18.0f), r.p0.y + (SettingsRowHeight() - ImGui::GetFontSize()) * 0.5f),
         selected ? kSettingsLabelSelected : kSettingsLabel, label);
     return r;
 }
@@ -1276,23 +1319,23 @@ void EndSettingsRow(const SettingsRowRect& r, bool selected, bool scrollTo)
 {
     if (selected) {
         ImGui::GetWindowDrawList()->AddRect(ImVec2(r.p0.x - 1.0f, r.p0.y - 1.0f), ImVec2(r.p1.x + 1.0f, r.p1.y + 1.0f),
-            kSettingsRowFrame, 9.0f, 0, 3.0f);
+            kSettingsRowFrame, MenuPx(9.0f), 0, MenuPx(3.0f));
     }
     ImGui::SetCursorScreenPos(r.p0);
-    ImGui::Dummy(ImVec2(r.p1.x - r.p0.x, kSettingsRowHeight));
+    ImGui::Dummy(ImVec2(r.p1.x - r.p0.x, SettingsRowHeight()));
     if (selected && scrollTo) {
         ImGui::SetScrollHereY(0.5f);
     }
-    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    ImGui::Dummy(ImVec2(0.0f, MenuPx(2.0f)));
 }
 
 // 右の説明欄。見出しは選んでいる行の名前。
 void DrawSettingsHelpPane(const ImVec2& listPos, const ImVec2& listSize, const char* title, const char* body, const std::string& extra)
 {
     const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float helpX = listPos.x + listSize.x + 40.0f;
-    ImGui::SetCursorPos(ImVec2(helpX, listPos.y + 6.0f));
-    ImGui::BeginChild("##SettingsHelpPane", ImVec2(std::max(200.0f, screenWidth - helpX - 60.0f), listSize.y), false);
+    const float helpX = listPos.x + listSize.x + MenuPx(40.0f);
+    ImGui::SetCursorPos(ImVec2(helpX, listPos.y + MenuPx(6.0f)));
+    ImGui::BeginChild("##SettingsHelpPane", ImVec2(std::max(MenuPx(200.0f), screenWidth - helpX - MenuPx(60.0f)), listSize.y), false);
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::TextWrapped("%s", title);
     ImGui::PopFont();
@@ -1492,7 +1535,7 @@ void GameScene::DrawSettingsUI()
         OpenSettings();
     }
 
-    ImGui::SetCursorPos(ImVec2(72.0f, 28.0f));
+    ImGui::SetCursorPos(ImVec2(MenuPx(72.0f), MenuPx(28.0f)));
     ImGui::BeginGroup();
     const struct TabDef {
         SettingsTab tab;
@@ -1555,7 +1598,7 @@ void GameScene::DrawSettingsUI()
         }
     }
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, MenuPx(7.0f));
     for (const TabDef& tab : tabs) {
         if (tab.tab != SettingsTab::Game) {
             ImGui::SameLine();
@@ -1565,7 +1608,7 @@ void GameScene::DrawSettingsUI()
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
         }
-        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::Controller ? 170.0f : 130.0f, 42.0f))) {
+        if (ImGui::Button(tab.label, ImVec2(tab.tab == SettingsTab::Controller ? MenuPx(170.0f) : MenuPx(130.0f), MenuPx(42.0f)))) {
             m_settingsTab = tab.tab;
         }
         if (selected) {
@@ -1579,8 +1622,8 @@ void GameScene::DrawSettingsUI()
         const ImVec2 groupMin = ImGui::GetItemRectMin();
         const ImVec2 groupMax = ImGui::GetItemRectMax();
         const float y = (groupMin.y + groupMax.y) * 0.5f;
-        DrawSettingsPadGlyph(drawList, ImVec2(ImGui::GetWindowPos().x + 40.0f, y), 24.0f, PadButton::LB, kSettingsLabel);
-        DrawSettingsPadGlyph(drawList, ImVec2(groupMax.x + 34.0f, y), 24.0f, PadButton::RB, kSettingsLabel);
+        DrawSettingsPadGlyph(drawList, ImVec2(ImGui::GetWindowPos().x + MenuPx(40.0f), y), MenuPx(24.0f), PadButton::LB, kSettingsLabel);
+        DrawSettingsPadGlyph(drawList, ImVec2(groupMax.x + MenuPx(34.0f), y), MenuPx(24.0f), PadButton::RB, kSettingsLabel);
     }
     ImGui::EndGroup();
 
@@ -1588,7 +1631,7 @@ void GameScene::DrawSettingsUI()
     for (const TabDef& tab : tabs) {
         if (tab.tab == m_settingsTab) heading = tab.label;
     }
-    ImGui::SetCursorPos(ImVec2(96.0f, 105.0f));
+    ImGui::SetCursorPos(ImVec2(MenuPx(96.0f), MenuPx(105.0f)));
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::Text("%s", heading);
     ImGui::PopFont();
@@ -1606,7 +1649,7 @@ void GameScene::DrawSettingsUI()
         DrawGameSettingsUI();
     }
     else {
-        ImGui::SetCursorPos(ImVec2(120.0f, 180.0f));
+        ImGui::SetCursorPos(ImVec2(MenuPx(120.0f), MenuPx(180.0f)));
         ImGui::TextDisabled("%s", kUiNoSettingsInTab);
     }
 
@@ -1625,14 +1668,14 @@ void GameScene::DrawSettingsFooterUI()
     const float screenHeight = static_cast<float>(Application::GetHeight());
     const bool showPad = GamepadInput::GetInstance().IsLastUsedPad();
     const bool dirty = HasUnsavedSettings();
-    const ImVec2 buttonSize(170.0f, 46.0f);
-    const float gap = 10.0f;
-    const float top = screenHeight - 76.0f;
+    const ImVec2 buttonSize(MenuPx(170.0f), MenuPx(46.0f));
+    const float gap = MenuPx(10.0f);
+    const float top = screenHeight - MenuPx(76.0f);
     // テスト・プレビュー(2026-11-21)と、保存・キャンセル・戻るの5つ。
-    const float left = screenWidth - 64.0f - buttonSize.x * 5.0f - gap * 4.0f;
+    const float left = screenWidth - MenuPx(64.0f) - buttonSize.x * 5.0f - gap * 4.0f;
 
     // 左に、保存していない変更があることか、直前の操作の結果を出す。
-    ImGui::SetCursorPos(ImVec2(96.0f, top + 12.0f));
+    ImGui::SetCursorPos(ImVec2(MenuPx(96.0f), top + MenuPx(12.0f)));
     if (dirty) {
         ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.24f, 1.0f), "%s", SETTINGS_JP("保存していない変更があります"));
     }
@@ -1640,7 +1683,7 @@ void GameScene::DrawSettingsFooterUI()
         ImGui::TextDisabled("%s", m_keyConfigMessage.c_str());
     }
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, MenuPx(7.0f));
     ImGui::SetCursorPos(ImVec2(left, top));
     // テスト: 選んでいる行の値だけを今のゲームに入れて試す。プレビュー: 選んでいる行の映像を右に流す(使えない行では暗くする)。
     ImGui::BeginDisabled(GetSelectedSettingTestId() == SettingTestId::None);
@@ -1739,11 +1782,11 @@ void GameScene::DrawGameSettingsUI()
             m_gameSettingsRow = rowIndex;
         }
         const int count = choiceCount(rowIndex);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
-        const float buttonWidth = (row.valueWidth - 6.0f * static_cast<float>(count - 1)) / static_cast<float>(count);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, MenuPx(7.0f));
+        const float buttonWidth = (row.valueWidth - MenuPx(6.0f) * static_cast<float>(count - 1)) / static_cast<float>(count);
         for (int index = 0; index < count; ++index) {
             const bool chosen = (getChoice(rowIndex) == index);
-            ImGui::SetCursorScreenPos(ImVec2(row.valueX + (buttonWidth + 6.0f) * static_cast<float>(index), row.controlY));
+            ImGui::SetCursorScreenPos(ImVec2(row.valueX + (buttonWidth + MenuPx(6.0f)) * static_cast<float>(index), row.controlY));
             if (chosen) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.80f, 0.94f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.05f, 0.10f, 1.0f));
@@ -1798,8 +1841,8 @@ void GameScene::DrawGameSettingsUI()
     }
     DrawSettingsHelpPane(listPos, listSize, labels[m_gameSettingsRow], body.c_str(), "");
     // プレビューの映像は説明欄の下側に出す。
-    const float helpX = listPos.x + listSize.x + 40.0f;
-    const float paneWidth = std::max(200.0f, static_cast<float>(Application::GetWidth()) - helpX - 60.0f);
+    const float helpX = listPos.x + listSize.x + MenuPx(40.0f);
+    const float paneWidth = std::max(MenuPx(200.0f), static_cast<float>(Application::GetWidth()) - helpX - MenuPx(60.0f));
     DrawPreviewVideo(helpX, listPos.y, paneWidth, listPos.y + listSize.y);
 }
 
@@ -1818,15 +1861,15 @@ void GameScene::DrawPreviewVideo(float paneX, float paneY, float paneWidth, floa
     if (m_previewMissing || !m_preview || !m_preview->IsOpen()) {
         const std::string text = std::string(SETTINGS_JP("プレビューの映像はまだありません（assets/preview/"))
             + m_previewName + SETTINGS_JP(".mp4）");
-        drawList->AddText(ImVec2(x, bottom - 30.0f), IM_COL32(255, 200, 90, 255), text.c_str());
+        drawList->AddText(ImVec2(x, bottom - MenuPx(30.0f)), IM_COL32(255, 200, 90, 255), text.c_str());
         return;
     }
     m_preview->Update(ImGui::GetIO().DeltaTime);
-    const float width = std::min(480.0f, paneWidth);
+    const float width = std::min(MenuPx(480.0f), paneWidth);
     const float height = width * static_cast<float>(m_preview->GetHeight()) / std::max(1.0f, static_cast<float>(m_preview->GetWidth()));
-    const ImVec2 p0(x, std::max(windowPos.y + paneY + 160.0f, bottom - height));
+    const ImVec2 p0(x, std::max(windowPos.y + paneY + MenuPx(160.0f), bottom - height));
     const ImVec2 p1(p0.x + width, p0.y + height);
-    drawList->AddRectFilled(ImVec2(p0.x - 4.0f, p0.y - 4.0f), ImVec2(p1.x + 4.0f, p1.y + 4.0f), IM_COL32(255, 214, 60, 255), 6.0f);
+    drawList->AddRectFilled(ImVec2(p0.x - MenuPx(4.0f), p0.y - MenuPx(4.0f)), ImVec2(p1.x + MenuPx(4.0f), p1.y + MenuPx(4.0f)), IM_COL32(255, 214, 60, 255), MenuPx(6.0f));
     drawList->AddImage(reinterpret_cast<ImTextureID>(m_preview->GetSRV()), p0, p1);
 }
 
@@ -1927,17 +1970,17 @@ void GameScene::DrawControllerSettingsUI()
     // ---- 左: 行の一覧 ----
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
-    const ImVec2 listPos(110.0f, 150.0f);
-    const ImVec2 listSize(std::min(780.0f, screenWidth * 0.55f), std::max(240.0f, screenHeight - listPos.y - 100.0f));
+    const ImVec2 listPos(MenuPx(110.0f), MenuPx(150.0f));
+    const ImVec2 listSize(std::min(MenuPx(780.0f), screenWidth * 0.55f), std::max(MenuPx(240.0f), screenHeight - listPos.y - MenuPx(100.0f)));
     ImGui::SetCursorPos(listPos);
     ImGui::BeginChild("##ControllerSettingsList", listSize, false);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const ImGuiIO& io = ImGui::GetIO();
     const bool mouseMoved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
     const bool mouseFree = m_confirmDialog == PauseConfirmDialog::None && m_waitingPadBindAction == InputAction::Count;
-    const float rowWidth = ImGui::GetContentRegionAvail().x - 6.0f;
-    const float rowHeight = 44.0f;
-    const float valueOffset = std::min(360.0f, rowWidth * 0.48f);
+    const float rowWidth = ImGui::GetContentRegionAvail().x - MenuPx(6.0f);
+    const float rowHeight = MenuPx(44.0f);
+    const float valueOffset = std::min(MenuPx(360.0f), rowWidth * 0.48f);
     const float frameHeight = ImGui::GetFrameHeight();
 
     const char* lastSection = "";
@@ -1948,13 +1991,13 @@ void GameScene::DrawControllerSettingsUI()
             : (row.kind == RowKind::Reset ? "" : SETTINGS_JP("感度"));
         if (std::string(section) != lastSection) {
             if (*section) {
-                ImGui::Dummy(ImVec2(0.0f, i == 0 ? 0.0f : 8.0f));
+                ImGui::Dummy(ImVec2(0.0f, i == 0 ? 0.0f : MenuPx(8.0f)));
                 ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
                 ImGui::Text("%s", section);
                 ImGui::PopFont();
             }
             else {
-                ImGui::Dummy(ImVec2(0.0f, 14.0f));
+                ImGui::Dummy(ImVec2(0.0f, MenuPx(14.0f)));
             }
             lastSection = section;
         }
@@ -1962,8 +2005,8 @@ void GameScene::DrawControllerSettingsUI()
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const ImVec2 p1(p0.x + rowWidth, p0.y + rowHeight);
         const float valueX = p0.x + valueOffset;
-        const float valueWidth = rowWidth - valueOffset - 14.0f;
-        const float clearWidth = 52.0f;
+        const float valueWidth = rowWidth - valueOffset - MenuPx(14.0f);
+        const float clearWidth = MenuPx(52.0f);
         const float controlY = p0.y + (rowHeight - frameHeight) * 0.5f;
 
         // マウスを乗せた行を選ぶ(マウスを動かした時だけ。コントローラーで選んだ行を勝手に変えない)。
@@ -1974,9 +2017,9 @@ void GameScene::DrawControllerSettingsUI()
         }
         const bool selected = (i == m_controllerSettingsRow);
 
-        drawList->AddRectFilled(p0, p1, selected ? kSettingsRowSelectedFill : kSettingsRowFill, 8.0f);
+        drawList->AddRectFilled(p0, p1, selected ? kSettingsRowSelectedFill : kSettingsRowFill, MenuPx(8.0f));
         const char* label = rowLabel(row);
-        drawList->AddText(ImVec2(p0.x + 18.0f, p0.y + (rowHeight - ImGui::GetFontSize()) * 0.5f),
+        drawList->AddText(ImVec2(p0.x + MenuPx(18.0f), p0.y + (rowHeight - ImGui::GetFontSize()) * 0.5f),
             selected ? kSettingsLabelSelected : kSettingsLabel, label);
 
         ImGui::PushID(i);
@@ -1999,7 +2042,7 @@ void GameScene::DrawControllerSettingsUI()
             break;
         }
         case RowKind::InvertY:
-            if (ImGui::Button(s.stickInvertY ? SETTINGS_JP("オン") : SETTINGS_JP("オフ"), ImVec2(140.0f, frameHeight))) {
+            if (ImGui::Button(s.stickInvertY ? SETTINGS_JP("オン") : SETTINGS_JP("オフ"), ImVec2(MenuPx(140.0f), frameHeight))) {
                 s.stickInvertY = !s.stickInvertY;
             }
             break;
@@ -2011,9 +2054,9 @@ void GameScene::DrawControllerSettingsUI()
             break;
         case RowKind::Bind: {
             // ボタンの欄(押すと割り当て待ち)と、外す ×。
-            const float fieldWidth = valueWidth - clearWidth - 8.0f;
-            const float fieldHeight = rowHeight - 10.0f;
-            const ImVec2 f0(valueX, p0.y + 5.0f);
+            const float fieldWidth = valueWidth - clearWidth - MenuPx(8.0f);
+            const float fieldHeight = rowHeight - MenuPx(10.0f);
+            const ImVec2 f0(valueX, p0.y + MenuPx(5.0f));
             const ImVec2 f1(valueX + fieldWidth, f0.y + fieldHeight);
             ImGui::SetCursorScreenPos(f0);
             if (ImGui::InvisibleButton("##BindField", ImVec2(fieldWidth, fieldHeight)) && mouseFree) {
@@ -2025,11 +2068,11 @@ void GameScene::DrawControllerSettingsUI()
             const bool fieldFocused = selected && m_controllerSettingsColumn == 0;
             const ImU32 fieldFill = waiting ? IM_COL32(255, 230, 70, 255)
                 : (fieldFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255));
-            drawList->AddRectFilled(f0, f1, fieldFill, 6.0f);
-            DrawSettingsPadGlyph(drawList, ImVec2((f0.x + f1.x) * 0.5f, (f0.y + f1.y) * 0.5f), fieldHeight - 8.0f,
+            drawList->AddRectFilled(f0, f1, fieldFill, MenuPx(6.0f));
+            DrawSettingsPadGlyph(drawList, ImVec2((f0.x + f1.x) * 0.5f, (f0.y + f1.y) * 0.5f), fieldHeight - MenuPx(8.0f),
                 padBinding(row.action), IM_COL32(60, 66, 84, 255));
 
-            const ImVec2 c0(f1.x + 8.0f, f0.y);
+            const ImVec2 c0(f1.x + MenuPx(8.0f), f0.y);
             const ImVec2 c1(c0.x + clearWidth, f1.y);
             ImGui::SetCursorScreenPos(c0);
             if (ImGui::InvisibleButton("##BindClear", ImVec2(clearWidth, fieldHeight)) && mouseFree) {
@@ -2038,21 +2081,21 @@ void GameScene::DrawControllerSettingsUI()
                 clearBinding(row.action);
             }
             const bool clearFocused = selected && m_controllerSettingsColumn == 1;
-            drawList->AddRectFilled(c0, c1, clearFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255), 6.0f);
+            drawList->AddRectFilled(c0, c1, clearFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255), MenuPx(6.0f));
             const ImVec2 cc((c0.x + c1.x) * 0.5f, (c0.y + c1.y) * 0.5f);
             const float r = fieldHeight * 0.22f;
-            drawList->AddLine(ImVec2(cc.x - r, cc.y - r), ImVec2(cc.x + r, cc.y + r), IM_COL32(210, 40, 50, 255), 3.0f);
-            drawList->AddLine(ImVec2(cc.x - r, cc.y + r), ImVec2(cc.x + r, cc.y - r), IM_COL32(210, 40, 50, 255), 3.0f);
+            drawList->AddLine(ImVec2(cc.x - r, cc.y - r), ImVec2(cc.x + r, cc.y + r), IM_COL32(210, 40, 50, 255), MenuPx(3.0f));
+            drawList->AddLine(ImVec2(cc.x - r, cc.y + r), ImVec2(cc.x + r, cc.y - r), IM_COL32(210, 40, 50, 255), MenuPx(3.0f));
             if (clearFocused) {
-                drawList->AddRect(ImVec2(c0.x - 2.0f, c0.y - 2.0f), ImVec2(c1.x + 2.0f, c1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+                drawList->AddRect(ImVec2(c0.x - MenuPx(2.0f), c0.y - MenuPx(2.0f)), ImVec2(c1.x + MenuPx(2.0f), c1.y + MenuPx(2.0f)), kSettingsRowFrame, MenuPx(7.0f), 0, MenuPx(2.0f));
             }
             else if (fieldFocused) {
-                drawList->AddRect(ImVec2(f0.x - 2.0f, f0.y - 2.0f), ImVec2(f1.x + 2.0f, f1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+                drawList->AddRect(ImVec2(f0.x - MenuPx(2.0f), f0.y - MenuPx(2.0f)), ImVec2(f1.x + MenuPx(2.0f), f1.y + MenuPx(2.0f)), kSettingsRowFrame, MenuPx(7.0f), 0, MenuPx(2.0f));
             }
             break;
         }
         default:
-            if (ImGui::Button(SETTINGS_JP("初めに戻す"), ImVec2(std::min(220.0f, valueWidth), frameHeight))) {
+            if (ImGui::Button(SETTINGS_JP("初めに戻す"), ImVec2(std::min(MenuPx(220.0f), valueWidth), frameHeight))) {
                 m_controllerSettingsRow = i;
                 m_confirmDialog = PauseConfirmDialog::ResetPadSettings;
             }
@@ -2067,7 +2110,7 @@ void GameScene::DrawControllerSettingsUI()
 
         // 選んでいる行を枠で囲う(11/09 依頼者指摘: どの項目を調整しているか分かるように)。
         if (selected) {
-            drawList->AddRect(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f), kSettingsRowFrame, 9.0f, 0, 3.0f);
+            drawList->AddRect(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f), kSettingsRowFrame, MenuPx(9.0f), 0, MenuPx(3.0f));
         }
 
         ImGui::SetCursorScreenPos(p0);
@@ -2075,7 +2118,7 @@ void GameScene::DrawControllerSettingsUI()
         if (selected && m_controllerSettingsScrollToRow) {
             ImGui::SetScrollHereY(0.5f);
         }
-        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::Dummy(ImVec2(0.0f, MenuPx(2.0f)));
     }
     m_controllerSettingsScrollToRow = false;
     ImGui::EndChild();
@@ -2088,9 +2131,9 @@ void GameScene::DrawControllerSettingsUI()
 
     // ---- 右: 選んでいる項目の説明 ----
     const Row& current = kRows[static_cast<std::size_t>(m_controllerSettingsRow)];
-    const float helpX = listPos.x + listSize.x + 40.0f;
-    ImGui::SetCursorPos(ImVec2(helpX, listPos.y + 6.0f));
-    ImGui::BeginChild("##ControllerSettingsHelp", ImVec2(std::max(200.0f, screenWidth - helpX - 60.0f), listSize.y), false);
+    const float helpX = listPos.x + listSize.x + MenuPx(40.0f);
+    ImGui::SetCursorPos(ImVec2(helpX, listPos.y + MenuPx(6.0f)));
+    ImGui::BeginChild("##ControllerSettingsHelp", ImVec2(std::max(MenuPx(200.0f), screenWidth - helpX - MenuPx(60.0f)), listSize.y), false);
     ImGui::PushFont(GetHudFontOrDefault(HudFont::Body));
     ImGui::TextWrapped("%s", rowLabel(current));
     ImGui::PopFont();
@@ -2133,8 +2176,8 @@ void GameScene::DrawControllerSettingsUI()
         ImGui::Spacing();
         ImGui::TextDisabled("%s", SETTINGS_JP("今の割り当て"));
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        ImGui::Dummy(ImVec2(120.0f, 52.0f));
-        DrawSettingsPadGlyph(ImGui::GetWindowDrawList(), ImVec2(at.x + 40.0f, at.y + 26.0f), 40.0f,
+        ImGui::Dummy(ImVec2(MenuPx(120.0f), MenuPx(52.0f)));
+        DrawSettingsPadGlyph(ImGui::GetWindowDrawList(), ImVec2(at.x + MenuPx(40.0f), at.y + MenuPx(26.0f)), MenuPx(40.0f),
             padBinding(current.action), kSettingsLabel);
     }
     ImGui::Spacing();
@@ -2456,7 +2499,7 @@ void GameScene::DrawKeyboardControlsUI()
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const bool mouseMoved = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
     const bool mouseFree = m_confirmDialog == PauseConfirmDialog::None && !waiting;
-    const float clearWidth = 52.0f;
+    const float clearWidth = MenuPx(52.0f);
     std::string lastSection;
     for (int i = 0; i < rowCount; ++i) {
         const bool isReset = (i >= actionCount);
@@ -2472,16 +2515,16 @@ void GameScene::DrawKeyboardControlsUI()
         ImGui::PushID(i);
         if (isReset) {
             ImGui::SetCursorScreenPos(ImVec2(row.valueX, row.controlY));
-            if (ImGui::Button(SETTINGS_JP("初めに戻す"), ImVec2(std::min(220.0f, row.valueWidth), ImGui::GetFrameHeight())) && mouseFree) {
+            if (ImGui::Button(SETTINGS_JP("初めに戻す"), ImVec2(std::min(MenuPx(220.0f), row.valueWidth), ImGui::GetFrameHeight())) && mouseFree) {
                 m_keyboardSettingsRow = i;
                 m_confirmDialog = PauseConfirmDialog::ResetBindings;
             }
         }
         else {
             // キーの欄(押すと割り当て待ち)と、外す ×。選んでいる欄は黄色い枠。
-            const float fieldWidth = row.valueWidth - clearWidth - 8.0f;
-            const float fieldHeight = kSettingsRowHeight - 10.0f;
-            const ImVec2 f0(row.valueX, row.p0.y + 5.0f);
+            const float fieldWidth = row.valueWidth - clearWidth - MenuPx(8.0f);
+            const float fieldHeight = SettingsRowHeight() - MenuPx(10.0f);
+            const ImVec2 f0(row.valueX, row.p0.y + MenuPx(5.0f));
             const ImVec2 f1(row.valueX + fieldWidth, f0.y + fieldHeight);
             ImGui::SetCursorScreenPos(f0);
             if (ImGui::InvisibleButton("##KeyField", ImVec2(fieldWidth, fieldHeight)) && mouseFree) {
@@ -2492,13 +2535,13 @@ void GameScene::DrawKeyboardControlsUI()
             const bool waitingThis = (m_waitingForInputAction == action);
             const bool fieldFocused = selected && m_keyboardSettingsColumn == 0;
             drawList->AddRectFilled(f0, f1, waitingThis ? IM_COL32(255, 230, 70, 255)
-                : (fieldFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255)), 6.0f);
+                : (fieldFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255)), MenuPx(6.0f));
             const char* keyText = waitingThis ? kUiWaitingForKey
                 : GameSettings::GetBindingDisplayName(m_editingSettings.bindings[static_cast<std::size_t>(action)]);
             const ImVec2 keySize = ImGui::CalcTextSize(keyText);
             drawList->AddText(ImVec2((f0.x + f1.x - keySize.x) * 0.5f, (f0.y + f1.y - keySize.y) * 0.5f), IM_COL32(30, 34, 48, 255), keyText);
 
-            const ImVec2 c0(f1.x + 8.0f, f0.y);
+            const ImVec2 c0(f1.x + MenuPx(8.0f), f0.y);
             const ImVec2 c1(c0.x + clearWidth, f1.y);
             ImGui::SetCursorScreenPos(c0);
             if (ImGui::InvisibleButton("##KeyClear", ImVec2(clearWidth, fieldHeight)) && mouseFree) {
@@ -2507,16 +2550,16 @@ void GameScene::DrawKeyboardControlsUI()
                 clearBinding(action);
             }
             const bool clearFocused = selected && m_keyboardSettingsColumn == 1;
-            drawList->AddRectFilled(c0, c1, clearFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255), 6.0f);
+            drawList->AddRectFilled(c0, c1, clearFocused ? IM_COL32(236, 240, 250, 255) : IM_COL32(176, 190, 220, 255), MenuPx(6.0f));
             const ImVec2 cc((c0.x + c1.x) * 0.5f, (c0.y + c1.y) * 0.5f);
             const float r = fieldHeight * 0.22f;
-            drawList->AddLine(ImVec2(cc.x - r, cc.y - r), ImVec2(cc.x + r, cc.y + r), IM_COL32(210, 40, 50, 255), 3.0f);
-            drawList->AddLine(ImVec2(cc.x - r, cc.y + r), ImVec2(cc.x + r, cc.y - r), IM_COL32(210, 40, 50, 255), 3.0f);
+            drawList->AddLine(ImVec2(cc.x - r, cc.y - r), ImVec2(cc.x + r, cc.y + r), IM_COL32(210, 40, 50, 255), MenuPx(3.0f));
+            drawList->AddLine(ImVec2(cc.x - r, cc.y + r), ImVec2(cc.x + r, cc.y - r), IM_COL32(210, 40, 50, 255), MenuPx(3.0f));
             if (clearFocused) {
-                drawList->AddRect(ImVec2(c0.x - 2.0f, c0.y - 2.0f), ImVec2(c1.x + 2.0f, c1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+                drawList->AddRect(ImVec2(c0.x - MenuPx(2.0f), c0.y - MenuPx(2.0f)), ImVec2(c1.x + MenuPx(2.0f), c1.y + MenuPx(2.0f)), kSettingsRowFrame, MenuPx(7.0f), 0, MenuPx(2.0f));
             }
             else if (fieldFocused) {
-                drawList->AddRect(ImVec2(f0.x - 2.0f, f0.y - 2.0f), ImVec2(f1.x + 2.0f, f1.y + 2.0f), kSettingsRowFrame, 7.0f, 0, 2.0f);
+                drawList->AddRect(ImVec2(f0.x - MenuPx(2.0f), f0.y - MenuPx(2.0f)), ImVec2(f1.x + MenuPx(2.0f), f1.y + MenuPx(2.0f)), kSettingsRowFrame, MenuPx(7.0f), 0, MenuPx(2.0f));
             }
         }
         ImGui::PopID();
@@ -2562,7 +2605,7 @@ void GameScene::DrawConfirmDialogUI()
     const bool padNo = padReady && pad.MenuBack();
     const bool padAlt = padReady && pad.IsTriggered(PadButton::X);
     const bool showPad = pad.IsLastUsedPad();
-    const ImVec2 buttonSize(showPad ? 200.0f : 170.0f, 40.0f);
+    const ImVec2 buttonSize(showPad ? MenuPx(200.0f) : MenuPx(170.0f), MenuPx(40.0f));
     const auto yesButton = [&](const char* label) {
         return SettingsButtonWithPadGlyph(label, "DialogYes", buttonSize, "A", showPad) || padYes;
     };
@@ -2810,7 +2853,9 @@ void GameScene::DrawClearScreen()
 
     // ② 帯。行き過ぎて戻る動き(ease-out-back)。
     const float bannerP = clamp01((t - kClearBannerStartSeconds) / kClearBannerSeconds);
-    const float bannerH = vpH * 0.40f;
+    // UIの大きさ(2026-11-24)。帯は画面の 6 割まで、見出しは画面の幅に収まるまで。
+    const float ui = ImGuiSystem::GetUiScale();
+    const float bannerH = std::min(vpH * 0.40f * ui, vpH * 0.6f);
     if (bannerP > 0.0f) {
         const float x = bannerP - 1.0f;
         const float eased = 1.0f + 2.70158f * x * x * x + 1.70158f * x * x;
@@ -2826,7 +2871,7 @@ void GameScene::DrawClearScreen()
 
         // 見出し: 差し色の縁取り + 白。
         const char* const headline = gameOver ? "GAME OVER" : "STAGE CLEAR!!";
-        const float headPx = vpH * 0.13f;
+        const float headPx = std::min(vpH * 0.13f * ui, vpH * 0.13f * (vpW * 0.92f) / std::max(1.0f, textSize(vpH * 0.13f, headline).x));
         const ImVec2 headSize = textSize(headPx, headline);
         const ImVec2 headPos(centerX - headSize.x * 0.5f, top + bannerH * 0.36f - headSize.y * 0.5f);
         const float outline = std::max(2.0f, headPx * 0.045f);
@@ -2838,15 +2883,15 @@ void GameScene::DrawClearScreen()
 
         // ステージ名。
         const char* const stageName = GetStageDisplayName(m_currentStageId);
-        const float namePx = vpH * 0.036f;
+        const float namePx = vpH * 0.036f * ui;
         const ImVec2 nameSize = textSize(namePx, stageName);
         drawText(namePx, ImVec2(centerX - nameSize.x * 0.5f, top + bannerH * 0.66f - nameSize.y * 0.5f), IM_COL32(190, 205, 230, 255), stageName);
 
         // 残りハート(ライフを使うステージだけ)。失った分は暗く出す。ゲームオーバー画面には出さない。
         if (UsesLives() && !gameOver) {
             const char* const lifeLabel = kClearTextLife;
-            const float lifePx = vpH * 0.03f;
-            const float heart = vpH * 0.036f;
+            const float lifePx = vpH * 0.03f * ui;
+            const float heart = vpH * 0.036f * ui;
             const float gap = heart * 0.3f;
             const int total = std::max(m_lifeStock, m_livesRemaining);
             const ImVec2 labelSize = textSize(lifePx, lifeLabel);
@@ -2866,17 +2911,22 @@ void GameScene::DrawClearScreen()
     if (menuP > 0.0f && !m_clearMenuLabels.empty()) {
         const float a = 1.0f - (1.0f - menuP) * (1.0f - menuP) * (1.0f - menuP);
         const float rise = (1.0f - a) * vpH * 0.033f;
-        const float itemPx = vpH * 0.031f;
-        const float rowH = vpH * 0.064f;
-        const float pad = vpH * 0.013f;
-        const float markW = vpH * 0.05f;   // 選んでいる行の ▶ の分
+        // UIの大きさ(2026-11-24)。メニューは帯の下から始め、画面の下に収まらない時は収まる大きさまで縮める。
+        const int itemCount = static_cast<int>(m_clearMenuLabels.size());
+        const float menuTop = std::max(vpH * 0.5f, bannerH + vpH * 0.04f);
+        const float needAtOne = vpH * (0.064f * static_cast<float>(itemCount) + 0.026f + 0.07f);
+        const float mu = std::max(0.3f, std::min(ui, (vpH - menuTop - vpH * 0.02f) / std::max(1.0f, needAtOne)));
+        const float itemPx = vpH * 0.031f * mu;
+        const float rowH = vpH * 0.064f * mu;
+        const float pad = vpH * 0.013f * mu;
+        const float markW = vpH * 0.05f * mu;   // 選んでいる行の ▶ の分
         float labelW = 0.0f;
         for (const std::string& label : m_clearMenuLabels) {
             labelW = std::max(labelW, textSize(itemPx, label.c_str()).x);
         }
-        const float boxW = std::max(vpW * 0.3f, labelW + markW + pad * 4.0f);
+        const float boxW = std::max(std::min(vpW * 0.3f * mu, vpW * 0.9f), labelW + markW + pad * 4.0f);
         const int count = static_cast<int>(m_clearMenuLabels.size());
-        const ImVec2 boxMin(centerX - boxW * 0.5f, vpY + vpH * 0.5f + rise);
+        const ImVec2 boxMin(centerX - boxW * 0.5f, vpY + menuTop + rise);
         const ImVec2 boxMax(centerX + boxW * 0.5f, boxMin.y + rowH * count + pad * 2.0f);
         drawList->AddRectFilled(boxMin, boxMax,
             gameOver ? IM_COL32(40, 12, 18, alphaOf(215, a)) : IM_COL32(16, 22, 38, alphaOf(215, a)), vpH * 0.006f);
@@ -2904,7 +2954,7 @@ void GameScene::DrawClearScreen()
 
         // 操作の案内。
         const char* const hint = kClearTextHint;
-        const float hintPx = vpH * 0.021f;
+        const float hintPx = vpH * 0.021f * mu;
         const ImVec2 hs = textSize(hintPx, hint);
         float nextY = boxMax.y + vpH * 0.025f;
         if (UsePadHudLabels()) {
@@ -3148,9 +3198,19 @@ void GameScene::DrawStageProgressBar()
 
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    const float barWidth = std::min(screenWidth * 0.42f, HudPx(520.0f));
+    float barWidth = std::min(screenWidth * 0.42f, HudPx(520.0f));
     const float barHeight = HudPx(12.0f);
-    const float left = vpX + (screenWidth - barWidth) * 0.5f;
+    float left = vpX + (screenWidth - barWidth) * 0.5f;
+    // UIの大きさを大きくするとハートの列が伸びるので、ハートの帯の右に寄せ、はみ出す分は短くする(2026-11-24)。
+    if (UsesLives()) {
+        const int hearts = std::max(m_lifeStock, m_livesRemaining);
+        const float heartsRight = vpX + HudPx(kHudMargin) + hearts * HudPx(30.0f) + std::max(0, hearts - 1) * HudPx(8.0f)
+            + HudPx(8.0f) + HudPx(24.0f);
+        if (left < heartsRight) {
+            left = heartsRight;
+            barWidth = std::max(HudPx(80.0f), std::min(barWidth, vpX + screenWidth - HudPx(kHudMargin) - left));
+        }
+    }
     const float top = vpY + HudPx(26.0f);
     const float radius = barHeight * 0.5f;
     const float pad = HudPx(7.0f);

@@ -2118,7 +2118,7 @@ bool GameScene::ComputeTextUiQuad(int index, float vpX, float vpY, float vpW, fl
     ImFont* font = ImGuiSystem::GetHudFont(ImGuiSystem::HudFont::Display);
     if (!font) font = ImGui::GetFont();
     if (!font) return false;
-    const float fontPx = std::max(1.0f, d.size * d.scale * (vpH / 720.0f));
+    const float fontPx = std::max(1.0f, d.size * d.scale * (vpH / 720.0f) * ImGuiSystem::GetUiScale());   // UIの大きさも掛ける(2026-11-24)
     const ImVec2 ts = font->CalcTextSizeA(fontPx, FLT_MAX, 0.0f, d.text.empty() ? " " : d.text.c_str());
     centerX = vpX + d.posX * vpW;
     centerY = vpY + d.posY * vpH;
@@ -2185,7 +2185,7 @@ void GameScene::DrawStageTextUi()
         if (alpha <= 0.001f || d.text.empty()) {
             continue;
         }
-        const float fontPx = std::max(1.0f, d.size * d.scale * (vpH / 720.0f));
+        const float fontPx = std::max(1.0f, d.size * d.scale * (vpH / 720.0f) * ImGuiSystem::GetUiScale());   // UIの大きさも掛ける(2026-11-24)
         const ImVec2 ts = font->CalcTextSizeA(fontPx, FLT_MAX, 0.0f, d.text.c_str());
         const ImVec2 center(vpX + d.posX * vpW, vpY + d.posY * vpH);
         const ImVec2 topLeft(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f);

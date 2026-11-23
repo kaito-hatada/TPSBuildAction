@@ -41,6 +41,16 @@ bool g_hudRebuildPending = false;
 
 ImFont* g_hudFonts[kHudFontCount] = {};
 float g_hudScale = 1.0f;
+// ゲームのUIの大きさ(Inspector の Player > Display。2026-11-24)。g_uiUserScale は頼まれた値、
+// g_uiBuiltScale は今のフォントを焼いた時の値(焼き直すまでは前の値で描き、文字と寸法をずらさない)。
+float g_uiUserScale = 1.0f;
+float g_uiBuiltScale = 1.0f;
+float g_menuScale = 1.0f;   // メニューの倍率(UIの大きさ。ただし画面に収まるまで)
+float g_hudScaleFactor = 1.0f;   // メニューを描いている間だけ、HUD の寸法と文字をメニューの倍率に合わせる割合
+constexpr float kUiScaleMinValue = 0.5f;
+constexpr float kUiScaleMaxValue = 2.0f;
+// メニュー(ポーズ・設定・確かめる窓)の文字。倍率 1 の時は既定のフォント(18px)、ほかは 18px × 倍率で焼いた物。
+ImFont* g_menuFont = nullptr;
 
 // ImFontConfig::GlyphRanges と TTF データは Atlas が生きている間参照されるため、静的に保持する。
 ImVector<ImWchar> g_hudJapaneseRanges;
@@ -70,7 +80,8 @@ int GetTtcFaceCount(const std::vector<char>& data)
 // オーバーサンプリングはせず、字送りを整数ピクセルへ揃えてテクセルとピクセルを1:1にする(にじみ防止)。
 void AddHudFonts(ImGuiIO& io)
 {
-    g_hudScale = std::clamp(static_cast<float>(GetDpiForSystem()) / 96.0f, 1.0f, 3.0f);
+    g_uiBuiltScale = g_uiUserScale;
+    g_hudScale = std::clamp(static_cast<float>(GetDpiForSystem()) / 96.0f, 1.0f, 3.0f) * g_uiBuiltScale;
 
     // 太字(メイリオ UI Bold = meiryob.ttc の3番目)の方が3D背景の上で読みやすい。無ければ通常のメイリオ。
     int faceIndex = 0;
@@ -134,7 +145,50 @@ ImFont* ImGuiSystem::GetHudFont(HudFont font)
 
 float ImGuiSystem::GetHudScale()
 {
-    return g_hudScale;
+    return g_hudScale * g_hudScaleFactor;
+}
+
+void ImGuiSystem::SetUiScale(float scale)
+{
+    // 0.05 刻みに丸める(スライダーを動かしている間、少し動くたびに焼き直さない)。
+    const float rounded = std::round(std::clamp(scale, kUiScaleMin, kUiScaleMax) * 20.0f) / 20.0f;
+    if (std::abs(rounded - g_uiUserScale) < 0.001f) {
+        return;
+    }
+    g_uiUserScale = rounded;
+    g_hudRebuildPending = true;   // 次の BeginFrame で、この大きさでフォントを焼き直す
+}
+
+float ImGuiSystem::GetUiScale()
+{
+    return g_uiBuiltScale;
+}
+
+ImFont* ImGuiSystem::GetMenuFont()
+{
+    return g_menuFont;
+}
+
+float ImGuiSystem::GetMenuScale()
+{
+    return g_menuScale;
+}
+
+void ImGuiSystem::BeginMenuScale()
+{
+    // UIの大きさが画面に収まらずメニューだけ小さくしている時、メニューの中の HUD の見出し・ボタンの絵も同じだけ小さくする。
+    g_hudScaleFactor = (g_uiBuiltScale > 0.0f) ? g_menuScale / g_uiBuiltScale : 1.0f;
+    for (ImFont* font : g_hudFonts) {
+        if (font) font->Scale = g_hudScaleFactor;
+    }
+}
+
+void ImGuiSystem::EndMenuScale()
+{
+    g_hudScaleFactor = 1.0f;
+    for (ImFont* font : g_hudFonts) {
+        if (font) font->Scale = 1.0f;
+    }
 }
 
 void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
@@ -184,7 +238,24 @@ void ImGuiSystem::BuildFontAtlas()
     );
     // 上の18pxは DebugUI/エディタ用の既定フォント(1番目に登録したものが既定になる)。
     // HUDはこれを拡大せず、専用サイズで焼いたフォントを使う。
+    g_menuFont = io.Fonts->Fonts.empty() ? nullptr : io.Fonts->Fonts[0];
     AddHudFonts(io);
+    // メニューの倍率: UIの大きさ。ただしメニューは画面いっぱいに並べるので、1280×720 を基準にした画面の大きさの比までにする
+    // (1600×900 なら 1.25 倍・1920×1080 なら 1.5 倍まで。それより大きいと下のボタンや一覧が画面からはみ出す)。
+    {
+        const float w = static_cast<float>(Application::GetWidth());
+        const float h = static_cast<float>(Application::GetHeight());
+        const float fit = (w > 0.0f && h > 0.0f) ? std::clamp(std::min(w / 1280.0f, h / 720.0f), kUiScaleMinValue, kUiScaleMaxValue) : 1.0f;
+        g_menuScale = (g_uiBuiltScale > 1.0f) ? std::max(1.0f, std::min(g_uiBuiltScale, fit)) : g_uiBuiltScale;
+    }
+    // メニューの文字: メニューの倍率が 1 でなければ、既定のフォントと同じ字を 18px × 倍率で焼く(拡大してにじませない)。
+    if (std::abs(g_menuScale - 1.0f) > 0.001f) {
+        ImFontConfig menuCfg = cfg;
+        if (ImFont* menu = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\meiryo.ttc",
+                std::round(18.0f * g_menuScale), &menuCfg, io.Fonts->GetGlyphRangesJapanese())) {
+            g_menuFont = menu;
+        }
+    }
     io.Fonts->Build();
 }
 

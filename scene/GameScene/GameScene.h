@@ -1580,6 +1580,7 @@ private:
     // 画面の出し方(新しい方式＝フリップモデル＋待ち合わせ。2026-11-20)。起動した時に FramePacing が GameSceneDebugSettings.txt から読む。
     // ここは Inspector の表示と Apply To Stage の保存用(変えても起動し直すまで効かない)。
     bool m_flipPresent = true;
+    float m_uiScale = 1.0f;   // ゲームのUIの大きさ(Inspector の Player > Display。2026-11-24)
     // ポーズのメニューでコントローラーが選んでいる項目と、そのフレームの A をメニューで使ったか(確認の窓で続けて使わない)。
     int m_pauseMenuIndex = 0;
     bool m_padConfirmConsumed = false;

@@ -706,6 +706,42 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         return true;
     }
+    if (command == "UI_SCALE") {
+        // UI_SCALE <倍率> … ゲームのUIの大きさを変える(Inspector の Player > Display と同じ。2026-11-24)。
+        // 文字は次のフレームの頭で焼き直すので、焼き直すまでこの行で待つ。
+        float value = 1.0f;
+        args >> value;
+        m_uiScale = std::round(std::clamp(value, ImGuiSystem::kUiScaleMin, ImGuiSystem::kUiScaleMax) * 20.0f) / 20.0f;
+        ImGuiSystem::SetUiScale(m_uiScale);
+        if (std::abs(ImGuiSystem::GetUiScale() - m_uiScale) > 0.001f) {
+            --m_debugScriptIndex;
+            m_debugScriptYield = true;
+            return true;
+        }
+        m_debugScriptStatus = "UI_SCALE " + std::to_string(m_uiScale);
+        return true;
+    }
+    if (command == "PAUSE_MENU" || command == "RESUME_GAMEPLAY") {
+        // PAUSE_MENU … ポーズの画面(設定を開いていたら閉じる)/ RESUME_GAMEPLAY … ゲームに戻る(見た目の検証用)。
+        if (command == "PAUSE_MENU") {
+            OpenPauseMenu();
+            m_pauseUiState = PauseUiState::PauseMenu;
+        }
+        else {
+            ResumeGameplay();
+        }
+        m_debugScriptStatus = command;
+        return true;
+    }
+    if (command == "CONFIRM_DIALOG") {
+        // CONFIRM_DIALOG restart|title|none … ポーズの確かめる窓を出す・閉じる(見た目の検証用)。
+        std::string which;
+        args >> which;
+        m_confirmDialog = (which == "restart") ? PauseConfirmDialog::Restart
+            : (which == "title") ? PauseConfirmDialog::ReturnToTitle : PauseConfirmDialog::None;
+        m_debugScriptStatus = "CONFIRM_DIALOG " + which;
+        return true;
+    }
     if (command == "ANIM_STYLE") {
         // ANIM_STYLE <名前> <値> … 歩き・走り・後ろのアニメの見た目を実行中だけ変える(Inspector の Fortnite 寄せの欄と同じ値)。
         // 名前: walkLean dashLean backLean walkSwing dashSwing backSwing walkElbow dashElbow backElbow
