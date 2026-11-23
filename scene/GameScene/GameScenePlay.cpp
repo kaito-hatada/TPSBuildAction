@@ -82,8 +82,13 @@ void GameScene::ApplyPlayerDebugParameters()
         anim.matchPlaybackToMoveSpeed = m_animMatchSpeed;
         anim.walkLeanDegrees = std::clamp(m_animWalkLean, -10.0f, 30.0f);
         anim.dashLeanDegrees = std::clamp(m_animDashLean, -10.0f, 40.0f);
-        anim.walkArmSwingScale = std::clamp(m_animWalkSwing, 0.3f, 2.5f);
-        anim.dashArmSwingScale = std::clamp(m_animDashSwing, 0.3f, 2.5f);
+        anim.backLeanDegrees = std::clamp(m_animBackLean, -20.0f, 30.0f);
+        anim.walkArmSwingScale = std::clamp(m_animWalkSwing, 0.0f, 2.5f);
+        anim.dashArmSwingScale = std::clamp(m_animDashSwing, 0.0f, 2.5f);
+        anim.backArmSwingScale = std::clamp(m_animBackSwing, 0.0f, 2.5f);
+        anim.walkElbowSwingScale = std::clamp(m_animWalkElbowSwing, 0.0f, 2.5f);
+        anim.dashElbowSwingScale = std::clamp(m_animDashElbowSwing, 0.0f, 2.5f);
+        anim.backElbowSwingScale = std::clamp(m_animBackElbowSwing, 0.0f, 2.5f);
     }
 
     UpdateCameraDistanceAndCollision();

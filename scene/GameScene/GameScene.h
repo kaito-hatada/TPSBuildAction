@@ -1479,6 +1479,11 @@ private:
     float m_animDashLean = 14.0f;
     float m_animWalkSwing = 0.8f;
     float m_animDashSwing = 1.4f;
+    float m_animBackLean = 0.0f;
+    float m_animBackSwing = 0.3f;          // 後ろ歩きの肩の振り(2026-11-23)
+    float m_animWalkElbowSwing = 0.8f;     // 肘の振り(読む時、無ければ肩と同じ値)
+    float m_animDashElbowSwing = 1.4f;
+    float m_animBackElbowSwing = 1.0f;
     // Floor/Stairsの厚み(縦方向のサイズ)。建築DebugUIのスライダーで個別調整する。
     float m_floorThickness = 20.0f;
     float m_stairsThickness = 20.0f;

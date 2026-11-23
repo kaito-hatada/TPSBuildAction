@@ -74,8 +74,14 @@ bool GameScene::LoadFortniteTrialSetting(const std::string& key, float value)
     if (key == "AnimMatchSpeed") { flag(m_animMatchSpeed); return true; }
     if (key == "AnimWalkLean") { number(m_animWalkLean, -10.0f, 30.0f); return true; }
     if (key == "AnimDashLean") { number(m_animDashLean, -10.0f, 40.0f); return true; }
-    if (key == "AnimWalkSwing") { number(m_animWalkSwing, 0.3f, 2.5f); return true; }
-    if (key == "AnimDashSwing") { number(m_animDashSwing, 0.3f, 2.5f); return true; }
+    // 肘の振りが無い(11/22 までの)ファイルは、肩と同じ値にする(今までと同じ見た目)。肘の行は肩の行の後に書く。
+    if (key == "AnimWalkSwing") { number(m_animWalkSwing, 0.0f, 2.5f); number(m_animWalkElbowSwing, 0.0f, 2.5f); return true; }
+    if (key == "AnimDashSwing") { number(m_animDashSwing, 0.0f, 2.5f); number(m_animDashElbowSwing, 0.0f, 2.5f); return true; }
+    if (key == "AnimBackLean") { number(m_animBackLean, -20.0f, 30.0f); return true; }
+    if (key == "AnimBackSwing") { number(m_animBackSwing, 0.0f, 2.5f); return true; }
+    if (key == "AnimWalkElbowSwing") { number(m_animWalkElbowSwing, 0.0f, 2.5f); return true; }
+    if (key == "AnimDashElbowSwing") { number(m_animDashElbowSwing, 0.0f, 2.5f); return true; }
+    if (key == "AnimBackElbowSwing") { number(m_animBackElbowSwing, 0.0f, 2.5f); return true; }
     return false;
 }
 
@@ -94,6 +100,12 @@ void GameScene::AppendFortniteTrialSettingsText(std::ostream& out) const
     out << "AnimDashLean " << m_animDashLean << '\n';
     out << "AnimWalkSwing " << m_animWalkSwing << '\n';
     out << "AnimDashSwing " << m_animDashSwing << '\n';
+    // 肘の行は肩の行の後に書く(読む時、肩の行が肘にも同じ値を入れてから、肘の行で上書きする)。
+    out << "AnimBackLean " << m_animBackLean << '\n';
+    out << "AnimBackSwing " << m_animBackSwing << '\n';
+    out << "AnimWalkElbowSwing " << m_animWalkElbowSwing << '\n';
+    out << "AnimDashElbowSwing " << m_animDashElbowSwing << '\n';
+    out << "AnimBackElbowSwing " << m_animBackElbowSwing << '\n';
 }
 
 bool GameScene::IsFortniteFloorAheadActive() const
@@ -261,15 +273,21 @@ void GameScene::DrawFortniteTrialSection()
         ImGui::Indent();
         ImGui::Checkbox(u8s(u8"足の運びを動く速さに合わせる"), &m_animMatchSpeed);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(約 211/秒)。オフにすると前の作り(足が滑る)。"));
+            ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(前 約 150/秒・後ろ 約 171/秒)。オフにすると前の作り(足が滑る)。"));
         }
         ImGui::PushItemWidth(220.0f);
         constexpr const char8_t* kLeanTip = u8"上体を前に倒す角度(度)。背骨3本に等分して足す。マイナスで後ろへ反る。";
-        constexpr const char8_t* kSwingTip = u8"1 = クリップのまま。大きいほど腕を前後に大きく振る。";
+        constexpr const char8_t* kSwingTip = u8"肩(上腕)の振り。1 = クリップのまま・0 = 振らない。大きいほど腕を前後に大きく振る。";
+        constexpr const char8_t* kElbowTip = u8"肘(前腕)の振り。1 = クリップのまま・0 = 振らない。肩を 0 にしても、肘から先は振れる。";
         sliderAndInput(u8"前のめり ふだん(度)", "AnimLeanWalk", &m_animWalkLean, -10.0f, 30.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
         sliderAndInput(u8"前のめり 走り(度)", "AnimLeanDash", &m_animDashLean, -10.0f, 40.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
-        sliderAndInput(u8"腕の振り ふだん", "AnimSwingWalk", &m_animWalkSwing, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
-        sliderAndInput(u8"腕の振り 走り", "AnimSwingDash", &m_animDashSwing, 0.3f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"前のめり 後ろ(度)", "AnimLeanBack", &m_animBackLean, -20.0f, 30.0f, "%.1f", 0.5f, 5.0f, kLeanTip, false);
+        sliderAndInput(u8"肩の振り ふだん", "AnimSwingWalk", &m_animWalkSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"肘の振り ふだん", "AnimElbowWalk", &m_animWalkElbowSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kElbowTip, false);
+        sliderAndInput(u8"肩の振り 走り", "AnimSwingDash", &m_animDashSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"肘の振り 走り", "AnimElbowDash", &m_animDashElbowSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kElbowTip, false);
+        sliderAndInput(u8"肩の振り 後ろ", "AnimSwingBack", &m_animBackSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kSwingTip, false);
+        sliderAndInput(u8"肘の振り 後ろ", "AnimElbowBack", &m_animBackElbowSwing, 0.0f, 2.5f, "%.2f", 0.05f, 0.25f, kElbowTip, false);
         ImGui::PopItemWidth();
         ImGui::Text(u8s(u8"今: 速さ %.0f / 再生の速さ %.2f"),
             m_playerAnimationComponent->GetActualHorizontalSpeed(), m_playerAnimationComponent->GetCurrentPlaybackSpeed());
@@ -540,6 +558,191 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         args >> on;
         PlayerAnimationComponent::SetKeyInterpolation(on != 0);
         m_debugScriptStatus = std::string("ANIM_INTERP: ") + (on != 0 ? "on" : "off");
+        return true;
+    }
+    if (command == "FOOT_TRACK") {
+        // FOOT_TRACK <フレーム数> <名前> [滑りの最大(%)] … 足(足首・つま先)の世界での位置を毎フレーム foot_<名前>.txt へ書く(2026-11-23)。
+        // 足が着いている間(足首がその足の一番低い所 + 0.8 以内)に、つま先が体の進む向きへ動いた分 ÷ 体が進んだ分 = 滑り。
+        // 足の運びが遅いとプラス(足が体と一緒に進む)、速いとマイナス。3つ目を書くと、左右どちらかの滑りがそれを超えたら失敗。
+        struct FootSample { Vector3 body, lf, rf, lt, rt; };
+        static std::ofstream s_out;
+        static std::vector<FootSample> s_samples;
+        static int s_left = 0;
+        int frames = 120;
+        std::string name = "track";
+        float maxSlidePercent = -1.0f;
+        float minSlidePercent = -1.0f;   // 4つ目: 左右の大きい方がこれより小さければ失敗(前の値で滑ることを確かめる用)
+        args >> frames >> name;
+        if (!(args >> maxSlidePercent)) {
+            maxSlidePercent = -1.0f;
+        }
+        if (!(args >> minSlidePercent)) {
+            minSlidePercent = -1.0f;
+        }
+        if (s_left <= 0) {
+            s_out.close();
+            s_out.open(DebugOutput::Path("foot_" + name + ".txt"), std::ios::trunc);
+            s_out << "frame state speed playback px pz yaw lfx lfy lfz rfx rfy rfz ltx lty ltz rtx rty rtz\n";
+            s_samples.clear();
+            s_left = std::max(2, frames);
+        }
+        if (m_playerAnimationComponent && m_playerObject) {
+            FootSample s;
+            m_playerAnimationComponent->GetBoneWorldPosition("mixamorig:LeftFoot", s.lf);
+            m_playerAnimationComponent->GetBoneWorldPosition("mixamorig:RightFoot", s.rf);
+            m_playerAnimationComponent->GetBoneWorldPosition("mixamorig:LeftToeBase", s.lt);
+            m_playerAnimationComponent->GetBoneWorldPosition("mixamorig:RightToeBase", s.rt);
+            const TransformComponent& tr = m_playerObject->GetTransform();
+            s.body = tr.GetPosition();
+            s_samples.push_back(s);
+            s_out << s_samples.size() - 1 << ' ' << m_playerAnimationComponent->GetCurrentStateName()
+                << ' ' << m_playerAnimationComponent->GetActualHorizontalSpeed()
+                << ' ' << m_playerAnimationComponent->GetCurrentPlaybackSpeed()
+                << ' ' << s.body.x << ' ' << s.body.z << ' ' << tr.GetRotation().y
+                << ' ' << s.lf.x << ' ' << s.lf.y << ' ' << s.lf.z << ' ' << s.rf.x << ' ' << s.rf.y << ' ' << s.rf.z
+                << ' ' << s.lt.x << ' ' << s.lt.y << ' ' << s.lt.z << ' ' << s.rt.x << ' ' << s.rt.y << ' ' << s.rt.z << '\n';
+        }
+        --s_left;
+        if (s_left > 0) {
+            --m_debugScriptIndex;
+            m_debugScriptYield = true;
+            m_debugScriptStatus = "FOOT_TRACK " + name;
+            return true;
+        }
+        s_out.close();
+        // 左右の足の滑り(%)
+        float slide[2] = { 0.0f, 0.0f };
+        for (int side = 0; side < 2; ++side) {
+            float lowest = 1.0e9f;
+            for (const FootSample& s : s_samples) {
+                lowest = std::min(lowest, side == 0 ? s.lf.y : s.rf.y);
+            }
+            float along = 0.0f;
+            float moved = 0.0f;
+            for (std::size_t i = 1; i < s_samples.size(); ++i) {
+                const FootSample& a = s_samples[i - 1];
+                const FootSample& b = s_samples[i];
+                if ((side == 0 ? b.lf.y : b.rf.y) > lowest + 0.8f) {
+                    continue;
+                }
+                const Vector3 toe = (side == 0) ? (b.lt - a.lt) : (b.rt - a.rt);
+                Vector3 body = b.body - a.body;
+                body.y = 0.0f;
+                const float len = body.Length();
+                if (len < 1.0e-4f) {
+                    continue;
+                }
+                along += (toe.x * body.x + toe.z * body.z) / len;
+                moved += len;
+            }
+            slide[side] = (moved > 1.0e-3f) ? along / moved * 100.0f : 0.0f;
+        }
+        char detail[96];
+        sprintf_s(detail, "slide L %.0f%% R %.0f%%", slide[0], slide[1]);
+        const float bigger = std::max(std::abs(slide[0]), std::abs(slide[1]));
+        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "FOOT_TRACK " << name << " " << detail << std::endl;
+        if ((maxSlidePercent >= 0.0f && bigger > maxSlidePercent) || (minSlidePercent >= 0.0f && bigger < minSlidePercent)) {
+            m_debugScriptStatus = "FOOT_TRACK " + name + ": " + detail + " want " + std::to_string(static_cast<int>(minSlidePercent))
+                + ".." + std::to_string(static_cast<int>(maxSlidePercent)) + "%";
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = "FOOT_TRACK " + name + ": OK " + detail;
+        }
+        return true;
+    }
+    if (command == "ASSERT_ARM_SWING") {
+        // ASSERT_ARM_SWING <L|R> <フレーム数> <肩の最小> <肩の最大> <肘の最小> <肘の最大>(度。2026-11-23)
+        // 肩 = 上腕の前後の角度(モデルの中の、下向きから前後へ)の振れ幅。肘 = 上腕と前腕の間の角度の振れ幅。
+        struct ArmTrack { bool active = false; int left = 0; float sMin = 1e9f, sMax = -1e9f, eMin = 1e9f, eMax = -1e9f; };
+        static ArmTrack s_arm;
+        std::string side = "L";
+        int frames = 60;
+        float shoulderLo = 0.0f, shoulderHi = 360.0f, elbowLo = 0.0f, elbowHi = 360.0f;
+        args >> side >> frames >> shoulderLo >> shoulderHi >> elbowLo >> elbowHi;
+        const std::string prefix = (side == "R") ? "mixamorig:Right" : "mixamorig:Left";
+        Matrix4x4 arm, fore, hand;
+        if (!m_playerAnimationComponent || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "Arm", arm)
+            || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "ForeArm", fore)
+            || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "Hand", hand)) {
+            m_debugScriptStatus = "ASSERT_ARM_SWING: no bone";
+            m_debugScriptActive = false;
+            s_arm = ArmTrack{};
+            return true;
+        }
+        if (!s_arm.active) {
+            s_arm = ArmTrack{};
+            s_arm.active = true;
+            s_arm.left = std::max(2, frames);
+        }
+        constexpr float kRadToDeg = 180.0f / 3.14159265358979f;
+        Vector3 upper = fore.Translation() - arm.Translation();
+        Vector3 lower = hand.Translation() - fore.Translation();
+        const float shoulder = std::atan2(upper.z, -upper.y) * kRadToDeg;
+        upper.Normalize();
+        lower.Normalize();
+        const float elbow = std::acos(std::clamp(upper.Dot(lower), -1.0f, 1.0f)) * kRadToDeg;
+        s_arm.sMin = std::min(s_arm.sMin, shoulder);
+        s_arm.sMax = std::max(s_arm.sMax, shoulder);
+        s_arm.eMin = std::min(s_arm.eMin, elbow);
+        s_arm.eMax = std::max(s_arm.eMax, elbow);
+        if (--s_arm.left > 0) {
+            --m_debugScriptIndex;
+            m_debugScriptYield = true;
+            return true;
+        }
+        const float shoulderRange = s_arm.sMax - s_arm.sMin;
+        const float elbowRange = s_arm.eMax - s_arm.eMin;
+        s_arm = ArmTrack{};
+        char detail[96];
+        sprintf_s(detail, "shoulder %.1f elbow %.1f", shoulderRange, elbowRange);
+        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "ASSERT_ARM_SWING " << side << " " << detail << std::endl;
+        if (shoulderRange < shoulderLo || shoulderRange > shoulderHi || elbowRange < elbowLo || elbowRange > elbowHi) {
+            m_debugScriptStatus = std::string("ASSERT_ARM_SWING: ") + detail;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = std::string("ASSERT_ARM_SWING: OK ") + detail;
+        }
+        return true;
+    }
+    if (command == "ANIM_STYLE") {
+        // ANIM_STYLE <名前> <値> … 歩き・走り・後ろのアニメの見た目を実行中だけ変える(Inspector の Fortnite 寄せの欄と同じ値)。
+        // 名前: walkLean dashLean backLean walkSwing dashSwing backSwing walkElbow dashElbow backElbow
+        std::string key;
+        float value = 0.0f;
+        args >> key >> value;
+        float* target = nullptr;
+        if (key == "walkLean") target = &m_animWalkLean;
+        else if (key == "dashLean") target = &m_animDashLean;
+        else if (key == "backLean") target = &m_animBackLean;
+        else if (key == "walkSwing") target = &m_animWalkSwing;
+        else if (key == "dashSwing") target = &m_animDashSwing;
+        else if (key == "backSwing") target = &m_animBackSwing;
+        else if (key == "walkElbow") target = &m_animWalkElbowSwing;
+        else if (key == "dashElbow") target = &m_animDashElbowSwing;
+        else if (key == "backElbow") target = &m_animBackElbowSwing;
+        if (!target) {
+            m_debugScriptStatus = "ANIM_STYLE: unknown " + key;
+            m_debugScriptActive = false;
+            return true;
+        }
+        *target = value;
+        ApplyPlayerDebugParameters();
+        m_debugScriptStatus = "ANIM_STYLE " + key;
+        return true;
+    }
+    if (command == "ANIM_CLIP_SPEED") {
+        // ANIM_CLIP_SPEED <前> <後ろ> … クリップが1倍で進む速さ(キャラの倍率あたり)を実行中だけ変える。足の滑りを測って決める用。
+        float fwd = 0.0f;
+        float back = 0.0f;
+        args >> fwd >> back;
+        if (m_playerAnimationComponent) {
+            auto& setup = m_playerAnimationComponent->GetLocomotionSetup();
+            setup.forwardClipSpeedPerScale = std::max(0.1f, fwd);
+            setup.backClipSpeedPerScale = std::max(0.1f, back);
+        }
+        m_debugScriptStatus = "ANIM_CLIP_SPEED";
         return true;
     }
     if (command == "ASSERT_POSE_STILL") {

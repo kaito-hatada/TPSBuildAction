@@ -1,0 +1,64 @@
+# ==== 足の滑りと、後ろ歩きの腕の振り(2026-11-23 依頼者「歩きが滑って見える。特に後ろ歩き」「後ろ歩きは肩の振りを最小限に、肘からの振りも調整したい」) ====
+# 実行: run_test.ps1 -Script tests/scripts/Player/FootSlideScript.txt -Stage FreeBuild -UseStageLayout
+# 滑り(FOOT_TRACK の3つ目) = 足が着いている間に、つま先が体の進む向きへ動いた分 ÷ 体が進んだ分(%)。
+# 足の運びを動く速さに合わせる時の「クリップが1倍で進む速さ」が大きすぎると、足の運びが遅くなり、着いた足が体と一緒に進む(プラス)。
+# 11/23 の測定: 前の値(前 7.03・後ろ 7.35) 歩き 約25〜35%・後ろ 約15〜20%・ダッシュ 約26〜40%。
+#              今の値(前 5.0・後ろ 5.7)   どれも ±20% くらい(左右でクリップの足の運びが少し違う)。
+# 腕(ASSERT_ARM_SWING) = 左腕の 肩(上腕の前後の角度)と 肘(上腕と前腕の間の角度)の振れ幅(度)。
+START_PLAYING
+WAIT 1500
+CAMERA_YAW 0
+TELEPORT 0 0 0
+FACE_YAW 0
+CAMERA_SNAP
+WAIT 300
+# ---- 1. 前に歩く・ダッシュ: 着いた足がほとんど滑らない ----
+WALK_CAM 0 1 4
+WAIT 800
+FOOT_TRACK 150 fwd 25
+WALK 0 0 0
+WAIT 600
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 1 4 1
+WAIT 800
+FOOT_TRACK 150 dash 25
+WALK 0 0 0
+WAIT 600
+# ---- 2. 後ろへ歩く: 同じ ----
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 -1 9
+WAIT 800
+FOOT_TRACK 150 back 25
+# ---- 3. 前の値に戻すと滑る(この測り方で滑りが分かる) ----
+ANIM_CLIP_SPEED 7.03 7.35
+WAIT 300
+FOOT_TRACK 150 back_old 100 12
+ANIM_CLIP_SPEED 5.0 5.7
+WALK 0 0 0
+WAIT 600
+# ---- 4. 後ろ歩きの腕: 肩の振りを 1 → 0.3 → 0 と小さくすると、肩の振れ幅が小さくなる。肘は肩と別に効く ----
+# 1歩 約2.8秒なので 200 フレーム(約3.3秒)見る。肩の振れ幅はモデルの中の角度なので、体の揺れの分(約20度)は 0 でも残る。
+# 11/23 の測定: 肩 1 → 肩 117・肘 59 / 肩 0.3 → 46 / 肩 0 → 21 / 肘 0 → 肘 2 / 肘 2 → 肘 118
+TELEPORT 0 0 0
+WAIT 300
+ANIM_STYLE backSwing 1
+ANIM_STYLE backElbow 1
+WALK_CAM 0 -1 25
+WAIT 1000
+ASSERT_ARM_SWING L 200 90 150 40 80
+ANIM_STYLE backSwing 0.3
+WAIT 1000
+ASSERT_ARM_SWING L 200 30 65 40 80
+ANIM_STYLE backSwing 0
+WAIT 1000
+ASSERT_ARM_SWING L 200 0 30 40 80
+ANIM_STYLE backElbow 0
+WAIT 1000
+ASSERT_ARM_SWING L 200 0 30 0 10
+ANIM_STYLE backElbow 2
+WAIT 1000
+ASSERT_ARM_SWING L 200 0 30 90 150
+WALK 0 0 0
+LOG foot slide done

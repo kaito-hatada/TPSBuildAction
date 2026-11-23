@@ -103,20 +103,28 @@ struct PlayerAnimationSetupDesc
 
     // 足の運びを、実際に動いた速さに合わせる（足が床を滑る・回るのに進まない、を無くす。2026-11-17）。
     //  再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ。クリップが1倍で進む速さ = 下の値 × キャラの見た目の倍率(PRS の Scale)。
-    //  値は retarget_loop.py が出す「1秒に腰の高さの何倍進むか」× Y Bot の腰の高さ(1.093)。
+    //  値はゲームの中で測って決めた（2026-11-23。台本の FOOT_TRACK で、着いている足が地面の上で動いた分が 0 に近くなる値）。
+    //  前の値（retarget_loop.py の「腰の高さの何倍進むか」× 1.093 = 前 7.03・後ろ 7.35）は大きすぎ、足の運びが遅くて
+    //  着いた足が進む向きへ 約30%（後ろ 約17%）滑っていた。
     bool matchPlaybackToMoveSpeed = true;
-    float forwardClipSpeedPerScale = 7.03f;   // Jog_Fwd: 6.429 × 1.093（キャラの倍率 30 で 約 211/秒）
-    float backClipSpeedPerScale = 7.35f;      // Jog_Bwd: 6.725 × 1.093（約 220/秒）
+    float forwardClipSpeedPerScale = 5.0f;    // Jog_Fwd（キャラの倍率 30 で 約 150/秒）
+    float backClipSpeedPerScale = 5.7f;       // Jog_Bwd（約 171/秒）
     // 前の小走り(Jog_Fwd)で足が着くコマ: 最初の着地のコマと、1歩のコマ数(36 コマで4歩。8・17・26・35 コマ目に着く)。
     float forwardClipFirstContactFrame = 8.0f;
     float forwardClipStepFrames = 9.0f;
     float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
     float matchedPlaybackMax = 3.0f;
-    // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま）。ふだんの移動と走りで別。
+    // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま・0 = 振らない）。ふだん・走り・後ろで別。
+    // 腕の振りは 肩（上腕）と 肘（前腕）で別（2026-11-23 依頼者。後ろ歩きで肩から大きく振ると変に見えるため）。
     float walkLeanDegrees = 4.0f;
     float dashLeanDegrees = 14.0f;
-    float walkArmSwingScale = 0.8f;
+    float backLeanDegrees = 0.0f;
+    float walkArmSwingScale = 0.8f;     // 肩
     float dashArmSwingScale = 1.4f;
+    float backArmSwingScale = 0.3f;
+    float walkElbowSwingScale = 0.8f;   // 肘
+    float dashElbowSwingScale = 1.4f;
+    float backElbowSwingScale = 1.0f;
 
     // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身はほぼ正面（カメラの向き）のまま。
     //  この角度（度）より後ろへ動く時は後ろ歩きのクリップ（WalkBack）。
@@ -348,6 +356,7 @@ public:
     float GetDashStepPhase() const;
     // ボーンのモデル空間の行列(最後のアニメの更新の後)。台本の ASSERT_POSE_STILL で、ポーズが毎フレーム変わるかを見るのに使う。
     bool GetBoneModelMatrix(const std::string& boneName, Matrix4x4& outMatrix) const;
+    bool GetBoneWorldPosition(const std::string& boneName, Vector3& outPosition) const;
     // アニメのキーの間を補間するか(初めは true。false = 近いキーのポーズに飛ぶ前の動き。台本の ANIM_INTERP で比べる用)。
     static void SetKeyInterpolation(bool enabled);
     // ダッシュ中でも壁に押し付けて進んでいない(歩きの姿勢にしている)か(11/09 の決まり)。
@@ -742,8 +751,15 @@ private:
     // ふだんの移動・走りの見た目の効き具合（0〜1。UpdateLocomotionStyle で追いつかせる）と、腕の振りのならした平均。
     float m_locomotionWalkWeight = 0.0f;
     float m_locomotionDashWeight = 0.0f;
+    float m_locomotionBackWeight = 0.0f;
     float m_locomotionDeltaSeconds = 0.0f;
-    mutable std::unordered_map<std::string, Quaternion> m_locomotionArmAverage;
+    // 腕の振りの平均の姿勢。前のクリップ(歩き・走り)と後ろのクリップで別に持ち、消さずに使い続ける(2026-11-23)。
+    struct ArmAverage
+    {
+        Quaternion pose;
+        float seconds = 0.0f;   // ならした秒数(初めは全部の平均・上限からは長い移動平均)
+    };
+    mutable std::unordered_map<std::string, ArmAverage> m_locomotionArmAverage;
     bool m_dashBlockedByWall = false;
     float m_dashHeldSeconds = 0.0f;   // ダッシュを続けている秒数(始めてすぐは止まっているか見ない)
 

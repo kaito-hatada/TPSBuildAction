@@ -2344,6 +2344,19 @@ bool PlayerAnimationComponent::GetBoneModelMatrix(const std::string& boneName, M
     return m_animationMesh && m_animationMesh->GetBoneModelMatrix(boneName, outMatrix);
 }
 
+// 骨の世界での位置(描く時と同じ行列)。台本の FOOT_TRACK で足の滑りを測るのに使う。
+bool PlayerAnimationComponent::GetBoneWorldPosition(const std::string& boneName, Vector3& outPosition) const
+{
+    Matrix4x4 bone;
+    const GameObject* owner = GetGameObject();
+    if (!owner || !GetBoneModelMatrix(boneName, bone)) {
+        return false;
+    }
+    const Matrix4x4 world = Matrix4x4::CreateScale(m_setup.modelScaleMultiplier) * owner->GetTransform().GetWorldMatrix();
+    outPosition = Vector3::Transform(bone.Translation(), world);
+    return true;
+}
+
 void PlayerAnimationComponent::SetKeyInterpolation(bool enabled)
 {
     CAnimationMesh::s_InterpolateKeys = enabled;
@@ -2409,19 +2422,20 @@ float PlayerAnimationComponent::CalculateMatchedPlaybackSpeed(PlayerAnimationSta
 
 // -----------------------------
 //  ふだんの移動・走りの見た目の効き具合を追いつかせる（約0.15秒）。
-//  走り: 走りのクリップの間（壁に押し付けて止まっている間は除く）。ふだん: 歩きのクリップの間。後ろ・空中は 0。
+//  走り: 走りのクリップの間（壁に押し付けて止まっている間は除く）。ふだん: 歩きのクリップの間。
+//  後ろ: 後ろ歩きのクリップの間（2026-11-23 から。後ろへダッシュしても後ろ歩きの値）。空中などは 0。
 // -----------------------------
 void PlayerAnimationComponent::UpdateLocomotionStyle(float deltaSeconds)
 {
     m_locomotionDeltaSeconds = deltaSeconds;
     const bool dash = IsDashLoopState(m_currentState) && !m_dashBlockedByWall;
     const bool walk = !dash && (IsWalkLoopState(m_currentState) || IsDashLoopState(m_currentState));
+    const bool back = m_currentState == PlayerAnimationState::WalkBack;
     const float follow = 1.0f - std::exp(-deltaSeconds / 0.15f * 3.0f);
     m_locomotionDashWeight += ((dash ? 1.0f : 0.0f) - m_locomotionDashWeight) * follow;
     m_locomotionWalkWeight += ((walk ? 1.0f : 0.0f) - m_locomotionWalkWeight) * follow;
-    if (m_locomotionDashWeight + m_locomotionWalkWeight < 0.001f) {
-        m_locomotionArmAverage.clear();
-    }
+    m_locomotionBackWeight += ((back ? 1.0f : 0.0f) - m_locomotionBackWeight) * follow;
+    // 腕の平均の姿勢はクリップごとに決まるので消さない(止まって歩き直すたびに初めから測り直さない)。
 }
 
 // -----------------------------
@@ -2432,11 +2446,12 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
 {
     const float walkW = std::clamp(m_locomotionWalkWeight, 0.0f, 1.0f);
     const float dashW = std::clamp(m_locomotionDashWeight, 0.0f, 1.0f);
-    if (walkW + dashW < 0.001f) {
+    const float backW = std::clamp(m_locomotionBackWeight, 0.0f, 1.0f);
+    if (walkW + dashW + backW < 0.001f) {
         return;
     }
     constexpr float kDegToRad = 3.14159265358979f / 180.0f;
-    const float leanDegrees = walkW * m_setup.walkLeanDegrees + dashW * m_setup.dashLeanDegrees;
+    const float leanDegrees = walkW * m_setup.walkLeanDegrees + dashW * m_setup.dashLeanDegrees + backW * m_setup.backLeanDegrees;
     if (std::abs(leanDegrees) > 0.01f) {
         const Quaternion share = Quaternion::CreateFromYawPitchRoll(0.0f, -leanDegrees * kDegToRad / 3.0f, 0.0f);
         for (const char* spine : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }) {
@@ -2448,26 +2463,41 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
     }
 
     // 腕の振り: 1 = クリップのまま。ならした平均の姿勢から今の姿勢までの回りを、倍率だけ伸ばす（縮める）。
-    const float swing = 1.0f + walkW * (m_setup.walkArmSwingScale - 1.0f) + dashW * (m_setup.dashArmSwingScale - 1.0f);
+    // 肩（上腕）と肘（前腕）で別の倍率。前腕の回りは上腕から見た回りなので、肩を 0 にしても肘から先は振れる。
+    const float shoulderSwing = 1.0f + walkW * (m_setup.walkArmSwingScale - 1.0f) + dashW * (m_setup.dashArmSwingScale - 1.0f)
+        + backW * (m_setup.backArmSwingScale - 1.0f);
+    const float elbowSwing = 1.0f + walkW * (m_setup.walkElbowSwingScale - 1.0f) + dashW * (m_setup.dashElbowSwingScale - 1.0f)
+        + backW * (m_setup.backElbowSwingScale - 1.0f);
+    // 肩の倍率は鎖骨(Shoulder)と上腕(Arm)に、肘の倍率は前腕(ForeArm)に掛ける。
     static const char* const kArmBones[] = {
+        "mixamorig:LeftShoulder", "mixamorig:RightShoulder",
         "mixamorig:LeftArm", "mixamorig:RightArm", "mixamorig:LeftForeArm", "mixamorig:RightForeArm" };
-    const float follow = 1.0f - std::exp(-4.0f * m_locomotionDeltaSeconds);
+    // 平均の姿勢は、前のクリップ(歩き・走り)と後ろのクリップで別。クリップを再生している時だけ足し込む。
+    //  初めは今までの全部の平均、kArmAverageSeconds 秒から先はその長さの移動平均(2026-11-23)。
+    //  前は 0.25 秒で追いつく平均で、後ろ歩き(1歩 約1.4秒)では平均が腕と一緒に揺れ、振りを 0 にしても肩が 7割振れていた。
+    constexpr float kArmAverageSeconds = 6.0f;
+    const int family = LocomotionLoopFamily(m_currentState);
+    const bool learn = family != 0 && !m_isBlending;
+    const char* familyKey = (family == 3 || (family == 0 && backW > walkW + dashW)) ? "B:" : "F:";
     for (const char* bone : kArmBones) {
+        const float swing = (std::strstr(bone, "ForeArm") != nullptr) ? elbowSwing : shoulderSwing;
         const auto it = localPose.find(bone);
         if (it == localPose.end()) {
             continue;
         }
-        auto avg = m_locomotionArmAverage.find(bone);
+        auto avg = m_locomotionArmAverage.find(std::string(familyKey) + bone);
         if (avg == m_locomotionArmAverage.end()) {
-            avg = m_locomotionArmAverage.emplace(bone, it->second.quat).first;
+            avg = m_locomotionArmAverage.emplace(std::string(familyKey) + bone, ArmAverage{ it->second.quat, 0.0f }).first;
         }
-        else {
-            avg->second = Quaternion::Slerp(avg->second, it->second.quat, follow);
+        else if (learn && m_locomotionDeltaSeconds > 0.0f) {
+            ArmAverage& a = avg->second;
+            a.seconds = std::min(kArmAverageSeconds, a.seconds + m_locomotionDeltaSeconds);
+            a.pose = Quaternion::Slerp(a.pose, it->second.quat, m_locomotionDeltaSeconds / a.seconds);
         }
         if (std::abs(swing - 1.0f) > 0.001f) {
             // 平均 → 今 の回り(delta)を角度で swing 倍にする
             Quaternion inv;
-            avg->second.Inverse(inv);
+            avg->second.pose.Inverse(inv);
             Quaternion delta = it->second.quat * inv;
             if (delta.w < 0.0f) {
                 delta = -delta;
@@ -2477,7 +2507,7 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
             if (angle > 0.0001f && s > 0.0001f) {
                 const Vector3 axis(delta.x / s, delta.y / s, delta.z / s);
                 const Quaternion scaled = Quaternion::CreateFromAxisAngle(axis, angle * swing);
-                it->second.quat = scaled * avg->second;
+                it->second.quat = scaled * avg->second.pose;
             }
         }
     }

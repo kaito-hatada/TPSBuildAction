@@ -25,6 +25,9 @@ WALK 0 0 0
 WAIT 500
 # ---- 3. 補間なし(11/20 までの動き): 手のポーズが前と同じフレームがたくさんある ----
 ANIM_INTERP 0
+# 後ろ歩きの肩・肘の振り(11/23 から初め 0.3・1.0)は、腕の平均の姿勢が毎フレーム少しずつ動くので、クリップのまま(1)にして比べる
+ANIM_STYLE backSwing 1
+ANIM_STYLE backElbow 1
 WALK_CAM 0 -1 4
 WAIT 600
 ASSERT_POSE_STILL mixamorig:LeftHand 60 15 60
