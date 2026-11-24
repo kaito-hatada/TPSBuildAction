@@ -1047,7 +1047,9 @@ BuildingPieceRecord* BuildingManager::FindEditableWallInFront(
 BuildingPieceRecord* BuildingManager::FindEditablePieceAlongRay(
     const Vector3& origin,
     const Vector3& direction,
-    float maxDistance)
+    float maxDistance,
+    bool wholeForType,
+    BuildingType wholeType)
 {
     BuildingPieceRecord* nearest = nullptr;
     float nearestDistance = maxDistance;
@@ -1057,7 +1059,10 @@ BuildingPieceRecord* BuildingManager::FindEditablePieceAlongRay(
             continue;
         }
 
-        const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
+        // 持っている建築と同じ種類は、開けた穴も含めた全体の箱で当てる(穴を見ても編集の相手にする)。
+        const std::vector<CollisionRect> rects = (wholeForType && record.placement.type == wholeType)
+            ? std::vector<CollisionRect>{ MakeCollisionRect(record.placement) }
+            : MakeActiveCollisionRects(record.placement);
         for (const CollisionRect& rect : rects) {
             float hitDistance = nearestDistance;
             if (TryGetRayHitDistance(rect, origin, direction, nearestDistance, hitDistance)) {
@@ -1139,7 +1144,9 @@ const BuildingPieceRecord* BuildingManager::FindDestructiblePieceAlongRay(
     const Vector3& origin,
     const Vector3& direction,
     float maxDistance,
-    float maxLateralDistance) const
+    float maxLateralDistance,
+    bool wholeForType,
+    BuildingType wholeType) const
 {
     (void)maxLateralDistance;
 
@@ -1154,7 +1161,10 @@ const BuildingPieceRecord* BuildingManager::FindDestructiblePieceAlongRay(
             continue;
         }
 
-        const std::vector<CollisionRect> rects = MakeActiveCollisionRects(record.placement);
+        // 持っている建築と同じ種類は、開けた穴も含めた全体の箱で当てる(穴を見ても こわす の相手にする)。
+        const std::vector<CollisionRect> rects = (wholeForType && record.placement.type == wholeType)
+            ? std::vector<CollisionRect>{ MakeCollisionRect(record.placement) }
+            : MakeActiveCollisionRects(record.placement);
         for (const CollisionRect& rect : rects) {
             float hitDistance = nearestDistance;
             if (TryGetRayHitDistance(rect, origin, direction, nearestDistance, hitDistance)) {

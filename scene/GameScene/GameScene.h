@@ -761,6 +761,8 @@ private:
     // ダッシュ中のカメラの揺れ(見た目だけ。足が着いたコマで一番上を向く。2026-11-17)。
     void UpdateDashCameraBob(float deltaSeconds);
     BuildingPieceRecord* FindEditableWallUnderCursor();
+    // 今持っている建築の種類(建築中だけ)。編集・こわすの相手は、この種類なら開けた穴も含めて当てる(2026-11-25)。
+    bool TryGetHeldBuildType(BuildingType& outType) const;
     BuildingPieceRecord* FindEditablePieceUnderCursor();
 
     // -----------------------------

@@ -1,0 +1,64 @@
+# ==== 編集した建築の穴を見ても、同じ種類の建築を持っていれば 編集・こわす の相手にする / 見上げの上限と地面で止めるカメラ(2026-11-25 依頼者) ====
+# 実行: run_test.ps1 -Script tests/scripts/Edit/EditThroughHoleScript.txt -Stage FreeBuild -UseStageLayout
+# 壁 (4,0,5) は今いるマス (4,4) の前の辺(線 z=450)。真ん中の縦1列を開けて、その穴を見る。
+START_PLAYING
+WAIT 1500
+PLACE_GRID Wall 4 0 5 0 1 0 1
+WAIT 100
+EDIT_MODE cells
+BEGIN_EDIT_AT Wall 4 0 5 0
+SELECT_CELLS #.#/#.#/#.#
+CONFIRM_EDIT
+ASSERT_PIECE_CELLS Wall 4 0 5 #.#/#.#/#.# 0
+WAIT 100
+# 真ん中の穴(高さ 30〜60)を正面から見る
+TELEPORT 405 1 405
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -3
+CAMERA_SNAP
+WAIT 300
+# ---- 1. 素手: 今までどおり穴は向こうへ抜ける(編集・こわすの相手にならない) ----
+SET_BUILD_MODE Off
+WAIT 100
+BEGIN_EDIT
+WAIT 50
+ASSERT_EDITING 0
+# ---- 2. 床を持っている(違う種類): 今までどおり抜ける ----
+SET_BUILD_MODE EditableFloor
+WAIT 100
+BEGIN_EDIT
+WAIT 50
+ASSERT_EDITING 0
+# ---- 3. 壁を持っている(同じ種類): 穴を見ても、その壁を編集できる ----
+SET_BUILD_MODE EditableWall
+WAIT 100
+BEGIN_EDIT
+WAIT 50
+ASSERT_EDITING 1
+CANCEL_EDIT
+WAIT 100
+# ---- 4. こわす: 素手では抜けて壊れない。壁を持っていれば、その壁を壊せる ----
+SET_BUILD_MODE Off
+WAIT 100
+DESTROY_AIM
+WAIT 100
+ASSERT_PIECE_EXISTS Wall 4 0 5
+SET_BUILD_MODE EditableWall
+WAIT 100
+DESTROY_AIM
+WAIT 300
+ASSERT_NO_PIECE Wall 4 0 5
+SET_BUILD_MODE Off
+# ---- 5. カメラ: 見上げは 60 度まで。いっぱいに見上げても、カメラは地面より上 ----
+CAMERA_PITCH 80
+CAMERA_SNAP
+WAIT 300
+ASSERT_CAMERA_PITCH_MAX 60
+ASSERT_CAMERA_Y_MIN 5
+EXPECT_FAIL ASSERT_CAMERA_PITCH_MAX 50
+CAMERA_PITCH -80
+CAMERA_SNAP
+WAIT 200
+EXPECT_FAIL ASSERT_CAMERA_PITCH_MAX -85
+LOG edit through hole done

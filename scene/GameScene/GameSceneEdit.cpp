@@ -29,16 +29,46 @@ BuildingPieceRecord* GameScene::FindEditableWallUnderCursor()
         lateralRange);
 }
 
+// -----------------------------
+//  今持っている建築の種類(建築中だけ。素手・ステージ作成モードは false)。
+//  編集・こわすの相手を探す時、この種類のピースは開けた穴も含めた3×3の全体で当てる(2026-11-25 依頼者)。
+// -----------------------------
+bool GameScene::TryGetHeldBuildType(BuildingType& outType) const
+{
+    if (!m_isBuildingMode || m_isCreateStageMode) {
+        return false;
+    }
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableFloor:
+    case BuildPieceMode::PlainFloor:
+        outType = BuildingType::Floor;
+        return true;
+    case BuildPieceMode::PlainStairs:
+        outType = BuildingType::Stairs;
+        return true;
+    case BuildPieceMode::EditableWall:
+    case BuildPieceMode::PlainWall:
+        outType = BuildingType::Wall;
+        return true;
+    default:
+        return false;
+    }
+}
+
 BuildingPieceRecord* GameScene::FindEditablePieceUnderCursor()
 {
     const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     const Vector3 aimDirection = CalculateCursorAimDirection();
     const float editReach = m_tpsCameraDistance + GetScaledEditDistance() + m_buildGridSpacing * 0.5f;
+    BuildingType heldType = BuildingType::Wall;
+    const bool holding = TryGetHeldBuildType(heldType);
 
     return m_buildingManager.FindEditablePieceAlongRay(
         cameraPosition,
         aimDirection,
-        editReach);
+        editReach,
+        holding,
+        heldType);
 }
 
 // -----------------------------
@@ -51,12 +81,16 @@ const BuildingPieceRecord* GameScene::FindDestructiblePieceUnderCursor() const
     const Vector3 cameraPosition = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();
     const Vector3 aimDirection = CalculateCursorAimDirection();
     const float lateralRange = std::max(1.0f, m_buildGridSpacing * 0.5f);
+    BuildingType heldType = BuildingType::Wall;
+    const bool holding = TryGetHeldBuildType(heldType);
 
     return m_buildingManager.FindDestructiblePieceAlongRay(
         cameraPosition,
         aimDirection,
         GetScaledBuildMaxDistance(),
-        lateralRange);
+        lateralRange,
+        holding,
+        heldType);
 }
 
 // -----------------------------

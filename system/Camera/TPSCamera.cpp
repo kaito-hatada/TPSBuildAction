@@ -24,7 +24,9 @@ constexpr float kStickPitchSpeed = 2.0f;
 //  「ランプ面へ張り付く / 真っ黒 / 距離が往復する」の主因。
 constexpr float kPitchLimit = 1.40f;   // rad(= 80.2 度)
 constexpr float kPitchMin = -kPitchLimit;
-constexpr float kPitchMax = kPitchLimit;
+// 見上げは 60 度まで(2026-11-25 依頼者「視点を上に上げるのに上限を付ける」。上を見すぎて足元しか映らない・
+//  カメラが地面へ回り込むのを防ぐ。見下ろしは今までどおり 80 度)。
+constexpr float kPitchMax = 1.0472f;   // rad(= 60 度)
 }
 
 void TPSCamera::Init()
@@ -338,6 +340,15 @@ void TPSCamera::RefreshCameraTransform()
     // 「注視点から位置を逆算」ではなく「位置を先に決めてから前方を見る」順序にする。
     const Vector3 pivot = ComputePivot();
     const Vector3 desired = GetDesiredCameraPosition();
+
+    // 地面にめり込まない: 見上げてカメラが地面より下へ行く時は、地面の少し上でアームを縮める
+    //  (建築にぶつかった時と同じ縮め方。伸びる側は UpdateArmFraction のなめらかさのまま戻る)。
+    //  注視点が地面より下の時(落ちている途中など)はしない。
+    const float floorY = m_groundY + m_groundMargin;
+    if (pivot.y > floorY && desired.y < floorY) {
+        const float groundFraction = (pivot.y - floorY) / std::max(0.001f, pivot.y - desired.y);
+        m_armFraction = std::min(m_armFraction, std::clamp(groundFraction, 0.0f, 1.0f));
+    }
 
     // 掃査線上を伸び率で進む。横ずれ量も同じ割合で縮むため、寄っても画面上の
     // Player の位置が破綻しない。

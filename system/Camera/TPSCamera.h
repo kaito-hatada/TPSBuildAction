@@ -135,6 +135,9 @@ private:
     //  縮む側を補間すると「壁へ食い込む→更に短い距離が返る→縮む→抜ける→伸びる」の
     //  フィードバックが成立して往復するため、即時適用は最適化ではなく必須条件。
     float m_armExtendSmoothTime = 0.35f;
+    // 地面の高さ。カメラが地面より下へ行きそうな時は、アームを縮めて地面の少し上で止める(2026-11-25 依頼者「見上げると地面にめり込む」)。
+    float m_groundY = 0.0f;
+    float m_groundMargin = 8.0f;
 
     float m_mouseSensitivityX = 0.004f;
     float m_mouseSensitivityY = 0.004f;

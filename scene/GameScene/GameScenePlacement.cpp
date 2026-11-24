@@ -764,6 +764,21 @@ void GameScene::ApplyOwnCellStairsToPlayer(const BuildingPiecePlacement& stairs)
 // -----------------------------
 bool GameScene::ExecuteDebugScriptPlacementCommand(const std::string& command, std::istringstream& args)
 {
+    // ASSERT_CAMERA_Y_MIN y … カメラの高さが y 以上か(見上げても地面にめり込まない。2026-11-25)。
+    // ASSERT_CAMERA_PITCH_MAX 度 … 視点の上向きの角度が その度 以下か(見上げの上限)。
+    if (command == "ASSERT_CAMERA_Y_MIN" || command == "ASSERT_CAMERA_PITCH_MAX") {
+        float want = 0.0f;
+        args >> want;
+        const float actual = (command == "ASSERT_CAMERA_Y_MIN")
+            ? CameraManager::GetActiveCameraPosition().y
+            : (m_tpsCamera ? RadiansToDegrees(m_tpsCamera->GetPitch()) : 0.0f);
+        const bool pass = (command == "ASSERT_CAMERA_Y_MIN") ? (actual >= want) : (actual <= want + 0.01f);
+        m_debugScriptStatus = command + (pass ? ": OK " : ": NG got ") + std::to_string(actual) + " want " + std::to_string(want);
+        if (!pass) {
+            m_debugScriptActive = false;
+        }
+        return true;
+    }
     if (command != "PLACE_RULE") {
         return false;
     }

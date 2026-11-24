@@ -169,10 +169,14 @@ public:
         const Vector3& forward,
         float editDistance,
         float maxLateralDistance);
+    // wholeForType が true の時、種類 wholeType のピースは編集で開けた穴も含めた3×3の全体の箱で当てる
+    // (その種類の建築を持っている時は、穴を見ても編集の相手にする。2026-11-25 依頼者)。
     BuildingPieceRecord* FindEditablePieceAlongRay(
         const Vector3& origin,
         const Vector3& direction,
-        float maxDistance);
+        float maxDistance,
+        bool wholeForType = false,
+        BuildingType wholeType = BuildingType::Wall);
 
     // StageEditer用: isEditable / isFixedGeometry を問わず、ray に当たる最も手前の
     // ピースを返す(ステージ形状ピースの選択に使う)。破棄予約済みだけ除外する。
@@ -194,11 +198,14 @@ public:
     // 任意ピース破壊用: originから3D方向directionへ向けたカーソル基準で、
     // 最も手前の破壊可能ピースを1つ探す。Wall/Floor/Stairsを問わず対象にし、
     // isFixedGeometry(ステージ固定ジオメトリ)は対象外にする。
+    // wholeForType は FindEditablePieceAlongRay と同じ(その種類は穴も含めた全体の箱で当てる)。
     const BuildingPieceRecord* FindDestructiblePieceAlongRay(
         const Vector3& origin,
         const Vector3& direction,
         float maxDistance,
-        float maxLateralDistance) const;
+        float maxLateralDistance,
+        bool wholeForType = false,
+        BuildingType wholeType = BuildingType::Wall) const;
 
     // ===== [一時診断] カメラ遮蔽掃査の内訳。原因確定後に撤去する。 =====
     //  「階段が遮蔽物として無視されたフレームが実在するか」を数えるためだけの構造体。
