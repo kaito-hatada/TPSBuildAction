@@ -221,7 +221,7 @@ void StageSelectScene::UpdateSelectionInput()
     if (!m_stages[m_selectedIndex].hasStage) {
         return;
     }
-    // まだ選べないチュートリアル(1〜3 を通しでクリアする前の 2・3)は始めない。理由は情報パネルに出ている。
+    // まだ選べないステージ(1〜3 を通しでクリアする前の チュートリアル2・3・ステージ1・プロトタイプ)は始めない。理由は情報パネルに出ている。
     if (!IsStageUnlocked(m_stages[m_selectedIndex].stageId)) {
         SoundManager::PlaySE(SeId::BuildDenied);
         return;
@@ -380,7 +380,7 @@ void StageSelectScene::DrawStageInfoPanel(float panelX, float panelY, float pane
         IM_COL32(200, 204, 214, 255),
         stage.description.c_str());
 
-    // まだ選べないチュートリアルは、選べるようになる条件を説明の下に出す。
+    // まだ選べないステージは、選べるようになる条件を説明の下に出す。
     if (stage.hasStage && !IsStageUnlocked(stage.stageId)) {
         DrawLockIcon(drawList, ImVec2(panelMin.x + kLeftPadding + 9.0f, descriptionY + 52.0f), IM_COL32(242, 204, 38, 255));
         SceneText::Draw(

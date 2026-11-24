@@ -3,13 +3,16 @@
 # クリア画面の「次のステージへ」を自動で決定し(TPS_AUTO_NEXT_STAGE=1)、次のステージの GameScene では
 # TutorialChain_<ステージ名>.txt が流れる(%STAGE% を今のステージ名に置き換える)。
 ASSERT_STAGE_ID Tutorial1
-# 初めて遊ぶ状態: チュートリアル2・3 は選べない
+# 初めて遊ぶ状態: チュートリアル1 とフリービルドだけ選べる(2・3・ステージ1・プロトタイプは選べない。11/24)
 PROGRESS_RESET
 ASSERT_STAGE_UNLOCKED Tutorial1 1
+ASSERT_STAGE_UNLOCKED FreeBuild 1
 ASSERT_STAGE_UNLOCKED Tutorial2 0
 ASSERT_STAGE_UNLOCKED Tutorial3 0
-ASSERT_STAGE_UNLOCKED Stage1 1
+ASSERT_STAGE_UNLOCKED Stage1 0
+ASSERT_STAGE_UNLOCKED Prototype 0
 EXPECT_FAIL ASSERT_STAGE_UNLOCKED Tutorial2 1
+EXPECT_FAIL ASSERT_STAGE_UNLOCKED Stage1 1
 START_PLAYING
 # 開始時のゴールのアピールを飛ばす(Space / 左クリックと同じ)
 WAIT 200

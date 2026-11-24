@@ -2,8 +2,8 @@
 # 実行: run_test.ps1 -Script PresentationScript.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
 # 起動の引数 --shinsa の代わりに PRESENTATION on で入る。パネルのボタンと同じ処理を PRESENTATION_ACTION で呼ぶ。
 ASSERT_STAGE_ID Tutorial2
-# ---- 1. 審査会モードの外では、ステージ1 は今までどおり選べる ----
-ASSERT_STAGE_UNLOCKED Stage1 1
+# ---- 1. 審査会モードの外では、フリービルドは記録に関係なく選べる(ステージ1 は記録しだい。11/24) ----
+ASSERT_STAGE_UNLOCKED FreeBuild 1
 PRESENTATION on
 # ---- 2. ステージセレクトはチュートリアル1 だけ(記録に関係なく) ----
 ASSERT_STAGE_UNLOCKED Tutorial1 1
@@ -122,6 +122,6 @@ EXPECT_FAIL ASSERT_GAME_STATE clear
 PRESENTATION_ACTION restart
 WAIT 300
 ASSERT_GAME_STATE playing
-# ---- 10. 審査会モードを出ると、ステージ1 はまた選べる ----
+# ---- 10. 審査会モードを出ると、フリービルドはまた選べる ----
 PRESENTATION off
-ASSERT_STAGE_UNLOCKED Stage1 1
+ASSERT_STAGE_UNLOCKED FreeBuild 1

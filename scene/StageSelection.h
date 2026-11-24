@@ -75,18 +75,19 @@ inline bool TryGetNextStageId(StageId cleared, StageId& outNext)
     }
 }
 
-// ステージセレクトで選べるか。チュートリアル2・3 は、1〜3 を一度通しでクリアするまで選べない
-// (初めて遊ぶ人は必ずチュートリアル1 から順に遊ぶ)。
+// ステージセレクトで選べるか。初めて遊ぶ時はチュートリアル1 とフリービルドだけ選べ、
+// 1〜3 を一度通しでクリアすると、チュートリアル2・3・ステージ1・プロトタイプも選べる
+// (2026-11-24 依頼者。初めて遊ぶ人は、チュートリアル1 から順に遊ぶか、フリービルドで自由に遊ぶ)。
 inline bool IsStageUnlocked(StageId stageId)
 {
     // 審査会モードは記録に関係なく、毎回チュートリアル1 だけ選べる(docs/審査会モード_仕様書.md)。
     if (PresentationMode::IsActive()) {
         return stageId == StageId::Tutorial1;
     }
-    if (stageId == StageId::Tutorial2 || stageId == StageId::Tutorial3) {
-        return PlayerProgress::IsTutorialCompleted();
+    if (stageId == StageId::Tutorial1 || stageId == StageId::FreeBuild) {
+        return true;
     }
-    return true;
+    return PlayerProgress::IsTutorialCompleted();
 }
 
 class StageSelection final
