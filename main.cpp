@@ -5,6 +5,29 @@
 
 #include    "main.h"
 #include    "Application.h"
+#include    <filesystem>
+
+// 提出用の形(exe の横に Data フォルダ)で起動した時は、Data を基準にファイルを読み書きする。
+// assets・shader・ステージや設定の txt は今いるフォルダから読むため。Data が無い時(VS から起動など)は今までどおり。
+// ほかのファイルの static な初期化(書き出し先のフォルダを作る所など)より先に動かすため、init_seg(lib) に置く。
+#pragma warning(disable : 4073)
+#pragma init_seg(lib)
+namespace {
+struct UseDataFolderIfPresent
+{
+    UseDataFolderIfPresent()
+    {
+        wchar_t exePath[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        const std::filesystem::path dataDir = std::filesystem::path(exePath).parent_path() / L"Data";
+        std::error_code ec;
+        if (std::filesystem::is_directory(dataDir / L"assets", ec)) {
+            SetCurrentDirectoryW(dataDir.c_str());
+        }
+    }
+};
+UseDataFolderIfPresent g_useDataFolderIfPresent;
+}
 
 // エントリーポイント
 int main(void)
