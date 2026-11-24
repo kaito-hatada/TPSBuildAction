@@ -1,0 +1,89 @@
+# ==== ポーズの「ステージセレクトへ」(2026-11-24 依頼者) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/PauseStageSelectScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# ポーズの項目: つづける / 設定 / 最初からやり直す / ステージセレクトへ / タイトルへ戻る。
+# 決めると確かめる窓 → はいでクリア画面と同じく黒くフェードしてからステージセレクトへ。フェードの間はポーズを閉じられない。
+# 台本はステージセレクトへ移る前に CANCEL_LEAVE_PENDING で止める(移ると台本が終われないため)。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 1500
+PAD_CONNECT 1
+# ---- 1. Menu でポーズ → 下へ3つ(ステージセレクトへ)→ A で確かめる窓 ----
+PAD_BUTTON Menu down
+WAIT 50
+PAD_BUTTON Menu up
+WAIT 100
+ASSERT_PAUSED 1
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 100
+SCREENSHOT pause_stageselect_item
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 150
+ASSERT_CONFIRM_DIALOG stageselect
+EXPECT_FAIL ASSERT_CONFIRM_DIALOG title
+SCREENSHOT pause_stageselect_confirm
+# B でいいえ → ポーズのまま、まだ移らない
+PAD_BUTTON B down
+WAIT 50
+PAD_BUTTON B up
+WAIT 150
+ASSERT_CONFIRM_DIALOG none
+ASSERT_PAUSED 1
+ASSERT_LEAVE_PENDING none
+# ---- 2. もう1つ下は「タイトルへ戻る」 ----
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 100
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 150
+ASSERT_CONFIRM_DIALOG title
+PAD_BUTTON B down
+WAIT 50
+PAD_BUTTON B up
+WAIT 150
+ASSERT_CONFIRM_DIALOG none
+# ---- 3. 上へ戻って「ステージセレクトへ」→ はい → 黒くフェードしている(ステージセレクトへ向かう) ----
+PAD_BUTTON DPadUp down
+WAIT 50
+PAD_BUTTON DPadUp up
+WAIT 100
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 150
+ASSERT_CONFIRM_DIALOG stageselect
+PAD_BUTTON A down
+WAIT 50
+ASSERT_LEAVE_PENDING stageselect
+EXPECT_FAIL ASSERT_LEAVE_PENDING none
+ASSERT_SCREEN_FADE 0.01 1
+ASSERT_PAUSED 1
+# フェードの間は B でポーズを閉じない
+PAD_BUTTON A up
+PAD_BUTTON B down
+WAIT 30
+PAD_BUTTON B up
+ASSERT_PAUSED 1
+CANCEL_LEAVE_PENDING
+WAIT 600
+ASSERT_SCREEN_FADE 0 0
+RESUME_GAMEPLAY
+PAD_RELEASE
+PAD_CONNECT 0
+LOG pause stage select done

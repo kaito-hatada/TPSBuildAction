@@ -68,6 +68,26 @@ void GameScene::UpdateBuildingSystem()
     // 建築を持つ前か(プレイヤーが建築のボタン・切り替えで建築を持ったら、ダッシュをやめる。下の padBuilds の後)。
     const bool wasBuildingBeforeInput = m_isBuildingMode;
 
+    // ダッシュ中(素手)に置くボタンを押した: ダッシュをやめて覚えていた建築を持ち、このフレームで置く(2026-11-24 依頼者)。
+    // キーボードは左クリック、コントローラーは覚えている種類のボタン(下の padBuilds で「建築中の同じ種類」として置く)。
+    // 違う種類のボタンは今までどおり、ダッシュをやめてその建築を持つだけ。素手でダッシュを始めた時(覚えていない時)は何もしない。
+    bool dashPlaceTriggered = false;
+    if (!m_isBuildingMode && m_dashRestoreBuild && !m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
+        const InputAction restoreAction = (m_dashRestorePieceMode == BuildPieceMode::EditableFloor) ? InputAction::BuildFloor
+            : (m_dashRestorePieceMode == BuildPieceMode::PlainStairs) ? InputAction::BuildStair
+            : InputAction::BuildWall;
+        const bool keyboardPlace = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered;
+        const bool padPlace = settings.IsPadActionTriggered(restoreAction);
+        if (keyboardPlace || padPlace) {
+            ActivateBuildPieceMode(m_dashRestorePieceMode);
+            m_dashRestoreBuild = false;
+            if (m_playerControllerComponent && m_playerControllerComponent->IsDashActive()) {
+                m_playerControllerComponent->CancelDash();
+            }
+            dashPlaceTriggered = keyboardPlace;
+        }
+    }
+
     // 建築キー(壁/床/階段): 同じ種類を建築中にもう一度押すと建築モードを抜けてプレビューを消す。
     // 別の種類のキーならその種類へ切り替える(CreateStage Mode からは通常の建築へ戻す)。
     // 建築のボタンの長押しで置く(2026-11-19 依頼者確定): 素手・別の種類から押したボタンを覚えておき、
@@ -256,7 +276,7 @@ void GameScene::UpdateBuildingSystem()
         }
     }
     const bool placeTriggered = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered || padPlaceTriggered
-        || longPressPlaceTriggered;
+        || longPressPlaceTriggered || dashPlaceTriggered;
     const bool placeHeld = settings.IsActionPressed(InputAction::ConfirmEdit) || m_debugHoldPlace
         || m_padBuildHoldAction != InputAction::Count
         || (m_buildPressAction != InputAction::Count && m_buildPressPlaced);

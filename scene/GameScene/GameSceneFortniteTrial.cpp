@@ -734,11 +734,12 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         return true;
     }
     if (command == "CONFIRM_DIALOG") {
-        // CONFIRM_DIALOG restart|title|none … ポーズの確かめる窓を出す・閉じる(見た目の検証用)。
+        // CONFIRM_DIALOG restart|title|stageselect|none … ポーズの確かめる窓を出す・閉じる(見た目の検証用)。
         std::string which;
         args >> which;
         m_confirmDialog = (which == "restart") ? PauseConfirmDialog::Restart
-            : (which == "title") ? PauseConfirmDialog::ReturnToTitle : PauseConfirmDialog::None;
+            : (which == "title") ? PauseConfirmDialog::ReturnToTitle
+            : (which == "stageselect") ? PauseConfirmDialog::ReturnToStageSelect : PauseConfirmDialog::None;
         m_debugScriptStatus = "CONFIRM_DIALOG " + which;
         return true;
     }

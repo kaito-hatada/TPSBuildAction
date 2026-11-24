@@ -585,6 +585,7 @@
     <None Include="tests\scripts\Player\AnimInterpScript.txt" />
     <None Include="tests\scripts\Player\FootSlideScript.txt" />
     <None Include="tests\scripts\UI\UiScaleScript.txt" />
+    <None Include="tests\scripts\UI\PauseStageSelectScript.txt" />
     <None Include="tests\scripts\Player\DashBuildScript.txt" />
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
     <None Include="tests\scripts\Build\BuildLimitFreeBuildScript.txt" />

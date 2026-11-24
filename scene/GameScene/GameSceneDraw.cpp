@@ -1145,8 +1145,12 @@ void GameScene::DrawPauseMenuUI()
     // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
     // 選んでいる項目は明るい色にする(コントローラーを使っている時だけ)。
     const auto& pad = GamepadInput::GetInstance();
-    constexpr int kPauseItemCount = 4;
-    if (m_confirmDialog == PauseConfirmDialog::None) {
+    // 「ステージセレクトへ」はエディタの Play では出さない(クリア画面と同じ。エディタへ戻るのは Stop。2026-11-24 依頼者)。
+    const bool showStageSelect = !m_isStageEditorEditor;
+    const int kPauseItemCount = showStageSelect ? 5 : 4;
+    // 決めた後の黒いフェードの間は、もう選ばせない(項目は出したまま)。
+    const bool acceptInput = !m_clearActionPending;
+    if (acceptInput && m_confirmDialog == PauseConfirmDialog::None) {
         if (pad.MenuUp()) {
             m_pauseMenuIndex = (m_pauseMenuIndex + kPauseItemCount - 1) % kPauseItemCount;
             SoundManager::PlaySE(SeId::UiSelect);
@@ -1156,7 +1160,7 @@ void GameScene::DrawPauseMenuUI()
             SoundManager::PlaySE(SeId::UiSelect);
         }
     }
-    const bool padConfirm = m_confirmDialog == PauseConfirmDialog::None && pad.MenuConfirm();
+    const bool padConfirm = acceptInput && m_confirmDialog == PauseConfirmDialog::None && pad.MenuConfirm();
     const bool showPadSelection = pad.IsLastUsedPad();
     const auto menuButton = [&](const char* label, int index) {
         const bool selected = showPadSelection && index == m_pauseMenuIndex;
@@ -1172,7 +1176,7 @@ void GameScene::DrawPauseMenuUI()
             pressed = true;
             m_padConfirmConsumed = true;   // 同じフレームに開く確認の窓で、続けて「はい」にしない
         }
-        return pressed;
+        return pressed && acceptInput;
     };
     if (menuButton(reinterpret_cast<const char*>(u8"つづける"), 0)) {
         ResumeGameplay();
@@ -1183,7 +1187,10 @@ void GameScene::DrawPauseMenuUI()
     if (menuButton(reinterpret_cast<const char*>(u8"最初からやり直す"), 2)) {
         m_confirmDialog = PauseConfirmDialog::Restart;
     }
-    if (menuButton(reinterpret_cast<const char*>(u8"タイトルへ戻る"), 3)) {
+    if (showStageSelect && menuButton(reinterpret_cast<const char*>(u8"ステージセレクトへ"), 3)) {
+        m_confirmDialog = PauseConfirmDialog::ReturnToStageSelect;
+    }
+    if (menuButton(reinterpret_cast<const char*>(u8"タイトルへ戻る"), showStageSelect ? 4 : 3)) {
         m_confirmDialog = PauseConfirmDialog::ReturnToTitle;
     }
 
@@ -1495,6 +1502,7 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("に割り当てます でやめる"),
              SETTINGS_JP("保存していない変更があります"),
              SETTINGS_JP("ポーズ つづける 設定 最初からやり直す タイトルへ戻る"),
+             SETTINGS_JP("ステージセレクトへ戻りますか？"),
              SETTINGS_JP("十字ボタン 左右 スティック押し込み"),
              kPadRowSensitivityX, kPadRowSensitivityY, kPadRowEditSensitivityX, kPadRowEditSensitivityY,
              kPadRowInvertY, kPadRowDeadZoneLeft, kPadRowDeadZoneRight, kPadRowReset }) {
@@ -2633,8 +2641,22 @@ void GameScene::DrawConfirmDialogUI()
         ImGui::Text("%s", kUiReturnToTitleConfirm);
         if (yesButton(SETTINGS_JP("はい"))) {
             closeDialog();
-            // タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
-            SceneManager::RequestSceneChange("TitleScene");
+            // クリア画面の「タイトルへ」と同じ: 黒くしてから切り替える(ロード画面は挟まない。エディタの Play はすぐ)。
+            ConfirmClearMenuItem(ClearMenuItem::Title);
+        }
+        ImGui::SameLine();
+        if (noButton(SETTINGS_JP("いいえ"))) {
+            closeDialog();
+        }
+    }
+    else if (m_confirmDialog == PauseConfirmDialog::ReturnToStageSelect) {
+        // ポーズの「ステージセレクトへ」(2026-11-24 依頼者)。クリア画面の「ステージセレクトへ」と同じ流れ。
+        ImGui::Text("%s", SETTINGS_JP("ステージセレクトへ戻りますか？"));
+        if (yesButton(SETTINGS_JP("はい"))) {
+            closeDialog();
+            // ステージセレクトでは、今遊んでいたステージを選んでおく。
+            StageSelection::SetSelectedStageId(m_currentStageId);
+            ConfirmClearMenuItem(ClearMenuItem::StageSelect);
         }
         ImGui::SameLine();
         if (noButton(SETTINGS_JP("いいえ"))) {
@@ -3874,12 +3896,19 @@ float GameScene::DrawBuildBar()
         const ImVec2 p0(left + static_cast<float>(i) * (slotSize + slotGap), top);
         const ImVec2 p1(p0.x + slotSize, p0.y + slotSize);
         const bool selected = m_isBuildingMode && !m_isWallEditMode && m_buildPieceMode == slot.mode;
-        const bool bright = selected || m_hasPlacedBuildPiece[static_cast<std::size_t>(i)];
+        // ダッシュ中(素手)に覚えている建築: 置くボタンで置かれる種類を、うすい枠で知らせる(2026-11-24 依頼者)。
+        const bool remembered = !selected && !m_isBuildingMode && !m_isWallEditMode && m_dashRestoreBuild
+            && m_dashRestorePieceMode == slot.mode;
+        const bool bright = selected || remembered || m_hasPlacedBuildPiece[static_cast<std::size_t>(i)];
         const ImU32 contentColor = IM_COL32(255, 255, 255, bright ? 255 : 110);
 
-        drawList->AddRectFilled(p0, p1, selected ? IM_COL32(28, 104, 210, 215) : IM_COL32(10, 12, 18, 175), HudPx(8.0f));
+        drawList->AddRectFilled(p0, p1, selected ? IM_COL32(28, 104, 210, 215)
+            : remembered ? IM_COL32(20, 52, 100, 190) : IM_COL32(10, 12, 18, 175), HudPx(8.0f));
         if (selected) {
             drawList->AddRect(p0, p1, IM_COL32(150, 205, 255, 255), HudPx(8.0f), 0, HudPx(3.0f));
+        }
+        else if (remembered) {
+            drawList->AddRect(p0, p1, IM_COL32(150, 205, 255, 150), HudPx(8.0f), 0, std::max(1.0f, HudPx(2.0f)));
         }
         else {
             drawList->AddRect(p0, p1, IM_COL32(255, 255, 255, bright ? 90 : 45), HudPx(8.0f), 0, std::max(1.0f, HudPx(1.5f)));

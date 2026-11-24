@@ -1151,6 +1151,9 @@
     <None Include="tests\scripts\UI\UiScaleScript.txt">
       <Filter>テスト\UI</Filter>
     </None>
+    <None Include="tests\scripts\UI\PauseStageSelectScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
     <None Include="tests\scripts\Player\DashBuildScript.txt">
       <Filter>テスト\Player</Filter>
     </None>

@@ -2965,10 +2965,37 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         case PauseConfirmDialog::LeaveUnsaved: actual = "leave"; break;
         case PauseConfirmDialog::ResetPadSettings: actual = "resetpad"; break;
         case PauseConfirmDialog::PadBindConflict: actual = "padconflict"; break;
+        case PauseConfirmDialog::Restart: actual = "restart"; break;
+        case PauseConfirmDialog::ReturnToTitle: actual = "title"; break;
+        case PauseConfirmDialog::ReturnToStageSelect: actual = "stageselect"; break;
         default: break;
         }
         if (actual != want) fail("ASSERT_CONFIRM_DIALOG: want " + want + " got " + actual);
         else m_debugScriptStatus = "ASSERT_CONFIRM_DIALOG: OK";
+        return true;
+    }
+    if (command == "ASSERT_LEAVE_PENDING") {
+        // ASSERT_LEAVE_PENDING none|stageselect|title|retry|next … 決めて黒くフェードしている途中の行き先(クリア画面・ポーズ)
+        std::string want;
+        args >> want;
+        std::string actual = "none";
+        if (m_clearActionPending) {
+            switch (m_clearPendingItem) {
+            case ClearMenuItem::StageSelect: actual = "stageselect"; break;
+            case ClearMenuItem::Title: actual = "title"; break;
+            case ClearMenuItem::Retry: actual = "retry"; break;
+            case ClearMenuItem::NextStage: actual = "next"; break;
+            }
+        }
+        if (actual != want) fail("ASSERT_LEAVE_PENDING: want " + want + " got " + actual);
+        else m_debugScriptStatus = "ASSERT_LEAVE_PENDING: OK";
+        return true;
+    }
+    if (command == "CANCEL_LEAVE_PENDING") {
+        // CANCEL_LEAVE_PENDING … 決めた行き先へ移るのをやめ、フェードを戻す(台本の最後まで同じ画面で続けるための検証用)。
+        m_clearActionPending = false;
+        m_screenFadingOut = false;
+        m_debugScriptStatus = "CANCEL_LEAVE_PENDING";
         return true;
     }
     if (command == "ASSERT_PAD_BIND_WAIT") {

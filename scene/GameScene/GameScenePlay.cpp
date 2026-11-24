@@ -672,6 +672,10 @@ void GameScene::UpdatePauseUiInput()
     if (m_confirmDialog != PauseConfirmDialog::None) {
         return;
     }
+    // ポーズでステージセレクト・タイトルへ決めた後の黒いフェードの間は、ポーズを閉じない(2026-11-24)。
+    if (m_clearActionPending && m_pauseUiState != PauseUiState::Gameplay) {
+        return;
+    }
 
     if (m_pauseUiState == PauseUiState::Gameplay) {
         // 設定のテスト中は、Esc / Menu で設定の行へ戻り、Tab / 右スティックの押し込みでクイックホイール(2026-11-21)。

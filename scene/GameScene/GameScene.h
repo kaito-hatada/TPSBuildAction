@@ -150,6 +150,7 @@ public:
         None,
         Restart,
         ReturnToTitle,
+        ReturnToStageSelect,   // ポーズの「ステージセレクトへ」(2026-11-24)
         ResetBindings,
         ReplaceBinding,
         // 設定画面(11/09 依頼者指摘: 保存・キャンセル・戻る。保存する時は確かめる)。
