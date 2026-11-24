@@ -525,6 +525,13 @@ private:
     // 足場の、マス (cellX, cellZ) に面した辺の段(階段の登る先の辺だけ +1)。
     int GetFootingEdgeLayer(const PlacementFooting& footing, int cellX, int cellZ) const;
     bool TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
+    // 指摘5 案2 境目にゆとり: 前のフレームに選んだマス M(種類・立っていたマスが同じ間だけ使う)。プレビューを作る関数が const なので mutable。
+    mutable bool m_placementHasLastCell = false;
+    mutable BuildingType m_placementLastType = BuildingType::Wall;
+    mutable int m_placementLastCellX = 0;
+    mutable int m_placementLastCellZ = 0;
+    mutable int m_placementLastFootX = 0;
+    mutable int m_placementLastFootZ = 0;
     // ⑤ 今いるマスに階段を置いた時: 真ん中より手前(低い側)なら上に乗せ、奥なら下に残す(頭が当たる所は奥へ押す)。
     void ApplyOwnCellStairsToPlayer(const BuildingPiecePlacement& stairs);
     bool ExecuteDebugScriptPlacementCommand(const std::string& command, std::istringstream& args);

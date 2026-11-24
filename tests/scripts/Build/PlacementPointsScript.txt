@@ -103,5 +103,40 @@ CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 250
 ASSERT_PREVIEW Floor 4 1 6 0 1
+DESTROY_AT Wall 4 0 6
+DESTROY_AT Stairs 4 0 5
+WAIT 200
+# ---- 指摘5 案2: 照準の点がマスの境目を少し(1/8 マスまで)越えただけなら、前のマスのまま ----
+SET_BUILD_MODE PlainStairs
+TELEPORT 405 1 405
+CAMERA_PITCH -20
+CAMERA_YAW 0
+CAMERA_SNAP
+WAIT 200
+ASSERT_PREVIEW Stairs 4 0 5 0 1
+# 点は x=455(境目 450 を 5 越えた)。前のマス (4,5) のまま
+CAMERA_YAW 34
+CAMERA_SNAP
+WAIT 150
+ASSERT_PREVIEW Stairs 4 0 5 0 1
+# 点は x=470(1/8 マスより先)。右のマス (5,5) へ
+CAMERA_YAW 46
+CAMERA_SNAP
+WAIT 150
+ASSERT_PREVIEW Stairs 5 0 5 1 1
+# 戻しても、境目の少し内側までは右のマスのまま
+CAMERA_YAW 34
+CAMERA_SNAP
+WAIT 150
+ASSERT_PREVIEW Stairs 5 0 5 0 1
+# ---- 指摘5 案1: 狙ったマスにもう置いてあれば、点に一番近い空いたマスにする ----
+PLACE_GRID Floor 5 0 5 0 1 0 1
+WAIT 100
+SET_BUILD_MODE EditableFloor
+CAMERA_YAW 46
+CAMERA_SNAP
+WAIT 200
+ASSERT_PREVIEW Floor 5 0 4 0 1
+EXPECT_FAIL ASSERT_PREVIEW Floor 5 0 5 0 0
 SET_BUILD_MODE Off
 LOG placement points done

@@ -1178,6 +1178,9 @@
     <None Include="tests\scripts\Build\PlacementPointsSurveyScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\StairsGapSurveyScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Build\StairsOnWallSurveyScript.txt">
       <Filter>テスト\Build</Filter>
     </None>

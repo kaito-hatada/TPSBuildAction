@@ -322,7 +322,31 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     const Vector3 player = m_playerObject->GetTransform().GetPosition();
     const PlacementFooting footing = ComputePlacementFooting();
     // 壁は階段の斜面に当てない(カーソルの向きに、階段越しに出す。指摘1 の表)。頭上の面は床だけ。
-    const PlacementAim aim = ComputePlacementAim(footing, type != BuildingType::Wall, type == BuildingType::Floor);
+    PlacementAim aim = ComputePlacementAim(footing, type != BuildingType::Wall, type == BuildingType::Floor);
+    // 指摘5 案2 境目にゆとり: 照準の点がマスの境目を少し越えただけなら、前のフレームのマスのまま(プレビューがちらつかない)。
+    {
+        constexpr float kCellStickiness = 0.125f;   // 1/8 マス
+        const bool fromPoint = (aim.kind == PlacementHitKind::FootPlane || aim.kind == PlacementHitKind::Reach
+            || aim.kind == PlacementHitKind::UpperPlane);
+        if (fromPoint && m_placementHasLastCell && m_placementLastType == type
+            && m_placementLastFootX == footing.cellX && m_placementLastFootZ == footing.cellZ
+            && (m_placementLastCellX != aim.cellX || m_placementLastCellZ != aim.cellZ)) {
+            const float margin = gridSize * kCellStickiness;
+            const float minX = static_cast<float>(m_placementLastCellX) * gridSize - margin;
+            const float minZ = static_cast<float>(m_placementLastCellZ) * gridSize - margin;
+            if (aim.point.x >= minX && aim.point.x <= minX + gridSize + margin * 2.0f
+                && aim.point.z >= minZ && aim.point.z <= minZ + gridSize + margin * 2.0f) {
+                aim.cellX = m_placementLastCellX;
+                aim.cellZ = m_placementLastCellZ;
+            }
+        }
+        m_placementHasLastCell = fromPoint;
+        m_placementLastType = type;
+        m_placementLastCellX = aim.cellX;
+        m_placementLastCellZ = aim.cellZ;
+        m_placementLastFootX = footing.cellX;
+        m_placementLastFootZ = footing.cellZ;
+    }
     const bool isGrounded = !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded();
     const bool ownCell = (aim.cellX == footing.cellX && aim.cellZ == footing.cellZ);
     const bool onPlane = (aim.kind == PlacementHitKind::FootPlane || aim.kind == PlacementHitKind::Reach);
@@ -362,6 +386,50 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
         outX = aim.cellX + (alongX ? toward : 0);
         outZ = aim.cellZ + (alongX ? 0 : toward);
         outYaw = alongX ? YawFromStep(toward, 0) : YawFromStep(0, toward);
+    };
+
+    // 指摘5 案1 埋まったマスを飛ばす(床・階段): 決めたマスに置けない(もう置いてある・支えが無いなど)時は、
+    // 照準の点 P に近い順に周りのマス(今いるマスの周り・P から半マス以内)を見て、空いていて置けるマスにする。
+    const auto preferFreeNear = [&](const BuildingPiecePlacement& chosen) {
+        if (GetPlacementDenyReason(chosen) == PlaceDenyReason::None) {
+            return chosen;
+        }
+        // 長押しで続けて置いている間は飛ばさない(今置いたマスが埋まると隣へ寄り、立ったままでも次々に広がって置かれるため)。
+        if (m_buildHoldArmed) {
+            return chosen;
+        }
+        struct Candidate { int x; int z; float distance; };
+        std::vector<Candidate> candidates;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int cx = footing.cellX + dx;
+                const int cz = footing.cellZ + dz;
+                if (cx == chosen.gridCoord.x && cz == chosen.gridCoord.z) {
+                    continue;
+                }
+                const float minX = static_cast<float>(cx) * gridSize;
+                const float minZ = static_cast<float>(cz) * gridSize;
+                const float ex = std::max({ 0.0f, minX - aim.point.x, aim.point.x - (minX + gridSize) });
+                const float ez = std::max({ 0.0f, minZ - aim.point.z, aim.point.z - (minZ + gridSize) });
+                const float distance = std::sqrt(ex * ex + ez * ez);
+                if (distance <= gridSize * 0.5f) {
+                    candidates.push_back({ cx, cz, distance });
+                }
+            }
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+        for (const Candidate& c : candidates) {
+            const int layer = onPlane ? GetFootingEdgeLayer(footing, c.x, c.z) : chosen.gridCoord.y;
+            if (blockedTo(c.x, c.z, layer)) {
+                continue;
+            }
+            BuildingPiecePlacement candidate = CreateFloorOrStairsPlacementAtGrid(chosen.type, BuildingGridCoord{ c.x, layer, c.z }, chosen.yawQuarterTurns);
+            candidate.isFixedGeometry = false;
+            if (GetPlacementDenyReason(candidate) == PlaceDenyReason::None) {
+                return candidate;
+            }
+        }
+        return chosen;
     };
 
     // 端のすぐ先の下を見下ろす(今の「端で見下ろすと1段下」をそのまま表の1行に入れる)。
@@ -521,7 +589,7 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
             }
         }
         floor.isFixedGeometry = false;
-        outPlacement = floor;
+        outPlacement = preferFreeNear(floor);
         return true;
     }
 
@@ -620,7 +688,7 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
         }
     }
     stairs.isFixedGeometry = false;
-    outPlacement = stairs;
+    outPlacement = preferFreeNear(stairs);
     return true;
 }
 
