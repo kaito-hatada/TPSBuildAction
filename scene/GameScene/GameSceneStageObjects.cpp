@@ -3147,7 +3147,16 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             << " grid " << pv.gridCoord.x << ',' << pv.gridCoord.y << ',' << pv.gridCoord.z
             << " yaw " << pv.yawQuarterTurns
             << " placeable " << (m_isWallPreviewPlaceable ? 1 : 0)
-            << " deny " << static_cast<int>(GetPlacementDenyReason(pv)) << '\n';
+            << " deny " << static_cast<int>(GetPlacementDenyReason(pv));
+        if (IsNewPlacementActive()) {
+            // 新しい置き方の狙い(当たった物 0=足元の面 1=頭上の面 2=壁 3=階段 4=1マスで止めた・M・上半分・上端あたり・壁の上・斜面の位置)。
+            const PlacementFooting footing = ComputePlacementFooting();
+            const PlacementAim aim = ComputePlacementAim(footing, pv.type != BuildingType::Wall, pv.type == BuildingType::Floor);
+            log << " aim " << static_cast<int>(aim.kind) << " M " << aim.cellX << ',' << aim.cellZ
+                << " upper " << aim.upperHalf << " band " << aim.wallTopBand << " over " << aim.overWallTop
+                << " slope " << aim.slopeT << " P " << aim.point.x << ',' << aim.point.y << ',' << aim.point.z;
+        }
+        log << '\n';
         ok(command);
         return true;
     }

@@ -505,15 +505,23 @@ private:
         Vector3 point = Vector3(0.0f, 0.0f, 0.0f);     // P
         const BuildingPieceRecord* piece = nullptr;     // 当たった壁・階段
         bool upperHalf = false;                         // 壁の上半分に当たった
-        int cellX = 0;                                  // M(今いるマスか前後左右)
+        bool wallTopBand = false;                       // 壁の上端あたりに当たった(指摘4)
+        bool overWallTop = false;                       // 壁の上を越えた(壁の上端から1段の高さまでの空。指摘4)
+        float slopeT = 0.0f;                            // 階段の斜面のどこか(登る向きで 0 = 低い端、1 = 高い端)
+        int cellX = 0;                                  // M(今いるマスか周りの8マス)
         int cellZ = 0;
     };
     bool IsNewPlacementActive() const;
     static void SetNewPlacementInFreeBuild(bool on);
     static bool GetNewPlacementInFreeBuild();
+    // 「上端あたり」の幅(斜面・壁の高さに対する割合。初め 1/6。Hierarchy の「建築」の欄で変えられる)。
+    static float GetPlacementTopBand();
+    static void SetPlacementTopBand(float band);
     PlacementFooting ComputePlacementFooting() const;
-    // useUpperPlane: 頭上の段の面にも当てる(床だけ。壁・階段は頭上の面を素通りして壁などに当てる)。
-    PlacementAim ComputePlacementAim(const PlacementFooting& footing, bool useUpperPlane) const;
+    // 階段の斜面の上で、その点が登る向きのどこか(0 = 低い端、1 = 高い端)。
+    float GetStairsSlopeT(const BuildingPiecePlacement& stairs, const Vector3& point) const;
+    // includeStairs: 階段の斜面に当てる(床・階段。壁は斜面を素通り)。useUpperPlane: 頭上の段の面にも当てる(床だけ)。
+    PlacementAim ComputePlacementAim(const PlacementFooting& footing, bool includeStairs, bool useUpperPlane) const;
     // 足場の、マス (cellX, cellZ) に面した辺の段(階段の登る先の辺だけ +1)。
     int GetFootingEdgeLayer(const PlacementFooting& footing, int cellX, int cellZ) const;
     bool TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;

@@ -1172,6 +1172,15 @@
     <None Include="tests\scripts\Build\WallPreviewSurveyScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\PlacementPointsScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\PlacementPointsSurveyScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\StairsOnWallSurveyScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Build\StairsAimScript.txt">
       <Filter>テスト\Build</Filter>
     </None>

@@ -408,6 +408,16 @@ void GameScene::DrawBuildingHierarchySection()
         if (placeChanged) {
             SetNewPlacementInFreeBuild(placeRule == 0);
         }
+        if (GetNewPlacementInFreeBuild()) {
+            ImGui::Indent();
+            float band = GetPlacementTopBand();
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::SliderFloat(U8(u8"上端あたりの幅"), &band, 0.05f, 0.45f, "%.2f")) {
+                SetPlacementTopBand(band);
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"階段の斜面・壁の「上端あたり」の幅(高さに対する割合。初め 0.17 = 1/6)。斜面の上端あたりを狙うと床は先のマス、壁の上端あたりを狙うと階段は壁の上。階段の上端あたりに立つと壁は上端の上"));
+            ImGui::Unindent();
+        }
     }
     else {
         ImGui::TextDisabled("%s", U8(u8"根元判定: 今の判定（新しい判定はフリービルドだけ）"));

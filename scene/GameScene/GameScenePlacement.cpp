@@ -19,6 +19,8 @@ namespace
 {
 // フリービルドで新しい置き方を使うか(ステージを読み直しても続ける。根元判定の切り替えと同じ扱い)。
 bool g_newPlacementInFreeBuild = true;
+// 「上端あたり」の幅(斜面・壁の高さに対する割合)。
+float g_placementTopBand = 1.0f / 6.0f;
 
 int FloorDiv(float value, float size)
 {
@@ -48,6 +50,16 @@ bool GameScene::IsNewPlacementActive() const
 void GameScene::SetNewPlacementInFreeBuild(bool on)
 {
     g_newPlacementInFreeBuild = on;
+}
+
+float GameScene::GetPlacementTopBand()
+{
+    return g_placementTopBand;
+}
+
+void GameScene::SetPlacementTopBand(float band)
+{
+    g_placementTopBand = std::clamp(band, 0.02f, 0.49f);
 }
 
 bool GameScene::GetNewPlacementInFreeBuild()
@@ -102,18 +114,33 @@ int GameScene::GetFootingEdgeLayer(const PlacementFooting& footing, int cellX, i
     if (!footing.stairs) {
         return footing.layer;
     }
+    // 階段の上では、登る先の列(真っすぐ先と、その右・左の斜めのマス)だけ1段上。横・後ろは同じ段。
     const Vector3 uphill = BuildingManager::GetWallForward(footing.stairs->placement.yawQuarterTurns);
-    const int upX = footing.cellX + static_cast<int>(std::lround(uphill.x));
-    const int upZ = footing.cellZ + static_cast<int>(std::lround(uphill.z));
-    return (cellX == upX && cellZ == upZ) ? footing.layer + 1 : footing.layer;
+    const int along = (cellX - footing.cellX) * static_cast<int>(std::lround(uphill.x))
+        + (cellZ - footing.cellZ) * static_cast<int>(std::lround(uphill.z));
+    return (along > 0) ? footing.layer + 1 : footing.layer;
+}
+
+float GameScene::GetStairsSlopeT(const BuildingPiecePlacement& stairs, const Vector3& point) const
+{
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const Vector3 uphill = BuildingManager::GetWallForward(stairs.yawQuarterTurns);
+    const Vector3 center((static_cast<float>(stairs.gridCoord.x) + 0.5f) * gridSize, 0.0f, (static_cast<float>(stairs.gridCoord.z) + 0.5f) * gridSize);
+    const float along = (point.x - center.x) * uphill.x + (point.z - center.z) * uphill.z;   // -g/2 〜 +g/2
+    return std::clamp(along / gridSize + 0.5f, 0.0f, 1.0f);
 }
 
 // -----------------------------
 //  ② 狙う点 P と ③ マス M。
 //  線は画面の照準そのもの(カメラの位置 → 画面の真ん中)。キャラの横あたりから、キャラから水平に1マスの所まで
-//  少しずつ進め、最初に当たった物を P にする。立っている階段の斜面は「足元の面」として扱う(足元の高さの平らな面)。
+//  少しずつ進め、最初に当たった物を P にする。
+//   ・壁の面(編集で開けた穴は素通り)。上半分か・上端あたりか。
+//   ・壁の上を越えた(壁の上端から1段の高さまでの空を通った)時も「壁の上」(指摘4)。
+//   ・階段の斜面(includeStairs の時。立っている階段も含む。指摘1)。登る向きでどこか(0〜1)。
+//   ・足元の高さの平らな面・頭上の面(useUpperPlane の時だけ)。
+//  M は P の入るマス。斜めのマスもそのまま(指摘2・案A)。壁の面・壁の上の時は壁の手前のマス。
 // -----------------------------
-GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& footing, bool useUpperPlane) const
+GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& footing, bool includeStairs, bool useUpperPlane) const
 {
     PlacementAim aim;
     if (!m_playerObject) {
@@ -126,6 +153,7 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
     const Vector3 direction = CalculateCursorAimDirection();
     const float reach = gridSize;
     const float horizontal = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+    const float topBand = GetPlacementTopBand();
 
     // 始める所: カメラからキャラの手前(体の太さの分)まで、水平に進んだ所。
     float startT = 0.0f;
@@ -133,10 +161,9 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
         const float toPlayer = std::sqrt((player.x - origin.x) * (player.x - origin.x) + (player.z - origin.z) * (player.z - origin.z));
         startT = std::max(0.0f, (toPlayer - GetPlayerBodyRadius()) / horizontal);
     }
-    // 終わる所: 水平にキャラから1マスより先へ出たら止める。真上・真下を向いている時の上限も置く。
     const float maxT = startT + gridSize * 4.0f;
 
-    // 壁(編集で開けた穴は素通り)。
+    // 壁の面。
     float wallHitT = -1.0f;
     float wallDistance = 0.0f;
     const BuildingPieceRecord* wall = m_buildingManager.FindWallAlongRay(origin + direction * startT, direction, maxT - startT, wallDistance);
@@ -144,35 +171,27 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
         wallHitT = startT + wallDistance;
     }
 
-    // 周りの階段(立っている階段は除く)。今いるマスの周り 3×3・足場の段の上下1段。
+    // 周りの階段。今いるマスの周り 3×3・足場の段の上下1段。
     std::vector<const BuildingPieceRecord*> nearbyStairs;
-    for (int dz = -1; dz <= 1; ++dz) {
-        for (int dx = -1; dx <= 1; ++dx) {
-            for (int dy = -1; dy <= 1; ++dy) {
-                const BuildingPieceRecord* stairs = m_buildingManager.FindPieceAtGrid(
-                    BuildingType::Stairs, BuildingGridCoord{ footing.cellX + dx, footing.layer + dy, footing.cellZ + dz });
-                if (stairs && stairs != footing.stairs) {
-                    nearbyStairs.push_back(stairs);
+    if (includeStairs) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                for (int dy = -1; dy <= 1; ++dy) {
+                    const BuildingPieceRecord* stairs = m_buildingManager.FindPieceAtGrid(
+                        BuildingType::Stairs, BuildingGridCoord{ footing.cellX + dx, footing.layer + dy, footing.cellZ + dz });
+                    if (stairs) {
+                        nearbyStairs.push_back(stairs);
+                    }
                 }
             }
         }
     }
-    const auto stairsSurfaceY = [&](const BuildingPiecePlacement& stairs, const Vector3& point, bool& inside) {
-        const int cx = FloorDiv(point.x, gridSize);
-        const int cz = FloorDiv(point.z, gridSize);
-        inside = (cx == stairs.gridCoord.x && cz == stairs.gridCoord.z);
-        const Vector3 uphill = BuildingManager::GetWallForward(stairs.yawQuarterTurns);
-        const Vector3 center((static_cast<float>(stairs.gridCoord.x) + 0.5f) * gridSize, 0.0f, (static_cast<float>(stairs.gridCoord.z) + 0.5f) * gridSize);
-        const float along = (point.x - center.x) * uphill.x + (point.z - center.z) * uphill.z;   // -g/2 〜 +g/2
-        const float t = std::clamp(along / gridSize + 0.5f, 0.0f, 1.0f);
-        return kBuildingGroundY + (static_cast<float>(stairs.gridCoord.y) + t) * rise;
-    };
 
     const float footY = footing.surfaceY;
     const float upperY = footing.surfaceY + rise;
     const float step = std::max(1.0f, gridSize / 60.0f);
-    Vector3 lastInReach = Vector3(player.x, footY, player.z);
     bool found = false;
+    Vector3 previous = origin + direction * startT;
     for (float t = startT; t <= maxT; t += step) {
         const Vector3 q = origin + direction * t;
         const float dxp = q.x - player.x;
@@ -185,18 +204,55 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
             aim.piece = wall;
             aim.point = origin + direction * wallHitT;
             const float bottom = kBuildingGroundY + static_cast<float>(wall->placement.gridCoord.y) * wall->placement.Rise();
+            const float top = bottom + wall->placement.Rise();
             aim.upperHalf = aim.point.y > bottom + wall->placement.Rise() * 0.5f;
+            aim.wallTopBand = aim.point.y > top - wall->placement.Rise() * topBand;
             found = true;
             break;
         }
+        // 壁の上を越えたか(壁はグリッドの線の上にあるので、線をまたいだ所だけ真下を調べる)。
+        const bool crossX = FloorDiv(q.x, gridSize) != FloorDiv(previous.x, gridSize);
+        const bool crossZ = FloorDiv(q.z, gridSize) != FloorDiv(previous.z, gridSize);
+        if (crossX || crossZ) {
+            // 壁の厚みは線のどちら側にもあり得るので、線をまたいだ前後の点と、その間の点で真下を調べる。
+            const Vector3 down(0.0f, -1.0f, 0.0f);
+            const Vector3 middle = (q + previous) * 0.5f;
+            const Vector3 probes[3] = { previous, middle, q };
+            const BuildingPieceRecord* below = nullptr;
+            for (const Vector3& probe : probes) {
+                float downDistance = 0.0f;
+                below = m_buildingManager.FindWallAlongRay(probe, down, rise + 1.0f, downDistance);
+                if (below) {
+                    break;
+                }
+            }
+            if (below) {
+                const float top = kBuildingGroundY + static_cast<float>(below->placement.gridCoord.y + 1) * below->placement.Rise();
+                if (top > footY + 5.0f && q.y >= top - 1.0f) {
+                    aim.kind = PlacementHitKind::Wall;
+                    aim.piece = below;
+                    aim.point = Vector3(q.x, top, q.z);
+                    aim.upperHalf = true;
+                    aim.wallTopBand = true;
+                    aim.overWallTop = true;
+                    found = true;
+                    break;
+                }
+            }
+        }
         for (const BuildingPieceRecord* stairs : nearbyStairs) {
-            bool inside = false;
-            const float surface = stairsSurfaceY(stairs->placement, q, inside);
-            const float bottom = kBuildingGroundY + static_cast<float>(stairs->placement.gridCoord.y) * rise;
-            if (inside && q.y <= surface && q.y >= bottom - 1.0f) {
+            const BuildingPiecePlacement& s = stairs->placement;
+            if (FloorDiv(q.x, gridSize) != s.gridCoord.x || FloorDiv(q.z, gridSize) != s.gridCoord.z) {
+                continue;
+            }
+            const float slopeT = GetStairsSlopeT(s, q);
+            const float bottom = kBuildingGroundY + static_cast<float>(s.gridCoord.y) * rise;
+            const float surface = bottom + slopeT * rise;
+            if (q.y <= surface && q.y >= bottom - 1.0f) {
                 aim.kind = PlacementHitKind::Stairs;
                 aim.piece = stairs;
                 aim.point = q;
+                aim.slopeT = slopeT;
                 found = true;
                 break;
             }
@@ -219,7 +275,7 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
             found = true;
             break;
         }
-        lastInReach = q;
+        previous = q;
     }
     if (!found) {
         // 1マスで止めて、その真下の足元の面(水平に見ている・見上げて何にも当たらない時も)。
@@ -230,29 +286,30 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
         }
         flat.Normalize();
         aim.point = Vector3(player.x + flat.x * reach, footY, player.z + flat.z * reach);
-        (void)lastInReach;
     }
 
-    // ③ M。壁に当たった時は、壁の手前(キャラの側)のマス。
+    // ③ M。壁の面・壁の上の時は、壁の手前(キャラの側)のマス。斜めのマスもそのまま(案A)。
     Vector3 cellPoint = aim.point;
-    if (aim.kind == PlacementHitKind::Wall && horizontal > 0.001f) {
-        cellPoint = aim.point - Vector3(direction.x, 0.0f, direction.z) * (2.0f / horizontal);
+    if (aim.kind == PlacementHitKind::Wall && aim.piece) {
+        const BuildingPiecePlacement& w = aim.piece->placement;
+        const bool alongX = (std::abs(w.yawQuarterTurns) % 2) != 0;   // 壁の面が X の線上
+        const float line = alongX ? w.position.x : w.position.z;
+        const float playerAxis = alongX ? player.x : player.z;
+        const float nearSide = (playerAxis < line) ? -1.0f : 1.0f;
+        if (alongX) {
+            cellPoint.x = line + nearSide * 1.0f;
+        }
+        else {
+            cellPoint.z = line + nearSide * 1.0f;
+        }
     }
-    int dx = FloorDiv(cellPoint.x, gridSize) - footing.cellX;
-    int dz = FloorDiv(cellPoint.z, gridSize) - footing.cellZ;
-    if (std::abs(dx) + std::abs(dz) > 1) {
-        const float vx = cellPoint.x - player.x;
-        const float vz = cellPoint.z - player.z;
-        if (std::abs(vx) >= std::abs(vz)) { dx = SignOf(vx); dz = 0; }
-        else { dz = SignOf(vz); dx = 0; }
-    }
-    aim.cellX = footing.cellX + dx;
-    aim.cellZ = footing.cellZ + dz;
+    aim.cellX = std::clamp(FloorDiv(cellPoint.x, gridSize), footing.cellX - 1, footing.cellX + 1);
+    aim.cellZ = std::clamp(FloorDiv(cellPoint.z, gridSize), footing.cellZ - 1, footing.cellZ + 1);
     return aim;
 }
 
 // -----------------------------
-//  当たった物と種類の表で、置く所を決める(設計 §3 の表)。
+//  当たった物と種類の表で、置く所を決める(設計 §3 の表・§5.2 の指摘1〜4)。
 // -----------------------------
 bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const
 {
@@ -261,13 +318,18 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     }
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
     const float rise = std::max(1.0f, m_buildLevelHeight);
+    const float topBand = GetPlacementTopBand();
     const Vector3 player = m_playerObject->GetTransform().GetPosition();
     const PlacementFooting footing = ComputePlacementFooting();
-    const PlacementAim aim = ComputePlacementAim(footing, type == BuildingType::Floor);
+    // 壁は階段の斜面に当てない(カーソルの向きに、階段越しに出す。指摘1 の表)。頭上の面は床だけ。
+    const PlacementAim aim = ComputePlacementAim(footing, type != BuildingType::Wall, type == BuildingType::Floor);
     const bool isGrounded = !m_playerGroundCollisionComponent || m_playerGroundCollisionComponent->IsGrounded();
     const bool ownCell = (aim.cellX == footing.cellX && aim.cellZ == footing.cellZ);
-    // 壁越しはグリッドで決める: 今いるマスと隣のマスの間の辺に、その段の高さで壁があるか(肩の高さは使わない)。
-    // 編集で開けた穴は素通りする(FindWallAlongRay と同じ)。
+    const bool onPlane = (aim.kind == PlacementHitKind::FootPlane || aim.kind == PlacementHitKind::Reach);
+    // キャラが立っている階段の上端あたりにいるか(壁を階段の上端の辺に立てる。指摘1 の表)。
+    const bool playerAtStairsTop = footing.stairs && GetStairsSlopeT(footing.stairs->placement, player) >= 1.0f - topBand;
+
+    // 壁越しはグリッドで決める: 今いるマスとそのマスの間に、その段の高さで壁があるか(肩の高さは使わない)。
     const auto blockedTo = [&](int cellX, int cellZ, int layer) {
         if (cellX == footing.cellX && cellZ == footing.cellZ) {
             return false;
@@ -283,12 +345,6 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
         float distance = 0.0f;
         return m_buildingManager.FindWallAlongRay(from, to, length, distance) != nullptr;
     };
-    // 隣のマスか今いるマスか(斜め・2マス先は届かない)。
-    const auto withinOne = [&](int cellX, int cellZ) {
-        return std::abs(cellX - footing.cellX) + std::abs(cellZ - footing.cellZ) <= 1;
-    };
-    const bool onPlane = (aim.kind == PlacementHitKind::FootPlane || aim.kind == PlacementHitKind::Reach);
-
     const auto applyWallMode = [&](BuildingPiecePlacement& placement) {
         placement.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
         placement.isFixedGeometry = false;
@@ -296,6 +352,16 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     const auto supported = [&](BuildingPiecePlacement placement) {
         placement.isFixedGeometry = false;
         return m_buildingManager.IsGroundOrSupportReachable(placement);
+    };
+    // 壁を越えた向こうのマスと、そちらへの向き。
+    const auto acrossWall = [&](const BuildingPiecePlacement& w, int& outX, int& outZ, int& outYaw) {
+        const bool alongX = (std::abs(w.yawQuarterTurns) % 2) != 0;
+        const float line = alongX ? w.position.x : w.position.z;
+        const float playerAxis = alongX ? player.x : player.z;
+        const int toward = (line >= playerAxis) ? 1 : -1;
+        outX = aim.cellX + (alongX ? toward : 0);
+        outZ = aim.cellZ + (alongX ? 0 : toward);
+        outYaw = alongX ? YawFromStep(toward, 0) : YawFromStep(0, toward);
     };
 
     // 端のすぐ先の下を見下ろす(今の「端で見下ろすと1段下」をそのまま表の1行に入れる)。
@@ -305,10 +371,10 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     // ---------------- 壁 ----------------
     if (type == BuildingType::Wall) {
         if (aim.kind == PlacementHitKind::Wall && aim.piece) {
-            // 壁の上半分 → その壁の上に積む(支えがあり、足場の1段上まで)。下半分 → その壁(埋まっているので赤)。
+            // 壁の上半分・壁の上を越えた → その壁の上に積む(支えがあり、足場の1段上まで)。下半分 → その壁(埋まっているので赤)。
             BuildingGridCoord coord = aim.piece->placement.gridCoord;
             const int yaw = aim.piece->placement.yawQuarterTurns;
-            if (aim.upperHalf && coord.y + 1 <= footing.layer + 1) {
+            if ((aim.upperHalf || aim.overWallTop) && coord.y + 1 <= footing.layer + 1) {
                 BuildingPiecePlacement stacked = CreateWallPlacementAtGrid(BuildingGridCoord{ coord.x, coord.y + 1, coord.z }, yaw);
                 applyWallMode(stacked);
                 if (supported(stacked)) {
@@ -340,22 +406,30 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
         if (stepZ > 0) coord.z = footing.cellZ + 1;
         if (stepX > 0) coord.x = footing.cellX + 1;
 
-        // 段: その辺の面と照準が交わる高さ(足場の、その辺の側の段から1段上まで)。
-        const int baseLayer = GetFootingEdgeLayer(footing, footing.cellX + stepX, footing.cellZ + stepZ);
-        int layer = baseLayer;
-        const Vector3 origin = CameraManager::GetActiveCameraPosition();
-        const Vector3 direction = CalculateCursorAimDirection();
-        const bool alongX = (stepX != 0);
-        const float planeCoord = alongX ? static_cast<float>(coord.x) * gridSize : static_cast<float>(coord.z) * gridSize;
-        const float axisOrigin = alongX ? origin.x : origin.z;
-        const float axisDirection = alongX ? direction.x : direction.z;
-        if (std::abs(axisDirection) > 0.0001f) {
-            const float t = (planeCoord - axisOrigin) / axisDirection;
-            if (t > 0.0f) {
-                layer = static_cast<int>(std::floor((origin.y + direction.y * t - kBuildingGroundY) / rise));
-            }
+        // 段: その辺の面と照準が交わる高さ(足場の段から1段上まで)。階段の上では、上端あたりに立っている時だけ
+        // 登る先の辺は上端の上(1段上)に決める(指摘1 の表)。それ以外は階段越しにカーソルの向きの高さ。
+        int baseLayer = footing.layer;
+        bool forceTop = false;
+        if (playerAtStairsTop && GetFootingEdgeLayer(footing, footing.cellX + stepX, footing.cellZ + stepZ) > footing.layer) {
+            baseLayer = footing.layer + 1;
+            forceTop = true;
         }
-        layer = std::clamp(layer, baseLayer, baseLayer + 1);
+        int layer = baseLayer;
+        if (!forceTop) {
+            const Vector3 origin = CameraManager::GetActiveCameraPosition();
+            const Vector3 direction = CalculateCursorAimDirection();
+            const bool alongX = (stepX != 0);
+            const float planeCoord = alongX ? static_cast<float>(coord.x) * gridSize : static_cast<float>(coord.z) * gridSize;
+            const float axisOrigin = alongX ? origin.x : origin.z;
+            const float axisDirection = alongX ? direction.x : direction.z;
+            if (std::abs(axisDirection) > 0.0001f) {
+                const float t = (planeCoord - axisOrigin) / axisDirection;
+                if (t > 0.0f) {
+                    layer = static_cast<int>(std::floor((origin.y + direction.y * t - kBuildingGroundY) / rise));
+                }
+            }
+            layer = std::clamp(layer, baseLayer, baseLayer + 1);
+        }
         coord.y = layer;
         if (isGrounded && coord.y > baseLayer) {
             BuildingPiecePlacement upper = CreateWallPlacementAtGrid(coord, yaw);
@@ -391,13 +465,37 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     if (type == BuildingType::Floor) {
         BuildingGridCoord coord{ aim.cellX, footing.layer, aim.cellZ };
         switch (aim.kind) {
-        case PlacementHitKind::Wall:
-            coord.y = aim.piece->placement.gridCoord.y + (aim.upperHalf ? 1 : 0);   // 壁の上の辺／下の辺
+        case PlacementHitKind::Wall: {
+            const BuildingPiecePlacement& w = aim.piece->placement;
+            const float wallTop = kBuildingGroundY + static_cast<float>(w.gridCoord.y + 1) * w.Rise();
+            const float shoulderY = player.y - kPlayerFootOffset + kPlayerShoulderHeight;
+            if (shoulderY > wallTop) {
+                // キャラが壁より上に出ている → 壁の奥へ伸ばす床(壁の上端の高さ。指摘4・前の置き方と同じ)。
+                int farX = 0, farZ = 0, farYaw = 0;
+                acrossWall(w, farX, farZ, farYaw);
+                coord = BuildingGridCoord{ farX, w.gridCoord.y + 1, farZ };
+            }
+            else {
+                // 壁の上半分・壁の上 → 手前の天井(上の辺)。下半分 → 手前の下の辺。
+                coord.y = w.gridCoord.y + ((aim.upperHalf || aim.overWallTop) ? 1 : 0);
+            }
             break;
-        case PlacementHitKind::Stairs:
-            coord = aim.piece->placement.gridCoord;
-            coord.y += 1;                                                          // その階段の上の段
+        }
+        case PlacementHitKind::Stairs: {
+            // 階段の斜面: 下半分 → 階段の下・上半分 → 階段にふたをする床・上端あたり → 高い端の先のマス(指摘1)。
+            const BuildingPiecePlacement& s = aim.piece->placement;
+            coord = s.gridCoord;
+            if (aim.slopeT >= 1.0f - topBand) {
+                const Vector3 uphill = BuildingManager::GetWallForward(s.yawQuarterTurns);
+                coord.x += static_cast<int>(std::lround(uphill.x));
+                coord.z += static_cast<int>(std::lround(uphill.z));
+                coord.y += 1;
+            }
+            else if (aim.slopeT >= 0.5f) {
+                coord.y += 1;
+            }
             break;
+        }
         case PlacementHitKind::UpperPlane:
             coord.y = static_cast<int>(std::floor((aim.point.y - kBuildingGroundY + 5.0f) / rise));   // 頭上の段
             break;
@@ -428,43 +526,89 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
     }
 
     // ---------------- 階段 ----------------
-    int yaw = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
+    const Vector3 lookForward = CalculateCameraForward();
+    int yaw = CalculateYawQuarterTurnsFromForward(lookForward);
     BuildingGridCoord coord{ aim.cellX, GetFootingEdgeLayer(footing, aim.cellX, aim.cellZ), aim.cellZ };
+    bool checkBlocked = true;
+    // 見ている向き(4方向)の隣のマスに、足場の辺の高さ(「ふつうの決まり」)。
+    const auto normalFront = [&]() {
+        const Vector3 f = BuildingManager::GetWallForward(yaw);
+        const int nx = footing.cellX + static_cast<int>(std::lround(f.x));
+        const int nz = footing.cellZ + static_cast<int>(std::lround(f.z));
+        return BuildingGridCoord{ nx, GetFootingEdgeLayer(footing, nx, nz), nz };
+    };
     switch (aim.kind) {
-    case PlacementHitKind::Wall:
-        if (aim.upperHalf) {
-            // 壁の上半分 → 壁の手前のマスに、壁へ登る向きで、高い端が壁の上の辺に付く段(壁に付く)。
-            const BuildingPiecePlacement& w = aim.piece->placement;
-            const bool alongX = (std::abs(w.yawQuarterTurns) % 2) != 0;   // 壁の面が X の線上
-            const float line = alongX ? w.position.x : w.position.z;
-            const float playerAxis = alongX ? player.x : player.z;
-            const int toward = (line >= playerAxis) ? 1 : -1;
-            yaw = alongX ? YawFromStep(toward, 0) : YawFromStep(0, toward);
+    case PlacementHitKind::Wall: {
+        const BuildingPiecePlacement& w = aim.piece->placement;
+        if (aim.overWallTop || aim.wallTopBand) {
+            // 壁の上端あたり・壁の上を越えた → 壁の上から向こうへ登る階段(低い端が壁の上端に付く。指摘4)。
+            int farX = 0, farZ = 0, farYaw = 0;
+            acrossWall(w, farX, farZ, farYaw);
+            coord = BuildingGridCoord{ farX, w.gridCoord.y + 1, farZ };
+            yaw = farYaw;
+            checkBlocked = false;
+        }
+        else if (aim.upperHalf) {
+            // 壁の上半分 → 壁の手前のマスに、壁へ登る向きで、高い端が壁の上の辺に付く段(壁にもたれる)。
+            int farX = 0, farZ = 0, farYaw = 0;
+            acrossWall(w, farX, farZ, farYaw);
+            yaw = farYaw;
             coord.y = w.gridCoord.y;
+            checkBlocked = false;
         }
         break;
+    }
     case PlacementHitKind::Stairs: {
-        // ほかの階段の斜面 → その高い端の先に続ける(今いるマスか隣のマスの時だけ。遠ければ狙ったマスのまま = 埋まっていて赤)。
         const BuildingPiecePlacement& s = aim.piece->placement;
         const Vector3 uphill = BuildingManager::GetWallForward(s.yawQuarterTurns);
-        const BuildingGridCoord next{ s.gridCoord.x + static_cast<int>(std::lround(uphill.x)), s.gridCoord.y + 1,
-                                      s.gridCoord.z + static_cast<int>(std::lround(uphill.z)) };
-        if (withinOne(next.x, next.z)) {
-            coord = next;
+        const Vector3 side(uphill.z, 0.0f, -uphill.x);   // 登る向きに直角
+        const bool standing = (aim.piece == footing.stairs);
+        const bool lookingSideways = std::abs(lookForward.x * side.x + lookForward.z * side.z)
+            > std::abs(lookForward.x * uphill.x + lookForward.z * uphill.z);
+        if (standing && lookingSideways) {
+            // 乗っている階段を横向きに狙った → 真ん中の線より右なら右・左なら左のマスに、同じ段の階段(指摘2 の補足)。
+            // 向きはほかの所と同じく見ている向き(地面を狙って横のマスに出す時と同じにする)。
+            const Vector3 center((static_cast<float>(s.gridCoord.x) + 0.5f) * gridSize, 0.0f, (static_cast<float>(s.gridCoord.z) + 0.5f) * gridSize);
+            const float lateral = (aim.point.x - center.x) * side.x + (aim.point.z - center.z) * side.z;
+            const int sign = (lateral >= 0.0f) ? 1 : -1;
+            coord = BuildingGridCoord{ s.gridCoord.x + sign * static_cast<int>(std::lround(side.x)), s.gridCoord.y,
+                                       s.gridCoord.z + sign * static_cast<int>(std::lround(side.z)) };
+        }
+        else if (aim.slopeT >= 0.5f) {
+            // 上半分・上端あたり → その階段を伸ばす所(高い端の先・1段上。置ける距離は置けるかの判定で見る。指摘1・2)。
+            coord = BuildingGridCoord{ s.gridCoord.x + static_cast<int>(std::lround(uphill.x)), s.gridCoord.y + 1,
+                                       s.gridCoord.z + static_cast<int>(std::lround(uphill.z)) };
             yaw = s.yawQuarterTurns;
+        }
+        else {
+            // 下半分 → ふつうの決まり(見ている向きの隣のマス・足場の辺の高さ)。
+            coord = normalFront();
         }
         break;
     }
     default:
+        // 今いるマス(足元)は足場の段。ジャンプ中に足元へ置くのもこれ(⑤ で上に乗る)。
+        if (ownCell) {
+            coord.y = footing.layer;
+        }
         break;
     }
-    // 壁越しなら今いるマス(足場の段)。
-    if (aim.kind != PlacementHitKind::Wall && blockedTo(coord.x, coord.z, coord.y)) {
-        coord = BuildingGridCoord{ footing.cellX, footing.layer, footing.cellZ };
+    // 階段の上から、その横・斜め前(登る先の列の右・左)に置く階段は、乗っている階段と同じ向きで並べる
+    // (指摘2・3。見ている向きにすると横向きの階段になり、支えが無くて置けなかった)。
+    if (footing.stairs && aim.kind != PlacementHitKind::Wall) {
+        const BuildingPiecePlacement& f = footing.stairs->placement;
+        const Vector3 uphill = BuildingManager::GetWallForward(f.yawQuarterTurns);
+        const int dx = coord.x - footing.cellX;
+        const int dz = coord.z - footing.cellZ;
+        const int along = dx * static_cast<int>(std::lround(uphill.x)) + dz * static_cast<int>(std::lround(uphill.z));
+        const int across = std::abs(dx * static_cast<int>(std::lround(uphill.z)) - dz * static_cast<int>(std::lround(uphill.x)));
+        if (across == 1 && along >= 0 && along <= 1) {
+            yaw = f.yawQuarterTurns;
+        }
     }
-    // 今いるマス(足元)は足場の段。ジャンプ中に足元へ置くのもこれ(⑤ で上に乗る)。
-    if (ownCell && aim.kind != PlacementHitKind::Stairs && aim.kind != PlacementHitKind::Wall) {
-        coord.y = footing.layer;
+    // 壁越しなら今いるマス(足場の段)。
+    if (checkBlocked && blockedTo(coord.x, coord.z, coord.y)) {
+        coord = BuildingGridCoord{ footing.cellX, footing.layer, footing.cellZ };
     }
     BuildingPiecePlacement stairs = CreateFloorOrStairsPlacementAtGrid(BuildingType::Stairs, coord, yaw);
     // 端で見下ろす → 端から下へ降りる階段(高い端が足場の端に付く向き)。
