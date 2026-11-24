@@ -488,6 +488,38 @@ private:
     // 床・階段の端に立って、端を越えたすぐ先の下を見下ろしているか(2026-11-21 依頼者確定。Fortnite の「端から下を見ると1段下」)。
     // true なら、端の向こうのマス(outBeyondX/Z)・足元の段・端の向き(見ている向きの yaw)を返す。地面の段・空中では false。
     bool TryGetEdgeLookDown(int& outBeyondX, int& outBeyondZ, int& outStandingLayer, int& outYaw) const;
+    // ---- 建築の設置の新しい置き方(2026-11-24 依頼者。docs/第3回審査会/建築の設置_設計.md §3。今はフリービルドだけ) ----
+    //  ① 足場 → ② 狙う点 P(画面の照準・1マスで止める) → ③ マス M → 当たった物と種類の表 → ⑤ 今いるマスの階段 → 置けるか(今のまま)。
+    struct PlacementFooting
+    {
+        int layer = 0;                                  // 足場の段
+        float surfaceY = 0.0f;                          // 足元の高さ(落ち始めは直前に立っていた高さ)
+        int cellX = 0;                                  // 今いるマス
+        int cellZ = 0;
+        const BuildingPieceRecord* stairs = nullptr;    // 階段に立っている時はその階段
+    };
+    enum class PlacementHitKind { FootPlane, UpperPlane, Wall, Stairs, Reach };
+    struct PlacementAim
+    {
+        PlacementHitKind kind = PlacementHitKind::Reach;
+        Vector3 point = Vector3(0.0f, 0.0f, 0.0f);     // P
+        const BuildingPieceRecord* piece = nullptr;     // 当たった壁・階段
+        bool upperHalf = false;                         // 壁の上半分に当たった
+        int cellX = 0;                                  // M(今いるマスか前後左右)
+        int cellZ = 0;
+    };
+    bool IsNewPlacementActive() const;
+    static void SetNewPlacementInFreeBuild(bool on);
+    static bool GetNewPlacementInFreeBuild();
+    PlacementFooting ComputePlacementFooting() const;
+    // useUpperPlane: 頭上の段の面にも当てる(床だけ。壁・階段は頭上の面を素通りして壁などに当てる)。
+    PlacementAim ComputePlacementAim(const PlacementFooting& footing, bool useUpperPlane) const;
+    // 足場の、マス (cellX, cellZ) に面した辺の段(階段の登る先の辺だけ +1)。
+    int GetFootingEdgeLayer(const PlacementFooting& footing, int cellX, int cellZ) const;
+    bool TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
+    // ⑤ 今いるマスに階段を置いた時: 真ん中より手前(低い側)なら上に乗せ、奥なら下に残す(頭が当たる所は奥へ押す)。
+    void ApplyOwnCellStairsToPlayer(const BuildingPiecePlacement& stairs);
+    bool ExecuteDebugScriptPlacementCommand(const std::string& command, std::istringstream& args);
     BuildingPiecePlacement CreateWallPreviewPlacement() const;
     BuildingPiecePlacement CreateGroundWallPlacement() const;
     bool TryCreateStackedWallPlacement(BuildingPiecePlacement& placement) const;

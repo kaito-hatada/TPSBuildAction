@@ -3146,7 +3146,8 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             << " type " << static_cast<int>(pv.type)
             << " grid " << pv.gridCoord.x << ',' << pv.gridCoord.y << ',' << pv.gridCoord.z
             << " yaw " << pv.yawQuarterTurns
-            << " placeable " << (m_isWallPreviewPlaceable ? 1 : 0) << '\n';
+            << " placeable " << (m_isWallPreviewPlaceable ? 1 : 0)
+            << " deny " << static_cast<int>(GetPlacementDenyReason(pv)) << '\n';
         ok(command);
         return true;
     }

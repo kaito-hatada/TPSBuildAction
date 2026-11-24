@@ -718,6 +718,18 @@ BuildingPiecePlacement GameScene::CreatePreviewPlacement() const
 
 bool GameScene::TryCreatePreviewPlacement(BuildingPiecePlacement& outPlacement) const
 {
+    // 新しい置き方(2026-11-24。フリービルドだけ。GameScenePlacement.cpp)。
+    if (IsNewPlacementActive()) {
+        switch (m_buildPieceMode) {
+        case BuildPieceMode::EditableFloor:
+        case BuildPieceMode::PlainFloor:
+            return TryCreateNewPlacement(BuildingType::Floor, outPlacement);
+        case BuildPieceMode::PlainStairs:
+            return TryCreateNewPlacement(BuildingType::Stairs, outPlacement);
+        default:
+            return TryCreateNewPlacement(BuildingType::Wall, outPlacement);
+        }
+    }
     // 通常プレイの床だけ、カーソル基準の新しい置き方にする(CreateStage Mode のステージ作りは従来どおり)。
     const bool isFloorMode = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor);
     if (isFloorMode && !m_isCreateStageMode) {
@@ -1687,6 +1699,10 @@ bool GameScene::TryPlacePreviewWall(bool silentIfDenied)
     m_wallPreviewPlacement.wallCells = wallComponent->GetWallCells();
     m_wallPreviewPlacement.floorCells = wallComponent->GetFloorCells();
     m_buildingManager.RegisterPlacedPiece(wallObject, wallComponent, m_wallPreviewPlacement);
+    // 新しい置き方: 今いるマスに階段を置いたら、真ん中より手前は上に乗る・奥は下に残る(設計 ⑤)。
+    if (IsNewPlacementActive() && m_wallPreviewPlacement.type == BuildingType::Stairs) {
+        ApplyOwnCellStairsToPlayer(m_wallPreviewPlacement);
+    }
     // 落ちている途中で足元へ床を置いたら、その床へ乗れるようにする。
     if (m_wallPreviewPlacement.type == BuildingType::Floor && m_playerGroundCollisionComponent) {
         m_playerGroundCollisionComponent->ForgetLedgeFall();
@@ -1848,7 +1864,9 @@ GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiece
         return PlaceDenyReason::StageLimit;
     }
 
-    if (!IsPlacementInPlayerForwardBuildArea(placement)) {
+    // 新しい置き方では、置く所は照準(1マスで止める)で決まるので、前の範囲の判定は使わない
+    // (今いるマスの階段は真ん中がキャラの後ろになることがある。設計 ⑤)。
+    if (!IsNewPlacementActive() && !IsPlacementInPlayerForwardBuildArea(placement)) {
         return PlaceDenyReason::OutOfArea;
     }
 

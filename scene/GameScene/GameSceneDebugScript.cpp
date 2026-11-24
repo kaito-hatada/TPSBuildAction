@@ -1039,6 +1039,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (ExecuteDebugScriptSettingTestCommand(command, stream)) {
         // 設定のテストとプレビュー(GameSceneSettingsTest.cpp)。
     }
+    else if (ExecuteDebugScriptPlacementCommand(command, stream)) {
+        // 建築の設置の置き方の切り替え(GameScenePlacement.cpp)。
+    }
     else if (ExecuteDebugScriptRootCommand(command, stream)) {
         // 根元判定の台本コマンド(GameSceneRootView.cpp。docs/第3回審査会/根元判定_設計.md)。
     }

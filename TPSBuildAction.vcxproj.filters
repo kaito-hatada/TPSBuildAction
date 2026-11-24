@@ -728,6 +728,9 @@
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp">
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene\GameScenePlacement.cpp">
+      <Filter>ソース ファイル\scene\GameScene\Build</Filter>
+    </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneRootView.cpp">
       <Filter>ソース ファイル\scene\GameScene\Build</Filter>
     </ClCompile>
@@ -1161,6 +1164,15 @@
       <Filter>テスト\Build</Filter>
     </None>
     <None Include="tests\scripts\Build\EditToBuildScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\StairsPreviewSurveyScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\WallPreviewSurveyScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
+    <None Include="tests\scripts\Build\StairsAimScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
     <None Include="tests\scripts\Build\EdgeLookDownScript.txt">

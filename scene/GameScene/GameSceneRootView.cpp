@@ -396,6 +396,18 @@ void GameScene::DrawBuildingHierarchySection()
             g_rootView.useLinesInFreeBuild = (rule == 0);
             ApplySupportRuleForStage();
         }
+        // 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ)。
+        int placeRule = GetNewPlacementInFreeBuild() ? 0 : 1;
+        ImGui::TextUnformatted(U8(u8"置き方　"));
+        ImGui::SameLine();
+        bool placeChanged = ImGui::RadioButton(U8(u8"新しい置き方"), &placeRule, 0);
+        ImGui::SetItemTooltip("%s", U8(u8"足場 → 画面の照準で狙う点(1マスで止める) → マス → 当たった物と種類の表。今いるマスの階段は真ん中より手前で上・奥で下"));
+        ImGui::SameLine();
+        placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
+        ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
+        if (placeChanged) {
+            SetNewPlacementInFreeBuild(placeRule == 0);
+        }
     }
     else {
         ImGui::TextDisabled("%s", U8(u8"根元判定: 今の判定（新しい判定はフリービルドだけ）"));

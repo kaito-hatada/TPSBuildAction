@@ -333,6 +333,7 @@
     <ClCompile Include="scene\GameScene\GameSceneSettingsTest.cpp" />
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp" />
+    <ClCompile Include="scene\GameScene\GameScenePlacement.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneRootView.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneStageLayout.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneDebugScript.cpp" />
@@ -590,6 +591,9 @@
     <None Include="tests\scripts\Build\WallHeightTrialScript.txt" />
     <None Include="tests\scripts\Build\EditToBuildScript.txt" />
     <None Include="tests\scripts\Build\EdgeLookDownScript.txt" />
+    <None Include="tests\scripts\Build\StairsAimScript.txt" />
+    <None Include="tests\scripts\Build\StairsPreviewSurveyScript.txt" />
+    <None Include="tests\scripts\Build\WallPreviewSurveyScript.txt" />
     <None Include="tests\scripts\Edit\EditViewScript.txt" />
     <None Include="tests\scripts\Flow\PerfFreeBuildScript.txt" />
     <None Include="tests\scripts\Flow\PerfStageScript.txt" />

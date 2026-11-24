@@ -11,6 +11,8 @@ WAIT 300
 ASSERT_EDITOR_PLAYING 1
 SKIP_CUE
 WAIT 600
+# 試しの「床を1マス先」は今の置き方の物(新しい置き方は、何にも当たらなければいつも1マス先。2026-11-24)。
+PLACE_RULE legacy
 # ---- 1. 試しオフ(今までの動き): 前を水平に見ると、床は出ない ----
 FORTNITE_TRIAL 0 0 0
 ASSERT_GRID_SIZE 90
