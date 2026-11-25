@@ -1623,6 +1623,8 @@ CAMERA_DISTANCE 92
 CAMERA_TARGET_HEIGHT 36.879
 PLACE_GRID Floor 30 0 29 0 0 1
 PLACE_GRID Stairs 30 0 30 0 0 1
+# 横のマス (31,0,30) の支え(2026-11-26 から新しい根元判定。エディタのステージは高さ0の地面を支えにしないので、後ろにステージの床を置く)
+PLACE_GRID Floor 31 0 29 0 0 1
 TELEPORT 2745 50 2745
 FACE_YAW 1
 CAMERA_YAW 90
@@ -1812,9 +1814,10 @@ WAIT 400
 SET_BUILD_MODE EditableWall
 # 床の上(真下に支えがある)なら置ける
 ASSERT_PLACEMENT_ALLOWED Wall 40 1 41 0 1
-# 横の壁に接しているだけ(真下に何も無い)なら置けない
+# 横の壁に接しているだけ(真下に何も無い)でも、2026-11-26 から新しい根元判定(縦の辺を共有すればつながる)なので置ける
+# (今の判定では置けなかった。設計 §8.1「壁は真下の支えが必要」が変わる所)
 PLACE_GRID Wall 40 1 41 0 0 1
-ASSERT_PLACEMENT_ALLOWED Wall 41 1 41 0 0
+ASSERT_PLACEMENT_ALLOWED Wall 41 1 41 0 1
 EDITOR_STOP
 WAIT 200
 SELFTEST_END

@@ -81,8 +81,14 @@ WAIT 300
 CLEAR_WARNING
 CLEAR_DEATH_CAUSE
 DESTROY_AT Floor 16 2 9
-ASSERT_WARNING 支えを壊したので、上に載っていた物も崩れた
-EXPECT_FAIL ASSERT_WARNING none
+# 2026-11-26 から新しい根元判定(全部のステージ): 壁 (16,2,10) は右の縦の辺(x=1530・z=900)を
+# ステージの壁(x=1530 の線の z 810〜900・900〜990)と共有しているので、床を壊しても崩れない。
+# 区間3 の狙い(X で壊すと上の壁も崩れて板が動く)はこのままでは出ない。ステージの直し方は依頼者と決める(ステージのファイルは変えない)。
+ASSERT_WARNING none
+ASSERT_PIECE_EXISTS Wall 16 2 10
+ASSERT_CRUSHER_STOPPER CR_S3 B 1
+# 壁も壊すと、止める物が無くなる
+DESTROY_AT Wall 16 2 10
 ASSERT_NO_PIECE Wall 16 2 10
 # 次に閉じる時は、止める壁が無いので L まで来る
 CRUSHER_FORCE_PHASE CR_S3 Closing

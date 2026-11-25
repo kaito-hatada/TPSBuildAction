@@ -38,11 +38,16 @@ ASSERT_PIECE_CELLS Wall 4 1 21 ###/###/### 1
 EXPECT_FAIL ASSERT_PIECE_CELLS Wall 4 1 21 ..#/..#/..# 1
 CANCEL_EDIT
 ASSERT_PIECE_CELLS Wall 4 1 22 ###/.../... 1
-# 行21 の上の段を残す編集(アーチ)は、行22 が浮かないのでできる
+# 行21 も上の段だけにする編集は、新しい判定(2026-11-26 から全部のステージ)ではできない:
+# 行21・行22 の上の段が互いに触れているだけで、どちらも地面(ステージの床)に届かない。
+# (今の判定は「何かに触れていれば残す」なので、互いに支え合って宙に浮いたまま残っていた)
 BEGIN_EDIT_AT Wall 4 1 21 1
 SELECT_CELLS ###/.../...
 CONFIRM_EDIT
-ASSERT_PIECE_CELLS Wall 4 1 21 ###/.../... 1
+WAIT 150
+ASSERT_EDIT_MESSAGE Edit Denied (Floating)
+ASSERT_PIECE_CELLS Wall 4 1 21 ###/###/### 1
+CANCEL_EDIT
 # ---- 3. 行21 を壊す → 行22 の上の段は浮くので崩れる ----
 DESTROY_AT Wall 4 1 21
 WAIT 300

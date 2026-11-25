@@ -265,6 +265,14 @@ public:
     };
     void SetRootMode(RootMode mode) { m_rootMode = mode; m_rootCacheValid = false; }
     RootMode GetRootMode() const { return m_rootMode; }
+    // 新しい判定で、高さ0の水平な線を地面にするか(地面のあるステージだけ true)。
+    void SetGroundPlaneEnabled(bool enabled)
+    {
+        if (enabled != m_groundPlaneEnabled) {
+            m_groundPlaneEnabled = enabled;
+            m_rootCacheValid = false;
+        }
+    }
 
     // placement がルート(地面)そのものか。
     bool IsRootAnchor(const BuildingPiecePlacement& placement) const;
@@ -475,8 +483,8 @@ private:
     // ---- 新しい判定(線の表)。docs/第3回審査会/根元判定_設計.md ----
     // 地面(ステージのピース)か。今の判定の IsRootAnchor から「1段目はどこでも地面」を抜いた物。
     bool IsGroundPiece(const BuildingPiecePlacement& placement) const;
-    // 高さ0の水平な線を地面にするか(フリービルドの地面)。
-    bool UsesGroundPlane() const { return m_rootMode == RootMode::GroundPlaneAndFixed; }
+    // 高さ0の水平な線を地面にするか(地面のあるステージだけ。雲の上のステージはステージのピースだけが地面)。
+    bool UsesGroundPlane() const { return m_groundPlaneEnabled && m_rootMode == RootMode::GroundPlaneAndFixed; }
     float GetConnectivityUnit() const { return std::max(1.0f, m_connectivityGridSize) / 6.0f; }
     // 縦の単位(1段の高さ/6)。段の高さが無ければ横と同じ。
     float GetConnectivityUnitY() const { return (m_connectivityLevelHeight > 0.0f) ? m_connectivityLevelHeight / 6.0f : GetConnectivityUnit(); }
@@ -522,6 +530,7 @@ private:
     // キャラの体の形(頭の判定で使う)。
     PlayerBodyShape m_playerShape;
     RootMode m_rootMode = RootMode::GroundPlaneAndFixed;
+    bool m_groundPlaneEnabled = true;
 
     // 新しい判定(線の表)。
     SupportRule m_supportRule = SupportRule::Legacy;

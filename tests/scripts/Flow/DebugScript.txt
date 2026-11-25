@@ -141,6 +141,10 @@ PLACE_GRID Wall 20 0 20 0 1 0
 PLACE_GRID Floor 20 1 20 0 1 0
 PLACE_GRID Floor 20 1 21 0 1 0
 PLACE_GRID Wall 20 1 22 0 1 0
+# 新しい判定(2026-11-26 から全部のステージ)では、支えは残っているマスの線で決まる(編集で変わる)。
+# Floor B / Wall C が Floor A の手前の辺だけでつながっていると、手前の2マスを開ける編集は「浮く」で止まるので、
+# B の下にも壁を置いて別の支えを作る(マスの当たり判定を確かめた後、A をこわす前に外す)。
+PLACE_GRID Wall 20 0 22 0 1 0
 ASSERT_PIECE_EXISTS Floor 20 1 21
 ASSERT_PIECE_EXISTS Wall 20 1 22
 BEGIN_EDIT_AT Floor 20 1 20
@@ -179,6 +183,7 @@ CANCEL_EDIT
 WAIT 300
 SCREENSHOT floor_edit_root_check
 
+DESTROY_AT Wall 20 0 22
 # Floor A をこわすと、その先の Floor B / Wall C が根本から切れる。
 DESTROY_AT Floor 20 1 20
 ASSERT_NO_PIECE Floor 20 1 20

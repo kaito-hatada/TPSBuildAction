@@ -93,16 +93,20 @@ bool GameScene::IsRootViewOn() const
 }
 
 // -----------------------------
-//  判定を選ぶ。新しい判定はフリービルドだけ(設計 §7)。
+//  判定を選ぶ。全部のステージで新しい判定(2026-11-26 依頼者「ステージにも入れる」。初めは新しい判定)。
+//  Hierarchy の「建築」の欄で今の判定に戻せる(前後を撮るため)。
+//  高さ0の水平な線を地面にするのは、地面のあるステージ(フリービルド・プロトタイプ・自走検証の古いレイアウト)だけ。
+//  雲の上のステージ(objects を使うステージ)は、ステージのピースだけが地面。
 // -----------------------------
 void GameScene::ApplySupportRuleForStage()
 {
-    const BuildingManager::SupportRule rule = (IsFreeBuildStage() && g_rootView.useLinesInFreeBuild)
+    const BuildingManager::SupportRule rule = g_rootView.useLinesInFreeBuild
         ? BuildingManager::SupportRule::Lines
         : BuildingManager::SupportRule::Legacy;
     if (m_buildingManager.GetSupportRule() != rule) {
         m_buildingManager.SetSupportRule(rule);
     }
+    m_buildingManager.SetGroundPlaneEnabled(m_useLegacyTestStage || !GetStageProfile(m_currentStageId).usesObjectsFile);
     m_buildingManager.SetConnectivityGridSize(m_buildGridSpacing);
     m_buildingManager.SetConnectivityLevelHeight(GetPlacementLevelHeight());
 }
@@ -382,8 +386,8 @@ void GameScene::DrawBuildingHierarchySection()
     ImGui::SeparatorText(U8(u8"建築"));
     ImGui::PushID("BuildingSection");
 
-    // 判定の切り替え(フリービルドだけ)。
-    if (IsFreeBuildStage()) {
+    // 判定の切り替え(全部のステージ。2026-11-26 から。前後を撮るため)。
+    {
         int rule = g_rootView.useLinesInFreeBuild ? 0 : 1;
         ImGui::TextUnformatted(U8(u8"根元判定"));
         ImGui::SameLine();
@@ -396,6 +400,8 @@ void GameScene::DrawBuildingHierarchySection()
             g_rootView.useLinesInFreeBuild = (rule == 0);
             ApplySupportRuleForStage();
         }
+    }
+    if (IsFreeBuildStage()) {
         // 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ)。
         int placeRule = GetNewPlacementInFreeBuild() ? 0 : 1;
         ImGui::TextUnformatted(U8(u8"置き方　"));
@@ -418,9 +424,6 @@ void GameScene::DrawBuildingHierarchySection()
             ImGui::SetItemTooltip("%s", U8(u8"階段の斜面・壁の「上端あたり」の幅(高さに対する割合。初め 0.17 = 1/6)。斜面の上端あたりを狙うと床は先のマス、壁の上端あたりを狙うと階段は壁の上。階段の上端あたりに立つと壁は上端の上"));
             ImGui::Unindent();
         }
-    }
-    else {
-        ImGui::TextDisabled("%s", U8(u8"根元判定: 今の判定（新しい判定はフリービルドだけ）"));
     }
 
     ImGui::Checkbox(U8(u8"つながりを見せる"), &g_rootView.show);
