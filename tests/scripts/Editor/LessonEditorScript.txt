@@ -5,6 +5,12 @@ WAIT 300
 
 # ---------------- パレットで置いて、Inspector と同じ値の変え方で変える ----------------
 SELFTEST_BEGIN LESSON_ADD
+# チュートリアル1 の「移動の練習」(L_MOVE。2026-11-26)を先に消して、何も無い所から置く(リストを消すと行も消える)
+ASSERT_OBJ_COUNT lesson 1
+EDITOR_OBJ_SELECT L_MOVE
+EDITOR_OBJ_DELETE
+WAIT 100
+ASSERT_OBJ_COUNT step 0
 ASSERT_OBJ_COUNT lesson 0
 ASSERT_OBJ_COUNT ghost 0
 EDITOR_CAM_TARGET 135 90 225

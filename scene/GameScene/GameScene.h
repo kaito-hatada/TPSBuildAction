@@ -920,9 +920,22 @@ private:
     // 今出しているやることリスト(m_stageObjects.lessons の番号。-1 = なし)と、その行(order の小さい順)。
     int GetActiveLessonIndex() const { return m_activeLessonIndex; }
     std::vector<const StepDef*> GetLessonSteps(int lessonIndex) const;
+    // 説明の札(STEP の intro)。出ている間はゲームを止める。決定で閉じ、飛ばすで今のリストを終える(2026-11-26)。
+    bool IsLessonCardOpen() const { return m_lessonCardOpen; }
+    // 札が出ている間の入力(決定・飛ばす)。OnUpdate から毎フレーム呼ぶ。
+    void UpdateLessonCardInput(float deltaSeconds);
+    void CloseLessonCard();
+    // 今のやることリストを飛ばす(全部終わった扱い)。
+    void SkipActiveLesson();
+    // 今の行の allow= から、使えない操作を GameSettings に入れる(札が出ていない・練習が無い時は全部使える)。
+    void ApplyLessonInputBlock();
+    // 今の行(札が出ていなければ nullptr)。
+    const StepDef* GetCurrentLessonStep() const;
 #if GAME_ENABLE_GAME_UI
     // 左上(ハートの下)のやることリストの欄と「OK！」。
     void DrawLessonUI();
+    // 画面の真ん中の説明の札と、画面の下寄りの今の行。
+    void DrawLessonCardUI();
 #endif
     void UpdateTextUi(float deltaSeconds);
     void UpdateCrusherSlabTransforms(std::size_t index);
@@ -1061,6 +1074,9 @@ private:
     std::vector<std::string> m_debugScriptLines;
     std::size_t m_debugScriptIndex = 0;
     bool m_debugScriptActive = false;
+    // 台本で動かしている間、練習の説明の札をすぐ閉じるか(LESSON_CARD_AUTO 0|1。初めは閉じる。
+    // 札を確かめる台本だけ 0 にして LESSON_CARD_CONFIRM / LESSON_CARD_SKIP で閉じる)。
+    bool m_debugLessonCardAuto = true;
     // TRACK_BEGIN 〜 TRACK_ASSERT: 歩いている途中の全フレームを検査するための記録。
     static constexpr std::size_t kDebugTrackMaxFrames = 4000;
     std::vector<Vector3> m_debugTrackPositions;
@@ -1832,7 +1848,11 @@ private:
         bool started = false;     // 範囲に入って出し始めた
         bool finished = false;    // 全部終わった(その挑戦の間はもう出さない)
         int doneCount = 0;        // ✓ が付いた行の数
+        int introShownFor = -1;   // 説明の札を出し終えた行(doneCount の値)。同じ行で何度も出さない
     };
+    // 説明の札(STEP の intro)。出ている間はゲームを止め、決定で閉じる(2026-11-26)。
+    bool m_lessonCardOpen = false;
+    float m_lessonCardShownSeconds = 0.0f;  // 出してからの秒数(前の行を終えた押しで、すぐ閉じないように)
     std::vector<LessonRuntime> m_lessonRuntime;
     int m_activeLessonIndex = -1;
     float m_lessonOkRemaining = 0.0f;       // 「OK！」を出している残り秒数
@@ -1840,6 +1860,7 @@ private:
     float m_lessonStepCooldown = 0.0f;      // 続けて ✓ が付く時の間(1行ずつ見えるように)
     bool m_lessonEditStarted = false;       // この挑戦の間に編集を始めたか(edit:start)
     bool m_lessonEditApplied = false;       // この挑戦の間に編集を決めたか(edit:applied)
+    bool m_lessonDestroyed = false;         // この挑戦の間に X で壊したか(destroy:any。2026-11-26)
     // 目印(GHOST)の見た目(m_stageObjects.ghosts と同じ順。開ける目印は nullptr)。
     std::vector<GameObject*> m_lessonGhostObjects;
     // 開ける目印を付けているピース(消す時に戻す)。

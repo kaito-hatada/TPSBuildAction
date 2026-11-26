@@ -9,11 +9,11 @@ TEXTUI name=TX_TITLE text="チュートリアル3　編集" pos=0.5,0.3 size=64 
 TEXTUI name=TX_DESC text="壁と床を編集して通り道を開けろ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=2880,420,2790..3060,700,3060 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
 MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
 LESSON name=L_EDIT title="編集の練習" area=1980,420,2790..3060,700,3060 doneText="練習おしまい！ この先は自分で開けて進もう"
-STEP lesson=L_EDIT order=1 text="木目の壁を見て F を押そう" padtext="木目の壁を見て B を押そう" done="edit:start" key=edit
-STEP lesson=L_EDIT order=2 text="【お手本で編集】ホイールで「左のドア」を選ぼう（黄色いマスと同じ形）" padtext="【お手本で編集】十字ボタンの上下で「左のドア」を選ぼう（黄色いマスと同じ形）" done="edit:pattern|edit:applied" key=wheel
+STEP lesson=L_EDIT order=1 text="木目の壁を見て F を押そう" padtext="木目の壁を見て B を押そう" done="edit:start" key=edit intro="編集の練習。木目の壁・床は {Edit} で編集できる（灰色は編集できない）。やり方は2つ: 形のお手本から選ぶ ／ マスをなぞる。まずは木目の壁を見て {Edit} を押そう" allow=move,edit
+STEP lesson=L_EDIT order=2 text="【お手本で編集】ホイールで「左のドア」を選ぼう（黄色いマスと同じ形）" padtext="【お手本で編集】十字ボタンの上下で「左のドア」を選ぼう（黄色いマスと同じ形）" done="edit:pattern|edit:applied" key=wheel intro="【お手本で編集】右に出ている形のお手本を、マウスホイールで選ぶ。黄色いマスと同じ「左のドア」を選ぼう" padintro="【お手本で編集】右に出ている形のお手本を、十字ボタンの上下で選ぶ。黄色いマスと同じ「左のドア」を選ぼう" allow=move,edit
 STEP lesson=L_EDIT order=3 text="F で決定して、扉を開けよう（お手本は F で決める）" padtext="{Edit} で決定して、扉を開けよう（お手本は {Edit} で決める）" done="open:GE_DOOR" key=confirm
 STEP lesson=L_EDIT order=4 text="開けた扉を通ろう" done="area:1980,420,2790..2500,560,3060"
-STEP lesson=L_EDIT order=5 text="【なぞって編集】木目の床を見て F を押し、黄色いマスを左ドラッグでなぞって離そう" padtext="【なぞって編集】木目の床を見て {Edit} を押し、{ConfirmEdit} を押したまま黄色いマスをなぞって離そう" done="open:GE_FLOOR" key=drag
+STEP lesson=L_EDIT order=5 text="【なぞって編集】木目の床を見て F を押し、黄色いマスを左ドラッグでなぞって離そう" padtext="【なぞって編集】木目の床を見て {Edit} を押し、{ConfirmEdit} を押したまま黄色いマスをなぞって離そう" done="open:GE_FLOOR" key=drag intro="【なぞって編集】お手本は一番上の「お手本なし」のまま。木目の床を見て {Edit} を押し、黄色いマスを左ドラッグでなぞって離すと、そこが開く" padintro="【なぞって編集】お手本は一番上の「お手本なし」のまま。木目の床を見て {Edit} を押し、{ConfirmEdit} を押したまま黄色いマスをなぞって離すと、そこが開く" allow=move,edit
 STEP lesson=L_EDIT order=6 text="開けた穴から下へ降りよう" done="area:1890,330,2700..2160,420,3150"
 GHOST name=GE_DOOR kind=editwall grid=28,5,32 yaw=1 cells=###/#../#.. step=L_EDIT:3
 GHOST name=GE_FLOOR kind=editfloor grid=22,5,32 yaw=0 cells=#./#. step=L_EDIT:5

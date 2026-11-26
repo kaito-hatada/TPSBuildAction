@@ -206,7 +206,9 @@ void GameScene::UpdateBuildingSystem()
         if (wheelForGame) {
             wheel += CDirectInput::GetInstance().GetMouseWheelDelta();
         }
-        const bool canSwitch = m_isBuildingMode && !m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay;
+        // 練習で建築の切り替えを絞っている間は、ホイールでも切り替えない(2026-11-26)。
+        const bool canSwitch = m_isBuildingMode && !m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay
+            && !settings.IsActionBlocked(InputAction::CycleBuild);
         if (!canSwitch) {
             m_buildWheelRemainder = 0;
         }
@@ -285,7 +287,8 @@ void GameScene::UpdateBuildingSystem()
         m_buildHoldArmed = false;
     }
 
-    if (m_isBuildingMode && (placeTriggered || CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN))) {
+    const bool enterPlace = !settings.IsActionBlocked(InputAction::ConfirmEdit) && CDirectInput::GetInstance().CheckKeyBufferTrigger(DIK_RETURN);
+    if (m_isBuildingMode && (placeTriggered || enterPlace)) {
         TryPlacePreviewWall();
         if (placeTriggered && !m_isCreateStageMode) {
             m_buildHoldArmed = true;

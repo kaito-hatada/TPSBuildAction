@@ -9,3 +9,7 @@ TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scal
 TEXTUI name=TX_TITLE text="チュートリアル1　移動" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 plate=1 area=0,60,0..270,360,450 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_DESC text="走る・跳ぶ・ダッシュでゴールを目指せ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=0,60,0..270,360,450 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
 MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
+LESSON name=L_MOVE title="移動の練習" area=0,0,0..270,400,450 doneText="練習おしまい！ ゴールを目指そう"
+STEP lesson=L_MOVE order=1 text="{MoveForward}{MoveLeft}{MoveBackward}{MoveRight} で前へ歩こう" padtext="左スティックで前へ歩こう" done="area:0,0,300..270,400,450" intro="移動の練習。{MoveForward}{MoveLeft}{MoveBackward}{MoveRight} で歩く。マウスを動かすと、見る向き（カメラ）が変わる。まずは前へ歩いてみよう" padintro="移動の練習。左スティックで歩く。右スティックで見る向き（カメラ）が変わる。まずは前へ歩いてみよう" allow=move
+STEP lesson=L_MOVE order=2 text="{Jump} でジャンプして、とげを跳び越えよう" done="area:0,0,1090..270,400,1400" intro="{Jump} でジャンプ。赤いとげの床に乗るとやられるので、手前で跳んで越えよう" allow=move,jump
+STEP lesson=L_MOVE order=3 text="{Sprint} でダッシュして、動く壁が開いている間に抜けよう" done="area:0,0,1680..270,400,2100" intro="{Sprint} でダッシュ（速く走る）。動く壁は開いたり閉じたりしている。開いている間に、走って抜けよう" allow=move,jump,dash

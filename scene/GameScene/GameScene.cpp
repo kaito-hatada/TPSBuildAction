@@ -1331,7 +1331,7 @@ void GameScene::OnUpdate(uint64_t deltatime)
         const bool editStopsCamera = m_isWallEditMode && !GameSettings::GetInstance().IsFortniteEditView();
         m_tpsCamera->SetMouseLookEnabled(
             m_pauseUiState == PauseUiState::Gameplay && !m_settingWheelOpen && !editStopsCamera && !altCursorReleaseHeld && editorAllowsMouseLook
-            && playingAndAlive);
+            && playingAndAlive && !m_lessonCardOpen);
     }
 
     if (m_pauseUiState != PauseUiState::Gameplay || m_settingWheelOpen) {
@@ -1356,6 +1356,22 @@ void GameScene::OnUpdate(uint64_t deltatime)
         SetGameObjectUpdateEnabled(false);
         m_buildHoldArmed = false;
         m_buildPressAction = InputAction::Count;
+        CameraManager::Update(deltatime);
+        UpdateCursorCaptureState();
+#if GAME_ENABLE_DEBUG_UI
+        UpdateDebugScript(deltatime);
+        UpdateRemoteCommands(deltatime);
+#endif
+        return;
+    }
+
+    // 練習の説明の札が出ている間はゲームを止め、決定(Enter・Space・左クリック・A)で閉じる。
+    // Backspace・ビューで今のやることリストを飛ばす(2026-11-26。第2回審査会の指摘「決定を押して次へ。その間は入力を絞る」)。
+    if (m_lessonCardOpen) {
+        SetGameObjectUpdateEnabled(false);
+        m_buildHoldArmed = false;
+        m_buildPressAction = InputAction::Count;
+        UpdateLessonCardInput(m_cameraFrameSeconds);
         CameraManager::Update(deltatime);
         UpdateCursorCaptureState();
 #if GAME_ENABLE_DEBUG_UI
@@ -1466,6 +1482,8 @@ void GameScene::OnDispose()
     // 設定のテスト中に抜けたら、テストの前の値に戻す(保存していない値をほかの場面へ持ち越さない。2026-11-21)。
     CancelSettingTest();
     ClosePreview();
+    // 練習で絞った操作を、ほかの場面(タイトル・ステージセレクト)へ持ち越さない(2026-11-26)。
+    GameSettings::GetInstance().SetBlockedActions(0);
     // カメラ演出のズーム中に抜けても、次の Scene の視野角を元に戻す。
     CameraFov::Reset();
 #if GAME_ENABLE_IMGUI

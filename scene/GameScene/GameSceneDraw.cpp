@@ -932,6 +932,10 @@ void GameScene::DrawGameUI()
         // 死因と警告は、ステージのテキストより手前に出す(帯で隠れないように)。
         DrawDeathMessageUI();
         DrawStageWarningUI();
+        // 練習の説明の札と、画面の下寄りの今の行(いちばん手前。2026-11-26)。
+        if (!IsStageCueCameraPlaying() && !IsPresentationObserving()) {
+            DrawLessonCardUI();
+        }
         if (m_isStageEditerRuntime) {
             DrawStageEditerRuntimeUI();
         }
@@ -3199,6 +3203,145 @@ void GameScene::DrawLessonUI()
         DrawHudTextPlate(drawList, ImVec2(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f), size, fontPx, alpha, IM_COL32(140, 240, 120, 0));
         drawList->AddText(font, fontPx, ImVec2(pos.x + HudPx(3.0f), pos.y + HudPx(3.0f)), IM_COL32(0, 0, 0, a * 2 / 3), kHudTextLessonOk);
         drawList->AddText(font, fontPx, pos, IM_COL32(140, 240, 120, a), kHudTextLessonOk);
+    }
+    drawList->PopClipRect();
+}
+
+namespace
+{
+// 日本語の文を、幅に収まるよう1文字ずつ測って折り返す(ImGui の折り返しは空白でしか切らないため)。
+// 「。」「、」「）」「」」などは行の頭に来ないよう、前の行に付けたまま少しはみ出させる。
+std::vector<std::string> WrapLessonText(ImFont* font, float px, const std::string& text, float width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    const auto isNoStart = [](const std::string& ch) {
+        static const char8_t* const kNoStart[] = { u8"。", u8"、", u8"）", u8"」", u8"』", u8"！", u8"？", u8"ー", u8"ッ", u8"っ", u8"ャ", u8"ゃ", u8"ュ", u8"ゅ", u8"ョ", u8"ょ", u8")", u8",", u8".", u8"!", u8"?" };
+        for (const char8_t* s : kNoStart) {
+            if (ch == reinterpret_cast<const char*>(s)) return true;
+        }
+        return false;
+    };
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        const std::size_t len = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
+        const std::string ch = text.substr(i, len);
+        i += len;
+        const std::string next = line + ch;
+        const float w = font->CalcTextSizeA(px, FLT_MAX, 0.0f, next.c_str()).x;
+        if (w > width && !line.empty() && !isNoStart(ch)) {
+            // 英数字の途中(WASD など)では切らず、その語の頭から次の行へ送る。
+            std::size_t cut = line.size();
+            while (cut > 0 && std::isalnum(static_cast<unsigned char>(line[cut - 1])) && (ch.size() == 1 && std::isalnum(static_cast<unsigned char>(ch[0])))) {
+                --cut;
+            }
+            if (cut > 0 && cut < line.size()) {
+                lines.push_back(line.substr(0, cut));
+                line = line.substr(cut) + ch;
+            }
+            else {
+                lines.push_back(line);
+                line = (ch == " ") ? std::string() : ch;
+            }
+            continue;
+        }
+        line = next;
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+}
+
+// -----------------------------
+//  練習の説明の札(STEP の intro)と、画面の下寄りに出す今の行(2026-11-26)。
+//  第2回審査会の指摘「見てほしい順に1つずつフォーカスする」「UI が小さい・初見では左上のやることリストが見えない」。
+//  札が出ている間はゲームを止め(GameScene::OnUpdate)、決定で閉じる。
+// -----------------------------
+void GameScene::DrawLessonCardUI()
+{
+    const StepDef* step = GetCurrentLessonStep();
+    if (!step || m_gameState != GameState::Playing || m_isDying) {
+        return;
+    }
+    const LessonDef& lesson = m_stageObjects.lessons[static_cast<std::size_t>(m_activeLessonIndex)];
+    const LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
+    const int stepCount = static_cast<int>(GetLessonSteps(m_activeLessonIndex).size());
+    const bool usePad = UsePadHudLabels();
+
+    float vpX, vpY, screenWidth, screenHeight;
+    GetGameUiViewport(vpX, vpY, screenWidth, screenHeight);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), true);
+    const float centerX = vpX + screenWidth * 0.5f;
+
+    if (m_lessonCardOpen) {
+        // 後ろを少し暗くして、札だけを見せる。
+        drawList->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), IM_COL32(0, 0, 0, 110));
+
+        const std::string introTemplate = (usePad && !step->padIntro.empty()) ? step->padIntro : step->intro;
+        const std::string intro = ExpandInputTokens(introTemplate, usePad);
+        char heading[160]{};
+        std::snprintf(heading, sizeof(heading), "%s  %d/%d", lesson.title.c_str(), runtime.doneCount + 1, stepCount);
+
+        ImFont* bodyFont = GetHudFontOrDefault(HudFont::Large);
+        const float bodyPx = bodyFont->FontSize * bodyFont->Scale;
+        const float pad = HudPx(26.0f);
+        const float width = std::min(screenWidth - HudPx(40.0f), HudPx(820.0f));
+        // 「。」などを前の行に付けてはみ出させる分(1文字)を空けておく。
+        const float wrap = width - pad * 2.0f - bodyPx * 0.8f;
+        const ImVec2 headSize = CalcHudTextSize(HudFont::Body, heading);
+        const std::vector<std::string> bodyLines = WrapLessonText(bodyFont, bodyPx, intro, wrap);
+        const float lineGap = bodyPx * 0.25f;
+        const ImVec2 bodySize(wrap, bodyLines.empty() ? 0.0f
+            : bodyPx * static_cast<float>(bodyLines.size()) + lineGap * static_cast<float>(bodyLines.size() - 1));
+
+        const float hintPx = HudPx(22.0f);
+        const SceneText::HintItem hints[] = {
+            { "A", "Enter/Space", reinterpret_cast<const char*>(u8"次へ"), nullptr },
+            { "View", "Backspace", reinterpret_cast<const char*>(u8"練習を飛ばす"), nullptr },
+        };
+        const float hintW = SceneText::MeasureHintRow(hintPx, hints, 2, usePad);
+        const float height = pad + headSize.y + HudPx(14.0f) + bodySize.y + HudPx(22.0f) + hintPx * 1.6f + pad;
+        const float left = std::floor(centerX - width * 0.5f);
+        const float top = std::floor(vpY + screenHeight * 0.42f - height * 0.5f);
+
+        // 出始めに少し下から上がる。
+        const float appear = std::clamp(m_lessonCardShownSeconds / 0.15f, 0.0f, 1.0f);
+        const float lift = (1.0f - appear) * HudPx(16.0f);
+        const ImVec2 p0(left, top + lift);
+        const ImVec2 p1(left + width, top + height + lift);
+        drawList->AddRectFilled(p0, p1, IM_COL32(16, 22, 38, 240), HudPx(12.0f));
+        drawList->AddRect(p0, p1, IM_COL32(245, 200, 40, 255), HudPx(12.0f), 0, std::max(2.0f, HudPx(3.0f)));
+        // 左の黄色い差し色(ほかの帯と同じ色)。
+        drawList->AddRectFilled(ImVec2(p0.x, p0.y + HudPx(12.0f)), ImVec2(p0.x + HudPx(6.0f), p1.y - HudPx(12.0f)),
+            IM_COL32(245, 200, 40, 255));
+
+        float y = p0.y + pad;
+        DrawHudText(drawList, HudFont::Body, ImVec2(p0.x + pad, y), IM_COL32(255, 220, 90, 255), heading, true);
+        y += headSize.y + HudPx(14.0f);
+        for (std::size_t li = 0; li < bodyLines.size(); ++li) {
+            const float ly = std::floor(y + (bodyPx + lineGap) * static_cast<float>(li));
+            drawList->AddText(bodyFont, bodyPx, ImVec2(std::floor(p0.x + pad + HudPx(2.0f)), ly + HudPx(2.0f)),
+                IM_COL32(0, 0, 0, 170), bodyLines[li].c_str());
+            drawList->AddText(bodyFont, bodyPx, ImVec2(std::floor(p0.x + pad), ly), IM_COL32(255, 255, 255, 255), bodyLines[li].c_str());
+        }
+        y += bodySize.y + HudPx(22.0f);
+        // 決定できるまでの短い間は、案内を薄くしておく。
+        const int hintAlpha = (m_lessonCardShownSeconds >= 0.4f) ? 255 : 110;
+        SceneText::DrawHintRow(drawList, hintPx, ImVec2(std::floor(centerX - hintW * 0.5f), std::floor(y)),
+            IM_COL32(230, 235, 245, 255), hints, 2, usePad, 0, hintAlpha);
+    }
+    else if (m_lessonOkRemaining <= 0.0f) {
+        // 札を閉じた後は、今の行を画面の下寄り(照準より下)に大きめに出す。左上の欄は全体を見る用に残す。
+        const std::string text = GetStepDisplayText(*step);
+        const ImVec2 size = CalcHudTextSize(HudFont::Large, text.c_str());
+        const float fontPx = size.y;
+        // 照準とゴールの目印(あと○マス)より下、操作ガイドより上。
+        const ImVec2 center(centerX, vpY + screenHeight * 0.83f);
+        DrawHudTextPlate(drawList, center, size, fontPx, 1.0f);
+        DrawHudText(drawList, HudFont::Large, ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f),
+            IM_COL32(255, 255, 255, 255), text.c_str(), true);
     }
     drawList->PopClipRect();
 }

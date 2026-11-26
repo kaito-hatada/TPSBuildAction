@@ -185,6 +185,10 @@ struct StepDef
     std::string padText;          // コントローラーを使っている時の文(任意。無ければ text。{BuildWall} のように書くと、そのボタンの名前に置き換わる)
     std::string done;             // ✓ が付く条件(build:wall / ghost:名前 / area:箱 / edit:start|pattern|applied。| でどちらか)
     std::string key;              // この行の間、点滅させる札(wall / floor / stairs / wheel / place / edit / confirm。空なら無し)
+    // 説明の札(第2回審査会の指摘「1つずつフォーカスし、決定で次へ。その間は入力を絞る」。2026-11-26)。
+    std::string intro;            // この行になった時、画面の真ん中に出す説明(空なら出さない)。出ている間はゲームを止め、決定で閉じる
+    std::string padIntro;         // コントローラーの時の説明(任意。{操作名} はボタンの名前に置き換わる)
+    std::string allow;            // 説明を閉じた後、この行の間だけ使える操作(move,jump,dash,build,place,edit,destroy をカンマで。空なら全部)
 };
 
 // 置く場所・開けるマスの目印(黄色の半透明)。

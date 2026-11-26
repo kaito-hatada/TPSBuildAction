@@ -8,6 +8,8 @@ START_PLAYING
 WAIT 200
 SKIP_CUE
 WAIT 1500
+# チュートリアル1 の「移動の練習」(L_MOVE)は同じ所にあるので消してから試しのリストを足す(2026-11-26)
+OBJ_CLEAR_LESSONS
 # キャラをリストの範囲の外(奥の復活地点)へ
 TELEPORT 135 90 1170
 WAIT 200

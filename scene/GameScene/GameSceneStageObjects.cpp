@@ -2338,6 +2338,16 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         ok(command);
         return true;
     }
+    if (command == "OBJ_CLEAR_LESSONS") {
+        // ステージにある練習(LESSON・STEP・GHOST)だけを消す(試しのリストを足して確かめる台本用。2026-11-26)。
+        m_stageObjects.lessons.clear();
+        m_stageObjects.steps.clear();
+        m_stageObjects.ghosts.clear();
+        RebuildStageObjectRuntime();
+        ResetLessonState();
+        ok(command);
+        return true;
+    }
     if (command == "OBJ_SET") {
         std::string name, key;
         args >> name >> key;
@@ -2594,6 +2604,46 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
         args >> want;
         const std::string actual = m_lessonFlashKey.empty() ? "none" : m_lessonFlashKey;
         if (actual != want) fail(command + ": want " + want + " got " + actual);
+        else ok(command);
+        return true;
+    }
+    // ---- 練習の説明の札と、入力を絞る(2026-11-26) ----
+    if (command == "LESSON_CARD_AUTO") {
+        // LESSON_CARD_AUTO 0|1 … 札をすぐ閉じるか(初めは 1)
+        int value = 1;
+        args >> value;
+        m_debugLessonCardAuto = (value != 0);
+        ok(command);
+        return true;
+    }
+    if (command == "LESSON_CARD_CONFIRM" || command == "LESSON_CARD_SKIP") {
+        // 札の「次へ」(決定) / 「練習を飛ばす」と同じ。札が出ていなければ FAIL。
+        if (!m_lessonCardOpen) { fail(command + ": card is not open"); return true; }
+        if (command == "LESSON_CARD_SKIP") SkipActiveLesson();
+        else CloseLessonCard();
+        ok(command);
+        return true;
+    }
+    if (command == "ASSERT_LESSON_CARD") {
+        // ASSERT_LESSON_CARD 0|1 … 説明の札が出ているか
+        int want = 0;
+        args >> want;
+        if (m_lessonCardOpen != (want != 0)) fail(command + ": want " + std::to_string(want) + " got " + (m_lessonCardOpen ? "1" : "0"));
+        else ok(command);
+        return true;
+    }
+    if (command == "ASSERT_ACTION_BLOCKED") {
+        // ASSERT_ACTION_BLOCKED <操作名(GameSettings の名前)> 0|1 … 練習で今その操作を絞っているか
+        std::string name;
+        int want = 0;
+        args >> name >> want;
+        InputAction action = InputAction::Count;
+        for (int a = 0; a < static_cast<int>(InputAction::Count); ++a) {
+            if (name == GameSettings::GetActionName(static_cast<InputAction>(a))) action = static_cast<InputAction>(a);
+        }
+        if (action == InputAction::Count) { fail(command + ": no action " + name); return true; }
+        const bool actual = GameSettings::GetInstance().IsActionBlocked(action);
+        if (actual != (want != 0)) fail(command + ": " + name + " want " + std::to_string(want) + " got " + (actual ? "1" : "0"));
         else ok(command);
         return true;
     }

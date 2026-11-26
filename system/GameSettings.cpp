@@ -547,13 +547,13 @@ void GameSettings::SetPadBinding(InputAction action, PadButton button)
 bool GameSettings::IsPadActionPressed(InputAction action) const
 {
     const PadButton button = GetPadBinding(action);
-    return !m_inputSuppressed && button != PadButton::None && GamepadInput::GetInstance().IsDown(button);
+    return !m_inputSuppressed && !IsActionBlocked(action) && button != PadButton::None && GamepadInput::GetInstance().IsDown(button);
 }
 
 bool GameSettings::IsPadActionTriggered(InputAction action) const
 {
     const PadButton button = GetPadBinding(action);
-    return !m_inputSuppressed && button != PadButton::None && GamepadInput::GetInstance().IsTriggered(button);
+    return !m_inputSuppressed && !IsActionBlocked(action) && button != PadButton::None && GamepadInput::GetInstance().IsTriggered(button);
 }
 
 bool GameSettings::IsPadActionReleased(InputAction action) const
@@ -601,7 +601,7 @@ void GameSettings::SetDeadZonePercents(int left, int right)
 
 bool GameSettings::IsActionPressed(InputAction action) const
 {
-    if (m_inputSuppressed || !IsValidAction(action)) {
+    if (m_inputSuppressed || !IsValidAction(action) || IsActionBlocked(action)) {
         return false;
     }
     return IsBindingPressed(m_bindings[ToIndex(action)])
@@ -610,7 +610,7 @@ bool GameSettings::IsActionPressed(InputAction action) const
 
 bool GameSettings::IsActionTriggered(InputAction action) const
 {
-    if (m_inputSuppressed || !IsValidAction(action)) {
+    if (m_inputSuppressed || !IsValidAction(action) || IsActionBlocked(action)) {
         return false;
     }
     return IsBindingTriggered(m_bindings[ToIndex(action)])

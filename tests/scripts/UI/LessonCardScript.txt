@@ -1,0 +1,65 @@
+# ==== 練習の説明の札と、入力を絞る(2026-11-26。第2回審査会の指摘「1つずつフォーカスし、決定で次へ。その間は入力を絞る」) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/LessonCardScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# チュートリアル1 の「移動の練習」(L_MOVE): 1 歩く(allow=move) / 2 ジャンプ(move,jump) / 3 ダッシュ(move,jump,dash)。
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+DEBUG_UI off
+# 札をすぐ閉じない・入力を絞る(ほかの台本では札はすぐ閉じ、絞らない)
+LESSON_CARD_AUTO 0
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 800
+# ---- 1. スタートで 1行目の札が出る。出ている間はゲームを止め、絞らない ----
+ASSERT_LESSON L_MOVE 0
+ASSERT_LESSON_CARD 1
+EXPECT_FAIL ASSERT_LESSON_CARD 0
+ASSERT_ACTION_BLOCKED Jump 0
+SCREENSHOT lesson_card_t1_move
+# 止まっている間は、待っても札が出たまま(自動では閉じない)。キャラはスタートの所のまま
+WAIT 1000
+ASSERT_LESSON_CARD 1
+ASSERT_POS 135 90 135 20
+# ---- 2. 決定で閉じる。1行目の間は歩くだけ(ジャンプ・ダッシュ・建築は使えない) ----
+LESSON_CARD_CONFIRM
+WAIT 100
+ASSERT_LESSON_CARD 0
+ASSERT_ACTION_BLOCKED MoveForward 0
+ASSERT_ACTION_BLOCKED Jump 1
+ASSERT_ACTION_BLOCKED Sprint 1
+ASSERT_ACTION_BLOCKED BuildWall 1
+ASSERT_ACTION_BLOCKED Edit 1
+ASSERT_ACTION_BLOCKED Pause 0
+EXPECT_FAIL ASSERT_ACTION_BLOCKED Jump 0
+EXPECT_FAIL LESSON_CARD_CONFIRM
+SCREENSHOT lesson_step_t1_move
+# ---- 3. 前へ歩くと ✓。「OK！」の後に 2行目(ジャンプ)の札。閉じるとジャンプが使える ----
+TELEPORT 135 90 360
+WAIT 300
+ASSERT_LESSON L_MOVE 1
+ASSERT_LESSON_CARD 0
+WAIT 1500
+ASSERT_LESSON_CARD 1
+SCREENSHOT lesson_card_t1_jump
+LESSON_CARD_CONFIRM
+WAIT 100
+ASSERT_ACTION_BLOCKED Jump 0
+ASSERT_ACTION_BLOCKED Sprint 1
+# ---- 4. とげの先へ進むと 3行目(ダッシュ)の札。「練習を飛ばす」でリストを終え、全部使える ----
+TELEPORT 135 90 1170
+WAIT 1800
+ASSERT_LESSON L_MOVE 2
+ASSERT_LESSON_CARD 1
+LESSON_CARD_SKIP
+WAIT 100
+ASSERT_LESSON_CARD 0
+ASSERT_LESSON none
+ASSERT_LESSON_FINISHED L_MOVE 1
+ASSERT_ACTION_BLOCKED Jump 0
+ASSERT_ACTION_BLOCKED Sprint 0
+ASSERT_ACTION_BLOCKED BuildWall 0
+# ---- 5. 飛ばしたリストは同じ挑戦ではもう出さない ----
+TELEPORT 135 90 135
+WAIT 500
+ASSERT_LESSON none
+ASSERT_LESSON_CARD 0

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -131,6 +132,15 @@ public:
     // 無効化したいフレームで立てる。true の間 IsActionPressed/Triggered は常に false を返す。
     void SetInputSuppressed(bool suppressed) { m_inputSuppressed = suppressed; }
     bool IsInputSuppressed() const { return m_inputSuppressed; }
+    // チュートリアルの練習で、今の行の間だけ使えない操作(1ビット = InputAction の番号。2026-11-26)。
+    // 立っている操作は IsActionPressed/Triggered と IsPadAction* が false を返す。0 で全部使える。
+    void SetBlockedActions(std::uint32_t mask) { m_blockedActions = mask; }
+    std::uint32_t GetBlockedActions() const { return m_blockedActions; }
+    bool IsActionBlocked(InputAction action) const
+    {
+        const auto index = static_cast<std::uint32_t>(action);
+        return index < 32u && ((m_blockedActions >> index) & 1u) != 0;
+    }
 
     const InputBinding& GetBinding(InputAction action) const;
     bool SetBinding(InputAction action, const InputBinding& binding, bool replaceExisting);
@@ -218,6 +228,7 @@ private:
     int m_mouseSensitivityYPercent = 35;
     EditInputMode m_editMode = EditInputMode::Cells;
     bool m_inputSuppressed = false;
+    std::uint32_t m_blockedActions = 0;
     std::array<PadButton, static_cast<std::size_t>(InputAction::Count)> m_padBindings{};
     int m_stickSensitivityXPercent = 100;
     int m_stickSensitivityYPercent = 100;

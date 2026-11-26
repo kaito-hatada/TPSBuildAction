@@ -1220,6 +1220,9 @@
     <None Include="tests\scripts\UI\LessonEditScript.txt">
       <Filter>テスト\UI</Filter>
     </None>
+    <None Include="tests\scripts\UI\LessonCardScript.txt">
+      <Filter>テスト\UI</Filter>
+    </None>
     <None Include="tests\scripts\UI\LessonScript.txt">
       <Filter>テスト\UI</Filter>
     </None>

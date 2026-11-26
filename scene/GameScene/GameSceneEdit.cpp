@@ -143,6 +143,7 @@ bool GameScene::DestroyPieceWithFeedback(BuildingType type, const BuildingGridCo
     if (m_buildingManager.GetPieces().size() + 1 < before && m_gameState == GameState::Playing && !m_isCreateStageMode) {
         ShowStageWarning(kDestroyCollapseWarning);
     }
+    m_lessonDestroyed = true;   // 練習の destroy:any(X で壊した。2026-11-26)
     RefreshWallPreview();
     return true;
 }

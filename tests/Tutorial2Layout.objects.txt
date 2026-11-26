@@ -15,12 +15,13 @@ TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=
 TEXTUI name=TX_CRB text="壁を1枚置いて、動く壁を止めろ！" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=90,60,1800..270,270,2070 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
 MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
 LESSON name=L_BUILD title="建築の練習" area=-1260,0,1800..0,450,2070 doneText="練習おしまい！ この先は自分で建てて進もう"
-STEP lesson=L_BUILD order=1 text="T を押して、壁の建築モードにしよう" done="build:wall" key=wall
-STEP lesson=L_BUILD order=2 text="黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）" done="ghost:G_WALL" key=place
-STEP lesson=L_BUILD order=3 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel
-STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place
+STEP lesson=L_BUILD order=1 text="T を押して、壁の建築モードにしよう" done="build:wall" key=wall intro="建築の練習。左上の「やること」に、今やることが出る（できたら次の行へ進む）。まずは {BuildWall} を押して、壁を持とう" allow=move,build
+STEP lesson=L_BUILD order=2 text="黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）" done="ghost:G_WALL" key=place intro="水色に光る壁はプレビュー（まだ置いていない）。黄色い所へ向けて、左クリックで置こう。置くと動く壁が止まる" padintro="水色に光る壁はプレビュー（まだ置いていない）。黄色い所へ向けて、もう一度 {BuildWall} を押して置こう。置くと動く壁が止まる" allow=move,build,place
+STEP lesson=L_BUILD order=3 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel intro="マウスホイールを回すと、壁 → 床 → 階段 と持ち替えられる（{BuildFloor}・{BuildStair} のキーでもよい）。床に持ち替えよう" padintro="{BuildFloor} で床、{BuildStair} で階段を持てる（{CycleBuild} でも順に持ち替わる）。床に持ち替えよう" allow=move,build
+STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place intro="置く所は、見ている向きで変わる。カメラを動かして、プレビューを黄色い所に合わせよう。床をつなげると橋になる" allow=move,jump,build,place
 STEP lesson=L_BUILD order=5 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
 STEP lesson=L_BUILD order=6 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
+STEP lesson=L_BUILD order=7 text="{Destroy} で自分の建築を1つ壊そう" done="destroy:any" intro="建てられる数には限りがある（建築バーの上の「建てられる数」）。いらない建築は {Destroy} で壊すと、数が戻る。灰色のステージの壁は壊せない"
 GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:2
 GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:4
 GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:4

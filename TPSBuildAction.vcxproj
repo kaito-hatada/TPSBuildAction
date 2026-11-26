@@ -608,6 +608,7 @@
     <None Include="tests\scripts\UI\CueHudScript.txt" />
     <None Include="tests\scripts\UI\GuideArrowScript.txt" />
     <None Include="tests\scripts\UI\LessonEditScript.txt" />
+    <None Include="tests\scripts\UI\LessonCardScript.txt" />
     <None Include="tests\scripts\UI\LessonScript.txt" />
     <None Include="tests\scripts\UI\PresentationScript.txt" />
     <None Include="tests\scripts\UI\SettingsTestScript.txt" />

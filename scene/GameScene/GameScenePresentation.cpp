@@ -459,6 +459,10 @@ void GameScene::DrawPresentationPanel()
     if (ImGui::Button(U8(u8"開始の演出（ゴールへ飛ぶカメラ）"), ImVec2(-FLT_MIN, 0.0f))) {
         PresentationReplayStartCue();
     }
+    // 練習の説明の札を、もう一度1行目から出す(2026-11-26。説明を飛ばした後に見せ直す用)。
+    if (!m_stageObjects.lessons.empty() && ImGui::Button(U8(u8"練習の説明（やることリストを最初から）"), ImVec2(-FLT_MIN, 0.0f))) {
+        ResetLessonState();
+    }
     const int cueCount = static_cast<int>(m_stageObjects.camCues.size());
     if (cueCount > 0) {
         m_presentationCueIndex = std::clamp(m_presentationCueIndex, 0, cueCount - 1);

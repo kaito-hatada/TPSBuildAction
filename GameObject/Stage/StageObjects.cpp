@@ -253,7 +253,8 @@ bool Eq(const LessonDef& a, const LessonDef& b)
 }
 bool Eq(const StepDef& a, const StepDef& b)
 {
-    return a.lesson == b.lesson && a.order == b.order && a.text == b.text && a.done == b.done && a.key == b.key;
+    return a.lesson == b.lesson && a.order == b.order && a.text == b.text && a.padText == b.padText && a.done == b.done && a.key == b.key
+        && a.intro == b.intro && a.padIntro == b.padIntro && a.allow == b.allow;
 }
 bool Eq(const GhostDef& a, const GhostDef& b)
 {
@@ -453,6 +454,9 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         d.padText = GetS(kv, "padtext", "");
         d.done = GetS(kv, "done", "");
         d.key = GetS(kv, "key", "");
+        d.intro = GetS(kv, "intro", "");
+        d.padIntro = GetS(kv, "padintro", "");
+        d.allow = GetS(kv, "allow", "");
         ok = GetF(kv, "order", d.order);
         if (ok) set.steps.push_back(d);
     }
@@ -643,7 +647,10 @@ std::string FormatLesson(const LessonDef& d)
 std::string FormatStep(const StepDef& d)
 {
     return "STEP lesson=" + d.lesson + " order=" + std::to_string(d.order) + " text=" + Quote(d.text)
-        + (d.padText.empty() ? std::string() : " padtext=" + Quote(d.padText)) + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key);
+        + (d.padText.empty() ? std::string() : " padtext=" + Quote(d.padText)) + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key)
+        + (d.intro.empty() ? std::string() : " intro=" + Quote(d.intro))
+        + (d.padIntro.empty() ? std::string() : " padintro=" + Quote(d.padIntro))
+        + (d.allow.empty() ? std::string() : " allow=" + d.allow);
 }
 
 std::string FormatGhost(const GhostDef& d)

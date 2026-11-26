@@ -1367,10 +1367,14 @@ void StageEditorController::DrawObjectInspector()
         if (!d.padText.empty()) {
             ImGui::TextDisabled("%s", U8(u8"※ キーボードの文を直したら、コントローラーの文も直してください"));
         }
-        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / edit:start|pattern|applied。「A|B」でどちらか", d.done);
+        // 説明の札と、入力を絞る(2026-11-26。第2回審査会の指摘「1つずつフォーカスし、決定で次へ。その間は入力を絞る」)。
+        textField("Intro##stepintro", u8"この行になった時、画面の真ん中に出す説明(空なら出さない)。出ている間はゲームが止まり、決定で閉じる。{Jump} {Sprint} {BuildWall} などはキー/ボタンの名前に置き換わる", d.intro);
+        textField("Pad Intro##steppadintro", u8"コントローラーで遊んでいる時の説明。空なら Intro。Intro を直したら、こちらも直す", d.padIntro);
+        textField("Allow##stepallow", u8"説明を閉じた後、この行の間だけ使える操作(カンマで): move 移動 / jump ジャンプ / dash ダッシュ / build 建築を持つ・切り替え / place 置く / edit 編集 / destroy 壊す。空なら全部使える。カメラとポーズはいつも使える", d.allow);
+        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / edit:start|pattern|applied / destroy:any(X で壊した)。「A|B」でどちらか", d.done);
         {
             // よく使う条件をそのまま入れる。
-            std::vector<std::string> presets = { "build:wall", "build:floor", "build:stairs", "edit:start", "edit:pattern|edit:applied", "edit:applied" };
+            std::vector<std::string> presets = { "build:wall", "build:floor", "build:stairs", "edit:start", "edit:pattern|edit:applied", "edit:applied", "destroy:any" };
             for (const GhostDef& ghost : s.ghosts) presets.push_back("ghost:" + ghost.name);
             for (const GhostDef& ghost : s.ghosts) {
                 if (ghost.kind == GhostKind::EditWall || ghost.kind == GhostKind::EditFloor) presets.push_back("open:" + ghost.name);

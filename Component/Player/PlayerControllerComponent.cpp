@@ -377,7 +377,7 @@ Vector3 PlayerControllerComponent::CalculateCameraRelativeMove() const
     }
 
     // キーボードで動いていない時は、コントローラーの左スティック(上 = 前)。
-    if (move.LengthSquared() <= 0.000001f && !settings.IsInputSuppressed()) {
+    if (move.LengthSquared() <= 0.000001f && !settings.IsInputSuppressed() && !settings.IsActionBlocked(InputAction::MoveForward)) {
         const auto& pad = GamepadInput::GetInstance();
         move = right * pad.GetLeftX() + flatForward * pad.GetLeftY();
     }

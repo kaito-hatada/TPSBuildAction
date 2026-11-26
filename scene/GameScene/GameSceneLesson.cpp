@@ -254,6 +254,10 @@ bool GameScene::IsLessonConditionMet(const std::string& condition) const
                 met = m_lessonEditApplied;
             }
         }
+        else if (type == "destroy") {
+            // destroy:any … この挑戦の間に X で何か壊した(その行より前でも数える)。
+            met = m_lessonDestroyed;
+        }
         if (met) {
             return true;
         }
@@ -299,10 +303,141 @@ void GameScene::ResetLessonState()
     m_lessonStepCooldown = 0.0f;
     m_lessonEditStarted = false;
     m_lessonEditApplied = false;
+    m_lessonDestroyed = false;
     m_editPatternChosen = false;
     m_lessonFlashKey.clear();
     m_lessonFlashBuildTarget.clear();
+    m_lessonCardOpen = false;
+    m_lessonCardShownSeconds = 0.0f;
+    GameSettings::GetInstance().SetBlockedActions(0);
     UpdateLessonGhostVisibility(false);
+}
+
+// -----------------------------
+//  説明の札(STEP の intro)と、入力を絞る(allow)。
+//  第2回審査会の指摘「見てほしい順に1つずつフォーカスする。フォーカスを移す時は決定を押して次へ。
+//  その間は入力を絞る」(docs/第3回審査会_指示文.md §1.3。2026-11-26 依頼者「おすすめで作る」)。
+// -----------------------------
+const StepDef* GameScene::GetCurrentLessonStep() const
+{
+    if (m_activeLessonIndex < 0 || m_activeLessonIndex >= static_cast<int>(m_lessonRuntime.size())) {
+        return nullptr;
+    }
+    const LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
+    if (runtime.finished) {
+        return nullptr;
+    }
+    const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
+    if (runtime.doneCount < 0 || runtime.doneCount >= static_cast<int>(steps.size())) {
+        return nullptr;
+    }
+    return steps[static_cast<std::size_t>(runtime.doneCount)];
+}
+
+void GameScene::CloseLessonCard()
+{
+    if (!m_lessonCardOpen) {
+        return;
+    }
+    m_lessonCardOpen = false;
+    m_lessonCardShownSeconds = 0.0f;
+    // 閉じた押しで、続けて置く・跳ぶなどが始まらないようにする。
+    m_buildHoldArmed = false;
+    m_buildPressAction = InputAction::Count;
+    SoundManager::PlaySE(SeId::UiSelect);
+    ApplyLessonInputBlock();
+}
+
+void GameScene::SkipActiveLesson()
+{
+    if (m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())) {
+        LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
+        runtime.finished = true;
+        runtime.doneCount = static_cast<int>(GetLessonSteps(m_activeLessonIndex).size());
+        m_activeLessonIndex = -1;
+    }
+    m_lessonCardOpen = false;
+    m_lessonCardShownSeconds = 0.0f;
+    m_buildHoldArmed = false;
+    m_buildPressAction = InputAction::Count;
+    SoundManager::PlaySE(SeId::UiSelect);
+    GameSettings::GetInstance().SetBlockedActions(0);
+    UpdateLessonGhostVisibility(false);
+}
+
+void GameScene::UpdateLessonCardInput(float deltaSeconds)
+{
+    if (!m_lessonCardOpen) {
+        return;
+    }
+    m_lessonCardShownSeconds += std::max(0.0f, deltaSeconds);
+#if GAME_ENABLE_DEBUG_UI
+    // 台本で動かしている間は、札を確かめる台本(LESSON_CARD_AUTO 0)のほかはすぐ閉じる(通しの台本が止まらないように)。
+    if (m_debugScriptActive && m_debugLessonCardAuto) {
+        CloseLessonCard();
+        return;
+    }
+#endif
+    // 前の行を終えた押し(Space で跳んだ・左クリックで置いた)で、すぐ閉じないように少し待つ。
+    constexpr float kLessonCardMinSeconds = 0.4f;
+    if (m_lessonCardShownSeconds < kLessonCardMinSeconds) {
+        return;
+    }
+    auto& input = CDirectInput::GetInstance();
+    const auto& pad = GamepadInput::GetInstance();
+    if (input.CheckKeyBufferTrigger(DIK_BACK) || pad.IsTriggered(PadButton::View)) {
+        SkipActiveLesson();
+        return;
+    }
+    if (input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE) || input.GetMouseLButtonTrigger()
+        || pad.IsTriggered(PadButton::A)) {
+        CloseLessonCard();
+    }
+}
+
+void GameScene::ApplyLessonInputBlock()
+{
+    std::uint32_t mask = 0;
+    const bool playing = (m_gameState == GameState::Playing) && !m_isDying && m_stageCueActive < 0;
+    const StepDef* step = (playing && !m_lessonCardOpen) ? GetCurrentLessonStep() : nullptr;
+    bool scriptBypass = false;
+#if GAME_ENABLE_DEBUG_UI
+    // 台本で動かしている間は、札を確かめる台本(LESSON_CARD_AUTO 0)のほかは絞らない(ほかの台本の操作を止めないように)。
+    scriptBypass = m_debugScriptActive && m_debugLessonCardAuto;
+#endif
+    if (step && !step->allow.empty() && !scriptBypass) {
+        // 絞る対象の操作(ポーズ・カメラは絞らない)。
+        struct Group { const char* name; std::initializer_list<InputAction> actions; };
+        static const Group kGroups[] = {
+            { "move", { InputAction::MoveForward, InputAction::MoveBackward, InputAction::MoveLeft, InputAction::MoveRight } },
+            { "jump", { InputAction::Jump, InputAction::Climb } },
+            { "dash", { InputAction::Sprint, InputAction::Crouch } },
+            { "build", { InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::CycleBuild,
+                         InputAction::CancelBuild, InputAction::UndoBuild } },
+            { "place", { InputAction::ConfirmEdit } },
+            { "edit", { InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::CancelEdit,
+                        InputAction::SwitchEditMode } },
+            { "destroy", { InputAction::Destroy } },
+        };
+        for (const Group& g : kGroups) {
+            for (InputAction a : g.actions) {
+                mask |= 1u << static_cast<std::uint32_t>(a);
+            }
+        }
+        std::stringstream allowed(step->allow);
+        std::string name;
+        while (std::getline(allowed, name, ',')) {
+            name = TrimLesson(name);
+            for (const Group& g : kGroups) {
+                if (name == g.name) {
+                    for (InputAction a : g.actions) {
+                        mask &= ~(1u << static_cast<std::uint32_t>(a));
+                    }
+                }
+            }
+        }
+    }
+    GameSettings::GetInstance().SetBlockedActions(mask);
 }
 
 // -----------------------------
@@ -346,6 +481,21 @@ void GameScene::RebuildLessonGhosts()
     if (m_activeLessonIndex >= static_cast<int>(m_stageObjects.lessons.size())) {
         m_activeLessonIndex = -1;
     }
+#if GAME_ENABLE_IMGUI
+    // 説明の札と下寄りの行は大きい字(Large)で出すので、使う字を先に焼いておく(途中で焼き直すと止まるため)。
+    ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"次へ 練習を飛ばす 決定 やること"));
+    for (const StepDef& step : m_stageObjects.steps) {
+        for (const std::string* text : { &step.text, &step.padText, &step.intro, &step.padIntro }) {
+            if (!text->empty()) {
+                ImGuiSystem::RequestHudGlyphs(ExpandInputTokens(*text, false).c_str());
+                ImGuiSystem::RequestHudGlyphs(ExpandInputTokens(*text, true).c_str());
+            }
+        }
+    }
+    for (const LessonDef& lesson : m_stageObjects.lessons) {
+        ImGuiSystem::RequestHudGlyphs(lesson.title.c_str());
+    }
+#endif
 }
 
 // -----------------------------
@@ -473,7 +623,20 @@ void GameScene::UpdateLessons(float deltaSeconds)
     if (m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())) {
         LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
         const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
-        if (!runtime.finished && playing && m_lessonStepCooldown <= 0.0f
+        // この行に説明があり、まだ出していなければ、✓ を見る前に札を出す(「OK！」を見せてから)。
+        const bool needIntro = !runtime.finished && playing && m_lessonStepCooldown <= 0.0f && m_lessonOkRemaining <= 0.0f
+            && runtime.doneCount < static_cast<int>(steps.size())
+            && !steps[static_cast<std::size_t>(runtime.doneCount)]->intro.empty()
+            && runtime.introShownFor != runtime.doneCount;
+        if (needIntro) {
+            runtime.introShownFor = runtime.doneCount;
+            m_lessonCardOpen = true;
+            m_lessonCardShownSeconds = 0.0f;
+        }
+        const bool introPending = !runtime.finished && runtime.doneCount < static_cast<int>(steps.size())
+            && !steps[static_cast<std::size_t>(runtime.doneCount)]->intro.empty()
+            && runtime.introShownFor != runtime.doneCount;
+        if (!runtime.finished && playing && !m_lessonCardOpen && !introPending && m_lessonStepCooldown <= 0.0f
             && runtime.doneCount < static_cast<int>(steps.size())
             && IsLessonConditionMet(steps[static_cast<std::size_t>(runtime.doneCount)]->done)) {
             ++runtime.doneCount;
@@ -498,4 +661,5 @@ void GameScene::UpdateLessons(float deltaSeconds)
         }
     }
     UpdateLessonGhostVisibility(false);
+    ApplyLessonInputBlock();
 }
