@@ -2494,18 +2494,33 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
             a.seconds = std::min(kArmAverageSeconds, a.seconds + m_locomotionDeltaSeconds);
             a.pose = Quaternion::Slerp(a.pose, it->second.quat, m_locomotionDeltaSeconds / a.seconds);
         }
+        // 平均の姿勢が壊れた(長さがほぼ0・数でない)時は、今の姿勢から取り直す
+        //  (2026-11-29 依頼者「フリービルドで Play すると abort」。長さ0の回りから軸を作り、DirectX の
+        //   CreateFromAxisAngle の「軸が0ではない」の確かめで止まっていた)。
+        {
+            const float poseLength = avg->second.pose.Length();
+            if (!std::isfinite(poseLength) || poseLength < 0.0001f) {
+                avg->second = ArmAverage{ it->second.quat, 0.0f };
+            }
+        }
         if (std::abs(swing - 1.0f) > 0.001f) {
             // 平均 → 今 の回り(delta)を角度で swing 倍にする
             Quaternion inv;
             avg->second.pose.Inverse(inv);
             Quaternion delta = it->second.quat * inv;
+            const float deltaLength = delta.Length();
+            if (!std::isfinite(deltaLength) || deltaLength < 0.0001f) {
+                continue;   // 回りが求まらない(どちらかの姿勢が長さ0)。このフレームは振りを足さない
+            }
+            delta *= (1.0f / deltaLength);
             if (delta.w < 0.0f) {
                 delta = -delta;
             }
             const float angle = 2.0f * std::acos(std::clamp(delta.w, -1.0f, 1.0f));
-            const float s = std::sqrt(std::max(0.0f, 1.0f - delta.w * delta.w));
-            if (angle > 0.0001f && s > 0.0001f) {
-                const Vector3 axis(delta.x / s, delta.y / s, delta.z / s);
+            // 軸は x・y・z の長さで割る(w から求めると、長さ0の軸でも割れてしまうことがあった)。
+            const float axisLength = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+            if (angle > 0.0001f && axisLength > 0.0001f && std::isfinite(axisLength)) {
+                const Vector3 axis(delta.x / axisLength, delta.y / axisLength, delta.z / axisLength);
                 const Quaternion scaled = Quaternion::CreateFromAxisAngle(axis, angle * swing);
                 it->second.quat = scaled * avg->second.pose;
             }
