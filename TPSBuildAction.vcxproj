@@ -601,6 +601,7 @@
     <None Include="tests\scripts\Build\StairsOnWallSurveyScript.txt" />
     <None Include="tests\scripts\Build\StairsGapSurveyScript.txt" />
     <None Include="tests\scripts\Build\FloorRunSurveyScript.txt" />
+    <None Include="tests\scripts\Build\StairsUnderFloorSurveyScript.txt" />
     <None Include="tests\scripts\Build\StairsPreviewSurveyScript.txt" />
     <None Include="tests\scripts\Build\WallPreviewSurveyScript.txt" />
     <None Include="tests\scripts\Edit\EditViewScript.txt" />

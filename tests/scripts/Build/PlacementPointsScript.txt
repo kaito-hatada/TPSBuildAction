@@ -160,5 +160,26 @@ CAMERA_PITCH -60
 CAMERA_SNAP
 WAIT 200
 ASSERT_PREVIEW Floor 4 0 4 0 0
+DESTROY_AT Floor 4 0 5
+DESTROY_AT Floor 4 0 4
+WAIT 200
+# ---- 2026-12-01 階段の上に床(ふた)がある時、床に立って階段を持つと、床を足場にする(下の階段と思い込まない) ----
+# 前は足元を見ると下の階段のマス (4,0,5)(埋まっている・赤「もう置いてある」)に出ていた
+PLACE_GRID Stairs 4 0 5 0 1 0 1
+PLACE_GRID Floor 4 1 5 0 1 0 1
+WAIT 100
+SET_BUILD_MODE PlainStairs
+TELEPORT 405 92 468
+CAMERA_YAW 0
+CAMERA_PITCH -50
+CAMERA_SNAP
+WAIT 250
+ASSERT_PREVIEW Stairs 4 1 5 0 1
+EXPECT_FAIL ASSERT_PREVIEW Stairs 4 0 5 0 0
+# 前を見れば、床の先へ伸びる階段
+CAMERA_PITCH -5
+CAMERA_SNAP
+WAIT 250
+ASSERT_PREVIEW Stairs 4 1 6 0 1
 SET_BUILD_MODE Off
 LOG placement points done

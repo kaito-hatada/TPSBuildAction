@@ -98,6 +98,12 @@ GameScene::PlacementFooting GameScene::ComputePlacementFooting() const
             BuildingType::Stairs, BuildingGridCoord{ footing.cellX, footing.layer, footing.cellZ })) {
         footing.stairs = stairs;
     }
+    // 同じマス・足元の段に床がある時は、その床に立っている(下の階段の高い端と同じ高さでも、床を足場にする。
+    //  2026-12-01 依頼者「階段の上に床がある時、床をすり抜けて階段の所にプレビューが出る」。下の階段を足場と思い込み、
+    //  今いるマスの階段を下の階段の段(埋まっている所)に出していた)。
+    else if (m_buildingManager.FindPieceAtGrid(BuildingType::Floor, BuildingGridCoord{ footing.cellX, footing.layer, footing.cellZ })) {
+        // 床が足場。footing.stairs は無し・段はそのまま。
+    }
     else if (const BuildingPieceRecord* below = m_buildingManager.FindPieceAtGrid(
                  BuildingType::Stairs, BuildingGridCoord{ footing.cellX, footing.layer - 1, footing.cellZ })) {
         const float topY = kBuildingGroundY + static_cast<float>(footing.layer) * rise;
