@@ -82,6 +82,24 @@ ResolvedPieceMaterial ResolvePieceMaterial(BuildingMaterialKind kind, bool isEdi
     return resolved;
 }
 
+// ステージの石の絵(Stage_Common.png 650x670)は、大きさのそろわない四角が3x3並び、端の四角は途中で切れている。
+// 1枚まるごと貼ると四角が長方形に見えるので、真ん中の四角(線の中心から線の中心まで)だけを1ピースに貼る。
+// 建築の木の絵と同じく「1ピース(1グリッド) = 枠のある四角1つ」になる(2026-12-01 依頼者)。
+constexpr float kStagePanelU0 = 195.5f / 650.0f;
+constexpr float kStagePanelV0 = 213.5f / 670.0f;
+constexpr float kStagePanelUSize = 252.0f / 650.0f;
+constexpr float kStagePanelVSize = 253.0f / 670.0f;
+
+// 絵の中の範囲(0〜1)を、石の絵の時だけ真ん中の四角の中の範囲へ置き換える。
+void MapStagePanelUV(bool isBuildMaterial, Vector2& uvOffset, Vector2& uvScale)
+{
+    if (isBuildMaterial) {
+        return;
+    }
+    uvOffset = Vector2(kStagePanelU0 + uvOffset.x * kStagePanelUSize, kStagePanelV0 + uvOffset.y * kStagePanelVSize);
+    uvScale = Vector2(uvScale.x * kStagePanelUSize, uvScale.y * kStagePanelVSize);
+}
+
 // プレビュー(置ける時)に重ねる水色と、その半透明度。
 const Color kPreviewTintColor(0.30f, 0.80f, 0.95f, 0.55f);
 constexpr float kPreviewAlpha = 0.62f;
@@ -474,6 +492,7 @@ void BuildingPieceComponent::DrawDeferredPreviews()
             params.hologram = true;
             params.hologramPivot = kPreviewHologramPivot;
             params.tint = Color(base.x, base.y, base.z, 1.0f);
+            MapStagePanelUV(material.isBuildMaterial, params.uvOffset, params.uvScale);
             TexturedBoxDrawerDraw(Matrix4x4::CreateScale(size.x, size.y, size.z) * world,
                 Color(1.0f, 1.0f, 1.0f, kPreviewHologramAlpha), *material.texture, params);
         }
@@ -578,6 +597,7 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         TexturedBoxDrawParams params;
         params.uvOffset = uvOffset;
         params.uvScale = uvScale;
+        MapStagePanelUV(material.isBuildMaterial, params.uvOffset, params.uvScale);
         params.shadeBackFace = material.isBuildMaterial;
         params.backFaceShade = kBuildBackFaceShade;
         if (m_isPreview && m_previewStyle == BuildingPreviewStyle::Hint) {
