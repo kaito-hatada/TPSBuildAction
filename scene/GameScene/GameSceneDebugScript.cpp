@@ -517,6 +517,18 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
             m_debugScriptStatus = "ASSERT_PREVIEW_NONE: OK";
         }
     }
+    else if (command == "ASSERT_PREVIEW_SHOWN") {
+        // プレビューが画面に出ているか(支えが無い・照準の先の同じ種類を赤くする、で消していないか)。2026-12-01。
+        RefreshWallPreview();
+        UpdateAimedPieceHighlight();
+        if (m_wallPreviewObject && m_wallPreviewObject->IsActive()) {
+            m_debugScriptStatus = "ASSERT_PREVIEW_SHOWN: OK";
+        }
+        else {
+            m_debugScriptStatus = "ASSERT_PREVIEW_SHOWN: preview hidden";
+            m_debugScriptActive = false;
+        }
+    }
     else if (command == "CAMERA_DISTANCE" || command == "CAMERA_TARGET_HEIGHT") {
         // 自走検証用: カメラの最大距離 / 注視点の高さを実行中だけ上書きする(設定ファイルへは保存しない)。
         //  建築の照準はカメラ位置から撃つので、プレビュー候補の期待値を持つスクリプトは

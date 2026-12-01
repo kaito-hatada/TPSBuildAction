@@ -575,7 +575,9 @@ void GameScene::RefreshWallPreview()
     m_isWallPreviewPlaceable = m_wallPreviewHasTarget && denyReason == PlaceDenyReason::None;
     // 床でカーソルの先に置ける場所が無い時(1マスより遠い・何にも当たらない)は、プレビューを出さない。
     // 支えが無い所(階段の真上など)も出さない(置こうとした時の警告文は出す。2026-11-11 依頼者確定)。
-    if (!m_wallPreviewHasTarget || denyReason == PlaceDenyReason::NoSupport) {
+    // ただし新しい置き方で、乗っている階段の横に照準の向きの階段を出した時は赤で見せる(2026-12-01 依頼者)。
+    const bool showUnsupported = IsNewPlacementActive() && m_placementShowUnsupported;
+    if (!m_wallPreviewHasTarget || (denyReason == PlaceDenyReason::NoSupport && !showUnsupported)) {
         m_wallPreviewObject->SetActive(false);
         return;
     }
@@ -636,6 +638,11 @@ void GameScene::UpdateAimedPieceHighlight()
                 return;
             }
         }
+    }
+
+    // 支えが無くても赤で見せる階段(新しい置き方)は、照準の先の階段を赤くしてプレビューと入れ替えない。
+    if (IsNewPlacementActive() && m_placementShowUnsupported && m_wallPreviewHasTarget) {
+        return;
     }
 
     const Vector3 aimOrigin = m_tpsCamera ? m_tpsCamera->GetAimOrigin() : CameraManager::GetActiveCameraPosition();

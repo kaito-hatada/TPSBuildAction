@@ -29,16 +29,16 @@ CAMERA_PITCH -25
 CAMERA_SNAP
 WAIT 250
 ASSERT_PREVIEW Stairs 4 1 6 0 1
-# ---- 指摘2 補足: 乗っている階段の右・左に、同じ向きで並ぶ階段 ----
+# ---- 指摘2 補足: 乗っている階段の右・左に置く階段は照準の向き(2026-12-01 依頼者。前は乗っている階段と同じ向き) ----
 CAMERA_YAW 90
 CAMERA_PITCH -30
 CAMERA_SNAP
 WAIT 250
-ASSERT_PREVIEW Stairs 5 0 5 0 1
+ASSERT_PREVIEW Stairs 5 0 5 1 1
 CAMERA_YAW 270
 CAMERA_SNAP
 WAIT 250
-ASSERT_PREVIEW Stairs 3 0 5 0 1
+ASSERT_PREVIEW Stairs 3 0 5 3 1
 # ---- 指摘1 壁: 上端あたりに立てば上端の上(1段上)。真ん中なら カーソルの高さ(見下ろすと下の段) ----
 SET_BUILD_MODE EditableWall
 CAMERA_YAW 0
@@ -52,7 +52,7 @@ CAMERA_PITCH -30
 CAMERA_SNAP
 WAIT 250
 ASSERT_PREVIEW Wall 4 0 6 0 1
-# ---- 指摘3: 正面の階段(伸ばした所)の横に、同じ向きで並ぶ階段 ----
+# ---- 指摘3: 正面の階段(伸ばした所)の横に置く階段。照準の向きが同じなら並ぶ ----
 PLACE_GRID Stairs 4 1 6 0 1 0 1
 WAIT 100
 SET_BUILD_MODE PlainStairs
@@ -65,7 +65,8 @@ ASSERT_PREVIEW Stairs 5 1 6 0 1
 CAMERA_YAW 300
 CAMERA_SNAP
 WAIT 250
-ASSERT_PREVIEW Stairs 3 1 6 0 1
+# 照準の向き(左へ登る)。乗っている階段とは角でしか触れず支えが無いので、そのまま赤(2026-12-01 依頼者。ほかのマスへ寄せない)
+ASSERT_PREVIEW Stairs 3 1 6 3 0
 DESTROY_AT Stairs 4 1 6
 DESTROY_AT Stairs 4 0 5
 WAIT 200
@@ -181,5 +182,28 @@ CAMERA_PITCH -5
 CAMERA_SNAP
 WAIT 250
 ASSERT_PREVIEW Stairs 4 1 6 0 1
+DESTROY_AT Floor 4 1 5
+DESTROY_AT Stairs 4 0 5
+WAIT 200
+# ---- 2026-12-01 宙に並んだ階段の上から右を向く: 照準の向き(右へ登る)の階段。支えが無くても消さずに赤で出す ----
+# 前は乗っている階段と同じ向き(奥へ登る)で隣に出ていた
+PLACE_GRID Stairs 4 0 4 0 1 0 1
+PLACE_GRID Stairs 4 1 5 0 1 0 1
+PLACE_GRID Stairs 5 1 5 0 1 0 1
+WAIT 100
+SET_BUILD_MODE PlainStairs
+TELEPORT 495 137 495
+CAMERA_YAW 90
+CAMERA_PITCH -30
+CAMERA_SNAP
+WAIT 250
+ASSERT_PREVIEW Stairs 6 1 5 1 0
+EXPECT_FAIL ASSERT_PREVIEW Stairs 6 1 5 0 0
+ASSERT_PREVIEW_SHOWN
+LOG_PREVIEW beside-stairs-cursor-yaw
+DESTROY_AT Stairs 5 1 5
+DESTROY_AT Stairs 4 1 5
+DESTROY_AT Stairs 4 0 4
+WAIT 200
 SET_BUILD_MODE Off
 LOG placement points done

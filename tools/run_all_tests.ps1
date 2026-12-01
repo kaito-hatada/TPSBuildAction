@@ -89,6 +89,7 @@ $suites = @(
     @{ Name = "StairsAim";            Args = @{ Mode = "debug";  Script = "tests/scripts/Build/StairsAimScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "EditThroughHole";      Args = @{ Mode = "debug";  Script = "tests/scripts/Edit/EditThroughHoleScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "PlacementPoints";      Args = @{ Mode = "debug";  Script = "tests/scripts/Build/PlacementPointsScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
+    @{ Name = "AimSlot";              Args = @{ Mode = "debug";  Script = "tests/scripts/Build/AimSlotScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "EdgeLookDown";         Args = @{ Mode = "debug";  Script = "tests/scripts/Build/EdgeLookDownScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "SettingsTest";         Args = @{ Mode = "debug";  Script = "tests/scripts/UI/SettingsTestScript.txt"; Stage = "FreeBuild"; UseStageLayout = $true; TimeoutSec = 120 } },
     @{ Name = "StageScaleT1";        Args = @{ Mode = "debug";  Script = "tests/scripts/Flow/StageScaleScript.txt"; Stage = "Tutorial1"; UseStageLayout = $true; LayoutFile = "tests/Tutorial1Layout.txt"; TimeoutSec = 150 } },

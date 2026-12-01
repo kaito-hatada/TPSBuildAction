@@ -530,7 +530,20 @@ private:
     // 足場の、マス (cellX, cellZ) に面した辺の段(階段の登る先の辺だけ +1)。
     int GetFootingEdgeLayer(const PlacementFooting& footing, int cellX, int cellZ) const;
     bool TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
+    // ---- 置き方「照準で選ぶ」(2026-12-01 依頼者。設計 §5.8。指摘6) ----
+    //  置ける枠(周りの 3×3 マス × 足場の段の上下1段 × 種類の向き)を全部並べ、照準の線と枠の真ん中の角度が一番小さい物にする。
+    //  選べない時は新しい置き方の表に任せる。置き方の番号は 0 新しい置き方 / 1 今の置き方 / 2 照準で選ぶ。
+    static int GetPlacementRule();
+    static void SetPlacementRule(int rule);
+    bool IsAimPlacementActive() const;
+    bool TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
+    mutable bool m_aimLastValid = false;                 // 前のフレームに選んだ枠(選び直しのゆとり)
+    mutable BuildingPiecePlacement m_aimLastPlacement;
+    mutable float m_aimLastAngle = -1.0f;                // 選んだ枠と照準の角度(度。LOG_PREVIEW 用。-1 = 表に任せた)
+    mutable int m_aimLastCandidates = 0;                 // 置ける枠の数(LOG_PREVIEW 用)
     // 指摘5 案2 境目にゆとり: 前のフレームに選んだマス M(種類・立っていたマスが同じ間だけ使う)。プレビューを作る関数が const なので mutable。
+    // 乗っている階段の横・斜め前に、照準の向きの階段を出した時は、支えが無くても赤で見せる(2026-12-01 依頼者)。
+    mutable bool m_placementShowUnsupported = false;
     mutable bool m_placementHasLastCell = false;
     mutable BuildingType m_placementLastType = BuildingType::Wall;
     mutable int m_placementLastCellX = 0;

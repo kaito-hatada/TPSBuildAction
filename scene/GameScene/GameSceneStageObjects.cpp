@@ -3205,6 +3205,10 @@ bool GameScene::ExecuteStageObjectScriptCommand(const std::string& command, std:
             log << " aim " << static_cast<int>(aim.kind) << " M " << aim.cellX << ',' << aim.cellZ
                 << " upper " << aim.upperHalf << " band " << aim.wallTopBand << " over " << aim.overWallTop
                 << " slope " << aim.slopeT << " P " << aim.point.x << ',' << aim.point.y << ',' << aim.point.z;
+            if (IsAimPlacementActive()) {
+                // 照準で選ぶ: 選んだ枠の点数(照準の線を通る所と狙う点の距離。通らない枠は 10 マス足す。-1 = 表に任せた)・候補の数。
+                log << " aimScore " << m_aimLastAngle << " slots " << m_aimLastCandidates;
+            }
         }
         log << '\n';
         ok(command);

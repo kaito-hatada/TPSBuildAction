@@ -1187,6 +1187,9 @@
     <None Include="tests\scripts\Build\PlacementPointsScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\AimSlotScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Build\PlacementPointsSurveyScript.txt">
       <Filter>テスト\Build</Filter>
     </None>

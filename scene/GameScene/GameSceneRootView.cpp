@@ -403,7 +403,7 @@ void GameScene::DrawBuildingHierarchySection()
     }
     if (IsFreeBuildStage()) {
         // 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ)。
-        int placeRule = GetNewPlacementInFreeBuild() ? 0 : 1;
+        int placeRule = GetPlacementRule();
         ImGui::TextUnformatted(U8(u8"置き方　"));
         ImGui::SameLine();
         bool placeChanged = ImGui::RadioButton(U8(u8"新しい置き方"), &placeRule, 0);
@@ -411,8 +411,12 @@ void GameScene::DrawBuildingHierarchySection()
         ImGui::SameLine();
         placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
         ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
+        ImGui::SameLine();
+        placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
+        ImGui::SetItemTooltip("%s", U8(u8"周りの置ける枠(3×3 マス × 足場の上下1段)のうち、照準に一番近い物に出す(2026-12-01 の試し)。選べない時は新しい置き方"));
         if (placeChanged) {
-            SetNewPlacementInFreeBuild(placeRule == 0);
+            SetPlacementRule(placeRule);
+            m_aimLastValid = false;
         }
         if (GetNewPlacementInFreeBuild()) {
             ImGui::Indent();
