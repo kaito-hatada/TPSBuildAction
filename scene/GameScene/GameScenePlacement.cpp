@@ -13,6 +13,8 @@
 
 #include "scene/GameScene/GameSceneInternal.h"
 
+#include "system/LineDrawer.h"
+
 #include <array>
 
 using namespace GameSceneInternal;
@@ -22,6 +24,8 @@ namespace
 // フリービルドの置き方(ステージを読み直しても続ける。根元判定の切り替えと同じ扱い)。
 //  0 新しい置き方 / 1 今の置き方 / 2 照準で選ぶ(2026-12-01)。
 int g_placementRule = 0;
+// 照準で選ぶ置き方の線と点を描くか(Hierarchy「建築」の欄・台本 AIM_DEBUG)。
+bool g_aimDebugVisible = false;
 // 「上端あたり」の幅(斜面・壁の高さに対する割合)。
 float g_placementTopBand = 1.0f / 6.0f;
 
@@ -59,6 +63,16 @@ bool GameScene::IsAimPlacementActive() const
 void GameScene::SetNewPlacementInFreeBuild(bool on)
 {
     g_placementRule = on ? 0 : 1;
+}
+
+bool GameScene::IsAimDebugVisible()
+{
+    return g_aimDebugVisible;
+}
+
+void GameScene::SetAimDebugVisible(bool on)
+{
+    g_aimDebugVisible = on;
 }
 
 int GameScene::GetPlacementRule()
@@ -339,9 +353,9 @@ GameScene::PlacementAim GameScene::ComputePlacementAim(const PlacementFooting& f
 bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const
 {
     m_placementShowUnsupported = false;
-    // 置き方「照準で選ぶ」: 選べた時はそれ。選べない時(置ける枠が無い)は下の表に任せる。
-    if (IsAimPlacementActive() && TryCreateAimPlacement(type, outPlacement)) {
-        return true;
+    // 置き方「照準で選ぶ」: 表は使わない(照準のそばに置ける枠が無ければプレビューを出さない)。
+    if (IsAimPlacementActive()) {
+        return TryCreateAimPlacement(type, outPlacement);
     }
     if (!m_playerObject || !m_tpsCamera) {
         return false;
@@ -802,23 +816,24 @@ void GameScene::ApplyOwnCellStairsToPlayer(const BuildingPiecePlacement& stairs)
 }
 
 // -----------------------------
-//  置き方「照準で選ぶ」(2026-12-01 依頼者「カーソル部分に建築が出るように」。設計 §5.8・指摘6)。
-//   候補: 今いるマスと周りの8マス × 足場の段の上下1段(0 より下は無し)。
-//     壁 = それらのマスの辺(キャラから水平に 1.25 マス以内)。向きはキャラから遠ざかる向き。
-//     床 = マス。階段 = マス × 照準の向き(4方向)。
-//   外す物: 壁越し・遠すぎる・支えが無い・ステージで置けない所。もう置いてある枠は外さない
-//     (照準の先が置いてある物なら赤 = 隣へ逃げない。床を続けて置いた時に横へ出ないように)。
-//   乗っている階段の横・斜め前に照準の向きで出す階段は、支えが無くても候補に入れて赤で見せる(A と同じ)。
-//   選ぶ: カメラから枠の真ん中への向きと照準の線の角度が一番小さい物。前のフレームの枠は 3° まで有利にする(ちらつかない)。
+//  置き方「照準で選ぶ」(2026-12-01 依頼者。設計 §5.9)。種類や当たった物で分けない2つの決まりだけで決める。
+//   ① マスと辺は照準: キャラの所から照準の向き(上から見た向き)へ線を引き、今いるマスの辺のうち最初に越える辺。
+//      壁はその辺。床・階段はその辺の向こうのマス。ただし照準の線が今いるマスの中で足元の高さまで下りたら(見下ろした)、
+//      床・階段は今いるマス。
+//   ② 段は足場: 基準はそのマス(辺)の足場の段(階段の上なら登る先は1段上)。照準の線が1段上の枠を通る時だけ1段上
+//      (そこに支えがある時だけ)。下へは変えない(下の段は照準の線を基準の段より先に通ることが無いので、決まりにしない)。
+//   そのほか: 壁越しには置かない(今いるマス)。置いてある所なら赤。支えが無い所は今までどおり出さない
+//   (乗っている階段の横に照準の向きの階段を出す時だけ赤で見せる)。
+//  デバッグで見る線と点は m_aimDebug に入れる(DrawAimDebug3D)。
 // -----------------------------
 bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const
 {
+    m_aimDebug = AimDebug{};
     m_aimLastAngle = -1.0f;
     m_aimLastCandidates = 0;
     if (!m_playerObject) {
         return false;
     }
-    constexpr float kStickCells = 0.08f;   // 前の枠を有利にする幅(マス)
     const float gridSize = std::max(1.0f, m_buildGridSpacing);
     const float rise = std::max(1.0f, m_buildLevelHeight);
     const Vector3 player = m_playerObject->GetTransform().GetPosition();
@@ -829,230 +844,283 @@ bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement&
         return false;
     }
     direction.Normalize();
+    Vector3 flat(direction.x, 0.0f, direction.z);
+    if (flat.LengthSquared() < 0.000001f) {
+        flat = CalculateCameraForward();
+        flat.y = 0.0f;
+    }
+    flat.Normalize();
     const int cursorYaw = CalculateYawQuarterTurnsFromForward(CalculateCameraForward());
+    const float feetY = footing.surfaceY;
 
-    // 線はキャラの所(カメラからキャラの手前まで水平に進んだ所)から測る。カメラとキャラの間(キャラの後ろ)の枠を選ばない。
-    float startT = 0.0f;
-    {
-        const float horizontal = std::sqrt(direction.x * direction.x + direction.z * direction.z);
-        if (horizontal > 0.001f) {
-            const float toPlayer = std::sqrt((player.x - origin.x) * (player.x - origin.x) + (player.z - origin.z) * (player.z - origin.z));
-            startT = std::max(0.0f, (toPlayer - GetPlayerBodyRadius()) / horizontal);
+    // ---- ① 線が今いるマスから出ていく辺 ----
+    const float cellMinX = static_cast<float>(footing.cellX) * gridSize;
+    const float cellMinZ = static_cast<float>(footing.cellZ) * gridSize;
+    const float exitX = (std::abs(flat.x) < 0.0001f) ? 1.0e9f
+        : ((flat.x > 0.0f ? cellMinX + gridSize - player.x : player.x - cellMinX) / std::abs(flat.x));
+    const float exitZ = (std::abs(flat.z) < 0.0001f) ? 1.0e9f
+        : ((flat.z > 0.0f ? cellMinZ + gridSize - player.z : player.z - cellMinZ) / std::abs(flat.z));
+    int stepX = 0, stepZ = 0;
+    float exitDistance = 0.0f;
+    if (exitX < exitZ) { stepX = SignOf(flat.x); exitDistance = exitX; }
+    else { stepZ = SignOf(flat.z); exitDistance = exitZ; }
+    exitDistance = std::max(0.0f, exitDistance);
+    const Vector3 exitPoint(player.x + flat.x * exitDistance, feetY, player.z + flat.z * exitDistance);
+
+    // 照準の線が足元の高さまで下りる所。そこがキャラから見て辺より手前なら「見下ろした」= 今いるマス(床・階段)。
+    bool lookDownOwn = false;
+    Vector3 footHit;
+    if (direction.y < -0.0001f) {
+        const float t = (feetY - origin.y) / direction.y;
+        if (t > 0.0f) {
+            footHit = origin + direction * t;
+            const float along = (footHit.x - player.x) * flat.x + (footHit.z - player.z) * flat.z;
+            lookDownOwn = (along < exitDistance);
+            m_aimDebug.hasFootHit = true;
+            m_aimDebug.footHit = footHit;
         }
     }
-    const Vector3 start = origin + direction * startT;
-    // 照準の線の終わり = 狙う点 P(当たった物・足元の面・1マスで止めた所。新しい置き方の ② と同じ)。
-    //  何にも当たらず1マスで止めた時は、足元の高さへ下ろさず、照準の線の上の1マス先の点(前を見ている時に床の高さへ下がらない)。
-    const PlacementAim aim = ComputePlacementAim(footing, type != BuildingType::Wall, type == BuildingType::Floor);
-    Vector3 target = aim.point;
-    if (aim.kind == PlacementHitKind::Reach) {
-        const float horizontal = std::sqrt(direction.x * direction.x + direction.z * direction.z);
-        if (horizontal > 0.001f) {
-            target = start + direction * ((gridSize + GetPlayerBodyRadius()) / horizontal);
+
+    // 見下ろしと対: 照準の線が1段上の高さまで上がる所が辺より手前なら「見上げた」= 今いるマスの1段上(床・階段)。
+    bool lookUpOwn = false;
+    if (!lookDownOwn && direction.y > 0.0001f) {
+        const float upperY = feetY + rise;   // 足元から1段の高さ(見下ろしが足元の高さなのと対。階段の途中でも同じ)
+        const float t = (upperY - origin.y) / direction.y;
+        if (t > 0.0f) {
+            const Vector3 upHit = origin + direction * t;
+            const float along = (upHit.x - player.x) * flat.x + (upHit.z - player.z) * flat.z;
+            lookUpOwn = (along < exitDistance);
+            m_aimDebug.hasFootHit = true;
+            m_aimDebug.footHit = upHit;
         }
     }
-    const Vector3 segment = target - start;
 
-    // 枠の面(長方形。角 corner と2辺 edgeA・edgeB。辺どうしは直角)。
-    //  点数: P から面の一番近い所までの距離。照準の線(キャラの所 → P)が面を通らない時は 0.15 マス足す
-    //  (P が2つの面の境目のそばにある時、線が通る方にする。壁の続きを見た時など)。
-    struct Slot
-    {
-        BuildingPiecePlacement placement;
-        Vector3 corner;
-        Vector3 edgeA;
-        Vector3 edgeB;
-        bool crossed = false;      // 照準の線が面を通る
-        float score = 0.0f;        // 小さいほど照準に近い
-        bool showUnsupported = false;
+    const bool isWall = (type == BuildingType::Wall);
+    const bool own = !isWall && (lookDownOwn || lookUpOwn);
+    const int targetX = own ? footing.cellX : footing.cellX + stepX;
+    const int targetZ = own ? footing.cellZ : footing.cellZ + stepZ;
+
+    // ---- ② 段: 基準 = その所の足場の段 ----
+    const int baseLayer = own ? (lookUpOwn ? footing.layer + 1 : footing.layer)
+                              : GetFootingEdgeLayer(footing, footing.cellX + stepX, footing.cellZ + stepZ);
+
+    // その段の枠を作る(壁は辺、床・階段はマス)。
+    const int wallYaw = YawFromStep(stepX, stepZ);
+    const BuildingGridCoord wallBase{ footing.cellX + (stepX > 0 ? 1 : 0), 0, footing.cellZ + (stepZ > 0 ? 1 : 0) };
+    const auto makeSlot = [&](int layer) {
+        BuildingPiecePlacement p;
+        if (isWall) {
+            p = CreateWallPlacementAtGrid(BuildingGridCoord{ wallBase.x, layer, wallBase.z }, wallYaw);
+            p.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
+        }
+        else {
+            p = CreateFloorOrStairsPlacementAtGrid(type, BuildingGridCoord{ targetX, layer, targetZ },
+                                                   (type == BuildingType::Stairs) ? cursorYaw : 0);
+        }
+        p.isFixedGeometry = false;
+        return p;
     };
-    std::vector<Slot> slots;
+    // 枠の面(長方形)。照準の線がそこを通るか。
+    const auto slotPanel = [&](const BuildingPiecePlacement& p, Vector3& corner, Vector3& edgeA, Vector3& edgeB) {
+        const float baseY = kBuildingGroundY + static_cast<float>(p.gridCoord.y) * rise;
+        if (p.type == BuildingType::Wall) {
+            const bool zLine = (p.yawQuarterTurns % 2) == 0;
+            corner = zLine ? Vector3(p.position.x - gridSize * 0.5f, baseY, p.position.z)
+                           : Vector3(p.position.x, baseY, p.position.z - gridSize * 0.5f);
+            edgeA = zLine ? Vector3(gridSize, 0.0f, 0.0f) : Vector3(0.0f, 0.0f, gridSize);
+            edgeB = Vector3(0.0f, rise, 0.0f);
+        }
+        else if (p.type == BuildingType::Stairs) {
+            const Vector3 uphill = BuildingManager::GetWallForward(p.yawQuarterTurns);
+            const Vector3 side(uphill.z, 0.0f, -uphill.x);
+            corner = Vector3(p.position.x - uphill.x * gridSize * 0.5f - side.x * gridSize * 0.5f, baseY,
+                             p.position.z - uphill.z * gridSize * 0.5f - side.z * gridSize * 0.5f);
+            edgeA = side * gridSize;
+            edgeB = Vector3(uphill.x * gridSize, rise, uphill.z * gridSize);
+        }
+        else {
+            corner = Vector3(static_cast<float>(p.gridCoord.x) * gridSize, baseY, static_cast<float>(p.gridCoord.z) * gridSize);
+            edgeA = Vector3(gridSize, 0.0f, 0.0f);
+            edgeB = Vector3(0.0f, 0.0f, gridSize);
+        }
+    };
     const auto dot = [](const Vector3& a, const Vector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
-    const auto measure = [&](Slot& slot) {
-        const float lengthA = std::max(0.0001f, dot(slot.edgeA, slot.edgeA));
-        const float lengthB = std::max(0.0001f, dot(slot.edgeB, slot.edgeB));
-        // 線分と面の交わり。
-        const Vector3 normal(slot.edgeA.y * slot.edgeB.z - slot.edgeA.z * slot.edgeB.y,
-                             slot.edgeA.z * slot.edgeB.x - slot.edgeA.x * slot.edgeB.z,
-                             slot.edgeA.x * slot.edgeB.y - slot.edgeA.y * slot.edgeB.x);
-        const float denom = dot(segment, normal);
-        if (std::abs(denom) > 0.000001f) {
-            const float s = dot(slot.corner - start, normal) / denom;   // 0 = キャラの所、1 = P
-            if (s >= 0.0f && s <= 1.02f) {
-                const Vector3 h = start + segment * s - slot.corner;
-                const float a = dot(h, slot.edgeA) / lengthA;
-                const float b = dot(h, slot.edgeB) / lengthB;
-                slot.crossed = (a >= 0.0f && a <= 1.0f && b >= 0.0f && b <= 1.0f);
+    const auto rayCrosses = [&](const BuildingPiecePlacement& p, Vector3& outPoint) {
+        Vector3 corner, edgeA, edgeB;
+        slotPanel(p, corner, edgeA, edgeB);
+        const Vector3 normal(edgeA.y * edgeB.z - edgeA.z * edgeB.y, edgeA.z * edgeB.x - edgeA.x * edgeB.z, edgeA.x * edgeB.y - edgeA.y * edgeB.x);
+        const float denom = dot(direction, normal);
+        if (std::abs(denom) < 0.000001f) {
+            return false;
+        }
+        const float t = dot(corner - origin, normal) / denom;
+        if (t <= 0.0f) {
+            return false;
+        }
+        outPoint = origin + direction * t;
+        const Vector3 h = outPoint - corner;
+        const float a = dot(h, edgeA) / std::max(0.0001f, dot(edgeA, edgeA));
+        const float b = dot(h, edgeB) / std::max(0.0001f, dot(edgeB, edgeB));
+        return a >= 0.0f && a <= 1.0f && b >= 0.0f && b <= 1.0f;
+    };
+
+    BuildingPiecePlacement chosen = makeSlot(baseLayer);
+    m_aimDebug.baseSlot = chosen;
+    m_aimDebug.baseCrossed = rayCrosses(chosen, m_aimDebug.baseCrossPoint);
+    const BuildingPiecePlacement upper = makeSlot(baseLayer + 1);
+    m_aimDebug.upperSlot = upper;
+    m_aimDebug.upperCrossed = rayCrosses(upper, m_aimDebug.upperCrossPoint);
+    if (m_aimDebug.upperCrossed && !m_aimDebug.baseCrossed) {
+        BuildingPiecePlacement check = upper;
+        if (m_buildingManager.IsGroundOrSupportReachable(check)) {
+            chosen = upper;
+        }
+    }
+
+    // 壁越し(キャラと置く所の間に壁がある)なら、床・階段は今いるマスの足場の段。
+    if (!isWall && !own) {
+        const float y = kBuildingGroundY + (static_cast<float>(chosen.gridCoord.y) + 0.5f) * rise;
+        const Vector3 from(player.x, y, player.z);
+        Vector3 to(chosen.position.x - player.x, 0.0f, chosen.position.z - player.z);
+        const float length = to.Length();
+        float distance = 0.0f;
+        if (length > 0.001f) {
+            to.Normalize();
+            if (m_buildingManager.FindWallAlongRay(from, to, length, distance)) {
+                chosen = CreateFloorOrStairsPlacementAtGrid(type, BuildingGridCoord{ footing.cellX, footing.layer, footing.cellZ },
+                                                            (type == BuildingType::Stairs) ? cursorYaw : 0);
+                chosen.isFixedGeometry = false;
+                m_aimDebug.blocked = true;
             }
         }
-        // P から面の一番近い所(辺どうしが直角なので、面に下ろした点を面の中へ収めればよい)。
-        const Vector3 toTarget = target - slot.corner;
-        const float a = std::clamp(dot(toTarget, slot.edgeA) / lengthA, 0.0f, 1.0f);
-        const float b = std::clamp(dot(toTarget, slot.edgeB) / lengthB, 0.0f, 1.0f);
-        const Vector3 closest = slot.corner + slot.edgeA * a + slot.edgeB * b;
-        slot.score = (target - closest).Length() + (slot.crossed ? 0.0f : gridSize * 0.15f);
-    };
-    // キャラからその点までの間に壁があるか(段の真ん中の高さで。stopShort だけ手前で止める)。
-    const auto blockedTo = [&](const Vector3& target, int layer, float stopShort) {
-        const float y = kBuildingGroundY + (static_cast<float>(layer) + 0.5f) * rise;
-        const Vector3 from(player.x, y, player.z);
-        Vector3 to(target.x - player.x, 0.0f, target.z - player.z);
-        const float length = to.Length() - stopShort;
-        if (length <= 1.0f) {
-            return false;
-        }
-        to.Normalize();
-        float distance = 0.0f;
-        return m_buildingManager.FindWallAlongRay(from, to, length, distance) != nullptr;
-    };
-    // 乗っている階段の横・斜め前(登る先の列の右・左)のマスか。
-    const auto besideStanding = [&](int cellX, int cellZ, int yaw) {
-        if (!footing.stairs) {
-            return false;
-        }
+    }
+
+    // 乗っている階段の横に、照準の向きの階段を出す時は、支えが無くても赤で見せる(A)。
+    if (type == BuildingType::Stairs && footing.stairs && chosen.yawQuarterTurns != footing.stairs->placement.yawQuarterTurns) {
         const BuildingPiecePlacement& f = footing.stairs->placement;
         const Vector3 uphill = BuildingManager::GetWallForward(f.yawQuarterTurns);
-        const int dx = cellX - footing.cellX;
-        const int dz = cellZ - footing.cellZ;
+        const int dx = chosen.gridCoord.x - footing.cellX;
+        const int dz = chosen.gridCoord.z - footing.cellZ;
         const int along = dx * static_cast<int>(std::lround(uphill.x)) + dz * static_cast<int>(std::lround(uphill.z));
         const int across = std::abs(dx * static_cast<int>(std::lround(uphill.z)) - dz * static_cast<int>(std::lround(uphill.x)));
-        return across == 1 && along >= 0 && along <= 1 && yaw != f.yawQuarterTurns;
-    };
-    const auto consider = [&](BuildingPiecePlacement placement, const Vector3& corner, const Vector3& edgeA, const Vector3& edgeB,
-                              bool allowUnsupported) {
-        const PlaceDenyReason deny = GetPlacementDenyReason(placement);
-        const bool unsupportedOk = allowUnsupported && deny == PlaceDenyReason::NoSupport;
-        if (deny != PlaceDenyReason::None && deny != PlaceDenyReason::Occupied && !unsupportedOk) {
-            return;
+        if (across == 1 && along >= 0 && along <= 1 && GetPlacementDenyReason(chosen) == PlaceDenyReason::NoSupport) {
+            m_placementShowUnsupported = true;
         }
-        Slot slot;
-        slot.placement = placement;
-        slot.corner = corner;
-        slot.edgeA = edgeA;
-        slot.edgeB = edgeB;
-        slot.showUnsupported = unsupportedOk;
-        measure(slot);
-        slots.push_back(slot);
-    };
+    }
 
-    const int minLayer = std::max(0, footing.layer - 1);
-    const int maxLayer = footing.layer + 1;
-    if (type == BuildingType::Wall) {
-        // 辺は (線の向き, x, z) で1つずつ。z の線 = 向き 0/2、x の線 = 向き 1/3。
-        std::vector<std::array<int, 3>> edges;
-        const auto addEdge = [&](int axis, int x, int z) {
-            for (const auto& e : edges) {
-                if (e[0] == axis && e[1] == x && e[2] == z) {
-                    return;
-                }
-            }
-            edges.push_back({ axis, x, z });
-        };
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const int cx = footing.cellX + dx;
-                const int cz = footing.cellZ + dz;
-                addEdge(0, cx, cz);
-                addEdge(0, cx, cz + 1);
-                addEdge(1, cx, cz);
-                addEdge(1, cx + 1, cz);
-            }
-        }
-        for (const auto& e : edges) {
-            const bool zLine = (e[0] == 0);
-            const float midX = zLine ? (static_cast<float>(e[1]) + 0.5f) * gridSize : static_cast<float>(e[1]) * gridSize;
-            const float midZ = zLine ? static_cast<float>(e[2]) * gridSize : (static_cast<float>(e[2]) + 0.5f) * gridSize;
-            const float hx = midX - player.x;
-            const float hz = midZ - player.z;
-            if (hx * hx + hz * hz > (gridSize * 1.25f) * (gridSize * 1.25f)) {
-                continue;
-            }
-            const int yaw = zLine ? ((midZ > player.z) ? 0 : 2) : ((midX > player.x) ? 1 : 3);
-            for (int layer = minLayer; layer <= maxLayer; ++layer) {
-                const float baseY = kBuildingGroundY + static_cast<float>(layer) * rise;
-                const Vector3 center(midX, baseY + rise * 0.5f, midZ);
-                if (blockedTo(center, layer, m_wallThickness + 2.0f)) {
-                    continue;
-                }
-                BuildingPiecePlacement wall = CreateWallPlacementAtGrid(BuildingGridCoord{ e[1], layer, e[2] }, yaw);
-                wall.isEditable = (m_buildPieceMode == BuildPieceMode::EditableWall);
-                wall.isFixedGeometry = false;
-                const Vector3 corner = zLine ? Vector3(midX - gridSize * 0.5f, baseY, midZ) : Vector3(midX, baseY, midZ - gridSize * 0.5f);
-                const Vector3 along = zLine ? Vector3(gridSize, 0.0f, 0.0f) : Vector3(0.0f, 0.0f, gridSize);
-                consider(wall, corner, along, Vector3(0.0f, rise, 0.0f), false);
-            }
-        }
-    }
-    else {
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const int cx = footing.cellX + dx;
-                const int cz = footing.cellZ + dz;
-                const bool own = (dx == 0 && dz == 0);
-                for (int layer = minLayer; layer <= maxLayer; ++layer) {
-                    const float baseY = kBuildingGroundY + static_cast<float>(layer) * rise;
-                    const Vector3 center((static_cast<float>(cx) + 0.5f) * gridSize,
-                                         (type == BuildingType::Stairs) ? baseY + rise * 0.5f : baseY,
-                                         (static_cast<float>(cz) + 0.5f) * gridSize);
-                    if (!own && blockedTo(center, layer, 0.0f)) {
-                        continue;
-                    }
-                    const int yaw = (type == BuildingType::Stairs) ? cursorYaw : 0;
-                    BuildingPiecePlacement piece = CreateFloorOrStairsPlacementAtGrid(type, BuildingGridCoord{ cx, layer, cz }, yaw);
-                    piece.isFixedGeometry = false;
-                    const bool allowUnsupported = (type == BuildingType::Stairs) && besideStanding(cx, cz, yaw)
-                        && layer == GetFootingEdgeLayer(footing, cx, cz);
-                    if (type == BuildingType::Stairs) {
-                        // 斜面: 低い端の角から、横(登る向きに直角)と、登る向き+1段の高さ。
-                        const Vector3 uphill = BuildingManager::GetWallForward(yaw);
-                        const Vector3 side(uphill.z, 0.0f, -uphill.x);
-                        const Vector3 corner(center.x - uphill.x * gridSize * 0.5f - side.x * gridSize * 0.5f, baseY,
-                                             center.z - uphill.z * gridSize * 0.5f - side.z * gridSize * 0.5f);
-                        consider(piece, corner, side * gridSize, Vector3(uphill.x * gridSize, rise, uphill.z * gridSize), allowUnsupported);
-                    }
-                    else {
-                        const Vector3 corner(static_cast<float>(cx) * gridSize, baseY, static_cast<float>(cz) * gridSize);
-                        consider(piece, corner, Vector3(gridSize, 0.0f, 0.0f), Vector3(0.0f, 0.0f, gridSize), false);
-                    }
-                }
-            }
-        }
-    }
-    m_aimLastCandidates = static_cast<int>(slots.size());
-    if (slots.empty()) {
-        m_aimLastValid = false;
-        return false;
-    }
-    std::size_t best = 0;
-    for (std::size_t i = 1; i < slots.size(); ++i) {
-        if (slots[i].score < slots[best].score) {
-            best = i;
-        }
-    }
-    // 一番近い枠でも照準から1マスより離れている(照準のそばに置ける所が無い)時は、新しい置き方の表に任せる。
-    if (slots[best].score > gridSize) {
-        m_aimLastValid = false;
-        return false;
-    }
-    // 前のフレームの枠がまだ候補にあり、一番の物との差が小さければそのまま(境目でちらつかない)。
-    if (m_aimLastValid && m_aimLastPlacement.type == type) {
-        for (std::size_t i = 0; i < slots.size(); ++i) {
-            const BuildingPiecePlacement& p = slots[i].placement;
-            if (p.gridCoord.x == m_aimLastPlacement.gridCoord.x && p.gridCoord.y == m_aimLastPlacement.gridCoord.y
-                && p.gridCoord.z == m_aimLastPlacement.gridCoord.z && p.yawQuarterTurns == m_aimLastPlacement.yawQuarterTurns) {
-                if (slots[i].score <= slots[best].score + gridSize * kStickCells) {
-                    best = i;
-                }
-                break;
-            }
-        }
-    }
-    outPlacement = slots[best].placement;
-    m_placementShowUnsupported = slots[best].showUnsupported;
-    m_aimLastValid = true;
-    m_aimLastPlacement = outPlacement;
-    m_aimLastAngle = slots[best].score;
+    m_aimDebug.valid = true;
+    m_aimDebug.origin = origin;
+    m_aimDebug.direction = direction;
+    m_aimDebug.player = Vector3(player.x, feetY, player.z);
+    m_aimDebug.exitPoint = exitPoint;
+    m_aimDebug.own = own;
+    m_aimDebug.chosen = chosen;
+    m_aimLastCandidates = m_aimDebug.upperCrossed ? 2 : 1;
+    outPlacement = chosen;
     return true;
+}
+
+// -----------------------------
+//  照準で選ぶ置き方の線と点を、ゲームの画面に描く(Hierarchy「建築」の欄「照準の線と点を見せる」)。
+//   赤 = 照準の線(カメラから)。黄 = キャラの足元から照準の向きへの線と、今いるマスから出ていく点(①)。
+//   橙 = 照準の線が足元の高さまで下りた点(今いるマスの中なら床・階段は今いるマス)。
+//   白 = 基準の段の枠(②)。灰 = 1段上の枠。水色の点 = 照準の線が枠を通った所。緑 = 選んだ枠。
+//   今いるマスの枠も細い灰色で描く。
+// -----------------------------
+void GameScene::DrawAimDebug3D() const
+{
+    if (!IsAimDebugVisible() || !m_aimDebug.valid || !m_isBuildingMode) {
+        return;
+    }
+    static std::vector<VERTEX_3D> vertices;
+    vertices.clear();
+    const auto line = [](const Vector3& a, const Vector3& b, const Color& color) {
+        VERTEX_3D v{};
+        v.Diffuse = color;
+        v.Position = a;
+        vertices.push_back(v);
+        v.Position = b;
+        vertices.push_back(v);
+    };
+    const auto marker = [&](const Vector3& p, float size, const Color& color) {
+        line(p - Vector3(size, 0.0f, 0.0f), p + Vector3(size, 0.0f, 0.0f), color);
+        line(p - Vector3(0.0f, size, 0.0f), p + Vector3(0.0f, size, 0.0f), color);
+        line(p - Vector3(0.0f, 0.0f, size), p + Vector3(0.0f, 0.0f, size), color);
+        line(p - Vector3(size, size, 0.0f) * 0.7f, p + Vector3(size, size, 0.0f) * 0.7f, color);
+        line(p - Vector3(size, -size, 0.0f) * 0.7f, p + Vector3(size, -size, 0.0f) * 0.7f, color);
+    };
+    const float gridSize = std::max(1.0f, m_buildGridSpacing);
+    const float rise = std::max(1.0f, m_buildLevelHeight);
+    const auto panel = [&](const BuildingPiecePlacement& p, const Color& color, float lift) {
+        const float baseY = kBuildingGroundY + static_cast<float>(p.gridCoord.y) * rise + lift;
+        Vector3 c[4];
+        if (p.type == BuildingType::Wall) {
+            const bool zLine = (p.yawQuarterTurns % 2) == 0;
+            const Vector3 a = zLine ? Vector3(gridSize, 0.0f, 0.0f) : Vector3(0.0f, 0.0f, gridSize);
+            const Vector3 o = zLine ? Vector3(p.position.x - gridSize * 0.5f, baseY, p.position.z) : Vector3(p.position.x, baseY, p.position.z - gridSize * 0.5f);
+            c[0] = o; c[1] = o + a; c[2] = o + a + Vector3(0.0f, rise, 0.0f); c[3] = o + Vector3(0.0f, rise, 0.0f);
+        }
+        else if (p.type == BuildingType::Stairs) {
+            const Vector3 up = BuildingManager::GetWallForward(p.yawQuarterTurns);
+            const Vector3 side(up.z, 0.0f, -up.x);
+            const Vector3 o(p.position.x - up.x * gridSize * 0.5f - side.x * gridSize * 0.5f, baseY, p.position.z - up.z * gridSize * 0.5f - side.z * gridSize * 0.5f);
+            const Vector3 a = side * gridSize;
+            const Vector3 b(up.x * gridSize, rise, up.z * gridSize);
+            c[0] = o; c[1] = o + a; c[2] = o + a + b; c[3] = o + b;
+        }
+        else {
+            const Vector3 o(static_cast<float>(p.gridCoord.x) * gridSize, baseY, static_cast<float>(p.gridCoord.z) * gridSize);
+            c[0] = o; c[1] = o + Vector3(gridSize, 0.0f, 0.0f); c[2] = o + Vector3(gridSize, 0.0f, gridSize); c[3] = o + Vector3(0.0f, 0.0f, gridSize);
+        }
+        for (int i = 0; i < 4; ++i) {
+            line(c[i], c[(i + 1) % 4], color);
+        }
+        line(c[0], c[2], color);
+    };
+    const Color red(1.0f, 0.2f, 0.2f, 1.0f);
+    const Color yellow(1.0f, 0.9f, 0.1f, 1.0f);
+    const Color orange(1.0f, 0.55f, 0.1f, 1.0f);
+    const Color white(1.0f, 1.0f, 1.0f, 1.0f);
+    const Color gray(0.6f, 0.6f, 0.6f, 1.0f);
+    const Color cyan(0.2f, 0.9f, 1.0f, 1.0f);
+    const Color green(0.2f, 1.0f, 0.35f, 1.0f);
+    const AimDebug& d = m_aimDebug;
+    const float mark = std::max(3.0f, gridSize * 0.06f);
+
+    // 今いるマスの枠(足元の高さ)。
+    {
+        const int cx = static_cast<int>(std::floor(d.player.x / gridSize));
+        const int cz = static_cast<int>(std::floor(d.player.z / gridSize));
+        const Vector3 o(static_cast<float>(cx) * gridSize, d.player.y + 0.5f, static_cast<float>(cz) * gridSize);
+        line(o, o + Vector3(gridSize, 0.0f, 0.0f), gray);
+        line(o + Vector3(gridSize, 0.0f, 0.0f), o + Vector3(gridSize, 0.0f, gridSize), gray);
+        line(o + Vector3(gridSize, 0.0f, gridSize), o + Vector3(0.0f, 0.0f, gridSize), gray);
+        line(o + Vector3(0.0f, 0.0f, gridSize), o, gray);
+    }
+    // 照準の線(カメラから 3 マス)。
+    line(d.origin, d.origin + d.direction * (gridSize * 3.0f + (d.player - d.origin).Length()), red);
+    // ① 足元から照準の向きへの線と、マスから出ていく点。
+    line(d.player + Vector3(0.0f, 1.0f, 0.0f), d.exitPoint + Vector3(0.0f, 1.0f, 0.0f), yellow);
+    marker(d.exitPoint + Vector3(0.0f, 1.0f, 0.0f), mark, yellow);
+    if (d.hasFootHit) {
+        marker(d.footHit, mark * 0.8f, orange);
+    }
+    // ② 基準の段の枠と1段上の枠、照準の線が通った所。
+    panel(d.upperSlot, gray, 0.0f);
+    panel(d.baseSlot, white, 0.0f);
+    if (d.baseCrossed) marker(d.baseCrossPoint, mark * 0.8f, cyan);
+    if (d.upperCrossed) marker(d.upperCrossPoint, mark * 0.8f, cyan);
+    // 選んだ枠。
+    panel(d.chosen, green, 1.0f);
+    panel(d.chosen, green, 2.0f);
+
+    if (vertices.size() < 2) {
+        return;
+    }
+    SetLineWidth(1.0f);
+    Renderer::SetDepthEnable(false);
+    LineDrawerDrawBatch(vertices.data(), static_cast<unsigned int>(vertices.size()), 0);
+    Renderer::SetDepthEnable(true);
 }
 
 #if GAME_ENABLE_DEBUG_UI
@@ -1074,6 +1142,14 @@ bool GameScene::ExecuteDebugScriptPlacementCommand(const std::string& command, s
         if (!pass) {
             m_debugScriptActive = false;
         }
+        return true;
+    }
+    // AIM_DEBUG 0|1 … 照準で選ぶ置き方の線と点を描くか(撮影用)。
+    if (command == "AIM_DEBUG") {
+        int on = 1;
+        args >> on;
+        SetAimDebugVisible(on != 0);
+        m_debugScriptStatus = command + ": OK";
         return true;
     }
     if (command != "PLACE_RULE") {

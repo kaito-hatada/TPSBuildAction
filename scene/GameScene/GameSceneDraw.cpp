@@ -121,6 +121,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     DrawBuildingCollisionWire();
     // 根元判定のつながり(点・線・形)。
     DrawRootView3D();
+    // 照準で選ぶ置き方の線と点(Hierarchy「建築」の欄)。
+    DrawAimDebug3D();
 }
 
 // -----------------------------

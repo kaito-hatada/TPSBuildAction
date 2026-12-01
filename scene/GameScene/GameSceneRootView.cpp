@@ -413,10 +413,19 @@ void GameScene::DrawBuildingHierarchySection()
         ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
         ImGui::SameLine();
         placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
-        ImGui::SetItemTooltip("%s", U8(u8"周りの置ける枠(3×3 マス × 足場の上下1段)のうち、照準に一番近い物に出す(2026-12-01 の試し)。選べない時は新しい置き方"));
+        ImGui::SetItemTooltip("%s", U8(u8"① マスと辺は照準(足元から照準の向きへの線が今いるマスから出ていく辺・その先のマス)、② 段は足場(照準が1段上の枠を通る時だけ1段上)。2026-12-01 の試し"));
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
+        }
+        if (GetPlacementRule() == 2) {
+            ImGui::Indent();
+            bool aimDebug = IsAimDebugVisible();
+            if (ImGui::Checkbox(U8(u8"照準の線と点を見せる"), &aimDebug)) {
+                SetAimDebugVisible(aimDebug);
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"赤 = 照準の線。黄 = 足元から照準の向きへの線と、今いるマスから出ていく点(①)。橙 = 照準の線が足元の高さまで下りた点(今いるマスの中なら床・階段は今いるマス)。白 = 基準の段の枠・灰 = 1段上の枠(②)。水色 = 照準の線が枠を通った所。緑 = 選んだ枠"));
+            ImGui::Unindent();
         }
         if (GetNewPlacementInFreeBuild()) {
             ImGui::Indent();

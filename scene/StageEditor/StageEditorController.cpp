@@ -333,6 +333,7 @@ void StageEditorController::RenderWorldInto(
     // 建築ごとの当たり判定の線と、根元判定のつながり(Hierarchy の「建築」の欄)。
     m_owner.DrawBuildingCollisionWire();
     m_owner.DrawRootView3D();
+    m_owner.DrawAimDebug3D();
 
     if (&target == &m_sceneTarget) {
         // ステージオブジェクトの範囲・レーン・復活地点の枠(SceneView だけ)。

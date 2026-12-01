@@ -598,6 +598,7 @@
     <None Include="tests\scripts\Build\StairsAimScript.txt" />
     <None Include="tests\scripts\Build\PlacementPointsScript.txt" />
     <None Include="tests\scripts\Build\AimSlotScript.txt" />
+    <None Include="tests\scripts\Build\WallSideOnStairsSurveyScript.txt" />
     <None Include="tests\scripts\Build\PlacementPointsSurveyScript.txt" />
     <None Include="tests\scripts\Build\StairsOnWallSurveyScript.txt" />
     <None Include="tests\scripts\Build\StairsGapSurveyScript.txt" />

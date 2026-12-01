@@ -265,6 +265,8 @@ public:
     };
     void SetRootMode(RootMode mode) { m_rootMode = mode; m_rootCacheValid = false; }
     RootMode GetRootMode() const { return m_rootMode; }
+    // 高さ0の水平な面が地面(支え)になっているか(照準で選ぶ置き方の狙う点で、地面に当てるかに使う)。
+    bool IsGroundPlaneUsed() const { return UsesGroundPlane(); }
     // 新しい判定で、高さ0の水平な線を地面にするか(地面のあるステージだけ true)。
     void SetGroundPlaneEnabled(bool enabled)
     {

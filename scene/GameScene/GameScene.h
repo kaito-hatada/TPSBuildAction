@@ -537,6 +537,30 @@ private:
     static void SetPlacementRule(int rule);
     bool IsAimPlacementActive() const;
     bool TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
+    // 照準で選ぶ置き方の線と点(デバッグで見る。DrawAimDebug3D)。
+    struct AimDebug
+    {
+        bool valid = false;
+        Vector3 origin = Vector3(0.0f, 0.0f, 0.0f);      // 照準の線の始まり(カメラ)
+        Vector3 direction = Vector3(0.0f, 0.0f, 1.0f);   // 照準の線の向き
+        Vector3 player = Vector3(0.0f, 0.0f, 0.0f);      // キャラの足元
+        Vector3 exitPoint = Vector3(0.0f, 0.0f, 0.0f);   // ① 足元から照準の向きへの線が今いるマスから出ていく点
+        bool hasFootHit = false;
+        Vector3 footHit = Vector3(0.0f, 0.0f, 0.0f);     // 照準の線が足元の高さまで下りた点
+        bool own = false;                                 // 床・階段を今いるマスにした(見下ろした)
+        bool blocked = false;                             // 壁越しだったので今いるマスにした
+        BuildingPiecePlacement baseSlot;                  // ② 基準の段の枠
+        BuildingPiecePlacement upperSlot;                 // 1段上の枠
+        bool baseCrossed = false;
+        bool upperCrossed = false;
+        Vector3 baseCrossPoint = Vector3(0.0f, 0.0f, 0.0f);
+        Vector3 upperCrossPoint = Vector3(0.0f, 0.0f, 0.0f);
+        BuildingPiecePlacement chosen;
+    };
+    mutable AimDebug m_aimDebug;
+    void DrawAimDebug3D() const;
+    static bool IsAimDebugVisible();
+    static void SetAimDebugVisible(bool on);
     mutable bool m_aimLastValid = false;                 // 前のフレームに選んだ枠(選び直しのゆとり)
     mutable BuildingPiecePlacement m_aimLastPlacement;
     mutable float m_aimLastAngle = -1.0f;                // 選んだ枠と照準の角度(度。LOG_PREVIEW 用。-1 = 表に任せた)
