@@ -407,12 +407,19 @@ bool GameScene::TryCreateNewPlacement(BuildingType type, BuildingPiecePlacement&
                 if (cx == chosen.gridCoord.x && cz == chosen.gridCoord.z) {
                     continue;
                 }
+                // 寄せる先は今いるマスと前後左右だけ(斜めへは寄せない。2026-12-01 依頼者「床を続けて置くと、目の前の床の
+                //  左か右にプレビューが出る。床は1マスまで」。目の前の床が埋まると、斜め前のマスへ寄っていた)。
+                if (std::abs(dx) + std::abs(dz) > 1) {
+                    continue;
+                }
                 const float minX = static_cast<float>(cx) * gridSize;
                 const float minZ = static_cast<float>(cz) * gridSize;
                 const float ex = std::max({ 0.0f, minX - aim.point.x, aim.point.x - (minX + gridSize) });
                 const float ez = std::max({ 0.0f, minZ - aim.point.z, aim.point.z - (minZ + gridSize) });
                 const float distance = std::sqrt(ex * ex + ez * ez);
-                if (distance <= gridSize * 0.5f) {
+                // 照準の点がそのマスの境目のすぐそば(1/4 マス以内)の時だけ寄せる。マスの真ん中あたりを狙っている時は
+                //  寄せない(隙間をねらって少しずれた時だけ助ける。2026-12-01 前は半マスで、真ん中を狙っても横へ寄っていた)。
+                if (distance <= gridSize * 0.25f) {
                     candidates.push_back({ cx, cz, distance });
                 }
             }

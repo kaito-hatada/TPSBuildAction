@@ -138,5 +138,27 @@ CAMERA_SNAP
 WAIT 200
 ASSERT_PREVIEW Floor 5 0 4 0 1
 EXPECT_FAIL ASSERT_PREVIEW Floor 5 0 5 0 0
+DESTROY_AT Floor 5 0 5
+WAIT 200
+# ---- 2026-12-01 床を続けて置く: 目の前の床が埋まっていても、斜め前・横のマスへは寄せない(床は1マスまで) ----
+# 床の橋 (4,0,4)(4,0,5) の上に立ち、前の床(埋まっている)の真ん中を見る → 前の床のまま(赤)。前は (3,0,5)/(5,0,5) に出ていた
+PLACE_GRID Floor 4 0 4 0 1 0 1
+PLACE_GRID Floor 4 0 5 0 1 0 1
+WAIT 100
+SET_BUILD_MODE EditableFloor
+TELEPORT 405 2 420
+CAMERA_YAW 0
+CAMERA_PITCH -25
+CAMERA_SNAP
+WAIT 200
+ASSERT_PREVIEW Floor 4 0 5 0 0
+EXPECT_FAIL ASSERT_PREVIEW Floor 3 0 5 0 1
+EXPECT_FAIL ASSERT_PREVIEW Floor 5 0 5 0 1
+# 足元を見ても、横のマスへは寄せない(点が境目から離れるよう深く見下ろす。境目のそばは前のマスのまま=案2)
+TELEPORT 405 2 380
+CAMERA_PITCH -60
+CAMERA_SNAP
+WAIT 200
+ASSERT_PREVIEW Floor 4 0 4 0 0
 SET_BUILD_MODE Off
 LOG placement points done
