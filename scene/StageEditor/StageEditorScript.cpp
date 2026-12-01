@@ -1042,6 +1042,23 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         if (a == "*") return (n > 0) ? "" : "ASSERT_DIRTY_COUNT: expected >0 got 0";
         return (std::atoi(a.c_str()) == n) ? "" : ("ASSERT_DIRTY_COUNT: got " + std::to_string(n));
     }
+    if (command == "ASSERT_EDITOR_LEAVE") {
+        // ASSERT_EDITOR_LEAVE none|title|stageselect … 未保存の確かめの窓が、どこへ移ろうとして出ているか(2026-12-01)
+        std::string want;
+        args >> want;
+        const char* actual = (m_pendingLeave == LeaveAction::Title) ? "title"
+            : (m_pendingLeave == LeaveAction::StageSelect) ? "stageselect"
+            : (m_pendingLeave == LeaveAction::Stage) ? "stage"
+            : (m_pendingLeave == LeaveAction::Quit) ? "quit" : "none";
+        return (want == actual) ? "" : ("ASSERT_EDITOR_LEAVE: got " + std::string(actual));
+    }
+    if (command == "EDITOR_LEAVE_CANCEL") {
+        // 未保存の確かめの窓の「やめる」と同じ(移らない)。
+        // 窓は次のフレームに DrawLeaveConfirmModal が閉じる(行き先が無くなったら閉じる)。
+        m_pendingLeave = LeaveAction::None;
+        m_leaveConfirmOpen = false;
+        return "";
+    }
     if (command == "ASSERT_APPLY_SETTING_LINE" || command == "ASSERT_NO_APPLY_SETTING_LINE"
         || command == "ASSERT_APPLY_OBJECT_LINE" || command == "ASSERT_NO_APPLY_OBJECT_LINE") {
         // ASSERT_APPLY_SETTING_LINE <文> … Apply の窓の「変えた設定値」の行に、その文を含む行があること(2026-11-16)。

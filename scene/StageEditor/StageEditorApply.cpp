@@ -214,6 +214,12 @@ void StageEditorController::PerformLeave(LeaveAction action)
     case LeaveAction::Stage:
         RequestReloadStage(m_pendingLeaveStage);
         break;
+    case LeaveAction::StageSelect:
+        // Play のポーズ・クリア画面から。ステージセレクトでは今のステージを選んでおく。
+        StageSelection::ClearStageEditorEditor();
+        StageSelection::SetSelectedStageId(m_pendingLeaveStage);
+        SceneManager::RequestSceneChange("StageSelectScene");
+        break;
     case LeaveAction::Quit:
         Application::CloseWithoutGuard();
         break;
@@ -246,8 +252,15 @@ void StageEditorController::DrawLeaveConfirmModal()
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         return;
     }
+    // 行き先が無くなった(台本の EDITOR_LEAVE_CANCEL など)時は閉じる。
+    if (m_pendingLeave == LeaveAction::None) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
     const char* where = (m_pendingLeave == LeaveAction::Title) ? U8(u8"タイトル画面へ移ります。")
         : (m_pendingLeave == LeaveAction::Stage) ? U8(u8"別のステージへ切り替えます。")
+        : (m_pendingLeave == LeaveAction::StageSelect) ? U8(u8"エディタを閉じて、ステージセレクトへ移ります。")
         : U8(u8"ゲームを閉じます。");
     ImGui::TextUnformatted(where);
     ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), U8(u8"未保存: %s"), GetUnsavedSummary().c_str());
@@ -255,6 +268,10 @@ void StageEditorController::DrawLeaveConfirmModal()
     ImGui::Separator();
     const LeaveAction action = m_pendingLeave;
     if (ImGui::Button(U8(u8"保存して移る"), ImVec2(130.0f, 0.0f))) {
+        // Play のポーズから来た時は、先に Stop して Play 中の物(建てた物・壊れたステージのピース)を戻してから保存する。
+        if (m_playing) {
+            RequestStop();
+        }
         SaveAllChanges();
         m_pendingLeave = LeaveAction::None;
         ImGui::CloseCurrentPopup();

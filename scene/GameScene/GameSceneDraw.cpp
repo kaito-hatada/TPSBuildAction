@@ -70,6 +70,8 @@ void GameScene::OnDraw(uint64_t deltatime)
             m_playerAnimationComponent->DrawAnimationEditorWindow(true, frozen);
         }
 #endif
+        // 審査会パネル(F2)。エディタの Play 中も出せる(2026-12-01 依頼者「エディタにも全部の機能を」)。
+        DrawPresentationPanel();
         return;
     }
 
@@ -1151,8 +1153,8 @@ void GameScene::DrawPauseMenuUI()
     // コントローラー: 十字ボタン・左スティックで選び、A で決定(docs/コントローラー対応_仕様書.md §2.2)。
     // 選んでいる項目は明るい色にする(コントローラーを使っている時だけ)。
     const auto& pad = GamepadInput::GetInstance();
-    // 「ステージセレクトへ」はエディタの Play では出さない(クリア画面と同じ。エディタへ戻るのは Stop。2026-11-24 依頼者)。
-    const bool showStageSelect = !m_isStageEditorEditor;
+    // 「ステージセレクトへ」はエディタの Play でも出す(エディタを閉じて移る。2026-12-01 依頼者「エディタにも全部の機能を」)。
+    const bool showStageSelect = true;
     const int kPauseItemCount = showStageSelect ? 5 : 4;
     // 決めた後の黒いフェードの間は、もう選ばせない(項目は出したまま)。
     const bool acceptInput = !m_clearActionPending;

@@ -229,6 +229,7 @@ public:
     // F2 でパネルを出し入れ。審査会モードのゲーム中だけ。
     void UpdatePresentationInput();
     bool IsPresentationFrozen() const;
+    bool IsPresentationToolsUsable() const;
     void DrawPresentationPanel();
     void PresentationSetPaused(bool paused);
     bool PresentationReplayCue(int index);

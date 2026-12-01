@@ -24,16 +24,22 @@ const char* U8(const char8_t* text) { return reinterpret_cast<const char*>(text)
 // -----------------------------
 //  状態の判定
 // -----------------------------
+// 審査会パネルの道具を今使えるか。ゲームはいつも。エディタは Play 中だけ(編集中は SceneView などを使う)。
+bool GameScene::IsPresentationToolsUsable() const
+{
+    return !m_isStageEditorEditor || (m_editor && m_editor->IsPlaying());
+}
+
 bool GameScene::IsPresentationFrozen() const
 {
-    return PresentationMode::IsActive() && m_presentationPaused && !m_isStageEditorEditor
+    return PresentationMode::ToolsEnabled() && m_presentationPaused && IsPresentationToolsUsable()
         && m_gameState == GameState::Playing;
 }
 
 bool GameScene::IsPresentationPanelCapturingMouse() const
 {
 #if GAME_ENABLE_IMGUI
-    if (!PresentationMode::IsPanelVisible() || m_isStageEditorEditor || ImGui::GetCurrentContext() == nullptr) {
+    if (!PresentationMode::IsPanelVisible() || !IsPresentationToolsUsable() || ImGui::GetCurrentContext() == nullptr) {
         return false;
     }
     return ImGui::GetIO().WantCaptureMouse;
@@ -45,7 +51,7 @@ bool GameScene::IsPresentationPanelCapturingMouse() const
 // F2: パネルを出し入れ / F3: 一時停止と再開 / F4: 観察カメラ。審査会モードのゲーム中だけ。
 void GameScene::UpdatePresentationInput()
 {
-    if (!PresentationMode::IsActive() || m_isStageEditorEditor) {
+    if (!PresentationMode::ToolsEnabled() || !IsPresentationToolsUsable()) {
         return;
     }
     auto& input = CDirectInput::GetInstance();
@@ -78,7 +84,7 @@ void GameScene::PresentationSetObserving(bool on)
         return;
     }
     if (on) {
-        if (!PresentationMode::IsActive() || !m_tpsCamera || m_gameState != GameState::Playing) {
+        if (!PresentationMode::ToolsEnabled() || !m_tpsCamera || m_gameState != GameState::Playing) {
             return;
         }
         // 観察カメラは初めて使う時に作る(位置と注視点を毎フレーム決めるだけなので、演出カメラと同じ型)。
@@ -391,7 +397,7 @@ void GameScene::PresentationOpenEditor()
 void GameScene::DrawPresentationPanel()
 {
 #if GAME_ENABLE_IMGUI
-    if (!PresentationMode::IsActive() || m_isStageEditorEditor) {
+    if (!PresentationMode::ToolsEnabled() || !IsPresentationToolsUsable()) {
         return;
     }
     // 一時停止中は、パネルを隠していても上に小さく出す(止まっていることが分かるように)。
@@ -419,7 +425,8 @@ void GameScene::DrawPresentationPanel()
         | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
     // パネルを押せるのは、Alt を押してカーソルを出している間と観察カメラの間だけ。
     // それ以外はカーソルが隠れてキャラのカメラを回しているので、見えないカーソルでパネルが押されないようにする。
-    const bool interactive = IsAltCursorReleaseHeld() || IsPresentationObserving();
+    // エディタではカーソルがいつも出ているので、いつでも押せる。
+    const bool interactive = m_isStageEditorEditor || IsAltCursorReleaseHeld() || IsPresentationObserving();
     if (!interactive) {
         flags |= ImGuiWindowFlags_NoInputs;
     }
@@ -535,6 +542,8 @@ void GameScene::DrawPresentationPanel()
     }
 
     // ---- ステージ ----
+    // エディタでは出さない(ステージの切り替えは上のバーの scene、クリア画面の「次のステージへ」)。
+    if (!m_isStageEditorEditor) {
     ImGui::SeparatorText(U8(u8"ステージへ飛ぶ"));
     int currentOrder = -1;
     for (int i = 0; i < 4; ++i) {
@@ -561,6 +570,7 @@ void GameScene::DrawPresentationPanel()
         PresentationGoToStage(kPresentationStages[currentOrder + 1]);
     }
     ImGui::EndDisabled();
+    }
 
     // ---- 見せ方 ----
     ImGui::SeparatorText(U8(u8"見せ方"));
@@ -611,6 +621,11 @@ void GameScene::DrawPresentationPanel()
     ImGui::EndDisabled();
 
     // ---- その他 ----
+    // エディタでは出さない(もうエディタにいる。タイトルへは上のバーの Title かポーズから)。
+    if (m_isStageEditorEditor) {
+        ImGui::End();
+        return;
+    }
     ImGui::SeparatorText(U8(u8"その他"));
     if (ImGui::Button(U8(u8"エディタで開く"))) {
         PresentationOpenEditor();

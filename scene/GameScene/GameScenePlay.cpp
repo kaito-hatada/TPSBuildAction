@@ -302,7 +302,7 @@ void GameScene::ConfirmResultScreen()
 // -----------------------------
 //  クリア画面(docs/クリア画面とフェード_仕様書.md)。画面は切り替えず、ゲーム画面の上に重ねる。
 //  メニュー: 次のステージへ(次がある時だけ。最初に選んである)/もう一度/ステージセレクトへ/タイトルへ。
-//  エディタの Play では 次のステージへ/もう一度 だけ(エディタへ戻るのは Stop)。
+//  エディタの Play でも同じ(ステージセレクト・タイトルへはエディタを閉じて移る。2026-12-01)。
 // -----------------------------
 void GameScene::BeginClearScreen(bool gameOver)
 {
@@ -324,7 +324,8 @@ void GameScene::BeginClearScreen(bool gameOver)
     }
     m_clearMenuItems.push_back(ClearMenuItem::Retry);
     m_clearMenuLabels.push_back(kClearTextRetry);
-    if (!m_isStageEditorEditor) {
+    // エディタの Play でも出す(エディタを閉じて移る。2026-12-01 依頼者「エディタにも全部の機能を」)。
+    {
         m_clearMenuItems.push_back(ClearMenuItem::StageSelect);
         m_clearMenuLabels.push_back(kClearTextStageSelect);
         m_clearMenuItems.push_back(ClearMenuItem::Title);
@@ -447,10 +448,19 @@ void GameScene::RunClearMenuItem(ClearMenuItem item)
         m_screenFadingOut = false;
         break;
     // ステージ選択・タイトルは重い読み込みが無いため、ロード画面を挟まず直接切り替える。
+    // エディタの Play では、エディタを閉じて移る(Apply していない変更があれば確かめる。2026-12-01 依頼者)。
     case ClearMenuItem::StageSelect:
+        if (m_isStageEditorEditor && m_editor) {
+            m_editor->RequestLeaveToStageSelect(m_currentStageId);
+            return;
+        }
         SceneManager::RequestSceneChange("StageSelectScene");
         break;
     case ClearMenuItem::Title:
+        if (m_isStageEditorEditor && m_editor) {
+            m_editor->RequestLeaveToTitle();
+            return;
+        }
         SceneManager::RequestSceneChange("TitleScene");
         break;
     }
@@ -684,8 +694,8 @@ void GameScene::UpdatePauseUiInput()
             return;
         }
         // 遊んでいる途中でコントローラーが外れた時もポーズにする(docs/コントローラー対応_仕様書.md §3)。
-        // エディタの Play はキーボードとマウスで操作するので対象外。
-        const bool padLost = GamepadInput::GetInstance().JustDisconnected() && !m_isStageEditorEditor;
+        // エディタの Play もコントローラーで遊べるので同じ(2026-12-01 依頼者「エディタにも全部の機能を」)。
+        const bool padLost = GamepadInput::GetInstance().JustDisconnected();
         if (m_gameState == GameState::Playing && (settings.IsActionTriggered(InputAction::Pause) || padLost)) {
             OpenPauseMenu();
         }

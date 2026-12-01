@@ -49,6 +49,10 @@ public:
     bool IsPlaying() const { return m_playing; }
     // Play でチュートリアル1〜3 をクリアした時の「次のステージへ」。次のステージをエディタで開き直してすぐ Play する。
     void RequestPlayNextStage(StageId stageId);
+    // Play のポーズ・クリア画面の「タイトルへ」「ステージセレクトへ」(2026-12-01 依頼者「エディタにも全部の機能を」)。
+    // エディタを閉じて移る。Apply していない変更があれば、上のバーの Title と同じ確かめの窓を出す。
+    void RequestLeaveToTitle() { RequestLeave(LeaveAction::Title); }
+    void RequestLeaveToStageSelect(StageId current) { RequestLeave(LeaveAction::StageSelect, current); }
     // Play を始めた時に、Apply To Stage していない編集があったか(次のステージへ進むと消える)。
     bool HadUnappliedChangesAtPlay() const { return m_unappliedAtPlay; }
     bool IsGameInputSuppressed() const { return m_suppressGameInput; }
@@ -193,7 +197,7 @@ private:
     void DrawPauseToEditModal();       // Play 中(未 Pause)に編集しようとした時の案内
 
     // 未保存の確認(2026-11-04 依頼者指定)。ステージの配置と設定値の両方を見る。
-    enum class LeaveAction { None, Title, Stage, Quit };
+    enum class LeaveAction { None, Title, Stage, Quit, StageSelect };
     bool HasUnsavedStageEdits() const;
     bool HasUnsavedChanges() const;
     std::string BuildHierarchySignature() const;

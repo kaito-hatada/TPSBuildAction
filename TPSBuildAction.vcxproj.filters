@@ -1163,6 +1163,9 @@
     <None Include="tests\scripts\UI\DropShadowScript.txt">
       <Filter>テスト\UI</Filter>
     </None>
+    <None Include="tests\scripts\Editor\EditorLeaveScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt">
       <Filter>テスト\Build</Filter>
     </None>

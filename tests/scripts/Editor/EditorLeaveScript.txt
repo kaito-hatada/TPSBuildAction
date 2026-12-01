@@ -1,0 +1,103 @@
+# ==== エディタの Play にも、ゲームと同じ機能を(2026-12-01 依頼者「エディタにも全部の機能を。審査会で見せるかもしれない」) ====
+# 実行: run_test.ps1 -Mode editor -Script tests/scripts/Editor/EditorLeaveScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt -WorkOnCopy
+# 1. ポーズの「ステージセレクトへ」がエディタでも出る。決めると、未保存の変更があれば確かめの窓(移る先 = ステージセレクト)。
+# 2. ポーズの「タイトルへ戻る」も、未保存の確かめを通る(前は確かめずに移っていた)。
+# 3. クリア画面にも「ステージセレクトへ」「タイトルへ」が出る。
+# 4. 審査会パネル(F2)の道具がエディタの Play でも効く(一時停止・パネル)。
+# 未保存の変更を作る(ピースを動かす)
+EDITOR_SELECT id:1
+EDITOR_MOVE_TO 45 89 -45
+WAIT 100
+ASSERT_EDITOR_UNSAVED 1 0
+EDITOR_PLAY
+WAIT 300
+SKIP_CUE
+WAIT 1200
+PAD_CONNECT 1
+# ---- 1. Menu でポーズ → 下へ3つ(ステージセレクトへ)→ A → 確かめの窓 → A ----
+PAD_BUTTON Menu down
+WAIT 50
+PAD_BUTTON Menu up
+WAIT 150
+ASSERT_PAUSED 1
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 50
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 100
+SCREENSHOT editor_pause_stageselect
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 150
+ASSERT_CONFIRM_DIALOG stageselect
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 200
+ASSERT_EDITOR_LEAVE stageselect
+SCREENSHOT editor_leave_confirm_stageselect
+EDITOR_LEAVE_CANCEL
+WAIT 150
+ASSERT_EDITOR_LEAVE none
+ASSERT_PAUSED 1
+# ---- 2. 1つ下の「タイトルへ戻る」も未保存の確かめを通る ----
+PAD_BUTTON DPadDown down
+WAIT 50
+PAD_BUTTON DPadDown up
+WAIT 100
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 150
+ASSERT_CONFIRM_DIALOG title
+PAD_BUTTON A down
+WAIT 50
+PAD_BUTTON A up
+WAIT 200
+ASSERT_EDITOR_LEAVE title
+EDITOR_LEAVE_CANCEL
+WAIT 150
+RESUME_GAMEPLAY
+WAIT 200
+ASSERT_PAUSED 0
+PAD_RELEASE
+# ---- 4. 審査会パネルの道具(一時停止・パネル) ----
+PRESENTATION_ACTION panel on
+WAIT 200
+EDITOR_SCREENSHOT editor_presentation_panel
+PRESENTATION_ACTION pause
+WAIT 100
+ASSERT_PRESENTATION_FROZEN 1
+PRESENTATION_ACTION resume
+WAIT 100
+ASSERT_PRESENTATION_FROZEN 0
+PRESENTATION_ACTION panel off
+# ---- 3. クリア画面のメニュー ----
+PRESENTATION_ACTION clear
+WAIT 2500
+ASSERT_CLEAR_MENU next,retry,select,title
+EXPECT_FAIL ASSERT_CLEAR_MENU next,retry
+# ---- 5. 遊んでいる途中でコントローラーが外れたら、エディタでもポーズになる ----
+PRESENTATION_ACTION restart
+WAIT 1500
+SKIP_CUE
+WAIT 800
+ASSERT_PAUSED 0
+PAD_CONNECT 0
+WAIT 200
+ASSERT_PAUSED 1
+RESUME_GAMEPLAY
+WAIT 200
+EDITOR_STOP
+WAIT 200
+EDITOR_UNDO
+WAIT 100
+ASSERT_EDITOR_UNSAVED 0 0

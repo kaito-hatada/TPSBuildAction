@@ -15,29 +15,36 @@ public:
 #if GAME_ENABLE_DEBUG_UI
     static bool IsActive() { return s_active; }
     static void SetActive(bool active) { s_active = active; }
+    // ステージエディタでも審査会パネル(F2)の道具を使う(2026-12-01 依頼者「エディタにも全部の機能を」)。
+    // IsActive()(タイトルから始まる・チュートリアル1 だけ選べる など)は変えず、パネルの道具だけを使えるようにする。
+    static bool ToolsEnabled() { return s_active || s_editorTools; }
+    static void SetEditorTools(bool on) { s_editorTools = on; }
 #else
     static bool IsActive() { return false; }
     static void SetActive(bool) {}
+    static bool ToolsEnabled() { return false; }
+    static void SetEditorTools(bool) {}
 #endif
 
-    static bool IsPanelVisible() { return IsActive() && s_panelVisible; }
+    static bool IsPanelVisible() { return ToolsEnabled() && s_panelVisible; }
     static void SetPanelVisible(bool visible) { s_panelVisible = visible; }
 
     // ゲームの時間の速さ(1・0.5・0.25)。審査会モードのゲーム中だけ効く。
-    static float GetTimeScale() { return IsActive() ? s_timeScale : 1.0f; }
+    static float GetTimeScale() { return ToolsEnabled() ? s_timeScale : 1.0f; }
     static void SetTimeScale(float scale) { s_timeScale = scale; }
 
-    static bool IsInfiniteLives() { return IsActive() && s_infiniteLives; }
+    static bool IsInfiniteLives() { return ToolsEnabled() && s_infiniteLives; }
     static void SetInfiniteLives(bool on) { s_infiniteLives = on; }
 
-    static bool IsCollisionViewOn() { return IsActive() && s_collisionView; }
+    static bool IsCollisionViewOn() { return ToolsEnabled() && s_collisionView; }
     static void SetCollisionView(bool on) { s_collisionView = on; }
 
-    static bool IsHudHidden() { return IsActive() && s_hudHidden; }
+    static bool IsHudHidden() { return ToolsEnabled() && s_hudHidden; }
     static void SetHudHidden(bool on) { s_hudHidden = on; }
 
 private:
     static inline bool s_active = false;
+    static inline bool s_editorTools = false;
     static inline bool s_panelVisible = false;
     static inline float s_timeScale = 1.0f;
     static inline bool s_infiniteLives = false;

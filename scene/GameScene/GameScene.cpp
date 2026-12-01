@@ -184,6 +184,8 @@ void GameScene::OnInit()
     //  - SceneBaseの一括描画(バックバッファへのフルスクリーン描画)を止め、
     //    m_editor が SceneView / GameView の2つのRenderTargetへ描き分ける。
     //  - 起動直後は Play していない状態(GameObject更新を凍結)から始める。
+    // 審査会パネル(F2)の道具は、エディタでも使う(2026-12-01 依頼者「エディタにも全部の機能を」)。
+    PresentationMode::SetEditorTools(m_isStageEditorEditor);
     if (m_isStageEditorEditor) {
         m_editor = std::make_unique<StageEditorController>(*this);
         SetGameObjectDrawEnabled(false);
