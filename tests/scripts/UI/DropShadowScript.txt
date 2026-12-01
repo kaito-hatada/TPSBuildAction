@@ -1,0 +1,38 @@
+# ==== 落下地点の丸い影(課題「落ち影」用の一時的な物。2026-12-01 依頼者。課題を出したら台本ごと消す) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/DropShadowScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
+# 空中にいる間だけ、真下の床の上面に丸い影を出す。立っている時と、下に何も無い時は出さない。
+LIFE_STOCK 9
+START_PLAYING
+WAIT 300
+SKIP_CUE
+WAIT 1500
+# ---- 1. 立っている時は出さない ----
+TELEPORT 135 91 135
+FACE_YAW 0
+CAMERA_PITCH -40
+WAIT 500
+ASSERT_DROP_SHADOW 0
+EXPECT_FAIL ASSERT_DROP_SHADOW 1
+# ---- 2. 跳んでいる間は、真下の床(上面 90)に出す ----
+JUMP
+WAIT 200
+ASSERT_DROP_SHADOW 1 90
+EXPECT_FAIL ASSERT_DROP_SHADOW 1 0
+SCREENSHOT drop_shadow_jump
+WAIT 1500
+ASSERT_DROP_SHADOW 0
+# ---- 3. 切ると出さない ----
+DROP_SHADOW 0
+JUMP
+WAIT 200
+ASSERT_DROP_SHADOW 0
+DROP_SHADOW 1
+WAIT 1500
+# ---- 4. 高い所から落ちる時も、真下の床に出す ----
+TELEPORT 135 260 135
+CAMERA_PITCH -65
+WAIT 100
+ASSERT_DROP_SHADOW 1 90
+SCREENSHOT drop_shadow_high
+WAIT 2000
+ASSERT_DROP_SHADOW 0

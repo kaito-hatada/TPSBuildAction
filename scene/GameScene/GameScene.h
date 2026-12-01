@@ -202,6 +202,9 @@ public:
     void UpdateRootView(float deltaSeconds);
     // 3D の点・線・形(GameView・SceneView・ふつうの画面)。
     void DrawRootView3D() const;
+    // 落下地点の丸い影(課題「落ち影」用の一時的な物。課題を出したら消す。GameSceneDropShadow.cpp)。
+    void DrawDropShadow() const;
+    bool ComputeDropShadow(Vector3& outCenter, float& outRadius, float& outAlpha) const;
     // 画面の数字(何歩目か・隅の数字・色の意味)。
     void DrawRootViewOverlay();
     // エディタの Hierarchy の「建築」の欄(建築関連の表示と一覧をここにまとめる)。
@@ -1036,6 +1039,8 @@ private:
     bool ExecuteDebugScriptEditPatternCommand(const std::string& command, std::istringstream& args);
     // FORTNITE_TRIAL / ASSERT_GRID_SIZE / ASSERT_SPRINT_SPEED。扱ったら true。
     bool ExecuteDebugScriptFortniteTrialCommand(const std::string& command, std::istringstream& args);
+    // 落下地点の丸い影(課題用・一時的。GameSceneDropShadow.cpp)。DROP_SHADOW / ASSERT_DROP_SHADOW。
+    bool ExecuteDebugScriptDropShadowCommand(const std::string& command, std::istringstream& args);
     void ExecuteDebugScriptWait(std::istringstream& args);
     void ExecuteDebugScriptDumpPreview(std::istringstream& args);
     void ExecuteDebugScriptScreenshot(std::istringstream& args);
@@ -1541,6 +1546,7 @@ private:
     float m_dashBobPhase = 0.0f;
     // 歩き・走りのアニメの見た目(Fortnite 寄せの欄。Apply To Stage で保存。2026-11-18)。ApplyPlayerDebugParameters でアニメへ渡す。
     bool m_animMatchSpeed = true;
+    bool m_dropShadowEnabled = true;   // 落下地点の丸い影(課題用・一時的)
     float m_animWalkLean = 4.0f;
     float m_animDashLean = 14.0f;
     float m_animWalkSwing = 0.8f;

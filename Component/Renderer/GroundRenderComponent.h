@@ -63,6 +63,7 @@ public:
     //  地面を描くか(当たり判定の範囲としては使い続ける)。
     // -----------------------------
     void SetVisible(bool visible) { m_visible = visible; }
+    bool IsVisible() const { return m_visible; }
 
 #pragma endregion
 

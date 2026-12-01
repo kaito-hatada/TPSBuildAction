@@ -109,6 +109,8 @@ void GameScene::OnDrawAfterGameObjects(uint64_t deltatime)
     StageMarkerRenderComponent::DrawDeferredBeams();
     // ゴールの方向を指す足元の矢印(半透明)。
     GuideGroundArrowRenderComponent::DrawDeferredArrows();
+    // 落下地点の丸い影(課題用・一時的)。
+    DrawDropShadow();
     // 建築のプレビュー(薄い面と縁。後ろの物が透けて見える)。
     BuildingPieceComponent::DrawDeferredPreviews();
     // 審査会で見せる当たり判定。キャラを描いた後に重ねる(先に描くと奥行きでキャラが隠れる)。

@@ -1033,6 +1033,9 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
     else if (command == "APPLY_EDIT") {
         ApplySelectedEditPattern();
     }
+    else if (ExecuteDebugScriptDropShadowCommand(command, stream)) {
+        // 落下地点の丸い影(課題用・一時的。GameSceneDropShadow.cpp)。
+    }
     else if (ExecuteDebugScriptFortniteTrialCommand(command, stream)) {
         // Fortnite 寄せ(試し)の切り替え(GameSceneFortniteTrial.cpp)。
     }

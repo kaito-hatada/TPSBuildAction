@@ -322,6 +322,7 @@ void StageEditorController::RenderWorldInto(
     BuildingPieceComponent::DrawDeferredGlass();   // 半透明(ガラス)の壁は最後にまとめて
     StageMarkerRenderComponent::DrawDeferredBeams();   // 目印の光の柱も同じく最後に
     GuideGroundArrowRenderComponent::DrawDeferredArrows();   // ゴールの方向を指す足元の矢印も
+    m_owner.DrawDropShadow();   // 落下地点の丸い影(課題用・一時的)
     BuildingPieceComponent::DrawDeferredPreviews();   // 建築のプレビュー(薄い面と縁)も
     BuildingPieceComponent::SetRespawnZoneOverlayVisible(false);
 

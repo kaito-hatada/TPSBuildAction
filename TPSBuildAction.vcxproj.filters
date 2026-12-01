@@ -743,6 +743,9 @@
     <ClCompile Include="scene\GameScene\GameSceneDraw.cpp">
       <Filter>ソース ファイル\scene\GameScene\Draw</Filter>
     </ClCompile>
+    <ClCompile Include="scene\GameScene\GameSceneDropShadow.cpp">
+      <Filter>ソース ファイル\scene\GameScene\Draw</Filter>
+    </ClCompile>
     <ClCompile Include="scene\GameScene\GameSceneDebugUI.cpp">
       <Filter>ソース ファイル\scene\GameScene\Dev</Filter>
     </ClCompile>
@@ -1156,6 +1159,9 @@
     </None>
     <None Include="tests\scripts\Player\DashBuildScript.txt">
       <Filter>テスト\Player</Filter>
+    </None>
+    <None Include="tests\scripts\UI\DropShadowScript.txt">
+      <Filter>テスト\UI</Filter>
     </None>
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt">
       <Filter>テスト\Build</Filter>

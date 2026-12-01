@@ -330,6 +330,7 @@
     <ClCompile Include="scene\GameScene\GameScene.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneBuild.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneFortniteTrial.cpp" />
+    <ClCompile Include="scene\GameScene\GameSceneDropShadow.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneSettingsTest.cpp" />
     <ClCompile Include="scene\GameScene\GameScenePlay.cpp" />
     <ClCompile Include="scene\GameScene\GameSceneEdit.cpp" />
@@ -587,6 +588,7 @@
     <None Include="tests\scripts\UI\UiScaleScript.txt" />
     <None Include="tests\scripts\UI\PauseStageSelectScript.txt" />
     <None Include="tests\scripts\Player\DashBuildScript.txt" />
+    <None Include="tests\scripts\UI\DropShadowScript.txt" />
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
     <None Include="tests\scripts\Build\BuildLimitFreeBuildScript.txt" />
     <None Include="tests\scripts\Build\WallHeightTrialScript.txt" />
