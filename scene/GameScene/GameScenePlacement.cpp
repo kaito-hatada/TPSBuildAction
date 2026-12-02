@@ -1056,19 +1056,65 @@ bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement&
         return a >= 0.0f && a <= 1.0f && b >= 0.0f && b <= 1.0f;
     };
 
+    const auto supportedSlot = [&](BuildingPiecePlacement p) { return m_buildingManager.IsGroundOrSupportReachable(p); };
     BuildingPiecePlacement chosen = makeSlot(baseLayer);
-    const BuildingPiecePlacement upper = makeSlot(baseLayer + 1);
-    if (rayCrosses(upper) && !rayCrosses(chosen)) {
-        BuildingPiecePlacement check = upper;
-        if (m_buildingManager.IsGroundOrSupportReachable(check)) {
+    if (isWall) {
+        // 壁の高さ: カーソルの線が「壁を立てる辺」の面を通る高さ(立っている高さか1段上。2026-12-02 依頼者
+        //  「階段の上で、階段と同じ段の正面に壁が出ない」)。通った高さに支えが無ければ、もう一方の高さ。
+        const float line = (edgeAxis == 0) ? static_cast<float>(wallCoord.z) * gridSize : static_cast<float>(wallCoord.x) * gridSize;
+        const float axisOrigin = (edgeAxis == 0) ? origin.z : origin.x;
+        const float axisDirection = (edgeAxis == 0) ? direction.z : direction.x;
+        if (std::abs(axisDirection) > 0.000001f) {
+            const float t = (line - axisOrigin) / axisDirection;
+            if (t > 0.0f) {
+                const float h = origin.y + direction.y * t;
+                const int cursorLayer = std::clamp(static_cast<int>(std::floor((h - kBuildingGroundY) / rise)), footing.layer, footing.layer + 1);
+                BuildingPiecePlacement atCursor = makeSlot(cursorLayer);
+                const int otherLayer = (cursorLayer == footing.layer) ? footing.layer + 1 : footing.layer;
+                const BuildingPiecePlacement other = makeSlot(otherLayer);
+                if (supportedSlot(atCursor) || !supportedSlot(other)) {
+                    chosen = atCursor;
+                    heightReason = AimHeightReason::CursorHeight;
+                }
+                else {
+                    chosen = other;
+                    heightReason = AimHeightReason::CursorHeightNoSupport;
+                }
+            }
+        }
+    }
+    else {
+        const BuildingPiecePlacement upper = makeSlot(baseLayer + 1);
+        if (rayCrosses(upper) && !rayCrosses(chosen) && supportedSlot(upper)) {
             chosen = upper;
             heightReason = AimHeightReason::CursorAbove;
+        }
+    }
+    // 床の天井: カーソルの線が下から、今いるマスの天井(今いるマスの1段上の床の面)を、今いるマスの中で通る時は、
+    //  今いるマスの天井(2026-12-02 依頼者「階段にいる状態で、階段に天井を付ける床を出すのに大分上を見ないといけない」)。
+    //  支えがある時だけ。地面に立っている時も同じ。
+    bool ceiling = false;
+    if (type == BuildingType::Floor && direction.y > 0.000001f) {
+        const float ceilingY = kBuildingGroundY + static_cast<float>(footing.layer + 1) * rise;
+        if (origin.y < ceilingY) {
+            const float t = (ceilingY - origin.y) / direction.y;
+            const Vector3 q = origin + direction * t;
+            if (t > 0.0f && FloorDiv(q.x, gridSize) == footing.cellX && FloorDiv(q.z, gridSize) == footing.cellZ) {
+                BuildingPiecePlacement lid = CreateFloorOrStairsPlacementAtGrid(BuildingType::Floor,
+                    BuildingGridCoord{ footing.cellX, footing.layer + 1, footing.cellZ }, 0);
+                lid.isFixedGeometry = false;
+                if (supportedSlot(lid)) {
+                    chosen = lid;
+                    heightReason = AimHeightReason::Ceiling;
+                    ceiling = true;
+                }
+            }
         }
     }
 
     // 壁越し(キャラと置くマスの間に壁がある)なら、床・階段は今いるマスの立っている高さ。
     bool blocked = false;
-    if (!isWall && !ownCell) {
+    if (!isWall && !ownCell && !ceiling) {
         const float y = kBuildingGroundY + (static_cast<float>(chosen.gridCoord.y) + 0.5f) * rise;
         const Vector3 from(player.x, y, player.z);
         Vector3 to(chosen.position.x - player.x, 0.0f, chosen.position.z - player.z);
@@ -1104,8 +1150,8 @@ bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement&
     m_aimDebug.origin = origin;
     m_aimDebug.direction = direction;
     m_aimDebug.cursorPoint = cursorPoint;
-    m_aimDebug.cellX = blocked ? footing.cellX : cellX;
-    m_aimDebug.cellZ = blocked ? footing.cellZ : cellZ;
+    m_aimDebug.cellX = (blocked || ceiling) ? footing.cellX : cellX;
+    m_aimDebug.cellZ = (blocked || ceiling) ? footing.cellZ : cellZ;
     m_aimDebug.cellY = kBuildingGroundY + static_cast<float>(chosen.gridCoord.y) * rise;
     m_aimDebug.isWall = isWall;
     m_aimDebug.blocked = blocked;
@@ -1273,7 +1319,7 @@ void GameScene::DrawAimDebugOverlay()
 
     std::vector<std::pair<std::string, ImU32>> rows;
     rows.emplace_back(U8(u8"置き場所の決め方"), white);
-    rows.emplace_back(std::string(U8(u8"置くマス　　")) + place + (d.blocked ? U8(u8"（壁越しなので今いるマス）") : U8(u8"（カーソルが指しているマス）")), yellow);
+    rows.emplace_back(std::string(U8(u8"置くマス　　")) + place + (d.blocked ? U8(u8"（壁越しなので今いるマス）") : (d.heightReason == AimHeightReason::Ceiling ? U8(u8"（カーソルが今いるマスの天井を通った）") : U8(u8"（カーソルが指しているマス）"))), yellow);
     if (d.isWall) {
         // 辺の向き(キャラから見て、そのマスのどの側か)。
         const Vector3 edgeDir(d.chosen.position.x - (static_cast<float>(d.cellX) + 0.5f) * gridSize, 0.0f,
@@ -1287,6 +1333,9 @@ void GameScene::DrawAimDebugOverlay()
     const char* heightWhy = U8(u8"立っている高さ");
     if (d.heightReason == AimHeightReason::StairsContinue) heightWhy = U8(u8"立っている階段の続き");
     else if (d.heightReason == AimHeightReason::CursorAbove) heightWhy = U8(u8"カーソルが1段上を指している");
+    else if (d.heightReason == AimHeightReason::CursorHeight) heightWhy = U8(u8"カーソルが指している高さ");
+    else if (d.heightReason == AimHeightReason::CursorHeightNoSupport) heightWhy = U8(u8"カーソルの高さには支えが無いので、もう一方");
+    else if (d.heightReason == AimHeightReason::Ceiling) heightWhy = U8(u8"カーソルが今いるマスの天井を通った");
     std::snprintf(buffer, sizeof(buffer), U8(u8"高さ　　　　%d段目（%s）"), d.chosen.gridCoord.y, heightWhy);
     rows.emplace_back(buffer, white);
     if (d.chosen.type == BuildingType::Stairs) {

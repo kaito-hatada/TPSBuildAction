@@ -538,7 +538,7 @@ private:
     bool IsAimPlacementActive() const;
     bool TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
     // カーソルで決める置き方の、決めた理由(表示用。DrawAimDebug3D・DrawAimDebugOverlay)。
-    enum class AimHeightReason { Standing, StairsContinue, CursorAbove };
+    enum class AimHeightReason { Standing, StairsContinue, CursorAbove, CursorHeight, CursorHeightNoSupport, Ceiling };
     struct AimDebug
     {
         bool valid = false;
