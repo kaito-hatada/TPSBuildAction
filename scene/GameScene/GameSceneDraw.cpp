@@ -888,6 +888,8 @@ void GameScene::DrawGameUI()
         DrawCollisionViewLabels();
         // 根元判定のつながりの数字(何歩目か・隅の数字)。
         DrawRootViewOverlay();
+        // 置き場所の表と、マス・辺の名札(Hierarchy「建築」の欄「置き場所を見せる」)。
+        DrawAimDebugOverlay();
         // 設定のテスト中の札とクイックホイール(2026-11-21)。
         DrawSettingTestOverlay();
 

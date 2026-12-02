@@ -537,28 +537,26 @@ private:
     static void SetPlacementRule(int rule);
     bool IsAimPlacementActive() const;
     bool TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
-    // 照準で選ぶ置き方の線と点(デバッグで見る。DrawAimDebug3D)。
+    // カーソルで決める置き方の、決めた理由(表示用。DrawAimDebug3D・DrawAimDebugOverlay)。
+    enum class AimHeightReason { Standing, StairsContinue, CursorAbove };
     struct AimDebug
     {
         bool valid = false;
-        Vector3 origin = Vector3(0.0f, 0.0f, 0.0f);      // 照準の線の始まり(カメラ)
-        Vector3 direction = Vector3(0.0f, 0.0f, 1.0f);   // 照準の線の向き
-        Vector3 player = Vector3(0.0f, 0.0f, 0.0f);      // キャラの足元
-        Vector3 exitPoint = Vector3(0.0f, 0.0f, 0.0f);   // ① 足元から照準の向きへの線が今いるマスから出ていく点
-        bool hasFootHit = false;
-        Vector3 footHit = Vector3(0.0f, 0.0f, 0.0f);     // 照準の線が足元の高さまで下りた点
-        bool own = false;                                 // 床・階段を今いるマスにした(見下ろした)
+        Vector3 origin = Vector3(0.0f, 0.0f, 0.0f);      // カーソルの線の始まり(カメラ)
+        Vector3 direction = Vector3(0.0f, 0.0f, 1.0f);   // カーソルの線の向き
+        Vector3 cursorPoint = Vector3(0.0f, 0.0f, 0.0f); // カーソルの点(画面ではカーソルの真後ろ)
+        int cellX = 0;                                    // 置くマス
+        int cellZ = 0;
+        float cellY = 0.0f;                               // 置くマスの高さ(その段の床の高さ)
+        bool isWall = false;
         bool blocked = false;                             // 壁越しだったので今いるマスにした
-        BuildingPiecePlacement baseSlot;                  // ② 基準の段の枠
-        BuildingPiecePlacement upperSlot;                 // 1段上の枠
-        bool baseCrossed = false;
-        bool upperCrossed = false;
-        Vector3 baseCrossPoint = Vector3(0.0f, 0.0f, 0.0f);
-        Vector3 upperCrossPoint = Vector3(0.0f, 0.0f, 0.0f);
+        AimHeightReason heightReason = AimHeightReason::Standing;
+        int cameraYaw = 0;
         BuildingPiecePlacement chosen;
     };
     mutable AimDebug m_aimDebug;
-    void DrawAimDebug3D() const;
+    void DrawAimDebug3D(bool sceneView = false) const;
+    void DrawAimDebugOverlay();
     static bool IsAimDebugVisible();
     static void SetAimDebugVisible(bool on);
     mutable bool m_aimLastValid = false;                 // 前のフレームに選んだ枠(選び直しのゆとり)

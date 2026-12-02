@@ -413,7 +413,7 @@ void GameScene::DrawBuildingHierarchySection()
         ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
         ImGui::SameLine();
         placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
-        ImGui::SetItemTooltip("%s", U8(u8"① マスと辺は照準(足元から照準の向きへの線が今いるマスから出ていく辺・その先のマス)、② 段は足場(照準が1段上の枠を通る時だけ1段上)。2026-12-01 の試し"));
+        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上)、壁を立てる辺 = カーソルの線が通った辺。2026-12-02 の試し"));
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
@@ -421,10 +421,10 @@ void GameScene::DrawBuildingHierarchySection()
         if (GetPlacementRule() == 2) {
             ImGui::Indent();
             bool aimDebug = IsAimDebugVisible();
-            if (ImGui::Checkbox(U8(u8"照準の線と点を見せる"), &aimDebug)) {
+            if (ImGui::Checkbox(U8(u8"置き場所を見せる"), &aimDebug)) {
                 SetAimDebugVisible(aimDebug);
             }
-            ImGui::SetItemTooltip("%s", U8(u8"赤 = 照準の線。黄 = 足元から照準の向きへの線と、今いるマスから出ていく点(①)。橙 = 照準の線が足元の高さまで下りた点(今いるマスの中なら床・階段は今いるマス)。白 = 基準の段の枠・灰 = 1段上の枠(②)。水色 = 照準の線が枠を通った所。緑 = 選んだ枠"));
+            ImGui::SetItemTooltip("%s", U8(u8"黄 = 置くマス(カーソルからそのマスへ点線)。水色 = 壁を立てる辺。右上の表 = 置くマス・高さ・登る向き・壁を立てる辺と、どの決まりで決まったか・結果。SceneView だけ、カメラからのカーソルの線(赤)も出す"));
             ImGui::Unindent();
         }
         if (GetNewPlacementInFreeBuild()) {

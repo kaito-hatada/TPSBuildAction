@@ -1,4 +1,4 @@
-# ==== 置き方「照準で選ぶ」(2026-12-01 依頼者。設計 §5.9。① マスと辺は照準(足元から照準の向きへの線が今いるマスから出ていく辺) ② 段は足場) ====
+# ==== 置き方「カーソルで決める」(Hierarchy は「照準で選ぶ」。2026-12-02 依頼者。設計 §5.10。置くマス = カーソルの点のマス・高さ = 立っている高さ・壁 = キャラ側の辺でカーソルに近い方) ====
 # 実行: run_test.ps1 -Script tests/scripts/Build/AimSlotScript.txt -Stage FreeBuild -UseStageLayout
 # グリッド 90。(4,4) のマスの真ん中 = (405, 405)。
 START_PLAYING
@@ -29,15 +29,15 @@ CAMERA_PITCH -10
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S2-wall-yaw35
-# 右前 35°: 線が先に越えるのは前の辺(左右 45° までは前の辺)
-ASSERT_PREVIEW Wall 4 0 5 0 1
+# 右前 35°: カーソルの点が右前のマスに入る(グリッド 90 ではカメラの右肩の分、右へ寄る) → そのマスのキャラ側の辺
+ASSERT_PREVIEW Wall 5 0 5 1 1
 CAMERA_YAW 70
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S2-wall-yaw70
-# 右 70°: 右の辺
+# 右 70°: 右のマスのキャラ側の辺
 ASSERT_PREVIEW Wall 5 0 4 1 1
-# ---- S3 前の辺に壁。右前を見る(指摘6 の「続きの壁」は①では出ない。前の辺(赤)か右の辺) ----
+# ---- S3 前の辺に壁。右前を見る(指摘6: 続きの壁) ----
 PLACE_GRID Wall 4 0 5 0 1 0 1
 WAIT 100
 CAMERA_YAW 35
@@ -45,7 +45,7 @@ CAMERA_PITCH -5
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S3-continue-yaw35
-ASSERT_PREVIEW Wall 4 0 5 0 0
+ASSERT_PREVIEW Wall 5 0 5 1 1
 CAMERA_YAW 25
 CAMERA_SNAP
 WAIT 250
@@ -56,7 +56,8 @@ CAMERA_YAW 45
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S3-continue-yaw45
-ASSERT_PREVIEW Wall 4 0 5 0 0
+# 指摘6: 前の壁の続きを見る(右前 45°) → カーソルの点は右前のマス・キャラ側でカーソルに近い辺 = 続きの壁
+ASSERT_PREVIEW Wall 5 0 5 0 1
 CAMERA_YAW 55
 CAMERA_SNAP
 WAIT 250
@@ -183,8 +184,8 @@ CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S9-video-yaw282
-ASSERT_PREVIEW Wall 4 1 4 3 1
-EXPECT_FAIL ASSERT_PREVIEW Wall 4 1 5 0 1
+# 右へ 12° 向く(グリッド 90 ではカメラの右肩の分カーソルが右前のマスに入る) → 右前のマスの手前の辺(支えが無いので赤)
+ASSERT_PREVIEW Wall 3 1 5 0 0
 CAMERA_YAW 270
 CAMERA_SNAP
 WAIT 250
