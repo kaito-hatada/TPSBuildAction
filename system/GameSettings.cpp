@@ -262,6 +262,13 @@ void GameSettings::Load()
             }
             continue;
         }
+        if (key == "DashFov") {
+            int value = 1;
+            if (stream >> value) {
+                m_dashFov = value != 0;
+            }
+            continue;
+        }
         // 建築のボタンの長押しで置く・編集の視点(2026-11-19。行が無い古いファイルは初めの値 = 長押しで置く・Fortnite)。
         if (key == "BuildHoldPlace") {
             int value = 1;
@@ -392,6 +399,7 @@ bool GameSettings::Save() const
     file << "EditMode " << (m_editMode == EditInputMode::List ? "List" : "Cells") << "\n";
     file << "DashToggle " << (m_dashToggle ? 1 : 0) << '\n';
     file << "DashCameraBob " << (m_dashCameraBob ? 1 : 0) << '\n';
+    file << "DashFov " << (m_dashFov ? 1 : 0) << '\n';
     file << "BuildHoldPlace " << (m_buildHoldPlace ? 1 : 0) << '\n';
     file << "EditView " << (m_fortniteEditView ? "Fortnite" : "Cursor") << '\n';
     file << "MouseSensitivityX " << m_mouseSensitivityXPercent << '\n';
@@ -428,6 +436,7 @@ void GameSettings::ResetToDefault()
     m_editMode = EditInputMode::Cells;
     m_dashToggle = true;
     m_dashCameraBob = true;
+    m_dashFov = true;
     m_buildHoldPlace = true;
     m_fortniteEditView = true;
     const GameSettingsSnapshot defaults;
@@ -457,6 +466,7 @@ GameSettingsSnapshot GameSettings::CreateSnapshot() const
     snapshot.rightDeadZonePercent = m_rightDeadZonePercent;
     snapshot.dashToggle = m_dashToggle;
     snapshot.dashCameraBob = m_dashCameraBob;
+    snapshot.dashFov = m_dashFov;
     snapshot.buildHoldPlace = m_buildHoldPlace;
     snapshot.fortniteEditView = m_fortniteEditView;
     return snapshot;
@@ -489,6 +499,7 @@ void GameSettings::ApplySnapshot(const GameSettingsSnapshot& snapshot)
     SetDeadZonePercents(snapshot.leftDeadZonePercent, snapshot.rightDeadZonePercent);
     m_dashToggle = snapshot.dashToggle;
     m_dashCameraBob = snapshot.dashCameraBob;
+    m_dashFov = snapshot.dashFov;
     m_buildHoldPlace = snapshot.buildHoldPlace;
     m_fortniteEditView = snapshot.fortniteEditView;
 }

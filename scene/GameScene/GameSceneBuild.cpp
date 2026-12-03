@@ -2182,4 +2182,22 @@ void GameScene::UpdateDashCameraBob(float deltaSeconds)
         offset = m_dashBobWeight * std::clamp(m_dashBobDegrees, 0.0f, 3.0f) * kDegToRad * std::cos(kTwoPi * m_dashBobPhase);
     }
     m_tpsCamera->SetViewPitchOffset(offset);
+    UpdateDashFov(deltaSeconds);
+}
+
+// -----------------------------
+//  ダッシュ中に視野を広げる(2026-12-04 依頼者。Fortnite と同じ。docs/第3回審査会/動画の読み取り_1203/Fortnite歩きとダッシュ_60fps.md §2.4)。
+//  ダッシュを始めると m_dashFovSeconds 秒で tan(視野の半分) を m_dashFovScale 倍まで広げ、やめると同じ秒数で戻す。
+//  編集しながらダッシュしている時も広げる。演出カメラ・やられた演出の間・設定でオフの時は広げない。
+//  演出のズーム(CameraFov::SetDegrees)とは別の倍率として持つので、ぶつからない。
+// -----------------------------
+void GameScene::UpdateDashFov(float deltaSeconds)
+{
+    const bool want = GameSettings::GetInstance().IsDashFov()
+        && m_gameState == GameState::Playing && !m_isDying && !IsStageCueCameraPlaying()
+        && m_playerControllerComponent && m_playerControllerComponent->IsDashing();
+    const float seconds = std::max(0.01f, m_dashFovSeconds);
+    m_dashFovWeight = std::clamp(m_dashFovWeight + (want ? 1.0f : -1.0f) * deltaSeconds / seconds, 0.0f, 1.0f);
+    const float eased = m_dashFovWeight * m_dashFovWeight * (3.0f - 2.0f * m_dashFovWeight);
+    CameraFov::SetDashTanScale(1.0f + (std::clamp(m_dashFovScale, 1.0f, 1.5f) - 1.0f) * eased);
 }

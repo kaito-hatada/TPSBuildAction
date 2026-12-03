@@ -1,0 +1,57 @@
+# ==== ダッシュを Fortnite に寄せる: 走り出しの立ち上がり・ダッシュ中に視野を広げる(2026-12-04 依頼者) ====
+# 実行: run_test.ps1 -Script tests/scripts/Player/DashFeelScript.txt -Stage FreeBuild -UseStageLayout
+# 元: docs/第3回審査会/動画の読み取り_1203/Fortnite歩きとダッシュ_60fps.md
+#  立ち上がり: 止まった所・歩きからダッシュを始めると、歩きの速さから約 0.35 秒でダッシュの速さになる(Inspector の Dash Ramp Seconds)。
+#  視野: ダッシュ中は tan(縦の視野の半分) を 1.17 倍(50° → 約 57.2°)へ約 0.35 秒で広げ、やめると戻す(Dash FOV Scale / Seconds)。
+#        設定の「ゲーム」タブ「ダッシュで視野を広げる」でオフにできる。
+# 自走検証の起動では Fortnite 寄せの試しを読まないので、速さは 歩き 約121・ダッシュ 324。
+START_PLAYING
+WAIT 1500
+DASH_SETTINGS 1 1 1
+TELEPORT 0 0 0
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH 0
+CAMERA_SNAP
+WAIT 300
+ASSERT_CAMERA_FOV 49.9 50.1
+# ---- 1. 止まった所から 0.35 秒だけダッシュ: 立ち上がりがあるので、全速で走った距離(約 113+止まる分)より短い ----
+#  計算: 立ち上がり 0.35 秒なら z 約 91(平均 約 222/秒 × 0.35 ＋ 止まる 0.08 秒の分)・立ち上がり無しなら 約 126 で範囲の外
+WALK_CAM 0 1 0.35 1
+WAIT 600
+ASSERT_POS_RANGE z 75 112
+TELEPORT 0 0 0
+WAIT 300
+# ---- 2. ダッシュを続けて 0.7 秒たつと全速・視野は広がりきっている ----
+WALK_CAM 0 1 4 1
+WAIT 700
+ASSERT_MOVE_SPEED 310 335
+ASSERT_CAMERA_FOV 56.7 57.7
+# ---- 3. 止まると視野が戻る ----
+WALK 0 0 0
+WAIT 700
+ASSERT_CAMERA_FOV 49.9 50.1
+# ---- 4. 歩きからダッシュ: 歩きの速さから上がる ----
+TELEPORT 0 0 0
+WAIT 200
+WALK_CAM 0 1 4
+WAIT 500
+ASSERT_MOVE_SPEED 110 130
+ASSERT_CAMERA_FOV 49.9 50.1
+WALK_CAM 0 1 3 1
+WAIT 700
+ASSERT_MOVE_SPEED 310 335
+WALK 0 0 0
+WAIT 700
+# ---- 5. 設定でオフにすると、ダッシュしても視野は広がらない ----
+DASH_SETTINGS 1 1 0
+TELEPORT 0 0 0
+WAIT 200
+WALK_CAM 0 1 3 1
+WAIT 700
+ASSERT_MOVE_SPEED 310 335
+ASSERT_CAMERA_FOV 49.9 50.1
+WALK 0 0 0
+WAIT 300
+DASH_SETTINGS 1 1 1
+LOG dash feel done

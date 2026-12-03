@@ -454,7 +454,22 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         args >> toggle >> bob;
         GameSettings::GetInstance().SetDashToggle(toggle != 0);
         GameSettings::GetInstance().SetDashCameraBob(bob != 0);
+        int fov = 1;   // 3つ目(省略可): ダッシュで視野を広げる(2026-12-04)
+        if (args >> fov) {
+            GameSettings::GetInstance().SetDashFov(fov != 0);
+        }
         m_debugScriptStatus = "DASH_SETTINGS: OK";
+        return true;
+    }
+    if (command == "ASSERT_MOVE_SPEED") {
+        // ASSERT_MOVE_SPEED <最小> <最大> … 今の水平の速さ(1秒あたり。グリッド 90 の数で書き、横の倍率を掛けて比べる。2026-12-04)。
+        float lo = 0.0f, hi = 0.0f;
+        args >> lo >> hi;
+        const float h = m_stageScale.h;
+        const float v = m_playerAnimationComponent ? m_playerAnimationComponent->GetActualHorizontalSpeed() : 0.0f;
+        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "ASSERT_MOVE_SPEED " << v << std::endl;
+        if (v < lo * h || v > hi * h) failWith("ASSERT_MOVE_SPEED: " + std::to_string(v));
+        else m_debugScriptStatus = "ASSERT_MOVE_SPEED: OK " + std::to_string(v);
         return true;
     }
     if (command == "ASSERT_DASH_BOB") {
@@ -582,7 +597,7 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         if (s_left <= 0) {
             s_out.close();
             s_out.open(DebugOutput::Path("foot_" + name + ".txt"), std::ios::trunc);
-            s_out << "frame state speed playback px pz yaw lfx lfy lfz rfx rfy rfz ltx lty ltz rtx rty rtz\n";
+            s_out << "frame state speed playback clipframe px pz yaw lfx lfy lfz rfx rfy rfz ltx lty ltz rtx rty rtz\n";
             s_samples.clear();
             s_left = std::max(2, frames);
         }
@@ -598,6 +613,7 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
             s_out << s_samples.size() - 1 << ' ' << m_playerAnimationComponent->GetCurrentStateName()
                 << ' ' << m_playerAnimationComponent->GetActualHorizontalSpeed()
                 << ' ' << m_playerAnimationComponent->GetCurrentPlaybackSpeed()
+                << ' ' << m_playerAnimationComponent->GetCurrentClipFrame()
                 << ' ' << s.body.x << ' ' << s.body.z << ' ' << tr.GetRotation().y
                 << ' ' << s.lf.x << ' ' << s.lf.y << ' ' << s.lf.z << ' ' << s.rf.x << ' ' << s.rf.y << ' ' << s.rf.z
                 << ' ' << s.lt.x << ' ' << s.lt.y << ' ' << s.lt.z << ' ' << s.rt.x << ' ' << s.rt.y << ' ' << s.rt.z << '\n';
@@ -770,7 +786,7 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         return true;
     }
     if (command == "ANIM_CLIP_SPEED") {
-        // ANIM_CLIP_SPEED <前> <後ろ> … クリップが1倍で進む速さ(キャラの倍率あたり)を実行中だけ変える。足の滑りを測って決める用。
+        // ANIM_CLIP_SPEED <前> <後ろ> [ダッシュ] … クリップが1倍で進む速さ(キャラの倍率あたり)を実行中だけ変える。足の滑りを測って決める用。
         float fwd = 0.0f;
         float back = 0.0f;
         args >> fwd >> back;
@@ -778,6 +794,10 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
             auto& setup = m_playerAnimationComponent->GetLocomotionSetup();
             setup.forwardClipSpeedPerScale = std::max(0.1f, fwd);
             setup.backClipSpeedPerScale = std::max(0.1f, back);
+            float dash = 0.0f;
+            if (args >> dash) {
+                setup.dashClipSpeedPerScale = std::max(0.1f, dash);
+            }
         }
         m_debugScriptStatus = "ANIM_CLIP_SPEED";
         return true;

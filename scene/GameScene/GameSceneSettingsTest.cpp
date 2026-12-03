@@ -23,7 +23,7 @@ GameScene::SettingTestId GameScene::GetSelectedSettingTestId() const
     case SettingsTab::Game: {
         // 0 難易度は外す(途中で変えるとハートの数などが変わるため)。
         constexpr SettingTestId kGameRows[] = { SettingTestId::None, SettingTestId::DashToggle, SettingTestId::DashBob,
-            SettingTestId::BuildHoldPlace, SettingTestId::EditView };
+            SettingTestId::BuildHoldPlace, SettingTestId::EditView, SettingTestId::DashFov };
         return (m_gameSettingsRow >= 0 && m_gameSettingsRow < static_cast<int>(std::size(kGameRows)))
             ? kGameRows[m_gameSettingsRow] : SettingTestId::None;
     }
@@ -46,6 +46,7 @@ const char* GameScene::GetSettingTestName(SettingTestId id)
     switch (id) {
     case SettingTestId::DashToggle: return SETTINGS_JP("ダッシュの入力");
     case SettingTestId::DashBob: return SETTINGS_JP("ダッシュのカメラの揺れ");
+    case SettingTestId::DashFov: return SETTINGS_JP("ダッシュで視野を広げる");
     case SettingTestId::BuildHoldPlace: return SETTINGS_JP("建築のボタンの長押し");
     case SettingTestId::EditView: return SETTINGS_JP("編集の視点");
     case SettingTestId::MouseSensX: return SETTINGS_JP("カメラの感度(横)");
@@ -63,7 +64,7 @@ const char* GameScene::GetSettingTestName(SettingTestId id)
 
 bool GameScene::IsSettingTestOnOff(SettingTestId id)
 {
-    return id == SettingTestId::DashToggle || id == SettingTestId::DashBob || id == SettingTestId::BuildHoldPlace
+    return id == SettingTestId::DashToggle || id == SettingTestId::DashBob || id == SettingTestId::DashFov || id == SettingTestId::BuildHoldPlace
         || id == SettingTestId::EditView || id == SettingTestId::PadInvertY;
 }
 
@@ -72,6 +73,7 @@ int GameScene::ReadSettingTestValue(const GameSettingsSnapshot& s, SettingTestId
     switch (id) {
     case SettingTestId::DashToggle: return s.dashToggle ? 1 : 0;
     case SettingTestId::DashBob: return s.dashCameraBob ? 1 : 0;
+    case SettingTestId::DashFov: return s.dashFov ? 1 : 0;
     case SettingTestId::BuildHoldPlace: return s.buildHoldPlace ? 1 : 0;
     case SettingTestId::EditView: return s.fortniteEditView ? 1 : 0;
     case SettingTestId::MouseSensX: return s.mouseSensitivityXPercent;
@@ -92,6 +94,7 @@ void GameScene::WriteSettingTestValue(GameSettingsSnapshot& s, SettingTestId id,
     switch (id) {
     case SettingTestId::DashToggle: s.dashToggle = value != 0; break;
     case SettingTestId::DashBob: s.dashCameraBob = value != 0; break;
+    case SettingTestId::DashFov: s.dashFov = value != 0; break;
     case SettingTestId::BuildHoldPlace: s.buildHoldPlace = value != 0; break;
     case SettingTestId::EditView: s.fortniteEditView = value != 0; break;
     case SettingTestId::MouseSensX: s.mouseSensitivityXPercent = value; break;
@@ -112,6 +115,7 @@ std::string GameScene::FormatSettingTestValue(SettingTestId id, int value)
     switch (id) {
     case SettingTestId::DashToggle: return value != 0 ? SETTINGS_JP("切り替え") : SETTINGS_JP("押している間");
     case SettingTestId::DashBob: return value != 0 ? SETTINGS_JP("オン") : SETTINGS_JP("オフ");
+    case SettingTestId::DashFov: return value != 0 ? SETTINGS_JP("オン") : SETTINGS_JP("オフ");
     case SettingTestId::BuildHoldPlace: return value != 0 ? SETTINGS_JP("置く") : SETTINGS_JP("置かない");
     case SettingTestId::EditView: return value != 0 ? SETTINGS_JP("Fortnite") : SETTINGS_JP("カーソル");
     case SettingTestId::PadInvertY: return value != 0 ? SETTINGS_JP("オン") : SETTINGS_JP("オフ");
@@ -307,6 +311,7 @@ const char* GameScene::GetSelectedPreviewName() const
     case 2: return "DashBob";
     case 3: return "BuildHoldPlace";
     case 4: return "EditView";
+    case 5: return "DashFov";
     default: return nullptr;
     }
 }
@@ -352,6 +357,7 @@ bool GameScene::ExecuteDebugScriptSettingTestCommand(const std::string& command,
     const auto parseId = [](const std::string& name) {
         if (name == "dashToggle") return SettingTestId::DashToggle;
         if (name == "dashBob") return SettingTestId::DashBob;
+        if (name == "dashFov") return SettingTestId::DashFov;
         if (name == "holdPlace") return SettingTestId::BuildHoldPlace;
         if (name == "editView") return SettingTestId::EditView;
         if (name == "mouseX") return SettingTestId::MouseSensX;

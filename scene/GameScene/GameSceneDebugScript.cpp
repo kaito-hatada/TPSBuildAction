@@ -546,13 +546,17 @@ void GameScene::ExecuteDebugScriptLine(const std::string& line)
         }
     }
     else if (command == "PLAYER_MOVE_TUNING") {
-        // 自走検証用: PLAYER_MOVE_TUNING 歩き ダッシュ 横の倍率 後ろの倍率 歩きの停止秒 ダッシュの停止秒(設定ファイルへは保存しない)。
+        // 自走検証用: PLAYER_MOVE_TUNING 歩き ダッシュ 横の倍率 後ろの倍率 歩きの停止秒 ダッシュの停止秒 [ダッシュの立ち上がり秒](設定ファイルへは保存しない)。
         if (!(stream >> m_playerMoveSpeed >> m_playerSprintSpeed >> m_playerSideSpeedScale >> m_playerBackSpeedScale
             >> m_playerWalkStopSeconds >> m_playerDashStopSeconds)) {
             m_debugScriptStatus = command + ": bad args";
             m_debugScriptActive = false;
         }
         else {
+            float ramp = 0.0f;   // 7つ目(省略可): ダッシュの走り出しの立ち上がり(2026-12-04)
+            if (stream >> ramp) {
+                m_playerDashRampSeconds = std::max(0.0f, ramp);
+            }
             ApplyPlayerDebugParameters();
             m_debugScriptStatus = command + ": OK";
         }

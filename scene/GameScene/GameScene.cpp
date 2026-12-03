@@ -266,6 +266,9 @@ bool GameScene::LoadDebugSettings()
         else if (key == "PlayerDashStopSeconds") {
             m_playerDashStopSeconds = std::clamp(value, 0.0f, 0.3f);
         }
+        else if (key == "PlayerDashRampSeconds") {
+            m_playerDashRampSeconds = std::clamp(value, 0.0f, 1.0f);
+        }
         else if (key == "PlayerJumpPower") {
             m_playerJumpPower = std::clamp(value, 0.0f, 1200.0f);
         }
@@ -277,6 +280,12 @@ bool GameScene::LoadDebugSettings()
         }
         else if (key == "DashBobBlendSeconds") {
             m_dashBobBlendSeconds = std::clamp(value, 0.01f, 1.0f);
+        }
+        else if (key == "DashFovScale") {
+            m_dashFovScale = std::clamp(value, 1.0f, 1.5f);
+        }
+        else if (key == "DashFovSeconds") {
+            m_dashFovSeconds = std::clamp(value, 0.01f, 1.5f);
         }
         else if (key == "BuildHoldPlaceSeconds") {
             m_buildHoldPlaceSeconds = std::clamp(value, 0.05f, 0.5f);
@@ -501,6 +510,8 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "TPSMouseSensitivity", u8"Player > Camera > Mouse Sensitivity" },
         { "DashBobDegrees", u8"Player > Camera > Dash Bob (deg)" },
         { "DashBobBlendSeconds", u8"Player > Camera > Dash Bob Blend (s)" },
+        { "DashFovScale", u8"Player > Camera > Dash FOV Scale" },
+        { "DashFovSeconds", u8"Player > Camera > Dash FOV Seconds" },
         { "BuildHoldPlaceSeconds", u8"Player > Build > Hold Place (s)" },
         { "FlipPresent", u8"Player > Display > 新しい画面の出し方(フリップ。起動し直しで効く)" },
         { "UiScale", u8"Player > Display > UIの大きさ" },
@@ -527,6 +538,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "PlayerBackSpeedScale", u8"Player > Movement > Back Speed Scale" },
         { "PlayerWalkStopSeconds", u8"Player > Movement > Walk Stop Seconds" },
         { "PlayerDashStopSeconds", u8"Player > Movement > Dash Stop Seconds" },
+        { "PlayerDashRampSeconds", u8"Player > Movement > Dash Ramp Seconds" },
         { "PlayerYawFollowDeadzoneDegrees", u8"Player > Movement > Yaw Follow Deadzone" },
         { "PlayerYawFollowTurnSpeedDegrees", u8"Player > Movement > Yaw Follow Turn Speed" },
         { "PlayerJumpPower", u8"Player > Jump > Jump Power" },
@@ -620,6 +632,8 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "DashBobDegrees " << m_dashBobDegrees << '\n';
     file << "DashBobBlendSeconds " << m_dashBobBlendSeconds << '\n';
     file << "BuildHoldPlaceSeconds " << m_buildHoldPlaceSeconds << '\n';
+    file << "DashFovScale " << m_dashFovScale << '\n';
+    file << "DashFovSeconds " << m_dashFovSeconds << '\n';
     file << "FlipPresent " << (m_flipPresent ? 1 : 0) << '\n';
     file << "UiScale " << m_uiScale << '\n';
     AppendFortniteTrialSettingsText(file);
@@ -630,6 +644,7 @@ std::string GameScene::BuildDebugSettingsText() const
     file << "PlayerBackSpeedScale " << m_playerBackSpeedScale << '\n';
     file << "PlayerWalkStopSeconds " << m_playerWalkStopSeconds << '\n';
     file << "PlayerDashStopSeconds " << m_playerDashStopSeconds << '\n';
+    file << "PlayerDashRampSeconds " << m_playerDashRampSeconds << '\n';
     file << "PlayerJumpPower " << m_playerJumpPower << '\n';
     file << "PlayerGravity " << m_playerGravity << '\n';
     file << "PlayerYawFollowDeadzoneDegrees " << m_playerYawFollowDeadzoneDegrees << '\n';

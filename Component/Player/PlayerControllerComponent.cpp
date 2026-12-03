@@ -176,7 +176,8 @@ void PlayerControllerComponent::CancelDash()
 
 float PlayerControllerComponent::GetCurrentMoveSpeed() const
 {
-    return m_isDashing ? m_moveSpeed * m_dashSpeedMultiplier : m_moveSpeed;
+    // ダッシュの走り出しは、歩きの速さから m_dashRampSeconds 秒でダッシュの速さへ上がる(2026-12-04)。
+    return m_isDashing ? m_moveSpeed * (1.0f + (m_dashSpeedMultiplier - 1.0f) * m_dashRamp) : m_moveSpeed;
 }
 
 #pragma endregion
@@ -283,6 +284,7 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
 
     if (!isMoving) {
         // このフレームは移動入力なし。キーを離した直後は少しだけ滑ってから止まる。
+        m_dashRamp = 0.0f;
         UpdateMoveCoast(transform, deltaSeconds);
         return;
     }
@@ -305,9 +307,13 @@ void PlayerControllerComponent::OnUpdate(uint64_t deltatime)
     if (m_debugMoveSeconds > 0.0f && m_debugMoveDash) {
         m_isDashing = true;   // 自走検証用: WALK の dash 指定
     }
+    // 走り出しの立ち上がり。ダッシュの初めのフレームから少しずつ上げる。
+    m_dashRamp = !m_isDashing ? 0.0f
+        : (m_dashRampSeconds <= 0.0f ? 1.0f : std::min(1.0f, m_dashRamp + deltaSeconds / m_dashRampSeconds));
     // 自走検証の WALK は決めた位置へ動かすためのものなので、倍率も減速も掛けない。
     if (m_debugMoveSeconds > 0.0f && !m_debugMoveCameraRelative) {
         StopMoveCoast();
+        m_dashRamp = 1.0f;   // 位置を決めて動かすので、走り出しの立ち上がりも掛けない
         transform.SetPosition(transform.GetPosition() + moveDirection * (GetCurrentMoveSpeed() * deltaSeconds));
         return;
     }

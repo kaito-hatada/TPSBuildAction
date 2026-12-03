@@ -44,6 +44,7 @@ void GameScene::ApplyPlayerDebugParameters()
     m_playerBackSpeedScale = std::clamp(m_playerBackSpeedScale, 0.1f, 1.0f);
     m_playerWalkStopSeconds = std::clamp(m_playerWalkStopSeconds, 0.0f, 0.3f);
     m_playerDashStopSeconds = std::clamp(m_playerDashStopSeconds, 0.0f, 0.3f);
+    m_playerDashRampSeconds = std::clamp(m_playerDashRampSeconds, 0.0f, 1.0f);
     m_playerJumpPower = std::clamp(m_playerJumpPower, 0.0f, 1200.0f);
     m_playerGravity = std::clamp(m_playerGravity, 0.0f, 2400.0f);
     NormalizePlayerBodyShape();
@@ -59,6 +60,7 @@ void GameScene::ApplyPlayerDebugParameters()
         m_playerControllerComponent->SetDashSpeedMultiplier(m_playerSprintSpeed / std::max(1.0f, m_playerMoveSpeed));
         m_playerControllerComponent->SetDirectionSpeedScale(m_playerSideSpeedScale, m_playerBackSpeedScale);
         m_playerControllerComponent->SetStopSeconds(m_playerWalkStopSeconds, m_playerDashStopSeconds);
+        m_playerControllerComponent->SetDashRampSeconds(m_playerDashRampSeconds);
         m_playerControllerComponent->SetJumpVelocity(GetScaledJumpPower());
         m_playerControllerComponent->SetYawFollowDeadzoneDegrees(m_playerYawFollowDeadzoneDegrees);
         m_playerControllerComponent->SetYawFollowTurnSpeedDegrees(m_playerYawFollowTurnSpeedDegrees);
@@ -987,6 +989,9 @@ void GameScene::RestartStage()
     RestoreBrokenStagePieces();
     ResetStageObjectState();
     ResetPlayerPosition();
+    // ダッシュで広げた視野も戻す(エディタの Stop で GameView の視野が広いまま残らないように。2026-12-04)。
+    m_dashFovWeight = 0.0f;
+    CameraFov::SetDashTanScale(1.0f);
     // ゴールの方向の矢印の音: 始めてすぐは鳴らさない(docs/できない理由とゴール矢印_仕様書.md §3.3)。
     m_guideSoundCooldown = 1.5f;
     m_guideIndicator = GuideIndicator::None;

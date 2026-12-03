@@ -102,6 +102,8 @@ struct GameSettingsSnapshot
     bool dashToggle = true;
     // ダッシュ中のカメラの小さな揺れ(足が着くたびにうなずく。見た目だけ。初めはオン)。
     bool dashCameraBob = true;
+    // ダッシュ中に視野を広げる(Fortnite と同じ。2026-12-04 依頼者。初めはオン。酔いやすい人はオフ)。
+    bool dashFov = true;
     // 建築のボタンを長押しすると置く(単押しはプレビューを持つだけ。2026-11-19 依頼者確定。初めはオン)。
     bool buildHoldPlace = true;
     // 編集の視点(2026-11-19 依頼者確定): true = Fortnite(編集中もカメラが回り、画面の真ん中の照準でマスを選ぶ。初め)/
@@ -158,6 +160,8 @@ public:
     void SetDashToggle(bool toggle) { m_dashToggle = toggle; }
     bool IsDashCameraBob() const { return m_dashCameraBob; }
     void SetDashCameraBob(bool on) { m_dashCameraBob = on; }
+    bool IsDashFov() const { return m_dashFov; }
+    void SetDashFov(bool on) { m_dashFov = on; }
     // 建築のボタンの長押しで置く・編集の視点(2026-11-19)。
     bool IsBuildHoldPlace() const { return m_buildHoldPlace; }
     void SetBuildHoldPlace(bool on) { m_buildHoldPlace = on; }
@@ -239,6 +243,7 @@ private:
     int m_rightDeadZonePercent = 10;
     bool m_dashToggle = true;
     bool m_dashCameraBob = true;
+    bool m_dashFov = true;
     bool m_buildHoldPlace = true;
     bool m_fortniteEditView = true;
 };

@@ -253,6 +253,8 @@ void GameScene::DrawPlayerParametersEditor()
             u8"歩いている時に移動キーを離してから止まるまでの秒数。0 ですぐ止まる。");
         changed |= sliderAndInputRow("Dash Stop Seconds", &m_playerDashStopSeconds, 0.0f, 0.3f, "%.3f", 0.005f, 0.05f,
             u8"ダッシュ中に移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちやすくなる。");
+        changed |= sliderAndInputRow("Dash Ramp Seconds", &m_playerDashRampSeconds, 0.0f, 1.0f, "%.3f", 0.01f, 0.05f,
+            u8"ダッシュを始めてから全速になるまでの秒数(走り出しの立ち上がり)。歩きの速さから上がる。0 ですぐ全速。Fortnite は約 0.35 秒。");
         changed |= sliderAndInputRow("Yaw Follow Deadzone", &m_playerYawFollowDeadzoneDegrees, 0.0f, 180.0f, "%.1f", 1.0f, 15.0f,
             u8"カメラの向きと移動方向の角度差(度)がこの範囲の間は、キャラの向きを変えない「遊び」。"
             u8"大きくするほど、細かい方向転換でキャラが向き直らなくなる。");
@@ -313,6 +315,15 @@ void GameScene::DrawPlayerParametersEditor()
             u8"ダッシュを始めた時・やめた時に、揺れが入る・抜けるまでの秒数。");
         m_dashBobDegrees = std::clamp(m_dashBobDegrees, 0.0f, 3.0f);
         m_dashBobBlendSeconds = std::clamp(m_dashBobBlendSeconds, 0.01f, 1.0f);
+        // ダッシュ中に視野を広げる(2026-12-04 依頼者。Fortnite と同じ)。オン/オフはポーズの設定の「ゲーム」タブ。
+        sliderAndInputRow("Dash FOV Scale", &m_dashFovScale, 1.0f, 1.5f, "%.3f", 0.01f, 0.05f,
+            u8"ダッシュ中に視野をどれだけ広げるか(tan(視野の半分) に掛ける倍率)。1 で広げない。"
+            u8"Fortnite の動画では 約 1.17(縦の視野 50° → 約 57°。画面の物が真ん中へ 約 15% 寄る)。");
+        sliderAndInputRow("Dash FOV Seconds", &m_dashFovSeconds, 0.01f, 1.5f, "%.2f", 0.01f, 0.05f,
+            u8"ダッシュを始めた時に広がりきるまで・やめた時に戻りきるまでの秒数。Fortnite は約 0.35 秒。");
+        m_dashFovScale = std::clamp(m_dashFovScale, 1.0f, 1.5f);
+        m_dashFovSeconds = std::clamp(m_dashFovSeconds, 0.01f, 1.5f);
+        ImGui::TextDisabled("%s %.1f", reinterpret_cast<const char*>(u8"今の縦の視野(度):"), CameraFov::GetDegrees());
 
         // マウスを動かさずにCamera Yawだけを直接操作できるデバッグ用スライダー。
         // 値は保存しない(その場でCameraへ書き込むだけの、いじり用のライブ値)。

@@ -70,6 +70,8 @@ public:
     //  移動キーを離してから止まるまでの秒数を設定する。
     // -----------------------------
     void SetStopSeconds(float walk, float dash);
+    // ダッシュの走り出しで全速になるまでの秒数(2026-12-04 依頼者。Fortnite は約 0.35 秒)。歩きの速さから上がる。0 ですぐ全速。
+    void SetDashRampSeconds(float seconds) { m_dashRampSeconds = (seconds > 0.0f) ? seconds : 0.0f; }
 
     // -----------------------------
     //  離した後の減速をやめる(復活の後などに滑らないように)。
@@ -262,6 +264,9 @@ private:
     // 移動キーを離してから止まるまでの秒数と、今の減速の状態。
     float m_walkStopSeconds = 0.0f;
     float m_dashStopSeconds = 0.0f;
+    // ダッシュの走り出し: 0 = 歩きの速さ → 1 = ダッシュの速さ。ダッシュしていないフレームで 0 に戻る。
+    float m_dashRampSeconds = 0.0f;
+    float m_dashRamp = 0.0f;
     Vector3 m_coastDirection = Vector3(0.0f, 0.0f, 0.0f);
     float m_coastSpeed = 0.0f;
     float m_coastDeceleration = 0.0f;

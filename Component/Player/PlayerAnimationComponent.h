@@ -95,6 +95,9 @@ struct PlayerAnimationSetupDesc
     std::string walkAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
     // DashStart は Dash の最初の部分を使う（Mixamo の Anim_DashStart はしゃがみ込むスタートダッシュで、参考動画と違うため。9/25 B案）。
+    // ダッシュは歩幅の大きい走りにしたい(2026-12-04 依頼者。Fortnite のダッシュは歩きより歩幅が 1.3 倍で、足の速さは 1 割増しだけ。
+    //  docs/第3回審査会/動画の読み取り_1203/Fortnite歩きとダッシュ_60fps.md)。前の Mixamo の Anim_Dash は測ると歩幅が約 40(小走り 45 より短い)で
+    //  足が速くなるだけだったので、新しい全力走が届くまでは小走りのまま。クリップを変えたら dashClip* の値を FOOT_TRACK で測り直す。
     std::string dashStartAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
     std::string dashAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
@@ -112,6 +115,11 @@ struct PlayerAnimationSetupDesc
     // 前の小走り(Jog_Fwd)で足が着くコマ: 最初の着地のコマと、1歩のコマ数(36 コマで4歩。8・17・26・35 コマ目に着く)。
     float forwardClipFirstContactFrame = 8.0f;
     float forwardClipStepFrames = 9.0f;
+    // ダッシュのクリップの、1倍で進む速さ・最初に足が着くコマ・1歩のコマ数(今は小走りと同じ値)。
+    //  参考: Mixamo の Anim_Dash は 5.0・1歩 8 コマ(1倍で 1秒に 3.75 歩・歩幅 約 40。2026-12-04 に測った)。
+    float dashClipSpeedPerScale = 5.0f;
+    float dashClipFirstContactFrame = 8.0f;
+    float dashClipStepFrames = 9.0f;
     float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
     float matchedPlaybackMax = 3.0f;
     // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま・0 = 振らない）。ふだん・走り・後ろで別。
@@ -354,6 +362,8 @@ public:
     // 走りのクリップの1歩の中の位置(0 = 足が着いた瞬間 → 1 = 次に着く直前)。走りでない・クリップが無い時は負の値。
     // ダッシュ中のカメラの揺れを足の着地に合わせるのに使う(2026-11-17)。
     float GetDashStepPhase() const;
+    // 今のクリップのコマ(台本の FOOT_TRACK で、足が着くコマを測るのに使う)。
+    float GetCurrentClipFrame() const;
     // ボーンのモデル空間の行列(最後のアニメの更新の後)。台本の ASSERT_POSE_STILL で、ポーズが毎フレーム変わるかを見るのに使う。
     bool GetBoneModelMatrix(const std::string& boneName, Matrix4x4& outMatrix) const;
     bool GetBoneWorldPosition(const std::string& boneName, Vector3& outPosition) const;

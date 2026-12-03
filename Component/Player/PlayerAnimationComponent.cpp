@@ -2367,10 +2367,16 @@ float PlayerAnimationComponent::GetDashStepPhase() const
     if (!IsDashLoopState(m_currentState) || !m_animationObject || !HasClip(m_currentState)) {
         return -1.0f;
     }
-    const float step = std::max(1.0f, m_setup.forwardClipStepFrames);
-    const float frame = m_animationObject->GetCurrentFrame() - m_setup.forwardClipFirstContactFrame;
+    // ダッシュの走りのクリップ(2026-12-04 から Mixamo の Anim_Dash)の、足が着くコマ。
+    const float step = std::max(1.0f, m_setup.dashClipStepFrames);
+    const float frame = m_animationObject->GetCurrentFrame() - m_setup.dashClipFirstContactFrame;
     const float phase = std::fmod(frame, step) / step;
     return (phase < 0.0f) ? phase + 1.0f : phase;
+}
+
+float PlayerAnimationComponent::GetCurrentClipFrame() const
+{
+    return m_animationObject ? m_animationObject->GetCurrentFrame() : -1.0f;
 }
 
 float PlayerAnimationComponent::GetCurrentPlaybackSpeed() const
@@ -2404,7 +2410,10 @@ float PlayerAnimationComponent::CalculateMatchedPlaybackSpeed(PlayerAnimationSta
     if (state == PlayerAnimationState::WalkBack) {
         perScale = m_setup.backClipSpeedPerScale;
     }
-    else if (IsWalkLoopState(state) || IsDashLoopState(state)) {
+    else if (IsDashLoopState(state)) {
+        perScale = m_setup.dashClipSpeedPerScale;   // ダッシュは走りのクリップ(歩幅が大きい。2026-12-04)
+    }
+    else if (IsWalkLoopState(state)) {
         perScale = m_setup.forwardClipSpeedPerScale;
     }
     const GameObject* owner = GetGameObject();
@@ -2472,13 +2481,19 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
     static const char* const kArmBones[] = {
         "mixamorig:LeftShoulder", "mixamorig:RightShoulder",
         "mixamorig:LeftArm", "mixamorig:RightArm", "mixamorig:LeftForeArm", "mixamorig:RightForeArm" };
-    // 平均の姿勢は、前のクリップ(歩き・走り)と後ろのクリップで別。クリップを再生している時だけ足し込む。
-    //  初めは今までの全部の平均、kArmAverageSeconds 秒から先はその長さの移動平均(2026-11-23)。
+    // 平均の姿勢は、歩き・走り・後ろのクリップで別(走りは 2026-12-04 から別。走りのクリップを替えられるように)。
+    //  クリップを再生している時だけ足し込む。初めは今までの全部の平均、kArmAverageSeconds 秒から先はその長さの移動平均(2026-11-23)。
     //  前は 0.25 秒で追いつく平均で、後ろ歩き(1歩 約1.4秒)では平均が腕と一緒に揺れ、振りを 0 にしても肩が 7割振れていた。
     constexpr float kArmAverageSeconds = 6.0f;
     const int family = LocomotionLoopFamily(m_currentState);
     const bool learn = family != 0 && !m_isBlending;
-    const char* familyKey = (family == 3 || (family == 0 && backW > walkW + dashW)) ? "B:" : "F:";
+    const char* familyKey = "F:";
+    if (family == 3 || (family == 0 && backW > walkW + dashW)) {
+        familyKey = "B:";
+    }
+    else if (family == 2 || (family == 0 && dashW > walkW)) {
+        familyKey = "D:";
+    }
     for (const char* bone : kArmBones) {
         const float swing = (std::strstr(bone, "ForeArm") != nullptr) ? elbowSwing : shoulderSwing;
         const auto it = localPose.find(bone);

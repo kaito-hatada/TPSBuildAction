@@ -1533,7 +1533,7 @@ void RequestSettingsScreenGlyphs()
     }
     // 「ゲーム」タブの行の名前と選ぶボタン(2026-11-17・11-19 に足した行。焼いていないと文字化けする。2026-11-19 依頼者指摘)。
     for (const char* text : {
-             SETTINGS_JP("ダッシュの入力 ダッシュのカメラの揺れ 建築のボタンの長押し 編集の視点"),
+             SETTINGS_JP("ダッシュの入力 ダッシュのカメラの揺れ 建築のボタンの長押し 編集の視点 ダッシュで視野を広げる"),
              SETTINGS_JP("切り替え 押している間 オン オフ 置く 置かない Fortnite カーソル") }) {
         ImGuiSystem::RequestHudGlyphs(text);
     }
@@ -1744,10 +1744,11 @@ void GameScene::DrawGameSettingsUI()
     // 行は「ゲームモード（難易度）」「ダッシュの入力」「ダッシュのカメラの揺れ」(コントローラーのタブと同じ作り。
     // 上下で行、左右で選ぶ。2026-11-11・ダッシュの2行は 2026-11-17 依頼者確定)。
     // 「建築のボタンの長押し」「編集の視点」は 2026-11-19 依頼者確定。
-    constexpr int kRowCount = 5;
+    // 「ダッシュで視野を広げる」は 2026-12-04 依頼者確定(ほかの行の番号を変えないよう、いちばん下に足した)。
+    constexpr int kRowCount = 6;
     const char* const labels[kRowCount] = {
         kUiDifficultyLabel, SETTINGS_JP("ダッシュの入力"), SETTINGS_JP("ダッシュのカメラの揺れ"),
-        SETTINGS_JP("建築のボタンの長押し"), SETTINGS_JP("編集の視点") };
+        SETTINGS_JP("建築のボタンの長押し"), SETTINGS_JP("編集の視点"), SETTINGS_JP("ダッシュで視野を広げる") };
     const char* const dashToggleNames[2] = { SETTINGS_JP("切り替え"), SETTINGS_JP("押している間") };
     const char* const bobNames[2] = { SETTINGS_JP("オン"), SETTINGS_JP("オフ") };
     const char* const holdPlaceNames[2] = { SETTINGS_JP("置く"), SETTINGS_JP("置かない") };
@@ -1760,6 +1761,7 @@ void GameScene::DrawGameSettingsUI()
         if (row == 1) return s.dashToggle ? 0 : 1;
         if (row == 2) return s.dashCameraBob ? 0 : 1;
         if (row == 3) return s.buildHoldPlace ? 0 : 1;
+        if (row == 5) return s.dashFov ? 0 : 1;
         return s.fortniteEditView ? 0 : 1;
     };
     const auto setChoice = [&](int row, int index) {
@@ -1767,6 +1769,7 @@ void GameScene::DrawGameSettingsUI()
         else if (row == 1) s.dashToggle = (index == 0);
         else if (row == 2) s.dashCameraBob = (index == 0);
         else if (row == 3) s.buildHoldPlace = (index == 0);
+        else if (row == 5) s.dashFov = (index == 0);
         else s.fortniteEditView = (index == 0);
     };
     const auto choiceName = [&](int row, int index) -> const char* {
@@ -1774,6 +1777,7 @@ void GameScene::DrawGameSettingsUI()
         if (row == 1) return dashToggleNames[index];
         if (row == 2) return bobNames[index];
         if (row == 3) return holdPlaceNames[index];
+        if (row == 5) return bobNames[index];
         return editViewNames[index];
     };
 
@@ -1846,6 +1850,10 @@ void GameScene::DrawGameSettingsUI()
             "押し続けると続けて置きます。\n"
             "置かない: 押すとプレビューを持つだけです。置くには、もう一度押します。\n\n"
             "どちらも、プレビュー中に同じボタンを押すと置きます。");
+    }
+    else if (m_gameSettingsRow == 5) {
+        body = SETTINGS_JP("ダッシュを始めると、少しだけ視野が広がり、速く走っている感じが出ます（やめると戻ります）。\n"
+            "画面が広がるのが苦手な時はオフにしてください。");
     }
     else {
         body = SETTINGS_JP("Fortnite: 編集中もカメラが回ります。画面の真ん中の照準でマスを選びます"

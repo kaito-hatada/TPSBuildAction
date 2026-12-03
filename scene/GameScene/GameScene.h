@@ -769,7 +769,7 @@ private:
     // ---- 設定のテストとプレビュー(2026-11-21 依頼者確定。docs/第3回審査会/設定のテストとプレビュー.md) ----
     // テスト: 設定画面で選んだ行の値だけを今のゲームに入れて遊んでみる。クイックホイールで 設定に戻る・切り替え・決める・キャンセル。
     enum class SettingTestId { None, DashToggle, DashBob, BuildHoldPlace, EditView, MouseSensX, MouseSensY,
-        PadSensX, PadSensY, PadEditSensX, PadEditSensY, PadInvertY, PadDeadLeft, PadDeadRight };
+        PadSensX, PadSensY, PadEditSensX, PadEditSensY, PadInvertY, PadDeadLeft, PadDeadRight, DashFov };
     SettingTestId GetSelectedSettingTestId() const;   // 設定画面で今選んでいる行(テストできない行は None)
     static const char* GetSettingTestName(SettingTestId id);
     static bool IsSettingTestOnOff(SettingTestId id);   // 2つから選ぶ行か(数値の行でないか)
@@ -799,6 +799,7 @@ private:
     void UpdateDashBareHands();
     // ダッシュ中のカメラの揺れ(見た目だけ。足が着いたコマで一番上を向く。2026-11-17)。
     void UpdateDashCameraBob(float deltaSeconds);
+    void UpdateDashFov(float deltaSeconds);   // ダッシュ中に視野を広げる(2026-12-04)
     BuildingPieceRecord* FindEditableWallUnderCursor();
     // 今持っている建築の種類(建築中だけ)。編集・こわすの相手は、この種類なら開けた穴も含めて当てる(2026-11-25)。
     bool TryGetHeldBuildType(BuildingType& outType) const;
@@ -1546,6 +1547,7 @@ private:
     // 移動キーを離してから止まるまでの秒数。長いと床の端から滑り落ちるので短くする。
     float m_playerWalkStopSeconds = 0.06f;
     float m_playerDashStopSeconds = 0.08f;
+    float m_playerDashRampSeconds = 0.35f;   // ダッシュの走り出しで全速になるまでの秒数(2026-12-04。Fortnite 約 0.35 秒)
     // ジャンプ: 最高点 90(=1マス) のまま、滞空時間を参考動画(Fortnite)と同じ約1.1秒にする(9/24 依頼者指定)。
     //  最高点 = v^2 / 2g = 327^2 / 1190 ≒ 90、滞空時間 = 2v / g = 654 / 595 ≒ 1.10 秒。
     float m_playerJumpPower = 327.0f;
@@ -1579,6 +1581,10 @@ private:
     float m_dashBobDegrees = 0.15f;
     float m_dashBobBlendSeconds = 0.15f;
     float m_dashBobWeight = 0.0f;
+    // ダッシュ中に視野を広げる(2026-12-04 依頼者)。広がり方(tan に掛ける倍率)・広がる秒数・今の効き具合(0〜1)。
+    float m_dashFovScale = 1.17f;
+    float m_dashFovSeconds = 0.35f;
+    float m_dashFovWeight = 0.0f;
     float m_dashBobPhase = 0.0f;
     // 歩き・走りのアニメの見た目(Fortnite 寄せの欄。Apply To Stage で保存。2026-11-18)。ApplyPlayerDebugParameters でアニメへ渡す。
     bool m_animMatchSpeed = true;
