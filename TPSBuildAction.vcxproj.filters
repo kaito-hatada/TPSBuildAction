@@ -1034,6 +1034,9 @@
     <None Include="tests\scripts\Editor\EditorFreeBuildScript.txt">
       <Filter>テスト\Editor</Filter>
     </None>
+    <None Include="tests\scripts\Editor\EditorBuildingInspectorScript.txt">
+      <Filter>テスト\Editor</Filter>
+    </None>
     <None Include="tests\scripts\Editor\EditorScript.txt">
       <Filter>テスト\Editor</Filter>
     </None>

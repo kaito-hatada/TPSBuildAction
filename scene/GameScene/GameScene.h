@@ -208,7 +208,7 @@ public:
     // 画面の数字(何歩目か・隅の数字・色の意味)。
     void DrawRootViewOverlay();
     // エディタの Hierarchy の「建築」の欄(建築関連の表示と一覧をここにまとめる)。
-    void DrawBuildingHierarchySection();
+    void DrawBuildingInspector();   // エディタの Hierarchy「建築」を選んだ時の Inspector(根元判定・置き方・見せる物・置いた建築)
     // 審査会パネル(F2)の「つながりを見せる」の行。
     void DrawRootViewPresentationRows();
     bool ExecuteDebugScriptRootCommand(const std::string& command, std::istringstream& args);

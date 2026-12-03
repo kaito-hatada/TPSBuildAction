@@ -530,6 +530,9 @@ void StageEditorController::DrawToolbar()
     else if (m_playerSelected) {
         std::snprintf(selectionText, sizeof(selectionText), "|  Selected: Player");
     }
+    else if (m_buildingSelected) {
+        std::snprintf(selectionText, sizeof(selectionText), "%s", U8(u8"|  Selected: 建築"));
+    }
     if (selectionText[0] != '\0') {
         ImGui::SameLine();
         const float visibleRight = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
@@ -987,6 +990,12 @@ void StageEditorController::DrawHierarchyPanel()
         }
         scrollHereIfPending(m_playerSelected);
     }
+    // 建築(根元判定・置き方・見せる物・置いた建築)。選ぶと Inspector で調整する(GameSceneRootView.cpp の DrawBuildingInspector)。
+    if (ImGui::Selectable(U8(u8"建築##hBuilding"), m_buildingSelected)) {
+        SelectBuildingInspector();
+    }
+    ImGui::SetItemTooltip("%s", U8(u8"根元判定・置き方・置き場所/つながり/当たり判定の表示・置いた建築の一覧を、Inspector で調整する"));
+    scrollHereIfPending(m_buildingSelected);
     for (const BuildingPieceRecord& r : m_owner.m_buildingManager.GetPieces()) {
         if (r.placement.isEditable || !r.component) {
             continue;
@@ -1028,9 +1037,6 @@ void StageEditorController::DrawHierarchyPanel()
 
     // ステージオブジェクト(Gimmicks / UI / Guide)。
     DrawObjectHierarchy();
-
-    // 建築(根元判定の切り替え・つながりの表示・建築の当たり判定・置いた建築の一覧。GameSceneRootView.cpp)。
-    m_owner.DrawBuildingHierarchySection();
 
     ImGui::SeparatorText(U8(u8"グループ"));
 
@@ -1168,6 +1174,17 @@ void StageEditorController::DrawHierarchyPanel()
     ImGui::End();
 }
 
+// Hierarchy の「建築」を選ぶ(ほかの選択は外す)。
+void StageEditorController::SelectBuildingInspector()
+{
+    m_selected = nullptr;
+    m_selectedGroupId = 0;
+    m_playerSelected = false;
+    m_stageManagerSelected = false;
+    ClearObjectSelection();
+    m_buildingSelected = true;
+}
+
 void StageEditorController::DrawInspectorPanel()
 {
     const PanelRect& rect = m_layout.inspector;
@@ -1175,6 +1192,20 @@ void StageEditorController::DrawInspectorPanel()
     ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h), ImGuiCond_Always);
     ImGui::Begin("Inspector###StageEditerInspector", nullptr, kPanelFlags);
+
+    // 建築を選んでいる時に、ほかの物が選ばれたら建築の選択を外す。
+    if (m_buildingSelected && (IsObjectSelected() || m_stageManagerSelected || m_playerSelected || m_selected || m_selectedGroupId != 0)) {
+        m_buildingSelected = false;
+    }
+    m_buildingInspectorShown = false;
+    if (m_buildingSelected) {
+        ImGui::TextUnformatted(U8(u8"Object : 建築"));
+        ImGui::Separator();
+        m_owner.DrawBuildingInspector();
+        m_buildingInspectorShown = true;
+        ImGui::End();
+        return;
+    }
 
     // ステージオブジェクト(迫る壁・とげ・テキストUI など)を選んでいる場合。
     if (IsObjectSelected()) {

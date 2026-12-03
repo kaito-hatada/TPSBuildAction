@@ -482,6 +482,12 @@ private:
     // Hierarchy の "StageManager" 行を選択した状態。Inspector にステージ設定
     // (制限時間 / Spawn・Goal の状態)を出す。
     bool m_stageManagerSelected = false;
+    // Hierarchy の "建築" 行を選択した状態。Inspector に建築の調整(根元判定・置き方・見せる物・置いた建築)を出す
+    // (2026-12-03 依頼者「Hierarchy は幅が狭くて調整しにくい。Player のように選んで Inspector で」)。
+    // ほかの物を選ぶと Inspector を描く時に外す(選ぶ所が多いので、そこで1か所にまとめて外す)。
+    bool m_buildingSelected = false;
+    bool m_buildingInspectorShown = false;   // 前のフレームの Inspector に建築を出したか(台本で確かめる)
+    void SelectBuildingInspector();
 
     // Play 中(未 Pause)に編集操作をした時の案内モーダル / トースト。
     bool m_pauseToEditModalOpen = false;

@@ -378,16 +378,16 @@ void GameScene::DrawRootViewOverlay()
 }
 
 // -----------------------------
-//  Hierarchy の「建築」の欄(2026-11-18 依頼者「建築関連はここにまとめる」)。
-//  判定の切り替え・つながりの表示・コマ送り・崩れる物の予告・建築ごとの当たり判定のワイヤー・置いた建築の一覧。
+//  建築の調整(2026-11-18 依頼者「建築関連はここにまとめる」。2026-12-03 から Hierarchy の「建築」を選んで
+//  Inspector に出す。Hierarchy は幅が狭くて調整しにくかったため)。見出し(たためる)で 判定 / 置き方 / 見せる物 /
+//  置いた建築 に分ける。
 // -----------------------------
-void GameScene::DrawBuildingHierarchySection()
+void GameScene::DrawBuildingInspector()
 {
-    ImGui::SeparatorText(U8(u8"建築"));
     ImGui::PushID("BuildingSection");
 
-    // 判定の切り替え(全部のステージ。2026-11-26 から。前後を撮るため)。
-    {
+    // ---- 判定: 根元判定の切り替え(全部のステージ。2026-11-26 から。前後を撮るため)と崩れる間隔 ----
+    if (ImGui::CollapsingHeader(U8(u8"判定"), ImGuiTreeNodeFlags_DefaultOpen)) {
         int rule = g_rootView.useLinesInFreeBuild ? 0 : 1;
         ImGui::TextUnformatted(U8(u8"根元判定"));
         ImGui::SameLine();
@@ -400,20 +400,24 @@ void GameScene::DrawBuildingHierarchySection()
             g_rootView.useLinesInFreeBuild = (rule == 0);
             ApplySupportRuleForStage();
         }
+        if (m_buildingManager.GetSupportRule() == BuildingManager::SupportRule::Lines) {
+            float seconds = m_buildingManager.GetCollapseStepSeconds();
+            if (ImGui::SliderFloat(U8(u8"崩れる間隔（秒）"), &seconds, 0.0f, 1.0f, "%.2f")) {
+                m_buildingManager.SetCollapseStepSeconds(seconds);
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1つごとにこの秒数ずつ遅れて消える（保存しない）"));
+        }
     }
-    if (IsFreeBuildStage()) {
-        // 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ)。
+    // ---- 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ) ----
+    if (IsFreeBuildStage() && ImGui::CollapsingHeader(U8(u8"置き方"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        // 3つの選択肢は縦に並べる(横に並べると Inspector の幅で右端が切れる)。
         int placeRule = GetPlacementRule();
-        ImGui::TextUnformatted(U8(u8"置き方　"));
-        ImGui::SameLine();
         bool placeChanged = ImGui::RadioButton(U8(u8"新しい置き方"), &placeRule, 0);
         ImGui::SetItemTooltip("%s", U8(u8"足場 → 画面の照準で狙う点(1マスで止める) → マス → 当たった物と種類の表。今いるマスの階段は真ん中より手前で上・奥で下"));
-        ImGui::SameLine();
         placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
         ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
-        ImGui::SameLine();
         placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
-        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上)、壁を立てる辺 = カーソルの線が通った辺。2026-12-02 の試し"));
+        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上。壁はカーソルの線が辺の面を通る高さ)、壁を立てる辺 = キャラ側の辺でカーソルに近い方。2026-12-02 の試し"));
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
@@ -439,6 +443,8 @@ void GameScene::DrawBuildingHierarchySection()
         }
     }
 
+    // ---- 見せる物: つながり(根元判定)と、建築ごとの当たり判定 ----
+    if (ImGui::CollapsingHeader(U8(u8"見せる物"), ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox(U8(u8"つながりを見せる"), &g_rootView.show);
     ImGui::SetItemTooltip("%s", U8(u8"建築の形・かたまり・つながりの線を出す。灰 = 地面、緑 = 地面までつながっている、赤 = 地面までつながっていない（浮く）。数字は地面から何番目の建築か"));
     if (g_rootView.show) {
@@ -465,13 +471,6 @@ void GameScene::DrawBuildingHierarchySection()
         ImGui::Checkbox(U8(u8"透かして描く"), &g_rootView.xray);
         ImGui::Unindent();
     }
-    if (m_buildingManager.GetSupportRule() == BuildingManager::SupportRule::Lines) {
-        float seconds = m_buildingManager.GetCollapseStepSeconds();
-        if (ImGui::SliderFloat(U8(u8"崩れる間隔（秒）"), &seconds, 0.0f, 1.0f, "%.2f")) {
-            m_buildingManager.SetCollapseStepSeconds(seconds);
-        }
-        ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1つごとにこの秒数ずつ遅れて消える（保存しない）"));
-    }
 
     // 建築ごとの当たり判定(前は Inspector の Player > Collision。設定ファイルには保存しない)。
     ImGui::Checkbox(U8(u8"建築の当たり判定（ワイヤー）"), &m_showBuildingCollisionWire);
@@ -484,6 +483,7 @@ void GameScene::DrawBuildingHierarchySection()
         ImGui::SetItemTooltip("%s", U8(u8"キャラから何マス以内のピースを描くか。0 = 全部（ピースが多いと重くなる）"));
         ImGui::Unindent();
     }
+    }
 
     // 置いた建築(プレイヤーの物)の一覧。選ぶと黄色く目立たせる(もう一度選ぶと外す)。
     const std::vector<BuildingPieceRecord>& pieces = m_buildingManager.GetPieces();
@@ -495,7 +495,7 @@ void GameScene::DrawBuildingHierarchySection()
     }
     char header[96];
     std::snprintf(header, sizeof(header), U8(u8"置いた建築（%d）###placedBuild"), count);
-    if (ImGui::TreeNodeEx(header, ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen)) {
         if (count == 0) {
             ImGui::TextDisabled("%s", U8(u8"（まだ何も建てていない）"));
         }
@@ -533,7 +533,6 @@ void GameScene::DrawBuildingHierarchySection()
             }
             ImGui::PopStyleColor();
         }
-        ImGui::TreePop();
     }
     ImGui::PopID();
 }

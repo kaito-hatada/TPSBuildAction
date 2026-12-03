@@ -664,6 +664,10 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
             m_stageManagerSelected = true;
             return "";
         }
+        if (tok == "building") {
+            SelectBuildingInspector();
+            return "";
+        }
         m_playerSelected = false;
         m_stageManagerSelected = false;
         m_selected = ScriptResolvePiece(tok);
@@ -990,6 +994,14 @@ std::string StageEditorController::ExecuteScriptCommand(const std::string& comma
         std::string tok; args >> tok;
         if (tok == "player") {
             return m_playerSelected ? "" : "ASSERT_EDITOR_SELECTED: player not selected";
+        }
+        if (tok == "building") {
+            // 建築を選んでいて、Inspector に建築の調整を出したか(2026-12-03)。
+            if (!m_buildingSelected) return "ASSERT_EDITOR_SELECTED: building not selected";
+            return m_buildingInspectorShown ? "" : "ASSERT_EDITOR_SELECTED: building inspector not shown";
+        }
+        if (tok == "notbuilding") {
+            return m_buildingSelected ? "ASSERT_EDITOR_SELECTED: building still selected" : "";
         }
         if (tok == "none") {
             return (m_selected || m_playerSelected) ? "ASSERT_EDITOR_SELECTED: expected none" : "";

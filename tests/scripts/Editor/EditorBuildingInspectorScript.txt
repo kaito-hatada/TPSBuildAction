@@ -1,0 +1,25 @@
+# ==== エディタの Hierarchy「建築」を選ぶと、Inspector に建築の調整が出る(2026-12-03 依頼者) ====
+# 実行: run_test.ps1 -Mode editor -Script tests/scripts/Editor/EditorBuildingInspectorScript.txt -Stage FreeBuild -UseStageLayout -WorkOnCopy
+# 前は Hierarchy の中に「建築」の欄として並んでいた(幅が狭くて調整しにくかった)。
+WAIT 300
+EDITOR_SELECT building
+WAIT 100
+ASSERT_EDITOR_SELECTED building
+SCREENSHOT editor_building_inspector
+# ほかの物を選ぶと、建築の選択は外れる
+EDITOR_SELECT stagemanager
+WAIT 100
+ASSERT_EDITOR_SELECTED notbuilding
+EXPECT_FAIL ASSERT_EDITOR_SELECTED building
+# Play 中も選べる(Player と同じ)
+EDITOR_PLAY
+WAIT 300
+SKIP_CUE
+WAIT 300
+EDITOR_SELECT building
+WAIT 100
+ASSERT_EDITOR_SELECTED building
+EDITOR_SELECT player
+WAIT 100
+ASSERT_EDITOR_SELECTED notbuilding
+ASSERT_EDITOR_SELECTED player
