@@ -348,24 +348,24 @@ void GameScene::DrawRootViewOverlay()
     const bool lines = data.rule == BuildingManager::SupportRule::Lines;
     rows.emplace_back(lines ? U8(u8"新しい判定（線の表）") : U8(u8"今の判定（箱の重なり）"), Color(1.0f, 1.0f, 1.0f, 1.0f));
     char buffer[160];
-    std::snprintf(buffer, sizeof(buffer), U8(u8"建築 %d 個　点 %d 個"), static_cast<int>(data.pieceCount), static_cast<int>(data.nodes.size()));
+    std::snprintf(buffer, sizeof(buffer), U8(u8"建築 %d 個　かたまり %d 個"), static_cast<int>(data.pieceCount), static_cast<int>(data.nodes.size()));
     rows.emplace_back(buffer, Color(1.0f, 1.0f, 1.0f, 1.0f));
     if (lines) std::snprintf(buffer, sizeof(buffer), U8(u8"線 %d 本"), static_cast<int>(data.lineCount));
     else std::snprintf(buffer, sizeof(buffer), U8(u8"比べた組 %d 回"), static_cast<int>(data.comparisonCount));
     rows.emplace_back(buffer, Color(1.0f, 1.0f, 1.0f, 1.0f));
-    std::snprintf(buffer, sizeof(buffer), U8(u8"作ってたどる時間 %.3f ms"), data.milliseconds);
+    std::snprintf(buffer, sizeof(buffer), U8(u8"調べた時間 %.3f ms"), data.milliseconds);
     rows.emplace_back(buffer, Color(1.0f, 1.0f, 1.0f, 1.0f));
     if (g_rootView.stepping) {
-        if (IsSearchFinished()) std::snprintf(buffer, sizeof(buffer), U8(u8"コマ送り: 最後まで（%d 歩）"), data.maxStep);
-        else std::snprintf(buffer, sizeof(buffer), U8(u8"コマ送り: %d 歩目 / %d"), g_rootView.shownStep, data.maxStep);
+        if (IsSearchFinished()) std::snprintf(buffer, sizeof(buffer), U8(u8"コマ送り: 最後まで（地面から %d 番目まで）"), data.maxStep);
+        else std::snprintf(buffer, sizeof(buffer), U8(u8"コマ送り: 地面から %d 番目まで / %d"), g_rootView.shownStep, data.maxStep);
         rows.emplace_back(buffer, kHighlightColor);
     }
     rows.emplace_back(U8(u8"灰　地面"), kGroundColor);
-    rows.emplace_back(U8(u8"緑　地面に届く（数字 = 何歩目）"), kReachedColor);
-    rows.emplace_back(U8(u8"赤　浮く・崩れる"), kFloatingColor);
-    if (g_rootView.stepping) rows.emplace_back(U8(u8"青　まだたどっていない"), kUnvisitedColor);
+    rows.emplace_back(U8(u8"緑　地面までつながっている（数字 = 地面から何番目の建築か）"), kReachedColor);
+    rows.emplace_back(U8(u8"赤　地面までつながっていない（浮く・崩れる）"), kFloatingColor);
+    if (g_rootView.stepping) rows.emplace_back(U8(u8"青　まだ調べていない"), kUnvisitedColor);
     if (!g_collapsePreview.empty()) {
-        std::snprintf(buffer, sizeof(buffer), U8(u8"照準の先を壊すと %d 個が崩れる"), static_cast<int>(g_collapsePreview.size()) - 1);
+        std::snprintf(buffer, sizeof(buffer), U8(u8"カーソルの先を壊すと %d 個が崩れる"), static_cast<int>(g_collapsePreview.size()) - 1);
         rows.emplace_back(buffer, kFloatingColor);
     }
     float width = 0.0f;
@@ -440,7 +440,7 @@ void GameScene::DrawBuildingHierarchySection()
     }
 
     ImGui::Checkbox(U8(u8"つながりを見せる"), &g_rootView.show);
-    ImGui::SetItemTooltip("%s", U8(u8"建築の形・点（塊）・つながりの線を出す。灰 = 地面、緑 = 地面に届く、赤 = 浮く。点の数字は地面から何歩目か"));
+    ImGui::SetItemTooltip("%s", U8(u8"建築の形・かたまり・つながりの線を出す。灰 = 地面、緑 = 地面までつながっている、赤 = 地面までつながっていない（浮く）。数字は地面から何番目の建築か"));
     if (g_rootView.show) {
         ImGui::Indent();
         if (ImGui::Checkbox(U8(u8"コマ送り"), &g_rootView.stepping)) {
@@ -448,20 +448,20 @@ void GameScene::DrawBuildingHierarchySection()
             g_rootView.stepTimer = 0.0f;
             g_rootView.playing = false;
         }
-        ImGui::SetItemTooltip("%s", U8(u8"地面からたどる様子を1歩ずつ見せる"));
+        ImGui::SetItemTooltip("%s", U8(u8"地面から順に調べる様子を1つずつ見せる"));
         if (g_rootView.stepping) {
             if (ImGui::SmallButton(U8(u8"止める"))) g_rootView.playing = false;
             ImGui::SameLine();
-            if (ImGui::SmallButton(U8(u8"1歩進める"))) { g_rootView.playing = false; ++g_rootView.shownStep; }
+            if (ImGui::SmallButton(U8(u8"1つ進める"))) { g_rootView.playing = false; ++g_rootView.shownStep; }
             ImGui::SameLine();
             if (ImGui::SmallButton(U8(u8"続ける"))) g_rootView.playing = true;
             ImGui::SameLine();
             if (ImGui::SmallButton(U8(u8"最初から"))) { g_rootView.shownStep = 0; g_rootView.stepTimer = 0.0f; }
-            ImGui::SliderFloat(U8(u8"1歩の秒数"), &g_rootView.stepSeconds, 0.1f, 2.0f, "%.1f");
+            ImGui::SliderFloat(U8(u8"1つ進める秒数"), &g_rootView.stepSeconds, 0.1f, 2.0f, "%.1f");
             g_rootView.stepSeconds = std::clamp(g_rootView.stepSeconds, 0.1f, 2.0f);
         }
         ImGui::Checkbox(U8(u8"壊したら崩れる物の予告"), &g_rootView.collapsePreview);
-        ImGui::SetItemTooltip("%s", U8(u8"照準の先の建築を壊した場合に崩れる物を、赤く点滅させる（実際には壊さない）"));
+        ImGui::SetItemTooltip("%s", U8(u8"カーソルの先の建築を壊した場合に崩れる物を、赤く点滅させる（実際には壊さない）"));
         ImGui::Checkbox(U8(u8"透かして描く"), &g_rootView.xray);
         ImGui::Unindent();
     }
@@ -470,7 +470,7 @@ void GameScene::DrawBuildingHierarchySection()
         if (ImGui::SliderFloat(U8(u8"崩れる間隔（秒）"), &seconds, 0.0f, 1.0f, "%.2f")) {
             m_buildingManager.SetCollapseStepSeconds(seconds);
         }
-        ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1歩ごとにこの秒数ずつ遅れて消える（保存しない）"));
+        ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1つごとにこの秒数ずつ遅れて消える（保存しない）"));
     }
 
     // 建築ごとの当たり判定(前は Inspector の Player > Collision。設定ファイルには保存しない)。
@@ -517,11 +517,11 @@ void GameScene::DrawBuildingHierarchySection()
             const BuildingGridCoord& g = r.placement.gridCoord;
             char label[160];
             if (floating) {
-                std::snprintf(label, sizeof(label), U8(u8"%s (%d,%d,%d) 向き%d　塊 %d　浮く##p%zu"),
+                std::snprintf(label, sizeof(label), U8(u8"%s (%d,%d,%d) 向き%d　かたまり %d　浮く##p%zu"),
                     TypeName(r.placement.type), g.x, g.y, g.z, r.placement.yawQuarterTurns, clumps, i);
             }
             else {
-                std::snprintf(label, sizeof(label), U8(u8"%s (%d,%d,%d) 向き%d　塊 %d　%d 歩目##p%zu"),
+                std::snprintf(label, sizeof(label), U8(u8"%s (%d,%d,%d) 向き%d　かたまり %d　地面から %d 番目##p%zu"),
                     TypeName(r.placement.type), g.x, g.y, g.z, r.placement.yawQuarterTurns, clumps, bestStep, i);
             }
             const Color color = floating ? kFloatingColor : kReachedColor;
@@ -551,7 +551,7 @@ void GameScene::DrawRootViewPresentationRows()
         }
         if (g_rootView.stepping) {
             ImGui::SameLine();
-            if (ImGui::SmallButton(U8(u8"1歩進める"))) { g_rootView.playing = false; ++g_rootView.shownStep; }
+            if (ImGui::SmallButton(U8(u8"1つ進める"))) { g_rootView.playing = false; ++g_rootView.shownStep; }
             ImGui::SameLine();
             if (ImGui::SmallButton(U8(u8"続ける"))) g_rootView.playing = true;
             ImGui::SameLine();
