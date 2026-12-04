@@ -331,7 +331,7 @@ const SoundManager::SoundClip* SoundManager::GetOrLoadSeClip(SeId id)
 std::string SoundManager::GetBgmFilePath(BgmId id)
 {
     switch (id) {
-    case BgmId::Title: return "assets/sound/bgm/bgm_game_placeholder.wav";
+    case BgmId::Title: return "assets/sound/bgm/bgm_title.wav";   // tools/make_title_bgm.ps1 で作った明るい曲(2026-12-04)
     case BgmId::Game:  return "assets/sound/bgm/bgm_game_placeholder.wav";
     }
     return "";

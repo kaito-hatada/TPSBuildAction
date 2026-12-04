@@ -7,7 +7,11 @@
 
 #include <cstdint>
 
+#include "scene/Title/TitleBuildShow.h"
+#include "scene/Title/TitleLogo.h"
+#include "scene/Title/TitleParticles.h"
 #include "system/BuildConfig.h"
+#include "system/renderer.h"
 #include "system/SceneBackground.h"
 #include "system/Scene/SceneBase.h"
 #include "system/Scene/SceneClassFactory.h"
@@ -15,9 +19,11 @@
 #pragma endregion
 
 // -----------------------------
-//  ゲーム起動後、LoadingSceneの次に表示するタイトル画面。
-//  「TPSBuildAction」タイトルと「ゲーム開始」「ゲーム終了」の
-//  カーソル選択メニューのみを持つ。ゲーム開始でStageSelectSceneへ、
+//  タイトル画面(Release・審査会モードは起動してすぐこの画面)。
+//  ゲーム名「LOVE & PIECE ― Reach the Builzon ―」(2026-12-04 依頼者決定)。
+//  後ろは 3D の「組み上がって崩れる道」(TitleBuildShow)、手前はピースで組み上がるロゴ(TitleLogo)、
+//  光の粒(TitleParticles)。止まらずにくり返す。docs/タイトル画面_仕様書.md
+//  メニューは「ゲーム開始」「ゲーム終了」。ゲーム開始でStageSelectSceneへ、
 //  ゲーム終了でアプリケーションを終了する(閉じるボタンと同じ経路)。
 // -----------------------------
 class TitleScene final : public SceneBase
@@ -36,6 +42,7 @@ protected:
     void OnInit() override;
     void OnUpdate(uint64_t deltatime) override;
     void OnDraw(uint64_t deltatime) override;
+    void OnDrawAfterGameObjects(uint64_t deltatime) override;
     void OnDispose() override;
 
 #pragma endregion
@@ -55,8 +62,7 @@ private:
     };
 
     void UpdateMenuInput();
-    void DrawBackground() const;
-    void DrawTitleText(float centerX, float titleCenterY) const;
+    void UpdateShow(float dt);
     void DrawMenu(float centerX, float menuCenterY) const;
     // -----------------------------
     //  画面右下に操作キー(カーソル移動・決定)の案内を表示する。
@@ -72,8 +78,15 @@ private:
 
     int m_selectedIndex = 0;
 
-    // タイトル画面の背景画像。読み込みに失敗した時は従来の単色背景になる。
-    SceneBackground m_background;
+    TitleBuildShow m_show;        // 後ろの 3D の演出
+    TitleLogo m_logo;             // ロゴ
+    TitleParticles m_particles;   // 光の粒
+    uint32_t m_random = 0x2545F491u;
+    bool m_logoScattered = false; // この周でロゴをばらけさせたか
+
+    // タイトルの間だけ光(太陽の向き・まわりの明るさ)を変える。抜ける時に戻す。
+    LIGHT m_savedLight{};
+    bool m_lightSaved = false;
 
 #pragma endregion
 };

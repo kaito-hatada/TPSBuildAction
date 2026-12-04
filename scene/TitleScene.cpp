@@ -5,16 +5,32 @@
 
 #include "scene/TitleScene.h"
 
+#include <algorithm>
+
 #include "Application.h"
 #include "scene/LoadingScene.h"
+#include "system/CameraManager.h"
 #include "system/CDirectInput.h"
 #include "system/GamepadInput.h"
 #include "system/ImGuiSystem.h"
 #include "system/Scene/SceneManager.h"
+#include "system/ShadowMap.h"
+#include "system/SkyRenderer.h"
 #include "system/Sound/SoundManager.h"
 #include "system/PresentationMode.h"
 #include "system/imgui/imgui.h"
+#include "system/C3DShape.h"   // BuildingPieceComponent が持つ Box の中身
+#include "Component/Building/BuildingPieceComponent.h"
 #if GAME_ENABLE_DEBUG_UI
+#include <cstdio>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <ScreenGrab.h>
+#include "system/DebugOutputPath.h"
 #include "system/DebugUI.h"
 #endif
 
@@ -36,6 +52,68 @@ const char* const kHintText =
     "W/S: "
     "\xE9\x81\xB8\xE6\x8A\x9E" "   Enter/Space: "
     "\xE6\xB1\xBA\xE5\xAE\x9A";
+
+// タイトルだけで使うカメラの名前。
+const char* const kTitleCameraName = "TitleCamera";
+// 1フレームの秒数の上限(止まった後に大きく飛ばないように)。
+constexpr float kMaxFrameSeconds = 0.05f;
+
+#if GAME_ENABLE_DEBUG_UI
+// -----------------------------
+//  自走検証用の撮影(開発用のビルドだけ)。環境変数 TPS_TITLE_SHOTS="2,5.5,9" の秒数で
+//  画面を debug_output/title_<秒>.png に撮り、最後を撮ったら終わる(タイトルには台本が無いため)。
+// -----------------------------
+struct TitleShotState
+{
+    std::vector<float> times;
+    std::size_t next = 0;
+    float elapsed = 0.0f;
+};
+TitleShotState g_titleShots;
+
+void LoadTitleShotTimes()
+{
+    g_titleShots = TitleShotState{};
+    std::stringstream list(DebugOutput::GetEnv("TPS_TITLE_SHOTS"));
+    std::string item;
+    while (std::getline(list, item, ',')) {
+        try {
+            g_titleShots.times.push_back(std::stof(item));
+        }
+        catch (...) {
+        }
+    }
+}
+
+void CaptureTitleShot(const std::string& name)
+{
+    IDXGISwapChain* swapChain = Renderer::GetSwapChain();
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+    if (!swapChain || FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())))) {
+        return;
+    }
+    const std::wstring path = std::filesystem::path(DebugOutput::Path(name + ".png")).wstring();
+    DirectX::SaveWICTextureToFile(Renderer::GetDeviceContext(), backBuffer.Get(), GUID_ContainerFormatPng, path.c_str());
+}
+
+void UpdateTitleShots(float dt)
+{
+    if (g_titleShots.next >= g_titleShots.times.size()) {
+        return;
+    }
+    g_titleShots.elapsed += dt;
+    if (g_titleShots.elapsed < g_titleShots.times[g_titleShots.next]) {
+        return;
+    }
+    char name[32];
+    std::snprintf(name, sizeof(name), "title_%05.1f", g_titleShots.times[g_titleShots.next]);
+    CaptureTitleShot(name);
+    ++g_titleShots.next;
+    if (g_titleShots.next >= g_titleShots.times.size()) {
+        PostMessage(Application::GetWindow(), WM_CLOSE, 0, 0);
+    }
+}
+#endif
 }
 
 // -----------------------------
@@ -53,6 +131,12 @@ void TitleScene::OnInit()
         DebugUI::SetAllVisible(false);
         DebugUI::SetInfoWindowVisible(false);
     }
+    LoadTitleShotTimes();
+    if (!g_titleShots.times.empty()) {
+        // 撮る時はデバッグ用の窓を隠す(本番の見た目で撮る)。
+        DebugUI::SetAllVisible(false);
+        DebugUI::SetInfoWindowVisible(false);
+    }
 #endif
 
     // 表示する日本語をフォントへ焼くよう頼む(焼いていない字は「?」になる)。
@@ -61,9 +145,35 @@ void TitleScene::OnInit()
     }
     ImGuiSystem::RequestHudGlyphs(kHintText);
     ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"上下: 選択"));
+    ImGuiSystem::RequestHudGlyphs(TitleLogo::GetSubtitle());
 
-    // 背景画像。見つからない場合も従来の単色背景で起動できるようにする。
-    m_background.Load("assets/texture/Title_BG.png");
+    // 雲海の空。ステージの雲と同じ物(雲の上に浮かぶ世界)。
+    SkyRenderer::SetCloudsEnabled(true);
+
+    // 光: 道の先の地平線の近くに朝日。逆光でも面が暗くなりすぎないよう、まわりの明るさを上げる。
+    m_savedLight = Renderer::GetLight();
+    m_lightSaved = true;
+    {
+        LIGHT light = m_savedLight;
+        const Vector3 sun = TitleBuildShow::GetSunDirection();
+        light.Direction = Vector4(-sun.x, -sun.y, -sun.z, 0.0f);
+        light.Ambient = Color(0.45f, 0.45f, 0.5f, 1.0f);
+        light.Diffuse = Color(1.0f, 0.93f, 0.82f, 1.0f);
+        Renderer::SetLight(light);
+    }
+
+    // タイトル専用のカメラ。
+    CameraManager::RemoveCamera(kTitleCameraName);
+    if (CameraManager::CreateCamera(kTitleCameraName)) {
+        CameraManager::SetActiveCamera(kTitleCameraName);
+    }
+
+    // 後ろの 3D の演出とロゴ。
+    m_show.Init([this](const char* name) { return CreateGameObject(name); });
+    m_logo.Init(m_random);
+    m_particles.Clear();
+    m_logoScattered = false;
+    UpdateShow(0.0f);
 
     // Title専用BGM。GameSceneのBGM(BgmId::Game)とは別IDのため、
     // StageSelect/GameSceneへ進んで初めて切り替わる。
@@ -72,7 +182,12 @@ void TitleScene::OnInit()
 
 void TitleScene::OnUpdate(uint64_t deltatime)
 {
-    (void)deltatime;
+    const float dt = std::clamp(static_cast<float>(deltatime) / 1000000.0f, 0.0f, kMaxFrameSeconds);
+#if GAME_ENABLE_DEBUG_UI
+    // 撮影は前のフレームの絵(画面へ出した後の絵)を撮る。
+    UpdateTitleShots(dt);
+#endif
+    UpdateShow(dt);
     UpdateMenuInput();
 }
 
@@ -80,19 +195,43 @@ void TitleScene::OnDraw(uint64_t deltatime)
 {
     (void)deltatime;
 
+    // 影のパス(ピースの影を島へ落とす。課題「落ち影」と同じシャドウマップ)。
+    if (ShadowMap::BeginPass(m_show.GetShadowFocus())) {
+        DrawShadowCasters(0);
+        ShadowMap::EndPass();
+    }
+
+    // カメラの行列を送り、空を先に描く(深度を書かないので、この後の物が手前に出る)。
+    CameraManager::Draw();
+    SkyRenderer::Draw(CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix());
+}
+
+void TitleScene::OnDrawAfterGameObjects(uint64_t deltatime)
+{
+    (void)deltatime;
+    // 飛んでいるピース(水色に光る半透明のプレビュー)は、ほかの物を描いた後にまとめて描く。
+    BuildingPieceComponent::DrawDeferredPreviews();
+
     const float screenWidth = static_cast<float>(Application::GetWidth());
     const float screenHeight = static_cast<float>(Application::GetHeight());
     const float centerX = screenWidth * 0.5f;
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    DrawBackground();
-    // 「真ん中よりちょい上」にタイトルを配置する。
-    DrawTitleText(centerX, screenHeight * 0.38f);
-    DrawMenu(centerX, screenHeight * 0.72f);
+    // 光の粒 → ロゴ → メニュー → 操作案内の順に重ねる。
+    m_particles.Draw(drawList, CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix(), screenWidth, screenHeight);
+    m_logo.Draw(drawList, screenWidth, screenHeight, screenHeight * 0.16f);
+    DrawMenu(centerX, screenHeight * 0.83f);
     DrawKeyHints();
 }
 
 void TitleScene::OnDispose()
 {
+    // 光とカメラを元に戻す(ゲームの画面はふだんの光で描く)。
+    if (m_lightSaved) {
+        Renderer::SetLight(m_savedLight);
+        m_lightSaved = false;
+    }
+    CameraManager::RemoveCamera(kTitleCameraName);
 }
 
 #pragma endregion
@@ -101,6 +240,34 @@ void TitleScene::OnDispose()
 //  内部処理。
 // -----------------------------
 #pragma region 内部処理
+
+void TitleScene::UpdateShow(float dt)
+{
+    const float screenWidth = static_cast<float>(Application::GetWidth());
+    const float screenHeight = static_cast<float>(Application::GetHeight());
+
+    m_show.Update(dt, m_particles, m_random);
+    // 周の終わりの少し前にロゴをばらけさせ、周の初めにまた組み上げる(止まらずにくり返す)。
+    if (!m_logoScattered && m_show.GetTime() >= TitleBuildShow::GetLogoScatterTime()) {
+        m_logoScattered = true;
+        m_logo.BeginScatter(m_random);
+    }
+    if (m_show.IsCycleFinished()) {
+        m_show.Restart();
+        m_logo.Restart(m_random);
+        m_logoScattered = false;
+    }
+    m_logo.Update(dt, m_particles, m_random, screenWidth, screenHeight, screenHeight * 0.16f);
+    m_particles.Update(dt);
+
+    Vector3 position;
+    Vector3 lookat;
+    m_show.GetCameraPose(position, lookat);
+    if (Camera* camera = CameraManager::FindCamera(kTitleCameraName)) {
+        camera->SetPosition(position);
+        camera->SetLookat(lookat);
+    }
+}
 
 void TitleScene::UpdateMenuInput()
 {
@@ -141,92 +308,28 @@ void TitleScene::UpdateMenuInput()
     }
 }
 
-void TitleScene::DrawBackground() const
-{
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-
-    if (m_background.DrawCover(screenWidth, screenHeight)) {
-        // 背景の明るい壁の上でも文字が読めるように暗幕を重ねる
-        // (下側はメニューが載るので少し濃くする)。
-        SceneBackground::DrawScrim(screenWidth, screenHeight, 55, 120);
-        return;
-    }
-
-    // 画像が無い場合は従来どおりの単色背景。
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    drawList->AddRectFilled(
-        ImVec2(0.0f, 0.0f),
-        ImVec2(screenWidth, screenHeight),
-        IM_COL32(18, 22, 34, 255));
-}
-
-void TitleScene::DrawTitleText(float centerX, float titleCenterY) const
-{
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-
-    constexpr float kTitleFontSize = 56.0f;
-    const char* title = "TPSBuildAction";
-    const ImVec2 titleSize = SceneText::Measure(kTitleFontSize, title);
-    const ImVec2 titlePos(centerX - titleSize.x * 0.5f, titleCenterY - titleSize.y * 0.5f);
-
-    // 背景の明るい壁とタイトル文字が同じ明るさにならないよう、
-    // 文字の高さにだけ薄い帯を敷く(画面全体を暗くせずに読みやすくする)。
-    {
-        const float screenWidth = static_cast<float>(Application::GetWidth());
-        constexpr float kBandHalfHeight = 78.0f;
-        constexpr int kBandAlpha = 105;
-        drawList->AddRectFilledMultiColor(
-            ImVec2(0.0f, titleCenterY - kBandHalfHeight),
-            ImVec2(screenWidth, titleCenterY),
-            IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
-            IM_COL32(0, 0, 0, kBandAlpha), IM_COL32(0, 0, 0, kBandAlpha));
-        drawList->AddRectFilledMultiColor(
-            ImVec2(0.0f, titleCenterY),
-            ImVec2(screenWidth, titleCenterY + kBandHalfHeight),
-            IM_COL32(0, 0, 0, kBandAlpha), IM_COL32(0, 0, 0, kBandAlpha),
-            IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
-    }
-
-    // 背景画像の上でも文字が沈まないよう、影を敷いてから本体を描く。
-    SceneText::Draw(drawList, kTitleFontSize, titlePos, IM_COL32(246, 240, 228, 255), title, 170);
-}
-
 void TitleScene::DrawMenu(float centerX, float menuCenterY) const
 {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    constexpr float kItemFontSize = 26.0f;
-    constexpr float kItemHeight = 46.0f;
-    constexpr float kBoxWidth = 260.0f;
+    // ゲームの文字の帯(DrawHudTextPlate)と同じ、斜めに切った紺の帯に黄色の差し色で並べる。
+    const float scale = std::max(0.75f, static_cast<float>(Application::GetHeight()) / 720.0f);
+    const float itemFontSize = 26.0f * scale;
+    const float itemHeight = 50.0f * scale;
     const int itemCount = static_cast<int>(MenuItem::Count);
-    const float boxHeight = kItemHeight * itemCount;
-
-    const ImVec2 boxMin(centerX - kBoxWidth * 0.5f, menuCenterY - boxHeight * 0.5f);
-    const ImVec2 boxMax(centerX + kBoxWidth * 0.5f, menuCenterY + boxHeight * 0.5f);
-
-    // 画像1に合わせた囲い枠。
-    drawList->AddRectFilled(boxMin, boxMax, IM_COL32(20, 24, 40, 220), 6.0f);
-    drawList->AddRect(boxMin, boxMax, IM_COL32(150, 160, 190, 255), 6.0f, 0, 2.0f);
+    const float top = menuCenterY - itemHeight * static_cast<float>(itemCount) * 0.5f;
 
     for (int i = 0; i < itemCount; ++i) {
-        const float itemTop = boxMin.y + kItemHeight * i;
         const bool isSelected = (i == m_selectedIndex);
-
-        if (isSelected) {
-            drawList->AddRectFilled(
-                ImVec2(boxMin.x + 6.0f, itemTop + 4.0f),
-                ImVec2(boxMax.x - 6.0f, itemTop + kItemHeight - 4.0f),
-                IM_COL32(120, 190, 255, 90), 4.0f);
-        }
-
-        const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 194, 205, 255);
-        const ImVec2 textSize = SceneText::Measure(kItemFontSize, kMenuLabels[i]);
-        SceneText::Draw(
-            drawList, kItemFontSize,
-            ImVec2(centerX - textSize.x * 0.5f, itemTop + (kItemHeight - textSize.y) * 0.5f),
-            textColor,
-            kMenuLabels[i]);
+        const ImVec2 textSize = SceneText::Measure(itemFontSize, kMenuLabels[i]);
+        const ImVec2 center(centerX, top + itemHeight * (static_cast<float>(i) + 0.5f));
+        // 選んでいる行だけ帯を濃く・幅を広く。
+        const ImVec2 plateSize(std::max(textSize.x, 170.0f * scale) + (isSelected ? 30.0f * scale : 0.0f), textSize.y);
+        DrawHudTextPlate(drawList, center, plateSize, itemFontSize, isSelected ? 1.0f : 0.55f,
+            isSelected ? IM_COL32(255, 214, 90, 255) : IM_COL32(120, 140, 170, 255));
+        const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 206, 220, 255);
+        SceneText::Draw(drawList, itemFontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
+            textColor, kMenuLabels[i]);
     }
 }
 
@@ -252,7 +355,7 @@ void TitleScene::DrawKeyHints() const
         screenWidth - kMargin - rowWidth,
         screenHeight - kMargin - rowHeight - (usePad ? kHintFontSize * 0.3f : 0.0f));
 
-    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(190, 194, 206, 255), items, 2, usePad, 150);
+    SceneText::DrawHintRow(drawList, kHintFontSize, textPos, IM_COL32(220, 224, 236, 255), items, 2, usePad, 180);
 }
 
 #pragma endregion

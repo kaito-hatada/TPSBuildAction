@@ -94,8 +94,8 @@
     <LibraryPath>C:\directxtk\lib\x64\Debug;C:\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>$(ProjectDir);C:\directxtk\include;C:\assimp\5.2.5\include;$(IncludePath)</IncludePath>
-    <LibraryPath>C:\directxtk\lib\x64\Debug;C:\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(ProjectDir);C:\directxtk\include;C:\assimp\6.0.5-mt\include;$(IncludePath)</IncludePath>
+    <LibraryPath>C:\directxtk\lib\x64\Release;C:\assimp\6.0.5-mt\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -174,16 +174,12 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
-    <PostBuildEvent>
-      <Command>xcopy /Y /D /Q "C:\assimp\5.2.5\bin\assimp-vc143-mtd.dll" "$(OutDir)."</Command>
-      <Message>Copy assimp DLL next to the exe</Message>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Application.h" />
@@ -196,6 +192,9 @@
     <ClInclude Include="scene\GameScene\GameScene.h" />
     <ClInclude Include="scene\LoadingScene.h" />
     <ClInclude Include="scene\TitleScene.h" />
+    <ClInclude Include="scene\Title\TitleBuildShow.h" />
+    <ClInclude Include="scene\Title\TitleLogo.h" />
+    <ClInclude Include="scene\Title\TitleParticles.h" />
     <ClInclude Include="scene\GameOverScene.h" />
     <ClInclude Include="scene\StageSelectScene.h" />
     <ClInclude Include="scene\StageEditor\StageEditorScene.h" />
@@ -354,6 +353,9 @@
     <ClCompile Include="GameObject\Stage\StageScale.cpp" />
     <ClCompile Include="scene\LoadingScene.cpp" />
     <ClCompile Include="scene\TitleScene.cpp" />
+    <ClCompile Include="scene\Title\TitleBuildShow.cpp" />
+    <ClCompile Include="scene\Title\TitleLogo.cpp" />
+    <ClCompile Include="scene\Title\TitleParticles.cpp" />
     <ClCompile Include="scene\GameOverScene.cpp" />
     <ClCompile Include="scene\StageSelectScene.cpp" />
     <ClCompile Include="scene\StageEditor\StageEditorScene.cpp" />

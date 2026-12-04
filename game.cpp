@@ -73,6 +73,8 @@ void gameinit()
 	// StageSelection にエディタモードフラグを立てておく(既定編集対象はチュートリアル1)。
 	// ただし後段の DebugBootScene.txt(AI検証専用フック)が有効な場合は、
 	// DebugScript.txt をそのまま流したいのでエディタモードにはしない。
+	// 起動してすぐタイトル画面にするか(ロード画面を挟まない)。授業の課題 No.08「起動した最初のシーンがタイトル画面」(2026-12-04 依頼者)。
+	bool bootDirectToTitle = false;
 #if GAME_ENABLE_DEBUG_UI
 	bool startInStageEditor = true;
 	LoadingScene::SetNextScene("GameScene");
@@ -80,6 +82,7 @@ void gameinit()
 	// Release(提出・録画用)はタイトルから始める。エディタは開発用なので開かない。
 	bool startInStageEditor = false;
 	LoadingScene::SetNextScene("TitleScene");
+	bootDirectToTitle = true;
 #endif
 
 #if GAME_ENABLE_DEBUG_UI
@@ -113,6 +116,8 @@ void gameinit()
 			}
 			if (!overrideSceneName.empty()) {
 				LoadingScene::SetNextScene(overrideSceneName);
+				// タイトル画面を確かめる時も、本番と同じくロード画面を挟まずに始める。
+				bootDirectToTitle = (overrideSceneName == "TitleScene");
 			}
 		}
 
@@ -129,6 +134,7 @@ void gameinit()
 			PresentationMode::SetActive(true);
 			startInStageEditor = false;
 			LoadingScene::SetNextScene("TitleScene");
+			bootDirectToTitle = true;
 			DebugUI::SetAllVisible(false);
 			DebugUI::SetInfoWindowVisible(false);
 		}
@@ -151,8 +157,10 @@ void gameinit()
 		StageSelection::EnterStageEditorEditor(firstStage);
 	}
 
-	SceneManager::SetCurrentScene("LoadingScene");
-	gamedraw(0);
+	if (!bootDirectToTitle) {
+		SceneManager::SetCurrentScene("LoadingScene");
+		gamedraw(0);
+	}
 
 	// DirectInputの初期化
 	CDirectInput::GetInstance().Init(Application::GetHInstance(),
@@ -166,6 +174,11 @@ void gameinit()
 	// SoundManagerの初期化。SceneManagerと同じApplication直下のライフサイクルで
 	// 管理し、Scene遷移(LoadingScene経由の再生成含む)をまたいでBGMを継続させる。
 	SoundManager::Init();
+
+	// タイトル画面は、カメラ・音・入力を初期化した後に始める(TitleScene::OnInit がカメラと BGM を使う)。
+	if (bootDirectToTitle) {
+		SceneManager::SetCurrentScene("TitleScene");
+	}
 
 }
 
