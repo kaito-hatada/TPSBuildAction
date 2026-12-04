@@ -96,10 +96,11 @@ struct PlayerAnimationSetupDesc
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
     // DashStart は Dash の最初の部分を使う（Mixamo の Anim_DashStart はしゃがみ込むスタートダッシュで、参考動画と違うため。9/25 B案）。
     // ダッシュは歩幅の大きい走りにしたい(2026-12-04 依頼者。Fortnite のダッシュは歩きより歩幅が 1.3 倍で、足の速さは 1 割増しだけ。
-    //  docs/第3回審査会/動画の読み取り_1203/Fortnite歩きとダッシュ_60fps.md)。前の Mixamo の Anim_Dash は測ると歩幅が約 40(小走り 45 より短い)で
-    //  足が速くなるだけだったので、新しい全力走が届くまでは小走りのまま。クリップを変えたら dashClip* の値を FOOT_TRACK で測り直す。
-    std::string dashStartAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
-    std::string dashAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
+    //  docs/第3回審査会/動画の読み取り_1203/Fortnite歩きとダッシュ_60fps.md)。Mixamo の素手の走り 20 本を測り、1歩が身長に一番近い
+    //  Running(Running Leaning Back Or Forth。In Place・1周 20 コマで2歩・1歩 約 1.0 身長)にした(2026-12-04 依頼者「Running にする」)。
+    //  Sprint / Two Cycle Sprint は 約 0.93 身長、前の小走りは 約 0.82 身長。クリップを変えたら dashClip* の値を測り直す。
+    std::string dashStartAnimationFileName = "assets/model/player/animation/mixamo/Anim_Run_Lean.fbx";
+    std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Run_Lean.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
     std::string walkBackAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx";
@@ -115,11 +116,12 @@ struct PlayerAnimationSetupDesc
     // 前の小走り(Jog_Fwd)で足が着くコマ: 最初の着地のコマと、1歩のコマ数(36 コマで4歩。8・17・26・35 コマ目に着く)。
     float forwardClipFirstContactFrame = 8.0f;
     float forwardClipStepFrames = 9.0f;
-    // ダッシュのクリップの、1倍で進む速さ・最初に足が着くコマ・1歩のコマ数(今は小走りと同じ値)。
-    //  参考: Mixamo の Anim_Dash は 5.0・1歩 8 コマ(1倍で 1秒に 3.75 歩・歩幅 約 40。2026-12-04 に測った)。
-    float dashClipSpeedPerScale = 5.0f;
-    float dashClipFirstContactFrame = 8.0f;
-    float dashClipStepFrames = 9.0f;
+    // ダッシュのクリップ(Anim_Run_Lean)の、1倍で進む速さ・最初に足が着くコマ・1歩のコマ数。
+    //  速さ: Mixamo の元の速さ 568cm/秒 を小走り(5.0 = 約 150/秒・元 約 500cm/秒)と同じ割合でゲームへ直した値(約 171/秒)。
+    //  コマ: 1周 19 コマ(20 コマ目は 0 コマ目と同じ)で2歩・ゲームの中で足の高さを測ると 約 7 コマ目と 16.5 コマ目に着く(2026-12-04)。
+    float dashClipSpeedPerScale = 5.7f;
+    float dashClipFirstContactFrame = 7.0f;
+    float dashClipStepFrames = 9.5f;
     float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
     float matchedPlaybackMax = 3.0f;
     // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま・0 = 振らない）。ふだん・走り・後ろで別。

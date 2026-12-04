@@ -579,6 +579,7 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         // FOOT_TRACK <フレーム数> <名前> [滑りの最大(%)] … 足(足首・つま先)の世界での位置を毎フレーム foot_<名前>.txt へ書く(2026-11-23)。
         // 足が着いている間(足首がその足の一番低い所 + 0.8 以内)に、つま先が体の進む向きへ動いた分 ÷ 体が進んだ分 = 滑り。
         // 足の運びが遅いとプラス(足が体と一緒に進む)、速いとマイナス。3つ目を書くと、左右どちらかの滑りがそれを超えたら失敗。
+        // 5つ目(4つ目を使わない時は -1)を書くと、1歩の長さ(体が進んだ距離 ÷ 足が着いた回数)がそれより短ければ失敗。
         struct FootSample { Vector3 body, lf, rf, lt, rt; };
         static std::ofstream s_out;
         static std::vector<FootSample> s_samples;
@@ -653,11 +654,50 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
             }
             slide[side] = (moved > 1.0e-3f) ? along / moved * 100.0f : 0.0f;
         }
-        char detail[96];
-        sprintf_s(detail, "slide L %.0f%% R %.0f%%", slide[0], slide[1]);
+        // 1歩の長さ = 体が進んだ距離 ÷ 足が着いた回数(左右の足の高さが、その足の高さの幅の下 1/4 へ入った回数。2026-12-04)
+        int touchdowns = 0;
+        for (int side = 0; side < 2; ++side) {
+            float lo = 1.0e9f;
+            float hi = -1.0e9f;
+            for (const FootSample& s : s_samples) {
+                const float y = (side == 0) ? s.lf.y : s.rf.y;
+                lo = std::min(lo, y);
+                hi = std::max(hi, y);
+            }
+            const float threshold = lo + (hi - lo) * 0.25f;
+            bool down = false;
+            for (const FootSample& s : s_samples) {
+                const float y = (side == 0) ? s.lf.y : s.rf.y;
+                if (y < threshold && !down) {
+                    ++touchdowns;
+                    down = true;
+                }
+                else if (y > threshold) {
+                    down = false;
+                }
+            }
+        }
+        float travelled = 0.0f;
+        for (std::size_t i = 1; i < s_samples.size(); ++i) {
+            Vector3 d = s_samples[i].body - s_samples[i - 1].body;
+            d.y = 0.0f;
+            travelled += d.Length();
+        }
+        const float stride = (touchdowns > 0) ? travelled / static_cast<float>(touchdowns) : 0.0f;
+        char detail[128];
+        sprintf_s(detail, "slide L %.0f%% R %.0f%% stride %.1f", slide[0], slide[1], stride);
         const float bigger = std::max(std::abs(slide[0]), std::abs(slide[1]));
         std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "FOOT_TRACK " << name << " " << detail << std::endl;
-        if ((maxSlidePercent >= 0.0f && bigger > maxSlidePercent) || (minSlidePercent >= 0.0f && bigger < minSlidePercent)) {
+        // 5つ目: 1歩の長さの最小(ダッシュの歩幅が足りているか。2026-12-04)
+        float minStride = -1.0f;
+        if (!(args >> minStride)) {
+            minStride = -1.0f;
+        }
+        if (minStride >= 0.0f && stride < minStride) {
+            m_debugScriptStatus = "FOOT_TRACK " + name + ": " + detail + " want stride >= " + std::to_string(minStride);
+            m_debugScriptActive = false;
+        }
+        else if ((maxSlidePercent >= 0.0f && bigger > maxSlidePercent) || (minSlidePercent >= 0.0f && bigger < minSlidePercent)) {
             m_debugScriptStatus = "FOOT_TRACK " + name + ": " + detail + " want " + std::to_string(static_cast<int>(minSlidePercent))
                 + ".." + std::to_string(static_cast<int>(maxSlidePercent)) + "%";
             m_debugScriptActive = false;

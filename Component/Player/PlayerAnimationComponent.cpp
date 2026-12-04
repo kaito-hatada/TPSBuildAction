@@ -843,6 +843,18 @@ bool PlayerAnimationComponent::LoadAnimationResources()
 // -----------------------------
 void PlayerAnimationComponent::BuildClipSettings()
 {
+#if GAME_ENABLE_DEBUG_UI
+    // 自走検証でダッシュのクリップを差し替えて測る(環境変数 TPS_DASH_CLIP にファイルのパス。2026-12-04)
+    {
+        char* dashClip = nullptr;
+        size_t dashClipLength = 0;
+        if (_dupenv_s(&dashClip, &dashClipLength, "TPS_DASH_CLIP") == 0 && dashClip && dashClip[0] != '\0') {
+            m_setup.dashAnimationFileName = dashClip;
+            m_setup.dashStartAnimationFileName = dashClip;
+        }
+        free(dashClip);
+    }
+#endif
     const std::string walkStartFileName = m_setup.walkStartAnimationFileName.empty()
         ? m_setup.walkAnimationFileName
         : m_setup.walkStartAnimationFileName;
@@ -2367,7 +2379,7 @@ float PlayerAnimationComponent::GetDashStepPhase() const
     if (!IsDashLoopState(m_currentState) || !m_animationObject || !HasClip(m_currentState)) {
         return -1.0f;
     }
-    // ダッシュの走りのクリップ(2026-12-04 から Mixamo の Anim_Dash)の、足が着くコマ。
+    // ダッシュの走りのクリップ(2026-12-04 から Mixamo の Running = Anim_Run_Lean)の、足が着くコマ。
     const float step = std::max(1.0f, m_setup.dashClipStepFrames);
     const float frame = m_animationObject->GetCurrentFrame() - m_setup.dashClipFirstContactFrame;
     const float phase = std::fmod(frame, step) / step;
