@@ -122,6 +122,8 @@ struct PlayerAnimationSetupDesc
     float dashClipSpeedPerScale = 5.7f;
     float dashClipFirstContactFrame = 7.0f;
     float dashClipStepFrames = 9.5f;
+    // ダッシュの指を歩きの指の曲がりにそろえる(Running は指が伸びたまま。2026-12-04 依頼者)
+    bool dashFingersFromWalk = true;
     float matchedPlaybackMin = 0.35f;         // 止まりかけでも足が止まって見えないように
     float matchedPlaybackMax = 3.0f;
     // 前のめり（度。背骨3本へ等分して足す）と、腕の振りの大きさ（1 = クリップのまま・0 = 振らない）。ふだん・走り・後ろで別。
@@ -526,6 +528,7 @@ private:
     bool ShareDashFinFromIdleClip();
 
     bool ShareDashStartFromDashClip();
+    void MatchDashFingersToWalk();
 
     // 歩き⇔ダッシュの切り替えで、次のクリップを始めるフレーム（足の運びを前のクリップに揃える）。
     float CalculatePhaseSyncedStartFrame(const AnimationClip& previousClip, float previousFrame,

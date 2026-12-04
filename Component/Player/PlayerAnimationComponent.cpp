@@ -1218,6 +1218,73 @@ float PlayerAnimationComponent::GetLegBlendMatch() const
     return total * 0.5f;
 }
 
+// -----------------------------
+//  ダッシュのクリップの指を、歩きのクリップの指の曲がり(平均)にそろえる(2026-12-04 依頼者
+//  「歩きは指がちょい曲がっている・ダッシュは指がピーンとしていて差が気になる。歩きと同じぐらいに」)。
+//  Mixamo の Running は指を伸ばしたままなので、指の骨(Thumb・Index・Middle・Ring・Pinky)の回りのキーを
+//  全部、歩きの同じ骨の回りの平均に置き換える。読み込んだクリップそのものを書き換えるので、
+//  次のステージで使い回す時もそのまま(同じ値で書き直すだけなので、何度呼んでも同じ)。
+// -----------------------------
+void PlayerAnimationComponent::MatchDashFingersToWalk()
+{
+    if (!m_setup.dashFingersFromWalk) {
+        return;
+    }
+    const aiAnimation* walk = m_clips[ToClipIndex(PlayerAnimationState::Walk)].animation;
+    aiAnimation* dash = m_clips[ToClipIndex(PlayerAnimationState::Dash)].animation;
+    if (!walk || !dash || walk == dash) {
+        return;
+    }
+    static const char* const kFingers[] = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
+    const auto isFinger = [](const std::string& name) {
+        if (name.find("Hand") == std::string::npos) {
+            return false;
+        }
+        for (const char* finger : kFingers) {
+            if (name.find(finger) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (unsigned int i = 0; i < dash->mNumChannels; ++i) {
+        aiNodeAnim* dashChannel = dash->mChannels[i];
+        if (!dashChannel || dashChannel->mNumRotationKeys == 0 || !isFinger(dashChannel->mNodeName.C_Str())) {
+            continue;
+        }
+        const aiNodeAnim* walkChannel = nullptr;
+        for (unsigned int j = 0; j < walk->mNumChannels; ++j) {
+            const aiNodeAnim* c = walk->mChannels[j];
+            if (c && c->mNumRotationKeys > 0 && c->mNodeName == dashChannel->mNodeName) {
+                walkChannel = c;
+                break;
+            }
+        }
+        if (!walkChannel) {
+            continue;
+        }
+        // 歩きの回りの平均(向きを最初のキーにそろえて足し、長さ1に戻す)
+        const aiQuaternion first = walkChannel->mRotationKeys[0].mValue;
+        float w = 0.0f, x = 0.0f, y = 0.0f, z = 0.0f;
+        for (unsigned int k = 0; k < walkChannel->mNumRotationKeys; ++k) {
+            const aiQuaternion q = walkChannel->mRotationKeys[k].mValue;
+            const float sign = (q.w * first.w + q.x * first.x + q.y * first.y + q.z * first.z) < 0.0f ? -1.0f : 1.0f;
+            w += q.w * sign;
+            x += q.x * sign;
+            y += q.y * sign;
+            z += q.z * sign;
+        }
+        const float length = std::sqrt(w * w + x * x + y * y + z * z);
+        if (!std::isfinite(length) || length < 1.0e-6f) {
+            continue;
+        }
+        const aiQuaternion average(w / length, x / length, y / length, z / length);
+        for (unsigned int k = 0; k < dashChannel->mNumRotationKeys; ++k) {
+            dashChannel->mRotationKeys[k].mValue = average;
+        }
+    }
+}
+
 bool PlayerAnimationComponent::ShareDashStartFromDashClip()
 {
     AnimationClip& dashClip = m_clips[ToClipIndex(PlayerAnimationState::Dash)];
@@ -1333,6 +1400,7 @@ void PlayerAnimationComponent::StartNextDeferredClipLoad()
         return;
     }
 
+    MatchDashFingersToWalk();
     m_deferredClipLoadingComplete = true;
 }
 

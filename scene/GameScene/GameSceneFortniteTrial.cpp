@@ -707,6 +707,43 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         return true;
     }
+    if (command == "ASSERT_FINGER_CURL") {
+        // ASSERT_FINGER_CURL <L|R> <最小> <最大>(度。2026-12-04) … 人差し指の曲がり = 付け根の節(Index1→Index2)と
+        //  先の節(Index3→Index4)の向きの間の角度。0 で真っすぐ。歩きとダッシュで指の曲がりがそろっているかを見る。
+        std::string side = "L";
+        float lo = 0.0f;
+        float hi = 180.0f;
+        args >> side >> lo >> hi;
+        const std::string prefix = (side == "R") ? "mixamorig:RightHandIndex" : "mixamorig:LeftHandIndex";
+        Matrix4x4 m1, m2, m3, m4;
+        if (!m_playerAnimationComponent || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "1", m1)
+            || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "2", m2)
+            || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "3", m3)
+            || !m_playerAnimationComponent->GetBoneModelMatrix(prefix + "4", m4)) {
+            m_debugScriptStatus = "ASSERT_FINGER_CURL: no bone";
+            m_debugScriptActive = false;
+            return true;
+        }
+        Vector3 a = m2.Translation() - m1.Translation();
+        Vector3 b = m4.Translation() - m3.Translation();
+        float curl = -1.0f;
+        if (a.LengthSquared() > 1.0e-10f && b.LengthSquared() > 1.0e-10f) {
+            a.Normalize();
+            b.Normalize();
+            curl = std::acos(std::clamp(a.Dot(b), -1.0f, 1.0f)) * 180.0f / 3.14159265f;
+        }
+        char detail[96];
+        sprintf_s(detail, "curl %.1f (%s) want %.0f..%.0f", curl, m_playerAnimationComponent->GetCurrentStateName(), lo, hi);
+        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "ASSERT_FINGER_CURL " << side << " " << detail << std::endl;
+        if (curl < lo || curl > hi) {
+            m_debugScriptStatus = std::string("ASSERT_FINGER_CURL: ") + detail;
+            m_debugScriptActive = false;
+        }
+        else {
+            m_debugScriptStatus = std::string("ASSERT_FINGER_CURL: OK ") + detail;
+        }
+        return true;
+    }
     if (command == "ASSERT_ARM_SWING") {
         // ASSERT_ARM_SWING <L|R> <フレーム数> <肩の最小> <肩の最大> <肘の最小> <肘の最大>(度。2026-11-23)
         // 肩 = 上腕の前後の角度(モデルの中の、下向きから前後へ)の振れ幅。肘 = 上腕と前腕の間の角度の振れ幅。
