@@ -625,18 +625,28 @@ void GameScene::UpdateAimedPieceHighlight()
         break;
     }
 
-    // 階段を持っていて、置けない理由が「そのマスに階段がある」時は、照準の線が当たるかどうか
-    // (視点)に関係なく、いつもその階段を赤く染める(9/19 依頼者確定。赤いプレビューと入れ替わらない)。
-    if (heldType == BuildingType::Stairs && m_wallPreviewHasTarget) {
-        if (const BuildingPieceRecord* occupied = m_buildingManager.FindPieceAtGrid(
-                BuildingType::Stairs, m_wallPreviewPlacement.gridCoord)) {
-            if (!occupied->placement.isMarker && !occupied->placement.isRespawnZone && occupied->component) {
-                occupied->component->SetAimed(true);
-                if (m_wallPreviewObject) {
-                    m_wallPreviewObject->SetActive(false);
-                }
-                return;
+    // 置く所に同じ種類の物がもうある時は、カーソルの線が当たるかどうか(視点)に関係なく、いつもその物を赤く染め、
+    // 赤いプレビューは出さない(9/19 依頼者確定の階段の決まり。2026-12-04 依頼者「編集した壁を見ると壁全体に赤い
+    // プレビューが出て、通れるマスが見えにくい」で壁・床にも広げた。置いてある物を染めると、編集で開けたマスは
+    // 赤くならないので穴が見える)。壁は同じ線の上の物だけ(向きの 0/2・1/3 が同じ)。
+    if (m_wallPreviewHasTarget) {
+        const BuildingPiecePlacement& want = m_wallPreviewPlacement;
+        for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+            const BuildingPiecePlacement& p = record.placement;
+            if (p.type != heldType || !(p.gridCoord == want.gridCoord) || p.isMarker || p.isRespawnZone || !record.component) {
+                continue;
             }
+            if (!record.gameObject || record.gameObject->IsDestroyRequested()) {
+                continue;
+            }
+            if (heldType == BuildingType::Wall && (std::abs(p.yawQuarterTurns) % 2) != (std::abs(want.yawQuarterTurns) % 2)) {
+                continue;
+            }
+            record.component->SetAimed(true);
+            if (m_wallPreviewObject) {
+                m_wallPreviewObject->SetActive(false);
+            }
+            return;
         }
     }
 

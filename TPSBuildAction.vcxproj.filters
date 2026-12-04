@@ -1199,6 +1199,9 @@
     <None Include="tests\scripts\Build\AimSlotScript.txt">
       <Filter>テスト\Build</Filter>
     </None>
+    <None Include="tests\scripts\Build\EditedPieceAimedScript.txt">
+      <Filter>テスト\Build</Filter>
+    </None>
     <None Include="tests\scripts\Build\WallSideOnStairsSurveyScript.txt">
       <Filter>テスト\Build</Filter>
     </None>

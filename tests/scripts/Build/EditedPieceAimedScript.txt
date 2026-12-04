@@ -1,0 +1,49 @@
+# ==== 編集した壁・床を、同じ種類を持って見た時は、赤いプレビューでなく置いてある物を赤く染める(2026-12-04 依頼者) ====
+# 実行: run_test.ps1 -Script tests/scripts/Build/EditedPieceAimedScript.txt -Stage FreeBuild -UseStageLayout
+# 依頼者「編集した壁を見ると壁全体に赤い(置けない)プレビューが出て、通れるマスが見えにくい。編集しているマスだけ赤くしてほしい」。
+# 置いてある物を染めると、開けたマスは描かないので赤くならず、穴が見える。前は穴越しに見るとカーソルの線が壁に当たらず、
+# 3×3 の赤いプレビューが出ていた。
+START_PLAYING
+WAIT 1500
+# ---- 1. 壁: 前の辺の壁の真ん中の縦1列を開け、その穴を正面から見る ----
+PLACE_GRID Wall 4 0 5 0 1 0 1
+WAIT 100
+EDIT_MODE cells
+BEGIN_EDIT_AT Wall 4 0 5 0
+SELECT_CELLS #.#/#.#/#.#
+CONFIRM_EDIT
+WAIT 100
+SET_BUILD_MODE EditableWall
+TELEPORT 405 1 405
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -3
+CAMERA_SNAP
+WAIT 300
+LOG_PREVIEW wall-through-hole
+# 置いてある壁が赤く染まり(残っているマスだけ)、赤いプレビューは出ない
+ASSERT_AIMED Wall 4 0 5 1
+EXPECT_FAIL ASSERT_PREVIEW_SHOWN
+SCREENSHOT edited_wall_aimed
+DESTROY_AT Wall 4 0 5
+WAIT 200
+# ---- 2. 床: 前のマスの床の半分を開け、その穴を見下ろす ----
+PLACE_GRID Floor 4 0 5 0 1 0 1
+WAIT 100
+BEGIN_EDIT_AT Floor 4 0 5 0
+SELECT_CELLS .#/.#
+CONFIRM_EDIT
+WAIT 100
+SET_BUILD_MODE EditableFloor
+TELEPORT 405 1 405
+CAMERA_YAW 0
+CAMERA_PITCH -35
+CAMERA_SNAP
+WAIT 300
+ASSERT_AIMED Floor 4 0 5 1
+EXPECT_FAIL ASSERT_PREVIEW_SHOWN
+SCREENSHOT edited_floor_aimed
+DESTROY_AT Floor 4 0 5
+WAIT 200
+SET_BUILD_MODE Off
+LOG edited piece aimed done
