@@ -691,10 +691,10 @@ ASSERT_ANIM_STATE Walk
 EXPECT_FAIL ASSERT_ANIM_STATE WalkStart
 ASSERT_OVERLAY DashStop
 # 2026-12-04 からダッシュは Mixamo の Running(歩きとは別のクリップ)なので、ダッシュ→歩きは混ぜる(11/17〜12/03 は同じクリップで混ぜなかった)。
-# 混ぜている間の太ももの向きの近さ(1=同じ)は 12/04 の測定で 0.793。別のクリップだった 11/16 までの基準 0.85 には届かない
-# (Running は歩幅・足の振れ幅が歩きと違うからと見ているが、確かめていない)。今の値を下回らないことだけ確かめる。
-ASSERT_LEG_MATCH_MIN 0.75
-EXPECT_FAIL ASSERT_LEG_MATCH_MIN 0.85
+# 混ぜる時は足の運びの1周の中の位置でそろえる(歩きは2周・Running は1周。クリップ全体の割合でそろえていた時は 0.793)。
+# 12/04 の測定: 歩き→ダッシュ 0.926 以上・ダッシュ→歩き 0.988 以上(1=同じ)。
+ASSERT_LEG_MATCH_MIN 0.9
+EXPECT_FAIL ASSERT_LEG_MATCH_MIN 0.99
 WAIT 600
 # ダッシュのまま止まった時は、短く DashFin を挟んで待機へ
 WALK 0 1 0.6 1

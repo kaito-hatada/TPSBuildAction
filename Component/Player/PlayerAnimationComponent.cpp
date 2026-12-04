@@ -211,11 +211,44 @@ aiQuaternion SampleRotationAtPhase(const aiNodeAnim* channel, float phase)
 }
 
 // -----------------------------
-//  from の位置 p と to の位置 p+offset で太ももの回転が一番似る offset(0〜1) を探す。
+//  クリップの中で足の運び(左右1歩ずつ = 1周)を何周しているか。太ももの回転が 1/n ずらしても同じなら n 周。
+//  歩き(37コマ)は2周、ダッシュの Running(20コマ)は1周なので、「クリップの何割の所か」で位相を揃えると
+//  足が合わなかった(2026-12-04 依頼者「ダッシュから歩きに戻る時の足のつながりを詰めて」)。
+// -----------------------------
+int CountLegCycles(const aiAnimation* animation)
+{
+    const aiNodeAnim* legs[2] = { FindRotationChannel(animation, "LeftUpLeg"), FindRotationChannel(animation, "RightUpLeg") };
+    if (!legs[0] || !legs[1]) {
+        return 1;
+    }
+    constexpr int kSamples = 32;
+    constexpr float kSameThreshold = 0.99f;
+    for (int cycles = 4; cycles >= 2; --cycles) {
+        float total = 0.0f;
+        for (int sample = 0; sample < kSamples; ++sample) {
+            const float phase = static_cast<float>(sample) / kSamples;
+            for (const aiNodeAnim* leg : legs) {
+                const aiQuaternion a = SampleRotationAtPhase(leg, phase);
+                const aiQuaternion b = SampleRotationAtPhase(leg, phase + 1.0f / cycles);
+                total += std::abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
+            }
+        }
+        if (total / (kSamples * 2) >= kSameThreshold) {
+            return cycles;
+        }
+    }
+    return 1;
+}
+
+// -----------------------------
+//  from の1周の位置 p と to の1周の位置 p+offset で太ももの回転が一番似る offset(0〜1) を探す。
 //  歩きとダッシュで「1周の始まりがどちらの足か」が違っても、足の運びを揃えて切り替えるため。
+//  位置はクリップ全体ではなく「足の運びの1周」で数える(クリップごとに周の数が違うため)。
 // -----------------------------
 bool FindLegPhaseOffset(const aiAnimation* from, const aiAnimation* to, float& outOffset)
 {
+    const float fromCycles = static_cast<float>(CountLegCycles(from));
+    const float toCycles = static_cast<float>(CountLegCycles(to));
     const char* const kLegs[] = { "LeftUpLeg", "RightUpLeg" };
     const aiNodeAnim* fromLegs[2] = {};
     const aiNodeAnim* toLegs[2] = {};
@@ -236,9 +269,9 @@ bool FindLegPhaseOffset(const aiAnimation* from, const aiAnimation* to, float& o
         for (int sample = 0; sample < kSamples; ++sample) {
             const float phase = static_cast<float>(sample) / kSamples;
             for (int leg = 0; leg < 2; ++leg) {
-                const aiQuaternion a = SampleRotationAtPhase(fromLegs[leg], phase);
+                const aiQuaternion a = SampleRotationAtPhase(fromLegs[leg], phase / fromCycles);
                 const aiQuaternion b = SampleRotationAtPhase(toLegs[leg],
-                    phase + static_cast<float>(offset) / kOffsets);
+                    (phase + static_cast<float>(offset) / kOffsets) / toCycles);
                 score += std::abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
             }
         }
@@ -1326,10 +1359,14 @@ float PlayerAnimationComponent::CalculatePhaseSyncedStartFrame(const AnimationCl
         return -1.0f;
     }
 
-    const float previousPhase = std::max(0.0f, previousFrame) / static_cast<float>(previousLeg->mNumRotationKeys);
+    // 足の運びの1周の中の位置でそろえる(クリップごとに周の数が違う。歩き2周・Running 1周)。
+    const float previousCycles = static_cast<float>(CountLegCycles(previousClip.animation));
+    const float nextCycles = static_cast<float>(CountLegCycles(nextClip.animation));
+    float previousPhase = std::max(0.0f, previousFrame) / static_cast<float>(previousLeg->mNumRotationKeys) * previousCycles;
+    previousPhase -= std::floor(previousPhase);
     float nextPhase = previousPhase + offset;
     nextPhase -= std::floor(nextPhase);
-    return nextPhase * static_cast<float>(nextLeg->mNumRotationKeys);
+    return nextPhase / nextCycles * static_cast<float>(nextLeg->mNumRotationKeys);
 }
 
 // -----------------------------
@@ -2646,8 +2683,7 @@ void PlayerAnimationComponent::UpdateAnimationObject(uint64_t deltatime, float d
             const float legMatch = GetLegBlendMatch();
             if (legMatch >= 0.0f) {
                 m_minWalkDashLegMatch = std::min(m_minWalkDashLegMatch, legMatch);
-            }
-        }
+            }        }
         m_animationObject->BlendUpdate(currentFrameStep, m_blendFromFrame, m_animationObject->GetCurrentFrame());
 
         // 前の状態も足を運ぶクリップなら、同じく動く速さに合わせて進める（歩き⇔走りの間で足がずれないように）
