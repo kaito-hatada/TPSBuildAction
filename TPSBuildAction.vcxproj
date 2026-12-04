@@ -533,6 +533,7 @@
     <None Include="tests\scripts\Collision\DashGapScript.txt" />
     <None Include="tests\scripts\Collision\DashWallScript.txt" />
     <None Include="tests\scripts\Collision\FloorHoleFallScript.txt" />
+    <None Include="tests\scripts\Collision\LedgeWalkOffScript.txt" />
     <None Include="tests\scripts\Collision\FootEdgeScript.txt" />
     <None Include="tests\scripts\Collision\StairsJumpScript.txt" />
     <None Include="tests\scripts\Collision\StairsWallScript.txt" />

@@ -181,7 +181,13 @@ void PlayerBuildingCollisionComponent::OnUpdate(uint64_t deltatime)
         // X成分を先に試すため。Z方向に登る階段では偶然Z成分が落とされていた)。
         // 9/18 依頼者指摘「階段の上に床があると、床に押し出されて階段の前に行く」。
         // 横へ滑る成分は階段の高さが変わらないので、これまでどおり縁に沿って滑れる。
+        // ジャンプせずに足場から外れて落ちている間は持ち上げない(床へ引き上げない決まりと同じ)。
+        // 持ち上げると、歩いて降りた床の板の横で毎フレーム床の上面へ戻され、落ちる速さだけたまって
+        // 約1秒宙に止まってから一気に落ちていた(2026-12-04 依頼者「床端から降りると2秒ぐらい宙に浮く」)。
         const auto liftToSurface = [&](Vector3 candidate) {
+            if (fallingFromLedge) {
+                return candidate;
+            }
             float topY = 0.0f;
             if (m_buildingManager->TryGetFloorSupportTopY(
                     candidate, m_playerRadius, lastGroundedY, false, topY)

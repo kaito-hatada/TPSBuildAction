@@ -1,0 +1,36 @@
+﻿# ==== 床の端から歩いて降りると、すぐ落ちる(宙で止まらない)(2026-12-04 依頼者「床端から降りると2秒ぐらい宙に浮く」) ====
+# 実行: run_test.ps1 -Script tests/scripts/Collision/LedgeWalkOffScript.txt -Stage FreeBuild -UseStageLayout
+# 原因: 落ちている途中(ジャンプせずに足場から外れた)に床の板の横で止める処理が、残す位置を床の上面へ持ち上げていた。
+#       毎フレーム高さ 90 へ戻され、落ちる速さだけたまって約1秒止まった後に一気に地面へ落ちていた。
+START_PLAYING
+WAIT 1500
+# 1段上の床(階段の高い端の先に2枚。床の上面 y=90・奥の端 z=630)
+PLACE_GRID Stairs 4 0 4 0 1 0 1
+PLACE_GRID Floor 4 1 5 0 1 0 1
+PLACE_GRID Floor 4 1 6 0 1 0 1
+WAIT 300
+TELEPORT 405 91 520
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH -30
+CAMERA_SNAP
+WAIT 500
+ASSERT_POS_RANGE y 89 91
+# ---- 1. 歩いて奥の端から降りる: 端を出て(約0.8秒後)から 0.4 秒ほどで地面に着き、前へも進み続ける ----
+#  12/04 の測定: 直す前は 1.7 秒まで y=90・z=639 のまま止まっていた。直した後は 1.2 秒で y=-3・z 698(1.7 秒より前で見る)
+WALK_CAM 0 1 1.5
+WAIT 1450
+ASSERT_POS_RANGE y -10 20
+EXPECT_FAIL ASSERT_POS_RANGE y 85 95
+ASSERT_POS_RANGE z 670 760
+WAIT 800
+# ---- 2. ダッシュで降りても同じ ----
+TELEPORT 405 91 520
+WAIT 500
+ASSERT_POS_RANGE y 89 91
+WALK_CAM 0 1 1.2 1
+WAIT 900
+ASSERT_POS_RANGE y -10 20
+ASSERT_POS_RANGE z 680 900
+WAIT 600
+LOG ledge walk off done

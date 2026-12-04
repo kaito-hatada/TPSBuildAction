@@ -992,6 +992,9 @@
     <None Include="tests\scripts\Collision\DashWallScript.txt">
       <Filter>テスト\Collision</Filter>
     </None>
+    <None Include="tests\scripts\Collision\LedgeWalkOffScript.txt">
+      <Filter>テスト\Collision</Filter>
+    </None>
     <None Include="tests\scripts\Collision\FloorHoleFallScript.txt">
       <Filter>テスト\Collision</Filter>
     </None>
