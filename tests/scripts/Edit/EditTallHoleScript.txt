@@ -1,0 +1,56 @@
+﻿# ==== 縦2マスの穴なら、足元に届いていなくても通れる形(ジャンプでくぐれる)(2026-12-06 依頼者「縦2マスにして。練習も含めて」) ====
+# 実行: run_test.ps1 -Script tests/scripts/Edit/EditTallHoleScript.txt -Stage FreeBuild -UseStageLayout
+# 壁 (4,0,5) は線 z=450。真ん中の列の上と真ん中を開け、下の1マス(高さ 30)を残す。ジャンプは1段(90)まで届く。
+START_PLAYING
+WAIT 1500
+# ---- 1. 通れる形の印: 上の2マス・足元の2マスは通れる、1マスの窓・横長の窓は通れない ----
+ASSERT_EDIT_PASSABLE wall #.#/#.#/### 1
+ASSERT_EDIT_PASSABLE wall .##/.##/### 1
+ASSERT_EDIT_PASSABLE wall ###/#.#/#.# 1
+ASSERT_EDIT_PASSABLE wall ###/#.#/### 0
+ASSERT_EDIT_PASSABLE wall ###/.../### 0
+ASSERT_EDIT_PASSABLE wall #.#/###/### 0
+EXPECT_FAIL ASSERT_EDIT_PASSABLE wall #.#/#.#/### 0
+# ---- 2. 上の2マスの穴は決められる ----
+PLACE_GRID Wall 4 0 5 0 1 0 1
+WAIT 100
+EDIT_MODE cells
+BEGIN_EDIT_AT Wall 4 0 5 0
+SELECT_CELLS #.#/#.#/###
+CONFIRM_EDIT
+WAIT 100
+ASSERT_EDIT_DENY_REASON none
+ASSERT_PIECE_CELLS Wall 4 0 5 #.#/#.#/### 0
+# ---- 3. 1マスの窓は今までどおり決められない ----
+PLACE_GRID Wall 2 0 5 0 1 0 1
+WAIT 100
+BEGIN_EDIT_AT Wall 2 0 5 0
+SELECT_CELLS ###/#.#/###
+CONFIRM_EDIT
+WAIT 150
+ASSERT_EDIT_DENY_REASON notpassable
+ASSERT_WARNING 通れない形にはできない（縦2マス以上の穴にしよう）
+ASSERT_PIECE_CELLS Wall 2 0 5 ###/###/### 0
+CANCEL_EDIT
+WAIT 100
+# ---- 4. 歩くだけでは下の1マスに止められる ----
+TELEPORT 405 1 415
+FACE_YAW 0
+CAMERA_YAW 0
+CAMERA_PITCH 0
+CAMERA_SNAP
+WAIT 300
+WALK 0 1 0.8
+WAIT 1000
+ASSERT_POS_RANGE z 380 450
+# ---- 5. ジャンプすれば穴をくぐって向こうへ出られる ----
+TELEPORT 405 1 415
+WAIT 300
+WALK 0 1 0.8
+WAIT 50
+JUMP
+WAIT 1200
+ASSERT_POS_RANGE z 460 700
+EXPECT_FAIL ASSERT_POS_RANGE z 380 450
+SCREENSHOT edit_tall_hole_jumped
+LOG edit tall hole done

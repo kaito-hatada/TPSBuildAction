@@ -230,7 +230,7 @@ constexpr const char* kStageWarningOutsideMove = "\xE3\x81\x93\xE3\x82\x8C\xE3\x
 constexpr const char* kStageWarningOutsideBuild = "\xE3\x82\xB9\xE3\x83\x86\xE3\x83\xBC\xE3\x82\xB8\xE3\x81\xAE\xE5\xA4\x96\xE3\x81\xAB\xE3\x81\xAF\xE5\xBB\xBA\xE7\xAF\x89\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93";   // ステージの外には建築できません
 // 編集の見直し(docs/編集の見直し_仕様書.md §3.3・§4.1)。
 inline const char* const kEditWarningPatternDenied = reinterpret_cast<const char*>(u8"この形は使えない");
-inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"通れない形にはできない（足元から通れる穴にしよう）");
+inline const char* const kEditWarningNotPassable = reinterpret_cast<const char*>(u8"通れない形にはできない（縦2マス以上の穴にしよう）");
 inline const char* const kEditWarningFloating = reinterpret_cast<const char*>(u8"宙に浮く形にはできない");
 // 周りの壁・床が浮く時は「右の壁が宙に浮くので、この形にはできない」のように、編集している壁から見た向きで知らせる
 // (2026-11-11 依頼者指摘: 編集している壁だけを見ると浮かないので、上の文だと誤解する)。

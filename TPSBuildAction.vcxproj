@@ -618,6 +618,7 @@
     <None Include="tests\scripts\Build\WallPreviewSurveyScript.txt" />
     <None Include="tests\scripts\Edit\EditViewScript.txt" />
     <None Include="tests\scripts\Edit\EditThroughHoleScript.txt" />
+    <None Include="tests\scripts\Edit\EditTallHoleScript.txt" />
     <None Include="tests\scripts\Flow\PerfFreeBuildScript.txt" />
     <None Include="tests\scripts\Flow\PerfStageScript.txt" />
     <None Include="tests\scripts\Player\PadScript.txt" />

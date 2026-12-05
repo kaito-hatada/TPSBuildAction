@@ -84,7 +84,7 @@ SCREENSHOT edit_not_passable
 ASSERT_EDIT_DENY_REASON notpassable
 EXPECT_FAIL ASSERT_EDIT_DENY_REASON pattern
 # 警告文を出す秒数は文の長さで決まる(2 + 25文字 × 0.08 = 4 秒。前は 1.6 秒固定。2026-11-13)
-ASSERT_WARNING 通れない形にはできない（足元から通れる穴にしよう）
+ASSERT_WARNING 通れない形にはできない（縦2マス以上の穴にしよう）
 ASSERT_WARNING_SECONDS 3.9 4.1
 EXPECT_FAIL ASSERT_WARNING_SECONDS 1.5 1.7
 ASSERT_PIECE_CELLS Wall 4 1 20 ###/###/### 1

@@ -245,19 +245,22 @@ Info Catalog::GetInfo(Kind kind, std::uint16_t mask) const
     info.open = BitCount(mask);
     info.allOpen = (mask == AllMask(kind));
     if (kind == Kind::Wall) {
-        // 下の段を含む「縦 rows × 横 cols」がすべて開いていれば通れる(体の直径・頭の高さから必要なマス数を求める)。
+        // どの高さでも「縦 rows × 横 cols」がすべて開いていれば通れる(体の直径・頭の高さから必要なマス数を求める)。
+        // 下に残したマスはジャンプ(1段の高さまで届く)で越えられるので、足元に届いていなくてよい(2026-12-06 依頼者「縦2マスにして」)。
         const float cell = m_gridSize / 3.0f;
         const int cols = CellsNeeded(m_bodyDiameter, cell);
         const int rows = CellsNeeded(m_headHeight, ((m_levelHeight > 0.0f) ? m_levelHeight : m_gridSize) / 3.0f);   // 縦のマスは壁の高さ / 3
         if (cols <= 3 && rows <= 3) {
-            for (int c0 = 0; c0 + cols <= 3 && !info.passable; ++c0) {
-                bool open = true;
-                for (int r = 3 - rows; r < 3 && open; ++r) {
-                    for (int c = c0; c < c0 + cols && open; ++c) {
-                        open = IsOpen(mask, r, c, 3);
+            for (int r0 = 0; r0 + rows <= 3 && !info.passable; ++r0) {
+                for (int c0 = 0; c0 + cols <= 3 && !info.passable; ++c0) {
+                    bool open = true;
+                    for (int r = r0; r < r0 + rows && open; ++r) {
+                        for (int c = c0; c < c0 + cols && open; ++c) {
+                            open = IsOpen(mask, r, c, 3);
+                        }
                     }
+                    info.passable = open;
                 }
-                info.passable = open;
             }
         }
     }

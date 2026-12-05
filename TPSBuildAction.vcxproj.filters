@@ -1259,6 +1259,9 @@
     <None Include="tests\scripts\Edit\EditThroughHoleScript.txt">
       <Filter>テスト\Edit</Filter>
     </None>
+    <None Include="tests\scripts\Edit\EditTallHoleScript.txt">
+      <Filter>テスト\Edit</Filter>
+    </None>
     <None Include="tests\scripts\Edit\EditViewScript.txt">
       <Filter>テスト\Edit</Filter>
     </None>
