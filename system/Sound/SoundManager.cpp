@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 
 #include <Windows.h>
 
@@ -36,9 +37,54 @@ std::string ResolveExeRelativePath(const std::string& relativePath)
 // -----------------------------
 #pragma region ライフサイクル
 
+namespace
+{
+// 別のスレッドで作った XAudio2 と、まとめ役の声(マスタリングボイス)。Init() で受け取る。
+struct AsyncAudioInit
+{
+    Microsoft::WRL::ComPtr<IXAudio2> xaudio2;
+    IXAudio2MasteringVoice* masteringVoice = nullptr;
+};
+std::future<AsyncAudioInit> g_asyncAudioInit;
+}
+
+void SoundManager::BeginInitAsync()
+{
+    if (m_initialized || g_asyncAudioInit.valid()) {
+        return;
+    }
+    // ゲームのスレッドの COM の準備は、今までどおりここ(呼んだスレッド)で行う。
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    m_comInitialized = SUCCEEDED(comResult) && comResult != RPC_E_CHANGED_MODE;
+    g_asyncAudioInit = std::async(std::launch::async, []() {
+        AsyncAudioInit result;
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // XAudio2 を作るスレッドにも COM が要る
+        if (SUCCEEDED(XAudio2Create(result.xaudio2.GetAddressOf(), 0, XAUDIO2_DEFAULT_PROCESSOR))) {
+            if (FAILED(result.xaudio2->CreateMasteringVoice(&result.masteringVoice))) {
+                result.masteringVoice = nullptr;
+                result.xaudio2.Reset();
+            }
+        }
+        return result;
+    });
+}
+
 void SoundManager::Init()
 {
     if (m_initialized) {
+        return;
+    }
+
+    // 別のスレッドで準備を始めていれば、終わるのを待って受け取る。
+    if (g_asyncAudioInit.valid()) {
+        AsyncAudioInit result = g_asyncAudioInit.get();
+        if (!result.xaudio2 || !result.masteringVoice) {
+            OutputDebugStringA("SoundManager: async XAudio2 init failed.\n");
+            return;
+        }
+        m_xaudio2 = result.xaudio2;
+        m_masteringVoice = result.masteringVoice;
+        m_initialized = true;
         return;
     }
 

@@ -35,6 +35,9 @@ public:
 #pragma region ライフサイクル
 
     static void Init();
+    // XAudio2 の準備(約 0.3 秒)を別のスレッドで始める(2026-12-05 依頼者「起動を早く」)。
+    // 起動の最初に呼び、Init() で終わるのを待って受け取る。呼ばなければ Init() が今までどおりその場で準備する。
+    static void BeginInitAsync();
     static void Update(uint64_t deltatime);
     static void Dispose();
     static bool IsInitialized() { return m_initialized; }

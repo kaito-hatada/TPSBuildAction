@@ -2173,6 +2173,14 @@ void PlayerAnimationComponent::ReleaseSharedResources()
     GetSharedPlayerAnimationCache() = SharedPlayerAnimationCache{};
 }
 
+void PlayerAnimationComponent::PrefetchSharedResources()
+{
+    const PlayerAnimationSetupDesc defaults;
+    if (defaults.enabled && std::filesystem::exists(defaults.modelFileName)) {
+        GM31::GE::myAssimp::PrefetchModelData(defaults.modelFileName);
+    }
+}
+
 // -----------------------------
 //  初期化後に設定が入った時、Animationリソースを読み直す。
 // -----------------------------

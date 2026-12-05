@@ -1,5 +1,6 @@
 ﻿#include "ImGuiSystem.h"
 #include "DebugOutputPath.h"
+#include "LoadProfiler.h"
 
 #if GAME_ENABLE_IMGUI
 
@@ -221,6 +222,7 @@ void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context)
 // -----------------------------
 void ImGuiSystem::BuildFontAtlas()
 {
+    LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Font);
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
 

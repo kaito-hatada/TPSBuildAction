@@ -5,7 +5,22 @@
 
 #include "Application.h"
 #include "system/PresentationMode.h"
+#include "system/LoadProfiler.h"
 #include "system/imgui/imgui.h"
+
+namespace
+{
+// 起動・ロードの時間を測る: Scene を切り替えた後、最初に描いたフレームを1回だけ書く(LoadProfiler)。
+std::string g_loadProfileFirstFrameScene;
+
+void MarkSceneInitialized(const std::string& sceneName, const char* how)
+{
+    const std::string label = std::string(how) + " " + sceneName;
+    LoadProfiler::Mark(label.c_str());
+    LoadProfiler::Report(label.c_str());
+    g_loadProfileFirstFrameScene = sceneName;
+}
+}
 
 bool SceneManager::ChangeSceneNow(const std::string& sceneName)
 {
@@ -38,6 +53,7 @@ bool SceneManager::ChangeSceneNow(const std::string& sceneName)
     nextScene->init();
     m_currentScene = std::move(nextScene);
     m_currentSceneName = sceneName;
+    MarkSceneInitialized(sceneName, "init");
     return true;
 }
 
@@ -64,6 +80,7 @@ bool SceneManager::PrepareScene(const std::string& sceneName)
     nextScene->init();
     m_preparedScene = std::move(nextScene);
     m_preparedSceneName = sceneName;
+    MarkSceneInitialized(sceneName, "prepare");
     return true;
 }
 
@@ -188,6 +205,11 @@ void SceneManager::Draw(uint64_t deltatime)
     // Scene未設定でもクラッシュしないよう、存在確認してから描画する。
     if (m_currentScene) {
         m_currentScene->draw(deltatime);
+    }
+    if (!g_loadProfileFirstFrameScene.empty() && g_loadProfileFirstFrameScene == m_currentSceneName) {
+        LoadProfiler::Mark(("first frame " + g_loadProfileFirstFrameScene).c_str());
+        LoadProfiler::Report(("first frame " + g_loadProfileFirstFrameScene).c_str());
+        g_loadProfileFirstFrameScene.clear();
     }
 
     float blackness = -1.0f;

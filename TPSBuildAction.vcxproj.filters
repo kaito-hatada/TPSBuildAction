@@ -267,6 +267,18 @@
     <ClCompile Include="system\FrameProfiler.cpp">
       <Filter>ソース ファイル\system\Debug</Filter>
     </ClCompile>
+    <ClInclude Include="system\LoadProfiler.h">
+      <Filter>ソース ファイル\system\Debug</Filter>
+    </ClInclude>
+    <ClCompile Include="system\LoadProfiler.cpp">
+      <Filter>ソース ファイル\system\Debug</Filter>
+    </ClCompile>
+    <ClInclude Include="system\ShaderCache.h">
+      <Filter>ソース ファイル\system</Filter>
+    </ClInclude>
+    <ClCompile Include="system\ShaderCache.cpp">
+      <Filter>ソース ファイル\system</Filter>
+    </ClCompile>
     <ClInclude Include="system\FramePacing.h">
       <Filter>ソース ファイル\system\Render</Filter>
     </ClInclude>

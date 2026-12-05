@@ -278,6 +278,8 @@
     <ClInclude Include="system\BuildConfig.h" />
     <ClInclude Include="system\DebugUI.h" />
     <ClInclude Include="system\FrameProfiler.h" />
+    <ClInclude Include="system\LoadProfiler.h" />
+    <ClInclude Include="system\ShaderCache.h" />
     <ClInclude Include="system\FramePacing.h" />
     <ClInclude Include="system\VideoPreview.h" />
     <ClInclude Include="system\DebugFreeCamera.h" />
@@ -429,6 +431,8 @@
     </ClCompile>
     <ClCompile Include="system\DirectWrite.cpp" />
     <ClCompile Include="system\FrameProfiler.cpp" />
+    <ClCompile Include="system\LoadProfiler.cpp" />
+    <ClCompile Include="system\ShaderCache.cpp" />
     <ClCompile Include="system\FramePacing.cpp" />
     <ClCompile Include="system\VideoPreview.cpp" />
     <ClCompile Include="system\dx11helper.cpp" />

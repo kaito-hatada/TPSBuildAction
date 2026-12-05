@@ -7,6 +7,11 @@
 #include	"AssimpPerse.h"
 #include	"CTreeNode.h"
 #include	"utility.h"
+#include	"LoadProfiler.h"
+#include	<future>
+#include	<map>
+#include	<memory>
+#include	<mutex>
 
 #ifdef _DEBUG
 #pragma comment(lib, "assimp-vc143-mtd.lib")
@@ -394,22 +399,60 @@ namespace myAssimp{
 
 	}
 
+	// ---- background prefetch of Assimp ReadFile (2026-12-05 load time) ----
+	static std::mutex g_prefetchMutex;
+	static std::map<std::string, std::future<std::shared_ptr<Assimp::Importer>>> g_prefetch;
+
+	static std::shared_ptr<Assimp::Importer> ReadModelFile(const std::string& filename)
+	{
+		auto importer = std::make_shared<Assimp::Importer>();
+		const std::string srcUtf8 = utility::PathToUtf8String(filename);
+		importer->ReadFile(
+			srcUtf8.c_str(),
+			aiProcessPreset_TargetRealtime_MaxQuality |
+			aiProcess_ConvertToLeftHanded |
+			aiProcess_PopulateArmatureData);
+		return importer;
+	}
+
+	void PrefetchModelData(std::string filename)
+	{
+		std::lock_guard<std::mutex> lock(g_prefetchMutex);
+		if (g_prefetch.count(filename) != 0) {
+			return;
+		}
+		g_prefetch[filename] = std::async(std::launch::async, [filename]() { return ReadModelFile(filename); });
+	}
+
+	static std::shared_ptr<Assimp::Importer> TakePrefetchedModel(const std::string& filename)
+	{
+		std::future<std::shared_ptr<Assimp::Importer>> future;
+		{
+			std::lock_guard<std::mutex> lock(g_prefetchMutex);
+			auto it = g_prefetch.find(filename);
+			if (it == g_prefetch.end()) {
+				return nullptr;
+			}
+			future = std::move(it->second);
+			g_prefetch.erase(it);
+		}
+		return future.get();
+	}
+
 	void GetModelData(std::string filename,std::string texturedirectory)
 	{
+		LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Model);
 		// 日本語パス対策：filesystem::path → UTF-8 string（あなたの utility に合わせる）
 		const std::string srcUtf8 = utility::PathToUtf8String(filename);
 
 		// シーン情報構築
-		Assimp::Importer importer;
-
-		// シーン情報を構築
-		const aiScene* pScene = importer.ReadFile(
-			srcUtf8.c_str(),
-//			aiProcess_ConvertToLeftHanded |	// ??????????
-//			aiProcess_Triangulate);			// ??????
-			aiProcessPreset_TargetRealtime_MaxQuality |
-			aiProcess_ConvertToLeftHanded |
-			aiProcess_PopulateArmatureData);		// 20231225??
+		// Use the background-read model if PrefetchModelData() started it; otherwise read it now.
+		std::shared_ptr<Assimp::Importer> importerHolder = TakePrefetchedModel(filename);
+		if (!importerHolder) {
+			importerHolder = ReadModelFile(filename);
+		}
+		Assimp::Importer& importer = *importerHolder;
+		const aiScene* pScene = importer.GetScene();
 
 		if (pScene == nullptr)
 		{

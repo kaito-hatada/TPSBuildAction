@@ -5,6 +5,7 @@
 
 #include	"game.h"
 #include "system/DebugOutputPath.h"
+#include "system/LoadProfiler.h"
 #include	"Application.h"
 #include	"system/renderer.h"
 #include	"system/ShadowMap.h"
@@ -47,20 +48,28 @@
 
 void gameinit()
 {
+	LoadProfiler::Mark("before gameinit (window)");
 	// レンダラの初期化
 	Renderer::Init();
+	LoadProfiler::Mark("Renderer::Init");
+	// キャラのモデルのファイルを別のスレッドで読み始める(フォント・音・シェーダーの準備と重ねる。2026-12-05)。
+	PlayerAnimationComponent::PrefetchSharedResources();
+	SoundManager::BeginInitAsync();
 
 	// シャドウマップの初期化(平行光源1枚分)。DirectX初期化直後、シーンより前に行う。
 	ShadowMap::Init();
+	LoadProfiler::Mark("ShadowMap::Init");
 
 	// 空(グラデーションと太陽)の初期化。
 	SkyRenderer::Init();
+	LoadProfiler::Mark("SkyRenderer::Init");
 
 	// ImGui本体の初期化(LoadingSceneの描画に必要な最小限)。
 	// DebugUIだけでなく、ポーズ画面やメニュー画面でも使用する。
 #if GAME_ENABLE_IMGUI
 	ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
 #endif
+	LoadProfiler::Mark("ImGuiSystem::Init");
 
 	// シーンマネージャの初期化、LoadingSceneへ即座に入る。
 	// この後に続くDirectInput/CameraManager/SoundManagerの初期化(特にSoundの
@@ -161,24 +170,29 @@ void gameinit()
 		SceneManager::SetCurrentScene("LoadingScene");
 		gamedraw(0);
 	}
+	LoadProfiler::Mark("first LoadingScene frame");
 
 	// DirectInputの初期化
 	CDirectInput::GetInstance().Init(Application::GetHInstance(),
 		Application::GetWindow(),
 		Application::GetWidth(),
 		Application::GetHeight());
+	LoadProfiler::Mark("DirectInput");
 
 	// CameraManagerの初期化
 	CameraManager::Init();
+	LoadProfiler::Mark("CameraManager");
 
 	// SoundManagerの初期化。SceneManagerと同じApplication直下のライフサイクルで
 	// 管理し、Scene遷移(LoadingScene経由の再生成含む)をまたいでBGMを継続させる。
 	SoundManager::Init();
+	LoadProfiler::Mark("SoundManager::Init");
 
 	// タイトル画面は、カメラ・音・入力を初期化した後に始める(TitleScene::OnInit がカメラと BGM を使う)。
 	if (bootDirectToTitle) {
 		SceneManager::SetCurrentScene("TitleScene");
 	}
+	LoadProfiler::Report("gameinit");
 
 }
 

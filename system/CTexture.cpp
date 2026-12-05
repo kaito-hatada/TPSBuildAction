@@ -6,6 +6,7 @@
 #include	<iostream>
 #include	<fstream>
 #include	"CTexture.h"
+#include	"LoadProfiler.h"
 #include	"stb_image.h"
 #include	"renderer.h"
 
@@ -44,6 +45,7 @@ static bool CreateTextureWithMips(const unsigned char* pixels, int width, int he
 // u8対応
 bool CTexture::Load(const std::u8string& filename)
 {
+	LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Texture);
 	std::filesystem::path filepath = filename;
 	m_texname = filepath.string();  // UTF-8として保持
 
@@ -80,6 +82,7 @@ bool CTexture::Load(const std::u8string& filename)
 // テクスチャをロード
 bool CTexture::Load(const std::string& filename)
 {
+	LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Texture);
 	bool sts = true;
 
 

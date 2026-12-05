@@ -67,6 +67,10 @@ namespace myAssimp
 
 	void GetModelData(std::string filename, std::string texturedirectory);
 
+	// Start reading the model file on a background thread (Assimp ReadFile only).
+	// GetModelData() with the same filename takes the result (waits if not finished). 2026-12-05 load time.
+	void PrefetchModelData(std::string filename);
+
 	std::vector<SUBSET> GetSubsets();
 
 	std::vector<std::vector<VERTEX>> GetVertices();

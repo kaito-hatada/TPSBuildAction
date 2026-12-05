@@ -372,3 +372,6 @@ enc_temp_folder/
 !Component/Debug/
 !assets/**/[Oo]bj/
 !assets/**/*.obj
+
+# シェーダーのコンパイル結果の取っておき(起動時に作る。system/ShaderCache)
+shader_cache/

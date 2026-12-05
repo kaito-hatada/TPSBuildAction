@@ -1,6 +1,8 @@
 #include	<vector>
 #include	<string>
 #include	"dx11helper.h"
+#include	"LoadProfiler.h"
+#include	"ShaderCache.h"
 
 #pragma comment(lib,"d3dcompiler.lib")
 
@@ -55,6 +57,7 @@ bool readShader(const char* csoName, std::vector<unsigned char>& byteArray)
 // シェーダーをファイル拡張子に合わせてコンパイル
 //--------------------------------------------------------------------------------------
 HRESULT CompileShader(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, void** ShaderObject, size_t& ShaderObjectSize, ID3DBlob** ppBlobOut) {
+	LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Shader);
 
 	HRESULT hr;
 	static std::vector<unsigned char> byteArray;
@@ -89,7 +92,14 @@ HRESULT CompileShader(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShad
 //--------------------------------------------------------------------------------------
 // シェーダーをコンパイル
 //--------------------------------------------------------------------------------------
+// Cached version (see ShaderCache.h). The real compile is CompileShaderFromFileUncached.
+HRESULT CompileShaderFromFileUncached(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, ID3DBlob** ppBlobOut);
 HRESULT CompileShaderFromFile(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, ID3DBlob** ppBlobOut)
+{
+	return ShaderCache::CompileFromFile(szFileName, szEntryPoint, szShaderModel, ppBlobOut, &CompileShaderFromFileUncached);
+}
+
+HRESULT CompileShaderFromFileUncached(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, ID3DBlob** ppBlobOut)
 {
 	ID3DBlob* p1 = nullptr;
 

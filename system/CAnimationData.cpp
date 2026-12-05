@@ -1,9 +1,11 @@
 #include	<cassert>
 #include	<iostream>
 #include	"CAnimationData.h"
+#include	"LoadProfiler.h"
 
 const aiScene* CAnimationData::LoadAnimation(const std::string filename, const std::string name)
 {
+	LoadProfiler::Scope loadProfile(LoadProfiler::Cat::Clip);
 	// ƒV[ƒ“î•ñ‚ğ\’z
 	m_Animation[name] = m_importer.ReadFile(
 		filename.c_str(),
