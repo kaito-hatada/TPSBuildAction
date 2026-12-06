@@ -2227,7 +2227,7 @@ void PlayerAnimationComponent::ReloadAnimationResources()
 PlayerAnimationState PlayerAnimationComponent::ResolveNextState() const
 {
     if (!m_controllerComponent) {
-        return PlayerAnimationState::Idle;
+        return m_scriptedState;   // タイトル画面など、操作の無いキャラは決めた状態で動かす(ふだんは Idle)
     }
 
     if (m_currentState == PlayerAnimationState::Climb) {

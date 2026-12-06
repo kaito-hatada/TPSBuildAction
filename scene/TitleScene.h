@@ -8,8 +8,8 @@
 #include <cstdint>
 
 #include "scene/Title/TitleBuildShow.h"
-#include "scene/Title/TitleLogo.h"
 #include "scene/Title/TitleParticles.h"
+#include "scene/Title/TitleWordWall.h"
 #include "system/BuildConfig.h"
 #include "system/renderer.h"
 #include "system/SceneBackground.h"
@@ -20,11 +20,12 @@
 
 // -----------------------------
 //  タイトル画面(Release・審査会モードは起動してすぐこの画面)。
-//  ゲーム名「LOVE & PIECE ― Reach the Builzon ―」(2026-12-04 依頼者決定)。
-//  後ろは 3D の「組み上がって崩れる道」(TitleBuildShow)、手前はピースで組み上がるロゴ(TitleLogo)、
-//  光の粒(TitleParticles)。止まらずにくり返す。docs/タイトル画面_仕様書.md
-//  メニューは「ゲーム開始」「ゲーム終了」。ゲーム開始でStageSelectSceneへ、
-//  ゲーム終了でアプリケーションを終了する(閉じるボタンと同じ経路)。
+//  ゲーム名「Reach The Builzon」(2026-12-07 依頼者決定)。
+//  ① 壁を左から右へ並べる → ② 編集で開けた穴だけでタイトル名を書く → ③ 完成の光(TitleWordWall)
+//  → ④ 道を作り、扉を開けて、キャラがゴールへ走る → 道が崩れる(TitleBuildShow) → 文字の壁も崩れて ① へ戻る。
+//  光の粒(TitleParticles)。止まらずにくり返す。docs/タイトル画面_仕様書.md §7
+//  メニューは「ゲームをはじめる」「ゲームをおわる」(選んでいる方に点滅する印)。はじめるでStageSelectSceneへ、
+//  おわるでアプリケーションを終了する(閉じるボタンと同じ経路)。
 // -----------------------------
 class TitleScene final : public SceneBase
 {
@@ -78,11 +79,20 @@ private:
 
     int m_selectedIndex = 0;
 
-    TitleBuildShow m_show;        // 後ろの 3D の演出
-    TitleLogo m_logo;             // ロゴ
+    // 演出の段階(① 〜 ③ → ④ → 文字の壁が崩れる → ① へ)。
+    enum class ShowPhase
+    {
+        Word,       // ① 〜 ③ タイトル名を建築と編集で出す
+        Road,       // ④ 道を作って走る
+        Collapse,   // 文字の壁が崩れる
+    };
+
+    TitleWordWall m_wordWall;     // ① 〜 ③ タイトル名の板
+    TitleBuildShow m_show;        // ④ 道の演出
     TitleParticles m_particles;   // 光の粒
     uint32_t m_random = 0x2545F491u;
-    bool m_logoScattered = false; // この周でロゴをばらけさせたか
+    ShowPhase m_phase = ShowPhase::Word;
+    float m_menuClock = 0.0f;     // 選んでいる方の印を点滅させる時計
 
     // タイトルの間だけ光(太陽の向き・まわりの明るさ)を変える。抜ける時に戻す。
     LIGHT m_savedLight{};

@@ -193,7 +193,7 @@
     <ClInclude Include="scene\LoadingScene.h" />
     <ClInclude Include="scene\TitleScene.h" />
     <ClInclude Include="scene\Title\TitleBuildShow.h" />
-    <ClInclude Include="scene\Title\TitleLogo.h" />
+    <ClInclude Include="scene\Title\TitleWordWall.h" />
     <ClInclude Include="scene\Title\TitleParticles.h" />
     <ClInclude Include="scene\GameOverScene.h" />
     <ClInclude Include="scene\StageSelectScene.h" />
@@ -356,7 +356,7 @@
     <ClCompile Include="scene\LoadingScene.cpp" />
     <ClCompile Include="scene\TitleScene.cpp" />
     <ClCompile Include="scene\Title\TitleBuildShow.cpp" />
-    <ClCompile Include="scene\Title\TitleLogo.cpp" />
+    <ClCompile Include="scene\Title\TitleWordWall.cpp" />
     <ClCompile Include="scene\Title\TitleParticles.cpp" />
     <ClCompile Include="scene\GameOverScene.cpp" />
     <ClCompile Include="scene\StageSelectScene.cpp" />

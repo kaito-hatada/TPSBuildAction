@@ -38,9 +38,10 @@
 
 namespace {
 // メニューと操作案内の文言。OnInitでフォントへ焼くよう頼むため、ここへまとめる。
+// 2026-12-07 依頼者「ゲーム開始→ゲームをはじめる、ゲーム終了→ゲームをおわる」。
 const char* const kMenuLabels[] = {
-    "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE9\x96\x8B\xE5\xA7\x8B",   // ゲーム開始
-    "\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0\xE7\xB5\x82\xE4\xBA\x86",  // ゲーム終了
+    reinterpret_cast<const char*>(u8"ゲームをはじめる"),
+    reinterpret_cast<const char*>(u8"ゲームをおわる"),
 };
 
 // W/S(または上下キー): 選択   Enter/Space: 決定
@@ -145,7 +146,6 @@ void TitleScene::OnInit()
     }
     ImGuiSystem::RequestHudGlyphs(kHintText);
     ImGuiSystem::RequestHudGlyphs(reinterpret_cast<const char*>(u8"上下: 選択"));
-    ImGuiSystem::RequestHudGlyphs(TitleLogo::GetSubtitle());
 
     // 雲海の空。ステージの雲と同じ物(雲の上に浮かぶ世界)。
     SkyRenderer::SetCloudsEnabled(true);
@@ -168,11 +168,12 @@ void TitleScene::OnInit()
         CameraManager::SetActiveCamera(kTitleCameraName);
     }
 
-    // 後ろの 3D の演出とロゴ。
+    // タイトル名の板(① 〜 ③)と道の演出(④)。
+    m_wordWall.Init([this](const char* name) { return CreateGameObject(name); });
     m_show.Init([this](const char* name) { return CreateGameObject(name); });
-    m_logo.Init(m_random);
     m_particles.Clear();
-    m_logoScattered = false;
+    m_phase = ShowPhase::Word;
+    m_menuClock = 0.0f;
     UpdateShow(0.0f);
 
     // Title専用BGM。GameSceneのBGM(BgmId::Game)とは別IDのため、
@@ -217,9 +218,9 @@ void TitleScene::OnDrawAfterGameObjects(uint64_t deltatime)
     const float centerX = screenWidth * 0.5f;
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    // 光の粒 → ロゴ → メニュー → 操作案内の順に重ねる。
+    // 光の粒 → ③ の完成の光 → メニュー → 操作案内の順に重ねる。
     m_particles.Draw(drawList, CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix(), screenWidth, screenHeight);
-    m_logo.Draw(drawList, screenWidth, screenHeight, screenHeight * 0.16f);
+    m_wordWall.DrawOverlay(drawList, CameraManager::GetViewMatrix(), CameraManager::GetProjectionMatrix(), screenWidth, screenHeight);
     DrawMenu(centerX, screenHeight * 0.83f);
     DrawKeyHints();
 }
@@ -243,21 +244,31 @@ void TitleScene::OnDispose()
 
 void TitleScene::UpdateShow(float dt)
 {
-    const float screenWidth = static_cast<float>(Application::GetWidth());
-    const float screenHeight = static_cast<float>(Application::GetHeight());
-
+    m_menuClock += dt;
+    m_wordWall.Update(dt, m_particles, m_random);
     m_show.Update(dt, m_particles, m_random);
-    // 周の終わりの少し前にロゴをばらけさせ、周の初めにまた組み上げる(止まらずにくり返す)。
-    if (!m_logoScattered && m_show.GetTime() >= TitleBuildShow::GetLogoScatterTime()) {
-        m_logoScattered = true;
-        m_logo.BeginScatter(m_random);
+    // ① 〜 ③ → ④ → 文字の壁が崩れる → ① へ(止まらずにくり返す)。
+    switch (m_phase) {
+    case ShowPhase::Word:
+        if (m_wordWall.IsComplete()) {
+            m_show.Begin();
+            m_phase = ShowPhase::Road;
+        }
+        break;
+    case ShowPhase::Road:
+        if (m_show.IsFinished()) {
+            m_wordWall.BeginCollapse(m_random);
+            m_phase = ShowPhase::Collapse;
+        }
+        break;
+    case ShowPhase::Collapse:
+        if (m_wordWall.IsCollapseFinished()) {
+            m_wordWall.Restart();
+            m_show.Restart();
+            m_phase = ShowPhase::Word;
+        }
+        break;
     }
-    if (m_show.IsCycleFinished()) {
-        m_show.Restart();
-        m_logo.Restart(m_random);
-        m_logoScattered = false;
-    }
-    m_logo.Update(dt, m_particles, m_random, screenWidth, screenHeight, screenHeight * 0.16f);
     m_particles.Update(dt);
 
     Vector3 position;
@@ -330,6 +341,17 @@ void TitleScene::DrawMenu(float centerX, float menuCenterY) const
         const ImU32 textColor = isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 206, 220, 255);
         SceneText::Draw(drawList, itemFontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
             textColor, kMenuLabels[i]);
+
+        // 選んでいる方には、帯の左に点滅する黄色い ▶ を出す(2026-12-07 依頼者「フォーカスしているボタンに点滅マーク」)。
+        if (isSelected) {
+            const float blink = 0.5f + 0.5f * std::cos(m_menuClock * 6.0f);
+            const int alpha = static_cast<int>(70.0f + 185.0f * blink);
+            const float h = itemFontSize * 0.42f;
+            const float nudge = 4.0f * scale * blink;   // 少し右へ寄って戻る
+            const float right = center.x - plateSize.x * 0.5f - 22.0f * scale + nudge;
+            drawList->AddTriangleFilled(ImVec2(right - h * 1.1f, center.y - h), ImVec2(right - h * 1.1f, center.y + h),
+                ImVec2(right, center.y), IM_COL32(255, 214, 90, alpha));
+        }
     }
 }
 

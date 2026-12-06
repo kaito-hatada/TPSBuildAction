@@ -288,6 +288,12 @@ public:
     // -----------------------------
     void ChangeState(PlayerAnimationState nextState);
 
+    // -----------------------------
+    //  操作の部品(Controller)が無い時に流す状態を決める(タイトル画面でキャラを走らせる。2026-12-07)。
+    //  Controller がある時は使わない(ふだんのゲームは今までどおり入力から決める)。
+    // -----------------------------
+    void SetScriptedState(PlayerAnimationState state) { m_scriptedState = state; }
+
 #pragma endregion
 
 // -----------------------------
@@ -698,6 +704,8 @@ private:
     bool m_modelHidden = false;
     // やられた時の演出で、描く位置と向きを差し替えている間(アニメーションも止める)。
     bool m_drawOverride = false;
+    // Controller が無い時に流す状態(SetScriptedState)。
+    PlayerAnimationState m_scriptedState = PlayerAnimationState::Idle;
     Vector3 m_drawOverridePosition = Vector3(0.0f, 0.0f, 0.0f);
     float m_drawOverrideYaw = 0.0f;
     bool m_skinShaderReady = false;

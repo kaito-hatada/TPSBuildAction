@@ -1,14 +1,14 @@
 ﻿#pragma once
 
 // -----------------------------
-//  タイトル画面の後ろの 3D の演出(案A「組み上がる地平線」)。
-//  雲海に浮かぶ島から、地平線(朝日)の方の島へ向かって、壁・床・階段のピースが
-//  曲線を描いて飛んできて(水色のプレビュー)、ばねのように弾んで止まり、道が伸びていく。
-//  最後の壁は編集で扉が開く。その後、根元のピースが壊れると、支えを失ったピースが
-//  根元から近い順に崩れ落ち(重力・回転)、下の岩に当たって跳ねて、雲の下へ消える。
-//  そしてまた最初から組み上がる。ゲームの「建てて道を作る」「根元が切れると崩れる」を見せる。
+//  タイトル画面の ④「道を作って、扉を開けて、ゴールへ走る」演出(2026-12-07 依頼者決定)。
+//  タイトル名の板(TitleWordWall)の手前に、左のスタートの島から板の下のゴールの島へ向かって、
+//  壁・床・階段のピースが曲線を描いて飛んできて(水色のプレビュー)、ばねのように弾んで止まり、道が伸びていく。
+//  キャラはできた所まで走り(できていない所・閉じた扉の前では待つ)、最後の壁を編集で開けた扉を抜けてゴールへ着く。
+//  その後、根元のピースが壊れると、支えを失ったピースが根元から近い順に崩れ落ちる(重力・回転・下の岩で跳ねる)。
 //  ピースは見た目だけ(BuildingManager に入れない。建築の判定・根元判定には関係しない)。
-//  docs/タイトル画面_仕様書.md §2-1〜4
+//  階段・床・壁の位置はゲームの置き方と同じ式(床の上面 = 段の高さ・階段の真ん中 = 段 + 半段・壁はグリッドの線の上)。
+//  docs/タイトル画面_仕様書.md §7
 // -----------------------------
 
 #include <cstdint>
@@ -20,6 +20,7 @@
 
 class GameObject;
 class BuildingPieceComponent;
+class PlayerAnimationComponent;
 class TitleParticles;
 
 class TitleBuildShow
@@ -27,18 +28,16 @@ class TitleBuildShow
 public:
     using SpawnFunction = std::function<GameObject*(const char* name)>;
 
-    // 島と道のピースを作る(GameObject は TitleScene が持つ)。
+    // 島・道のピース・キャラを作る(GameObject は TitleScene が持つ)。
     void Init(const SpawnFunction& spawn);
-    // 1周の初めに戻す。
+    // 待っている形に戻す(道は出ていない・キャラはスタートの島)。
     void Restart();
+    // ④ を始める。
+    void Begin();
     void Update(float dt, TitleParticles& particles, uint32_t& randomState);
-
-    // 1周の秒数と、今の周の経過秒数。
-    static float GetCycleSeconds();
-    float GetTime() const { return m_time; }
-    bool IsCycleFinished() const { return m_time >= GetCycleSeconds(); }
-    // ロゴをばらけさせる時刻(周の終わりの少し前)。
-    static float GetLogoScatterTime();
+    // ④ が終わったか(崩れ終わった)。
+    bool IsFinished() const;
+    bool IsRunning() const { return m_running; }
 
     // カメラの位置と注視点(ゆっくり揺れる)。
     void GetCameraPose(Vector3& position, Vector3& lookat) const;
@@ -69,9 +68,10 @@ private:
         Vector3 startPosition;
         Vector3 controlPosition;
         Vector3 startRotation;
-        float arriveTime = 0.0f;   // はまる時刻(周の中の秒数)
+        float arriveTime = 0.0f;   // はまる時刻(④ の初めからの秒数)
         float flightSeconds = 0.8f;
         float fallTime = 0.0f;     // 落ち始める時刻
+        float pathFrontier = 0.0f; // はまるとキャラがここ(道の初めからの距離)まで進める
         PieceState state = PieceState::Waiting;
         // 落ちる時の動き。
         Vector3 position;
@@ -88,11 +88,30 @@ private:
     BuildingPiecePlacement MakeWall(int x, int level, int z, int yaw) const;
     void ApplyPose(Piece& piece, const Vector3& position, const Vector3& rotation);
     void UpdateFalling(Piece& piece, float dt, TitleParticles& particles, uint32_t& randomState);
+    void UpdateRunner(float dt);
+
+    // キャラの走る道(折れ線)。距離 → 位置、位置 → 距離。
+    Vector3 PathPoint(float distance) const;
+    Vector3 PathDirection(float distance) const;
+    float PathDistanceOf(float x, float z) const;
+    float PathLength() const;
 
     std::vector<Piece> m_path;          // 組み上がって崩れる道(置く順)
     std::vector<GameObject*> m_stage;   // 島(崩れない)
-    float m_time = 0.0f;    // 今の周の経過秒数
-    float m_clock = 0.0f;   // 周をまたいで進む秒数(カメラの揺れが周の切れ目で飛ばないように)
+    std::vector<Vector3> m_route;       // キャラの走る道の折れ線(足元の位置)
+    float m_doorDistance = 0.0f;        // 扉の壁の位置(道の初めからの距離)
+    float m_time = 0.0f;    // ④ の初めからの秒数
+    float m_clock = 0.0f;   // ずっと進む秒数(カメラの揺れが切れ目で飛ばないように)
+    bool m_running = false;
     bool m_doorOpened = false;
+    bool m_doorTracing = false;
     bool m_cutDone = false;
+    float m_cutTime = 0.0f;
+
+    // キャラ。
+    GameObject* m_runner = nullptr;
+    PlayerAnimationComponent* m_runnerAnimation = nullptr;
+    float m_runnerDistance = 0.0f;
+    float m_runnerYaw = 0.0f;
+    float m_runnerArrivedTime = -1.0f;
 };
