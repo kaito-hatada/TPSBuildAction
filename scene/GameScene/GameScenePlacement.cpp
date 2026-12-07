@@ -25,6 +25,8 @@ namespace
 // フリービルドの置き方(ステージを読み直しても続ける。根元判定の切り替えと同じ扱い)。
 //  0 新しい置き方 / 1 今の置き方 / 2 照準で選ぶ(2026-12-01)。
 int g_placementRule = 0;
+// チュートリアル1〜3・ステージ1 の置き方(2026-12-07)。-1 = まだ決めていない(照準で選ぶ。自走検証は今の置き方)。
+int g_stagePlacementRule = -1;
 // 照準で選ぶ置き方の線と点を描くか(Hierarchy「建築」の欄・台本 AIM_DEBUG)。
 bool g_aimDebugVisible = false;
 // 「上端あたり」の幅(斜面・壁の高さに対する割合)。
@@ -56,17 +58,24 @@ int YawFromStep(int dx, int dz)
 // 照準で選ぶ置き方も、足場・⑤・置けるかの扱いは新しい置き方と同じなので「新しい置き方が効いている」に入れる。
 bool GameScene::IsNewPlacementActive() const
 {
-    return g_placementRule != 1 && IsFreeBuildStage() && !m_isCreateStageMode;
+    return GetPlacementRule() != 1 && (IsFreeBuildStage() || UsesStagePlacementRule()) && !m_isCreateStageMode;
 }
 
 bool GameScene::IsAimPlacementActive() const
 {
-    return g_placementRule == 2 && IsNewPlacementActive();
+    return GetPlacementRule() == 2 && IsNewPlacementActive();
+}
+
+// チュートリアル1〜3・ステージ1(objects を使うステージ)にも、フリービルドの置き方を入れる(2026-12-07 依頼者「講評会に向けて」)。
+// 置き方はフリービルドと別に覚える(初めは「照準で選ぶ」)。
+bool GameScene::UsesStagePlacementRule() const
+{
+    return !IsFreeBuildStage() && !m_useLegacyTestStage && GetStageProfile(m_currentStageId).usesObjectsFile;
 }
 
 void GameScene::SetNewPlacementInFreeBuild(bool on)
 {
-    g_placementRule = on ? 0 : 1;
+    SetPlacementRule(on ? 0 : 1);
 }
 
 bool GameScene::IsAimDebugVisible()
@@ -79,14 +88,22 @@ void GameScene::SetAimDebugVisible(bool on)
     g_aimDebugVisible = on;
 }
 
-int GameScene::GetPlacementRule()
+int GameScene::GetPlacementRule() const
 {
-    return g_placementRule;
+    if (IsFreeBuildStage()) {
+        return g_placementRule;
+    }
+    // ステージの置き方。まだ決めていなければ「照準で選ぶ」。自走検証では今の置き方のまま
+    // (今までの台本は今の置き方で書いてある。照準で選ぶを確かめる台本は PLACE_RULE aim で切り替える)。
+    if (g_stagePlacementRule < 0) {
+        return CDirectInput::IsAutomationLaunch() ? 1 : 2;
+    }
+    return g_stagePlacementRule;
 }
 
 void GameScene::SetPlacementRule(int rule)
 {
-    g_placementRule = std::clamp(rule, 0, 2);
+    (IsFreeBuildStage() ? g_placementRule : g_stagePlacementRule) = std::clamp(rule, 0, 2);
 }
 
 float GameScene::GetPlacementTopBand()
@@ -99,9 +116,9 @@ void GameScene::SetPlacementTopBand(float band)
     g_placementTopBand = std::clamp(band, 0.02f, 0.49f);
 }
 
-bool GameScene::GetNewPlacementInFreeBuild()
+bool GameScene::GetNewPlacementInFreeBuild() const
 {
-    return g_placementRule != 1;
+    return GetPlacementRule() != 1;
 }
 
 // -----------------------------

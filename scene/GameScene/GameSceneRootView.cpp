@@ -408,8 +408,8 @@ void GameScene::DrawBuildingInspector()
             ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1つごとにこの秒数ずつ遅れて消える（保存しない）"));
         }
     }
-    // ---- 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルドだけ) ----
-    if (IsFreeBuildStage() && ImGui::CollapsingHeader(U8(u8"置き方"), ImGuiTreeNodeFlags_DefaultOpen)) {
+    // ---- 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルド・チュートリアル・ステージ1(12/07 から)) ----
+    if ((IsFreeBuildStage() || UsesStagePlacementRule()) && ImGui::CollapsingHeader(U8(u8"置き方"), ImGuiTreeNodeFlags_DefaultOpen)) {
         // 3つの選択肢は縦に並べる(横に並べると Inspector の幅で右端が切れる)。
         int placeRule = GetPlacementRule();
         bool placeChanged = ImGui::RadioButton(U8(u8"新しい置き方"), &placeRule, 0);

@@ -517,8 +517,9 @@ private:
         int cellZ = 0;
     };
     bool IsNewPlacementActive() const;
-    static void SetNewPlacementInFreeBuild(bool on);
-    static bool GetNewPlacementInFreeBuild();
+    void SetNewPlacementInFreeBuild(bool on);
+    bool GetNewPlacementInFreeBuild() const;
+    bool UsesStagePlacementRule() const;
     // 「上端あたり」の幅(斜面・壁の高さに対する割合。初め 1/6。Hierarchy の「建築」の欄で変えられる)。
     static float GetPlacementTopBand();
     static void SetPlacementTopBand(float band);
@@ -533,8 +534,8 @@ private:
     // ---- 置き方「照準で選ぶ」(2026-12-01 依頼者。設計 §5.8。指摘6) ----
     //  置ける枠(周りの 3×3 マス × 足場の段の上下1段 × 種類の向き)を全部並べ、照準の線と枠の真ん中の角度が一番小さい物にする。
     //  選べない時は新しい置き方の表に任せる。置き方の番号は 0 新しい置き方 / 1 今の置き方 / 2 照準で選ぶ。
-    static int GetPlacementRule();
-    static void SetPlacementRule(int rule);
+    int GetPlacementRule() const;
+    void SetPlacementRule(int rule);
     bool IsAimPlacementActive() const;
     bool TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement& outPlacement) const;
     // カーソルで決める置き方の、決めた理由(表示用。DrawAimDebug3D・DrawAimDebugOverlay)。
