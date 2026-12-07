@@ -38,6 +38,26 @@ constexpr float kFinishAfterLastFall = 1.6f;
 constexpr float kGravity = 900.0f;        // 落ちる時の重力(1秒あたりの速さの増え方)
 constexpr float kGoneY = -900.0f;         // ここより下(雲の下)で消す
 
+// 左の画面外から歩いてくる・ゴールから右の画面外へ走って出る(2026-12-07 依頼者「始まりから終わりまでがつながっているのを見せる」)。
+// 足場の床は、キャラが進みながら自分で建てる(依頼者が選んだ案A)。使い終わった床は崩れて落ちる。
+constexpr int kIntroFirstCell = -17;      // 歩き始める所の床(画面の外)
+constexpr int kIntroLastCell = -9;        // スタートの島の左隣
+constexpr int kIntroPreplaced = 3;        // 初めから置いてある床(画面の外)
+constexpr float kIntroDelay = 0.3f;       // ① の初めから歩き出すまで
+constexpr float kWalkSpeed = 160.0f;      // 歩く速さ(1秒あたり)
+constexpr float kIntroLaunchAhead = 1.6f; // 何マス手前で次の床を建てるか
+constexpr float kIntroFlight = 0.30f;
+constexpr float kIntroFallAfter = 0.8f;   // 島に着いてから、歩いてきた床が崩れ始めるまで
+constexpr int kExitFirstCell = 10;        // 板の土台(マス -10〜9)の右隣から
+constexpr int kExitLastCell = 20;
+constexpr float kExitRunnerEndX = 19.5f * kGrid;  // ここまで走ったら画面の外
+constexpr float kExitLaunchAhead = 2.2f;
+constexpr float kExitFlight = 0.25f;
+constexpr float kGoalPoseSeconds = 0.8f;  // ゴールでカメラの方を向いてから出ていくまで
+constexpr float kExitFallAfter = 0.3f;
+constexpr float kLaneFallStep = 0.12f;
+constexpr float kBoardBaseRightX = 10.0f * kGrid;  // 板の土台(石の床)の右の端
+
 // ばね(はまった後の揺れ)。
 constexpr float kSpringDamping = 7.0f;
 constexpr float kSpringFrequency = 19.0f;
@@ -241,6 +261,10 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
     }
     m_doorDistance = PathDistanceOf(pathX, 14.0f * kGrid);
 
+    // 歩いてくる床(左の画面外 → スタートの島)・出ていく床(板の土台の右 → 右の画面外)。
+    InitLane(m_introLane, spawn, kIntroFirstCell, kIntroLastCell, L, kRowZ, kIntroPreplaced);
+    InitLane(m_exitLane, spawn, kExitFirstCell, kExitLastCell, L + 2, 15, 0);
+
     // キャラ(ゲームと同じモデルとクリップ。操作の部品は付けず、走る・立つを決めて流す)。
     m_runner = spawn ? spawn("TitleRunner") : nullptr;
     if (m_runner) {
@@ -280,17 +304,164 @@ void TitleBuildShow::Restart()
         }
     }
 
-    // キャラはスタートの島で、道の方(右)を向いて少しカメラへ振り向いて待つ。
+    // キャラは左の画面外から、床を建てながら歩いてくる。
+    ResetLane(m_introLane);
+    ResetLane(m_exitLane);
+    m_introTime = 0.0f;
+    m_exitTime = -1.0f;
+    m_exitDone = false;
+    m_runnerX = CellCenter(kIntroFirstCell);
     m_runnerDistance = 0.0f;
     m_runnerArrivedTime = -1.0f;
-    m_runnerYaw = std::atan2(0.7f, -0.7f) + kRunnerVisualYawOffset;
+    m_runnerYaw = std::atan2(1.0f, 0.0f) + kRunnerVisualYawOffset;
     if (m_runner) {
-        m_runner->GetTransform().SetPosition(PathPoint(0.0f));
+        m_runner->SetActive(true);
+        m_runner->GetTransform().SetPosition(Vector3(m_runnerX, m_introLane.y, m_introLane.z));
         m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
     }
     if (m_runnerAnimation) {
         m_runnerAnimation->SetScriptedState(PlayerAnimationState::Idle);
     }
+}
+
+// -----------------------------
+//  歩いてくる・出ていく床(キャラが進みながら自分で建てる)。
+// -----------------------------
+void TitleBuildShow::InitLane(Lane& lane, const SpawnFunction& spawn, int firstCell, int lastCell, int level, int z, int preplaced)
+{
+    lane.floors.clear();
+    lane.cells.clear();
+    lane.y = static_cast<float>(level) * kRise;
+    lane.z = CellCenter(z);
+    lane.preplaced = preplaced;
+    for (int x = firstCell; x <= lastCell; ++x) {
+        Piece piece;
+        piece.placement = MakeFloor(x, level, z, false);
+        piece.object = SpawnPiece(spawn, piece.placement, piece.component);
+        if (!piece.object) {
+            continue;
+        }
+        piece.targetPosition = piece.object->GetTransform().GetPosition();
+        piece.targetRotation = piece.object->GetTransform().GetRotation();
+        lane.floors.push_back(piece);
+        lane.cells.push_back(x);
+    }
+}
+
+void TitleBuildShow::ResetLane(Lane& lane)
+{
+    lane.fallStart = -1.0f;
+    for (std::size_t i = 0; i < lane.floors.size(); ++i) {
+        Piece& piece = lane.floors[i];
+        const bool pre = static_cast<int>(i) < lane.preplaced;
+        piece.state = pre ? PieceState::Placed : PieceState::Waiting;
+        piece.arriveTime = -10.0f;
+        if (piece.component) {
+            piece.component->SetPreview(false);
+            piece.component->SetAimed(false);
+        }
+        if (piece.object) {
+            piece.object->SetActive(pre);
+            ApplyPose(piece, piece.targetPosition, piece.targetRotation);
+        }
+    }
+}
+
+float TitleBuildShow::UpdateLane(Lane& lane, float runnerX, float laneTime, TitleParticles& particles, uint32_t& randomState)
+{
+    const bool intro = (&lane == &m_introLane);
+    const float ahead = (intro ? kIntroLaunchAhead : kExitLaunchAhead) * kGrid;
+    const float flight = intro ? kIntroFlight : kExitFlight;
+    float reach = -1.0e30f;   // 続けて置けている床の右の端
+    bool contiguous = true;
+    for (std::size_t i = 0; i < lane.floors.size(); ++i) {
+        Piece& piece = lane.floors[i];
+        const float cellLeft = static_cast<float>(lane.cells[i]) * kGrid;
+        const bool previousLaunched = (i == 0) || lane.floors[i - 1].state != PieceState::Waiting;
+        // キャラの前に床を建てる: 体の前から、少し上へ弧を描いて飛んでいき、はまる(水色のプレビュー → 木目)。
+        if (piece.state == PieceState::Waiting && previousLaunched && lane.fallStart < 0.0f && runnerX >= cellLeft - ahead) {
+            piece.state = PieceState::Flying;
+            piece.flightSeconds = flight;
+            piece.arriveTime = laneTime + flight;
+            piece.startPosition = Vector3(runnerX + 28.0f, lane.y + 55.0f, lane.z - 10.0f);
+            piece.controlPosition = (piece.startPosition + piece.targetPosition) * 0.5f + Vector3(0.0f, 60.0f, -20.0f);
+            piece.startRotation = piece.targetRotation + Vector3(0.0f, 0.0f, -0.6f);
+            if (piece.object) {
+                piece.object->SetActive(true);
+            }
+            if (piece.component) {
+                piece.component->SetPreview(true);
+                piece.component->SetPreviewStyle(BuildingPreviewStyle::Placeable);
+            }
+        }
+        if (piece.state == PieceState::Flying) {
+            const float u = EaseOutCubic((laneTime - (piece.arriveTime - piece.flightSeconds)) / piece.flightSeconds);
+            ApplyPose(piece, Bezier(piece.startPosition, piece.controlPosition, piece.targetPosition, u),
+                      piece.startRotation + (piece.targetRotation - piece.startRotation) * u);
+            if (laneTime >= piece.arriveTime) {
+                piece.state = PieceState::Placed;
+                ApplyPose(piece, piece.targetPosition, piece.targetRotation);
+                if (piece.component) {
+                    piece.component->SetPreview(false);
+                }
+                // 歩いてくる間は ① の建築の音と重なるので、音は出ていく時だけ。
+                if (!intro) {
+                    SoundManager::PlaySE(SeId::Build);
+                }
+                TitleParticles::Emit emit;
+                emit.position = piece.targetPosition;
+                emit.spreadSpeed = 160.0f;
+                emit.velocity = Vector3(0.0f, 60.0f, 0.0f);
+                emit.life = 0.45f;
+                emit.size = 2.6f;
+                emit.gravity = 240.0f;
+                emit.color = IM_COL32(150, 235, 255, 255);
+                particles.Spawn(emit, 6, true, randomState);
+            }
+        }
+        if (contiguous && piece.state == PieceState::Placed) {
+            reach = cellLeft + kGrid;
+        }
+        else {
+            contiguous = false;
+        }
+    }
+
+    // 使い終わった床は、端から順に崩れて落ちる。
+    if (lane.fallStart >= 0.0f) {
+        for (std::size_t i = 0; i < lane.floors.size(); ++i) {
+            Piece& piece = lane.floors[i];
+            if (piece.state == PieceState::Placed && laneTime >= lane.fallStart + static_cast<float>(i) * kLaneFallStep) {
+                piece.state = PieceState::Falling;
+                piece.position = piece.targetPosition;
+                piece.rotation = piece.targetRotation;
+                piece.velocity = Vector3((TitleRandom01(randomState) - 0.5f) * 60.0f, 20.0f, (TitleRandom01(randomState) - 0.5f) * 60.0f);
+                piece.angularVelocity = Vector3((TitleRandom01(randomState) - 0.5f) * 3.0f,
+                                                (TitleRandom01(randomState) - 0.5f) * 2.0f,
+                                                (TitleRandom01(randomState) - 0.5f) * 3.0f);
+            }
+        }
+    }
+    return reach;
+}
+
+void TitleBuildShow::UpdateLaneFall(Lane& lane, float dt, TitleParticles& particles, uint32_t& randomState)
+{
+    for (Piece& piece : lane.floors) {
+        if (piece.state == PieceState::Falling) {
+            UpdateFalling(piece, dt, particles, randomState);
+        }
+    }
+}
+
+bool TitleBuildShow::IsLaneGone(const Lane& lane) const
+{
+    for (const Piece& piece : lane.floors) {
+        if (piece.state != PieceState::Gone && piece.state != PieceState::Waiting) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void TitleBuildShow::Begin()
@@ -308,7 +479,14 @@ bool TitleBuildShow::IsFinished() const
         return false;
     }
     const float lastFall = m_cutTime + kFallDelayFirst + static_cast<float>(m_path.size()) * kFallDelayStep;
-    return m_time >= lastFall + kFinishAfterLastFall;
+    if (m_time < lastFall + kFinishAfterLastFall) {
+        return false;
+    }
+    // 右の画面外へ出て、出ていく床も落ち切るまで待つ(ゴールに着かなかった時は待たない)。
+    if (m_exitTime < 0.0f) {
+        return m_runnerArrivedTime < 0.0f;
+    }
+    return m_exitDone && IsLaneGone(m_exitLane);
 }
 
 // -----------------------------
@@ -401,8 +579,17 @@ void TitleBuildShow::ApplyPose(Piece& piece, const Vector3& position, const Vect
 void TitleBuildShow::Update(float dt, TitleParticles& particles, uint32_t& randomState)
 {
     m_clock += dt;
+    m_introTime += dt;
+    // 歩いてくる床(① の間に建てて、島に着いたら崩れる)と、出ていく床(ゴールの後)。
+    m_introReach = UpdateLane(m_introLane, m_runnerX, m_introTime, particles, randomState);
+    UpdateLaneFall(m_introLane, dt, particles, randomState);
+    if (m_exitTime >= 0.0f) {
+        m_exitTime += dt;
+        m_exitReach = UpdateLane(m_exitLane, m_runnerX, m_exitTime, particles, randomState);
+        UpdateLaneFall(m_exitLane, dt, particles, randomState);
+    }
     if (!m_running) {
-        // ① 〜 ③ の間: キャラはスタートの島で立って待つ。
+        // ① 〜 ③ の間: キャラは左の画面外から歩いてきて、スタートの島で待つ。
         UpdateRunner(dt);
         return;
     }
@@ -497,6 +684,11 @@ void TitleBuildShow::Update(float dt, TitleParticles& particles, uint32_t& rando
     }
 
     UpdateRunner(dt);
+    // ゴールでカメラの方を向いた後、右の画面外へ走って出ていく。
+    if (m_runnerArrivedTime >= 0.0f && m_exitTime < 0.0f && m_time >= m_runnerArrivedTime + kGoalPoseSeconds) {
+        m_exitTime = 0.0f;
+        m_runnerDistance = 0.0f;
+    }
 
     // 根元(島につながる最初の床)を赤く点滅させる(ゲームで狙った物が赤くなるのと同じ色)。
     // キャラがゴールに着いてから(着かなくても扉の後しばらくしたら)。
@@ -566,6 +758,86 @@ void TitleBuildShow::UpdateRunner(float dt)
     if (!m_runner) {
         return;
     }
+    const float turn = std::clamp(dt * 10.0f, 0.0f, 1.0f);
+
+    // ① 〜 ③: 左の画面外から、床を建てながらスタートの島まで歩いてくる。
+    if (!m_running) {
+        const float startX = PathPoint(0.0f).x;
+        const float islandLeft = static_cast<float>(kIntroLastCell + 1) * kGrid;
+        bool moving = false;
+        float targetYaw = std::atan2(1.0f, 0.0f) + kRunnerVisualYawOffset;   // 右を向く
+        if (m_introTime >= kIntroDelay && m_runnerX < startX - 0.5f) {
+            const float limit = (m_introReach >= islandLeft - 0.5f) ? startX : m_introReach - 20.0f;
+            const float remaining = limit - m_runnerX;
+            if (remaining > 0.5f) {
+                m_runnerX += std::min(remaining, kWalkSpeed * dt * std::clamp(remaining / 40.0f, 0.35f, 1.0f));
+                moving = true;
+            }
+        }
+        if (m_runnerX >= startX - 0.5f) {
+            // 島に着いた: 道の方(右)を向いて少しカメラへ振り向いて待つ。歩いてきた床は崩れる。
+            m_runnerX = startX;
+            targetYaw = std::atan2(0.7f, -0.7f) + kRunnerVisualYawOffset;
+            if (m_introLane.fallStart < 0.0f) {
+                m_introLane.fallStart = m_introTime + kIntroFallAfter;
+            }
+        }
+        m_runnerYaw += WrapAngle(targetYaw - m_runnerYaw) * turn;
+        m_runner->GetTransform().SetPosition(Vector3(m_runnerX, m_introLane.y, m_introLane.z));
+        m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
+        if (m_runnerAnimation) {
+            m_runnerAnimation->SetScriptedState(moving ? PlayerAnimationState::Walk : PlayerAnimationState::Idle);
+        }
+        return;
+    }
+
+    // ゴールの後: 板の土台の上を右へ走り、土台の先は床を建てながら右の画面外へ出ていく。
+    if (m_exitTime >= 0.0f) {
+        if (m_exitDone) {
+            return;
+        }
+        const Vector3 goal = m_route.back();
+        const Vector3 corner(CellCenter(2), goal.y, m_exitLane.z);
+        const float firstLeg = std::sqrt((corner.x - goal.x) * (corner.x - goal.x) + (corner.z - goal.z) * (corner.z - goal.z));
+        bool allPlaced = true;
+        for (const Piece& piece : m_exitLane.floors) {
+            allPlaced = allPlaced && piece.state == PieceState::Placed;
+        }
+        const float reachX = allPlaced ? kExitRunnerEndX + kGrid : std::max(kBoardBaseRightX, m_exitReach) - 20.0f;
+        const float limit = firstLeg + std::max(0.0f, reachX - corner.x);
+        const float remaining = limit - m_runnerDistance;
+        bool moving = false;
+        if (remaining > 0.5f) {
+            m_runnerDistance += std::min(remaining, kRunnerSpeed * dt * std::clamp(remaining / 40.0f, 0.35f, 1.0f));
+            moving = true;
+        }
+        Vector3 position;
+        Vector3 dir;
+        if (m_runnerDistance < firstLeg) {
+            const float u = (firstLeg > 0.0f) ? m_runnerDistance / firstLeg : 1.0f;
+            position = goal + (corner - goal) * u;
+            dir = Vector3(corner.x - goal.x, 0.0f, corner.z - goal.z);
+        }
+        else {
+            position = Vector3(corner.x + (m_runnerDistance - firstLeg), corner.y, corner.z);
+            dir = Vector3(1.0f, 0.0f, 0.0f);
+        }
+        m_runnerX = position.x;
+        m_runnerYaw += WrapAngle(std::atan2(dir.x, dir.z) + kRunnerVisualYawOffset - m_runnerYaw) * turn;
+        m_runner->GetTransform().SetPosition(position);
+        m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
+        if (m_runnerAnimation) {
+            m_runnerAnimation->SetScriptedState(moving ? PlayerAnimationState::Dash : PlayerAnimationState::Idle);
+        }
+        if (m_runnerX >= kExitRunnerEndX) {
+            // 画面の外へ出た: キャラを隠し、出ていく床を崩す。
+            m_exitDone = true;
+            m_runner->SetActive(false);
+            m_exitLane.fallStart = m_exitTime + kExitFallAfter;
+        }
+        return;
+    }
+
     const float length = PathLength();
     float targetYaw = m_runnerYaw;
     bool moving = false;
@@ -614,7 +886,6 @@ void TitleBuildShow::UpdateRunner(float dt)
     }
 
     // 向きはなめらかに回す。
-    const float turn = std::clamp(dt * 10.0f, 0.0f, 1.0f);
     m_runnerYaw += WrapAngle(targetYaw - m_runnerYaw) * turn;
     m_runner->GetTransform().SetPosition(PathPoint(m_runnerDistance));
     m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
