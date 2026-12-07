@@ -210,6 +210,8 @@ void TitleScene::OnDraw(uint64_t deltatime)
 void TitleScene::OnDrawAfterGameObjects(uint64_t deltatime)
 {
     (void)deltatime;
+    // ③ の後のロゴ(板と同じ奥行き。手前の扉・道・キャラの後ろに見える)。
+    m_wordWall.DrawLogo();
     // 飛んでいるピース(水色に光る半透明のプレビュー)は、ほかの物を描いた後にまとめて描く。
     BuildingPieceComponent::DrawDeferredPreviews();
 

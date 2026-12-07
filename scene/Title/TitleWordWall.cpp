@@ -14,6 +14,8 @@
 #include "GameObject/Core/GameObject.h"
 #include "scene/Title/TitleParticles.h"
 #include "system/Sound/SoundManager.h"
+#include "system/CSprite.h"
+#include "system/renderer.h"
 
 namespace {
 // 大きさはゲームの今の設定(1マス 90・1段 90)に合わせる。
@@ -73,9 +75,20 @@ constexpr float kEditSpan = 2.6f;         // 左端から右端まで編集し�
 constexpr float kTraceInterval = 0.06f;   // なぞってマスを1つ選ぶ間隔
 constexpr float kConfirmDelay = 0.15f;    // なぞり終えてから決める(穴が開く)まで
 constexpr float kCompleteAfterEdit = 0.35f;
-constexpr float kCompleteHold = 1.2f;     // ③ の光の後、④ を始めるまで
-constexpr float kShineSeconds = 1.4f;
-constexpr float kFrameSeconds = 2.2f;
+constexpr float kCompleteHold = 2.3f;     // ③ の初めから ④ を始めるまで(ロゴが出て弾み終わるまで待つ)
+// ③ 完成: 字が左から順に光る → 板が白く光る → いちばん白い時に板をロゴに入れ替える(2026-12-07 依頼者)。
+constexpr float kSparkSpan = 0.55f;       // 字の壁が左端から右端まで光り終わる秒数
+constexpr float kFlashRise = 0.30f;       // 白く光り始めてからいちばん白くなるまで
+constexpr float kFlashPeak = kSparkSpan + kFlashRise;   // ロゴに入れ替える時刻(③ の初めから)
+constexpr float kFlashFall = 0.45f;       // いちばん白い所から消えるまで
+constexpr float kLogoFadeSeconds = 0.7f;  // ループの終わりにロゴを消す秒数(依頼者「フェードで消す」)
+// ロゴの絵(assets/texture/TitleGameLogo.png。Gemini で作った物の緑を抜いた)の中の板の位置(px)。
+// 絵の板の上の段の幅を、ゲームの板の幅にそろえる。
+constexpr float kLogoImageWidth = 1376.0f;
+constexpr float kLogoImageHeight = 604.0f;
+constexpr float kLogoBoardWidthPx = 1192.0f;   // 上の段の幅(紺の縁取りを含む)
+constexpr float kLogoBoardCenterXPx = 689.0f;
+constexpr float kLogoBoardCenterYPx = 336.5f;
 
 constexpr float kGravity = 900.0f;
 constexpr float kGoneY = -900.0f;
@@ -110,8 +123,16 @@ float TitleWordWall::GetBoardHeight()
     return static_cast<float>(kLineWallRows * 2) * kRise;
 }
 
+TitleWordWall::TitleWordWall() = default;
+TitleWordWall::~TitleWordWall() = default;
+
 void TitleWordWall::Init(const SpawnFunction& spawn)
 {
+    // 完成した時に板と入れ替えるロゴ(板と同じ奥行きに置く絵)。uv は上下を返す(3D は上が +y)。
+    if (!m_logo) {
+        m_logo = std::make_unique<CSprite>(1, 1, "assets/texture/TitleGameLogo.png",
+            std::array<Vector2, 4>{ Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0) });
+    }
     m_walls.clear();
     m_base.clear();
     if (!spawn) {
@@ -275,6 +296,10 @@ void TitleWordWall::Restart()
 {
     m_time = 0.0f;
     m_completeFired = false;
+    m_logoShown = false;
+    m_logoFading = false;
+    m_logoTime = 0.0f;
+    m_logoFadeTime = 0.0f;
     m_collapsing = false;
     m_collapseTime = 0.0f;
     m_lastBuildSe = -1.0f;
@@ -283,6 +308,7 @@ void TitleWordWall::Restart()
         wall.state = WallState::Waiting;
         wall.selectedCount = 0;
         wall.edited = false;
+        wall.sparked = false;
         if (wall.component) {
             wall.component->ResetWallCells();
             wall.component->SetEditOverlayVisible(false);
@@ -423,25 +449,101 @@ void TitleWordWall::Update(float dt, TitleParticles& particles, uint32_t& random
         }
     }
 
-    // ③ 完成: ファンファーレと金色の光の粒(開けた穴から)。
-    if (!m_completeFired && m_time >= m_completeAt) {
+    // ③ 完成: 字の壁が左から順に光る(白い光の粒と編集の音)。
+    if (m_time >= m_completeAt) {
         m_completeFired = true;
-        SoundManager::PlaySE(SeId::StageClear);
-        for (const Wall& wall : m_walls) {
-            if (wall.openCount == 0) {
+        const float t = m_time - m_completeAt;
+        for (Wall& wall : m_walls) {
+            if (wall.openCount == 0 || wall.sparked || t < wall.order * kSparkSpan) {
                 continue;
             }
-            TitleParticles::Emit gold;
-            gold.position = wall.target + Vector3(0.0f, 0.0f, -10.0f);
-            gold.spreadSpeed = 220.0f;
-            gold.velocity = Vector3(0.0f, 90.0f, -60.0f);
-            gold.life = 1.1f;
-            gold.size = 3.2f;
-            gold.gravity = 160.0f;
-            gold.color = IM_COL32(255, 214, 90, 255);
-            particles.Spawn(gold, 2, true, randomState);
+            wall.sparked = true;
+            PlaySeThrottled(1);
+            TitleParticles::Emit spark;
+            spark.position = wall.target + Vector3(0.0f, 0.0f, -10.0f);
+            spark.spreadSpeed = 120.0f;
+            spark.velocity = Vector3(0.0f, 40.0f, -60.0f);
+            spark.life = 0.6f;
+            spark.size = 2.8f;
+            spark.gravity = 60.0f;
+            spark.color = IM_COL32(200, 245, 255, 255);
+            particles.Spawn(spark, 2, true, randomState);
+        }
+
+        // いちばん白い時に、板(壁と穴の後ろの光る板)を隠してロゴを出す。抜けた木のマスが左右へ飛ぶ。
+        if (!m_logoShown && t >= kFlashPeak) {
+            m_logoShown = true;
+            m_logoTime = 0.0f;
+            SoundManager::PlaySE(SeId::StageClear);
+            for (Wall& wall : m_walls) {
+                wall.state = WallState::Gone;
+                if (wall.object) {
+                    wall.object->SetActive(false);
+                }
+                if (wall.backing) {
+                    wall.backing->SetActive(false);
+                }
+            }
+            const Vector3 center = GetBoardCenter();
+            const float halfW = GetBoardWidth() * 0.5f;
+            for (int side = -1; side <= 1; side += 2) {
+                TitleParticles::Emit chip;
+                chip.position = center + Vector3(static_cast<float>(side) * halfW * 0.9f, 0.0f, -20.0f);
+                chip.spreadSpeed = 260.0f;
+                chip.velocity = Vector3(static_cast<float>(side) * 320.0f, 220.0f, -80.0f);
+                chip.life = 1.2f;
+                chip.size = 5.0f;
+                chip.gravity = 520.0f;
+                chip.color = IM_COL32(150, 98, 52, 255);
+                chip.additiveGlow = false;
+                particles.Spawn(chip, 10, true, randomState);
+                TitleParticles::Emit shine = chip;
+                shine.color = IM_COL32(190, 240, 255, 255);
+                shine.size = 3.0f;
+                shine.life = 0.8f;
+                shine.additiveGlow = true;
+                particles.Spawn(shine, 8, true, randomState);
+            }
         }
     }
+    if (m_logoShown) {
+        m_logoTime += dt;
+    }
+    if (m_logoFading) {
+        m_logoFadeTime += dt;
+    }
+}
+
+void TitleWordWall::DrawLogo()
+{
+    if (!m_logo || !m_logoShown) {
+        return;
+    }
+    const float alpha = m_logoFading ? std::clamp(1.0f - m_logoFadeTime / kLogoFadeSeconds, 0.0f, 1.0f) : 1.0f;
+    if (alpha <= 0.0f) {
+        return;
+    }
+    // 出た時に少し大きく出て、ばねのように弾んで落ち着く。
+    const float bounce = 1.0f + 0.10f * std::exp(-7.0f * m_logoTime) * std::cos(16.0f * m_logoTime);
+    // 絵の板の上の段の幅 = ゲームの板の幅。絵の真ん中は板の真ん中より上にある(絵の下に板の厚みがあるため)。
+    const float worldPerPx = GetBoardWidth() / kLogoBoardWidthPx * bounce;
+    const Vector3 boardCenter = GetBoardCenter();
+    const Vector3 position(boardCenter.x + (kLogoImageWidth * 0.5f - kLogoBoardCenterXPx) * worldPerPx,
+                           boardCenter.y + (kLogoBoardCenterYPx - kLogoImageHeight * 0.5f) * worldPerPx,
+                           boardCenter.z - kWallThickness);
+
+    MATERIAL material{};
+    material.Diffuse = Color(1.0f, 1.0f, 1.0f, alpha);
+    material.TextureEnable = TRUE;
+    m_logo->ModifyMtrl(material);
+
+    // 板の手前の扉・道・キャラが前に見えるよう、奥行きで比べる(奥行きは書かない)。
+    Renderer::SetBlendState(BS_ALPHABLEND);
+    Renderer::DisableCulling(false);   // 板の絵は裏返しでも出す
+    Renderer::SetDepthReadOnly();
+    m_logo->Draw(Vector3(kLogoImageWidth * worldPerPx, kLogoImageHeight * worldPerPx, 1.0f), Vector3(0.0f, 0.0f, 0.0f), position);
+    Renderer::DisableCulling(true);
+    Renderer::SetDepthEnable(true);
 }
 
 void TitleWordWall::DrawOverlay(ImDrawList* drawList, const Matrix4x4& view, const Matrix4x4& projection,
@@ -451,7 +553,7 @@ void TitleWordWall::DrawOverlay(ImDrawList* drawList, const Matrix4x4& view, con
         return;
     }
     const float t = m_time - m_completeAt;
-    if (t < 0.0f || t > std::max(kShineSeconds, kFrameSeconds)) {
+    if (t < kSparkSpan || t > kFlashPeak + kFlashFall) {
         return;
     }
 
@@ -473,25 +575,15 @@ void TitleWordWall::DrawOverlay(ImDrawList* drawList, const Matrix4x4& view, con
         maxY = std::max(maxY, DirectX::XMVectorGetY(s));
     }
 
-    // 白い光の帯が左から右へ走る(斜め)。
-    if (t < kShineSeconds) {
-        const float u = t / kShineSeconds;
-        const float bandW = (maxX - minX) * 0.06f;
-        const float slant = (maxY - minY) * 0.35f;
-        const float x = minX - bandW - slant + u * (maxX - minX + bandW * 2.0f + slant * 2.0f);
-        const float alpha = std::sin(u * 3.14159f);
-        drawList->PushClipRect(ImVec2(minX, minY), ImVec2(maxX, maxY), true);
-        drawList->AddQuadFilled(ImVec2(x + slant, minY), ImVec2(x + slant + bandW, minY),
-                                ImVec2(x + bandW, maxY), ImVec2(x, maxY),
-                                IM_COL32(255, 255, 255, static_cast<int>(110.0f * alpha)));
-        drawList->PopClipRect();
-    }
-    // 金色の枠が光って消える。
-    if (t < kFrameSeconds) {
-        const float a = 1.0f - t / kFrameSeconds;
-        const float pad = 10.0f + t * 14.0f;
-        drawList->AddRect(ImVec2(minX - pad, minY - pad), ImVec2(maxX + pad, maxY + pad),
-                          IM_COL32(255, 210, 80, static_cast<int>(230.0f * a)), 6.0f, 0, 5.0f);
+    // 板が白く光る(だんだん白く → いちばん白い時にロゴへ入れ替わる → 消える)。外へうすい光を広げる。
+    const float rise = std::clamp((t - kSparkSpan) / kFlashRise, 0.0f, 1.0f);
+    const float fall = std::clamp((t - kFlashPeak) / kFlashFall, 0.0f, 1.0f);
+    const float strength = (t < kFlashPeak) ? rise * rise : (1.0f - fall) * (1.0f - fall);
+    for (int ring = 3; ring >= 0; --ring) {
+        const float pad = static_cast<float>(ring) * 18.0f + 6.0f;
+        const float ringAlpha = (ring == 0) ? 240.0f : 70.0f / static_cast<float>(ring);
+        drawList->AddRectFilled(ImVec2(minX - pad, minY - pad), ImVec2(maxX + pad, maxY + pad),
+                                IM_COL32(235, 250, 255, static_cast<int>(ringAlpha * strength)), 10.0f + pad);
     }
 }
 
@@ -507,6 +599,12 @@ void TitleWordWall::BeginCollapse(uint32_t& randomState)
     }
     m_collapsing = true;
     m_collapseTime = 0.0f;
+    // ロゴが出ている時は、ロゴをフェードで消す(板はもう隠れている。2026-12-07 依頼者「フェードで消す」)。
+    if (m_logoShown) {
+        m_logoFading = true;
+        m_logoFadeTime = 0.0f;
+        return;
+    }
     // 左の壁から順に崩れる(少しばらつかせる)。
     for (Wall& wall : m_walls) {
         wall.fallTime = wall.order * kCollapseSpan + TitleRandom01(randomState) * 0.25f
@@ -519,6 +617,9 @@ bool TitleWordWall::IsCollapseFinished() const
 {
     if (!m_collapsing) {
         return false;
+    }
+    if (m_logoShown) {
+        return m_logoFadeTime >= kLogoFadeSeconds;
     }
     if (m_collapseTime >= kCollapseMaxSeconds) {
         return true;

@@ -2,8 +2,9 @@
 
 // -----------------------------
 //  タイトル名「REACH THE / BUILZON」を、壁の建築と編集で出す(2026-12-07 依頼者決定)。
-//  ① 壁を左から右へ並べる → ② 文字の所の壁を編集して、開けた穴だけで文字を書く → ③ 完成の光。
-//  ④ の道の演出(TitleBuildShow)が終わったら、壁を崩して最初へ戻る。
+//  ① 壁を左から右へ並べる → ② 文字の所の壁を編集して、開けた穴だけで文字を書く
+//  → ③ 字が順に光り、板が白く光って、同じ所で板がゲームのロゴ(絵)に変わる(板は隠す)。
+//  ④ の道の演出(TitleBuildShow)が終わったら、ロゴをフェードで消して最初へ戻る。
 //  文字の1ドット = 編集の1マス(壁1枚 = 3×3 マス)。文字1つは横に壁2枚・縦に壁3枚。
 //  どの壁の開け方も、ゲームで決められる形(全部は開けない・縦2マスの穴がある・宙に浮く所が無い)にしてある。
 //  そのため横の線は2マスの太さで壁の段の中に収め、O・A・R・B はふちの一部を残す(ステンシル文字)。
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "system/commontypes.h"
@@ -21,11 +23,15 @@
 class GameObject;
 class BuildingPieceComponent;
 class TitleParticles;
+class CSprite;
 
 class TitleWordWall
 {
 public:
     using SpawnFunction = std::function<GameObject*(const char* name)>;
+
+    TitleWordWall();
+    ~TitleWordWall();
 
     void Init(const SpawnFunction& spawn);
     // ① から始め直す。
@@ -34,6 +40,8 @@ public:
     // ③ の光(画面に重ねる 2D)。
     void DrawOverlay(ImDrawList* drawList, const Matrix4x4& view, const Matrix4x4& projection,
                      float screenWidth, float screenHeight) const;
+    // ③ の後に板と入れ替えるロゴ(板と同じ奥行きの絵。手前の扉・キャラは前に見える)。
+    void DrawLogo();
 
     // ③ まで終わったか(④ の道の演出を始めてよいか)。
     bool IsComplete() const;
@@ -75,6 +83,7 @@ private:
         WallState state = WallState::Waiting;
         int selectedCount = 0;            // なぞって選んだマスの数
         bool edited = false;
+        bool sparked = false;             // ③ で光った
         // 崩れる時の動き。
         float fallTime = 0.0f;
         Vector3 position;
@@ -95,4 +104,10 @@ private:
     // 同じ音が重なりすぎないよう、最後に鳴らした時刻(建築・編集)。
     float m_lastBuildSe = -1.0f;
     float m_lastEditSe = -1.0f;
+    // ③ の後に出すロゴ。ループの終わりはフェードで消す(2026-12-07 依頼者)。
+    std::unique_ptr<CSprite> m_logo;
+    bool m_logoShown = false;
+    bool m_logoFading = false;
+    float m_logoTime = 0.0f;
+    float m_logoFadeTime = 0.0f;
 };
