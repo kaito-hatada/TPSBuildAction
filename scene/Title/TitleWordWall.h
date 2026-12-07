@@ -95,7 +95,6 @@ private:
     void PlaySeThrottled(int kind);
 
     std::vector<Wall> m_walls;
-    std::vector<GameObject*> m_base;   // 板の下の石の床(崩れない)
     float m_time = 0.0f;
     bool m_completeFired = false;
     bool m_collapsing = false;

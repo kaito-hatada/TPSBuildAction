@@ -89,6 +89,8 @@ constexpr float kLogoImageHeight = 604.0f;
 constexpr float kLogoBoardWidthPx = 1192.0f;   // 上の段の幅(紺の縁取りを含む)
 constexpr float kLogoBoardCenterXPx = 689.0f;
 constexpr float kLogoBoardCenterYPx = 336.5f;
+// ロゴの絵は字の下に木の余白があり、O の下の端が板の下の端より 21 高い。④ のキャラが O の下の端から入るよう、ロゴを 21 下げる(2026-12-07 依頼者「O から通っていく」)。
+constexpr float kLogoDropY = 21.0f;
 
 constexpr float kGravity = 900.0f;
 constexpr float kGoneY = -900.0f;
@@ -134,36 +136,11 @@ void TitleWordWall::Init(const SpawnFunction& spawn)
             std::array<Vector2, 4>{ Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 0) });
     }
     m_walls.clear();
-    m_base.clear();
     if (!spawn) {
         return;
     }
 
-    // 板が立つ石の床(ステージのピース。崩れない)。
-    for (int x = kBoardLeftX; x < kBoardLeftX + kBoardWalls; ++x) {
-        for (int z = kBoardLineZ - 1; z <= kBoardLineZ; ++z) {
-            GameObject* obj = spawn("TitleWordBase");
-            if (!obj) {
-                continue;
-            }
-            if (auto* comp = obj->AddComponent<BuildingPieceComponent>()) {
-                BuildingPiecePlacement p;
-                p.type = BuildingType::Floor;
-                p.gridCoord = { x, kBaseLevel, z };
-                p.gridSize = kGrid;
-                p.size = Vector3(kGrid, kFloorThickness, kGrid);
-                p.wallThickness = kFloorThickness;
-                p.isEditable = false;
-                p.isFixedGeometry = true;
-                p.position = Vector3((static_cast<float>(x) + 0.5f) * kGrid,
-                                     static_cast<float>(kBaseLevel) * kRise - kFloorThickness * 0.5f,
-                                     (static_cast<float>(z) + 0.5f) * kGrid);
-                comp->SetPreview(false);
-                comp->SetPlacement(p);
-            }
-            m_base.push_back(obj);
-        }
-    }
+    // 板の下の石の床は外した(ロゴの下の端と重なって見えたため。2026-12-07 依頼者。板は雲の上に浮かせる)。
 
     // 文字の壁。1行 = 上の余白1段 + 文字3段。左右に余白の壁1枚。
     const int boardCells = kBoardWalls * 3;
@@ -529,7 +506,7 @@ void TitleWordWall::DrawLogo()
     const float worldPerPx = GetBoardWidth() / kLogoBoardWidthPx * bounce;
     const Vector3 boardCenter = GetBoardCenter();
     const Vector3 position(boardCenter.x + (kLogoImageWidth * 0.5f - kLogoBoardCenterXPx) * worldPerPx,
-                           boardCenter.y + (kLogoBoardCenterYPx - kLogoImageHeight * 0.5f) * worldPerPx,
+                           boardCenter.y + (kLogoBoardCenterYPx - kLogoImageHeight * 0.5f) * worldPerPx - kLogoDropY,
                            boardCenter.z - kWallThickness);
 
     MATERIAL material{};

@@ -4,7 +4,7 @@
 //  タイトル画面の ④「道を作って、扉を開けて、ゴールへ走る」演出(2026-12-07 依頼者決定)。
 //  タイトル名の板(TitleWordWall)の手前に、左のスタートの島から板の下のゴールの島へ向かって、
 //  壁・床・階段のピースが曲線を描いて飛んできて(水色のプレビュー)、ばねのように弾んで止まり、道が伸びていく。
-//  キャラはできた所まで走り(できていない所・閉じた扉の前では待つ)、最後の壁を編集で開けた扉を抜けてゴールへ着く。
+//  キャラは左の画面外から床を建てながら歩いてきて、④ ではできた所まで走り(できていない所では待つ)、ロゴの「BUILZON」の O へ入ってロゴの後ろへ消える。
 //  その後、根元のピースが壊れると、支えを失ったピースが根元から近い順に崩れ落ちる(重力・回転で雲の下へ。2026-12-07 依頼者「役割の無い足場を消す」で下の岩は外した)。
 //  ピースは見た目だけ(BuildingManager に入れない。建築の判定・根元判定には関係しない)。
 //  階段・床・壁の位置はゲームの置き方と同じ式(床の上面 = 段の高さ・階段の真ん中 = 段 + 半段・壁はグリッドの線の上)。
@@ -89,13 +89,12 @@ private:
     void ApplyPose(Piece& piece, const Vector3& position, const Vector3& rotation);
     void UpdateFalling(Piece& piece, float dt, TitleParticles& particles, uint32_t& randomState);
     void UpdateRunner(float dt);
-    // 左の画面外から歩いてくる・ゴールから右の画面外へ走って出る(足場の床は自分で建てながら進む。2026-12-07 依頼者)。
+    // 左の画面外から歩いてくる(足場の床は自分で建てながら進む。2026-12-07 依頼者)。
     struct Lane;
     void InitLane(Lane& lane, const SpawnFunction& spawn, int firstCell, int lastCell, int level, int z, int preplaced);
     void ResetLane(Lane& lane);
     float UpdateLane(Lane& lane, float runnerX, float laneTime, TitleParticles& particles, uint32_t& randomState);
     void UpdateLaneFall(Lane& lane, float dt, TitleParticles& particles, uint32_t& randomState);
-    bool IsLaneGone(const Lane& lane) const;
 
     // キャラの走る道(折れ線)。距離 → 位置、位置 → 距離。
     Vector3 PathPoint(float distance) const;
@@ -114,13 +113,9 @@ private:
         float fallStart = -1.0f;     // 使い終わって崩れ始める時刻(lane の時計)
     };
     Lane m_introLane;   // 左の画面外 → スタートの島
-    Lane m_exitLane;    // 板の土台の右の端 → 右の画面外
     float m_introTime = 0.0f;   // ① の初め(Restart)からの秒数
-    float m_exitTime = -1.0f;   // ゴールから出始めてからの秒数(-1 はまだ)
     float m_runnerX = 0.0f;     // 歩いてくる・出ていく間の x
     float m_introReach = 0.0f;  // 歩いてくる床の、続けて置けている右の端
-    float m_exitReach = 0.0f;
-    bool m_exitDone = false;    // 右の画面外へ出た
     std::vector<GameObject*> m_stage;   // 島(崩れない)
     std::vector<Vector3> m_route;       // キャラの走る道の折れ線(足元の位置)
     float m_doorDistance = 0.0f;        // 扉の壁の位置(道の初めからの距離)
