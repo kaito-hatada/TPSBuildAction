@@ -96,6 +96,7 @@ constexpr float kLogoDropY = 21.0f;
 constexpr float kLogoDoorCenterXPx = 924.5f;  // くり抜き(x 897〜951 の画素 = 端 897〜952)の真ん中
 constexpr float kLogoDoorTopPx = 416.0f;     // くり抜きより上下左右に 1px ずつ大きく(すき間から空が細く見えないように。はみ出た所はロゴの後ろ)
 constexpr float kLogoDoorBottomPx = 527.0f;
+constexpr float kLogoDoorFallStep = 0.12f;   // 下の壁が崩れてから上の壁が崩れるまで(④ の道の崩れる間隔と同じ)
 
 constexpr float kGravity = 900.0f;
 constexpr float kGoneY = -900.0f;
@@ -340,6 +341,7 @@ void TitleWordWall::Restart()
     m_logoFading = false;
     m_logoTime = 0.0f;
     m_logoFadeTime = 0.0f;
+    m_doorBreakTime = -1.0f;
     m_collapsing = false;
     m_collapseTime = 0.0f;
     m_lastBuildSe = -1.0f;
@@ -377,6 +379,44 @@ void TitleWordWall::Restart()
             door.object->SetActive(false);
         }
     }
+}
+
+void TitleWordWall::WarnLogoDoors()
+{
+    if (m_doorBreakTime >= 0.0f) {
+        return;
+    }
+    for (LogoDoor& door : m_logoDoors) {
+        if (door.component) {
+            door.component->SetAimed(true);   // 崩れる物の予告(赤。④ の道と同じ)
+        }
+    }
+}
+
+void TitleWordWall::BreakLogoDoors(TitleParticles& particles, uint32_t& randomState)
+{
+    if (m_doorBreakTime >= 0.0f || !m_logoShown) {
+        return;
+    }
+    m_doorBreakTime = 0.0f;
+    for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+        LogoDoor& door = m_logoDoors[i];
+        door.position = DoorPosition(i, LogoBounce());
+        door.rotation = Vector3(0.0f, 0.0f, 0.0f);
+        // 下の壁はロゴの奥へ倒れるように落とす(ロゴの面の前へ出ると絵の上に重なって見えるため)。
+        door.velocity = Vector3((TitleRandom01(randomState) - 0.5f) * 60.0f, 40.0f, 70.0f);
+        door.angularVelocity = Vector3(1.5f + TitleRandom01(randomState) * 1.5f, 0.0f, (TitleRandom01(randomState) - 0.5f) * 3.0f);
+    }
+    TitleParticles::Emit chips;
+    chips.position = GetLogoDoorBottom() + Vector3(0.0f, 30.0f, 10.0f);
+    chips.spreadSpeed = 200.0f;
+    chips.velocity = Vector3(0.0f, 80.0f, 40.0f);
+    chips.life = 1.0f;
+    chips.size = 3.5f;
+    chips.gravity = 600.0f;
+    chips.color = IM_COL32(205, 150, 95, 255);
+    chips.additiveGlow = false;
+    particles.Spawn(chips, 16, true, randomState);
 }
 
 void TitleWordWall::PlaySeThrottled(int kind)
@@ -571,7 +611,23 @@ void TitleWordWall::Update(float dt, TitleParticles& particles, uint32_t& random
     if (m_logoFading) {
         m_logoFadeTime += dt;
     }
-    // O の真ん中の壁は、ロゴの弾みに合わせて動かす。ロゴが消える時は落ちる。
+    // O の真ん中の壁は、ロゴの弾みに合わせて動かす。④ の道が崩れる時に、下の壁から順に崩れる(ロゴが消えるまでに崩れていなければ、その時に落ちる)。
+    if (m_doorBreakTime >= 0.0f) {
+        m_doorBreakTime += dt;
+        for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+            LogoDoor& door = m_logoDoors[i];
+            if (!door.falling && m_doorBreakTime >= static_cast<float>(i) * kLogoDoorFallStep) {
+                door.falling = true;
+                door.position = DoorPosition(i, LogoBounce());
+                if (door.component) {
+                    door.component->SetAimed(false);
+                }
+                if (i == 0) {
+                    SoundManager::PlaySE(SeId::Destroy);
+                }
+            }
+        }
+    }
     for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
         LogoDoor& door = m_logoDoors[i];
         if (!door.object || !m_logoShown) {
@@ -682,6 +738,9 @@ void TitleWordWall::BeginCollapse(uint32_t& randomState)
         m_logoFadeTime = 0.0f;
         for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
             LogoDoor& door = m_logoDoors[i];
+            if (m_doorBreakTime >= 0.0f) {
+                break;   // もう ④ の道と一緒に崩れている
+            }
             door.falling = true;
             door.position = DoorPosition(i, LogoBounce());
             door.rotation = Vector3(0.0f, 0.0f, 0.0f);

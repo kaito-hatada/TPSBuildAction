@@ -475,6 +475,15 @@ void TitleBuildShow::Begin()
     m_time = 0.0f;
 }
 
+bool TitleBuildShow::ShouldBreakLogoDoor() const
+{
+    if (!m_running || !m_cutDone || m_path.empty()) {
+        return false;
+    }
+    // 道のピースは根元から 1 つずつ kFallDelayStep 遅れて落ちる。O の壁は道の一番先の、さらに次。
+    return m_time >= m_cutTime + kFallDelayFirst + static_cast<float>(m_path.size() - 1) * kFallDelayStep;
+}
+
 bool TitleBuildShow::IsFinished() const
 {
     if (!m_running || !m_cutDone || m_path.empty()) {

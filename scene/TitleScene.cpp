@@ -251,6 +251,13 @@ void TitleScene::UpdateShow(float dt)
     m_menuClock += dt;
     m_wordWall.Update(dt, m_particles, m_random);
     m_show.Update(dt, m_particles, m_random);
+    // ④ の道が崩れる時、キャラが編集した O の真ん中の壁も一緒に崩す(2026-12-07 依頼者)。
+    if (m_show.IsRoadCollapsing()) {
+        m_wordWall.WarnLogoDoors();
+    }
+    if (m_show.ShouldBreakLogoDoor()) {
+        m_wordWall.BreakLogoDoors(m_particles, m_random);
+    }
     // ① 〜 ③ → ④ → 文字の壁が崩れる → ① へ(止まらずにくり返す)。
     switch (m_phase) {
     case ShowPhase::Word:

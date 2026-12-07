@@ -37,6 +37,10 @@ public:
     void Update(float dt, TitleParticles& particles, uint32_t& randomState);
     // ④ が終わったか(崩れ終わった)。
     bool IsFinished() const;
+    // 道の根元が壊れた後(崩れる予告の間)か。O の真ん中の壁も同じく赤くする。
+    bool IsRoadCollapsing() const { return m_cutDone; }
+    // 道の最後のピースの次に、O の真ん中の壁(プレイヤーが編集した壁)が崩れる時刻を過ぎたか。
+    bool ShouldBreakLogoDoor() const;
     bool IsRunning() const { return m_running; }
     // ロゴの O の真ん中にはめた壁(④ でキャラが編集して穴を開け、くぐる)と、その壁の下の端の真ん中。
     void SetLogoDoor(BuildingPieceComponent* wall, const Vector3& bottomCenter);

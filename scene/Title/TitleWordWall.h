@@ -50,6 +50,9 @@ public:
     bool IsComplete() const;
     // 壁を崩し始める(④ が終わった時)。
     void BeginCollapse(uint32_t& randomState);
+    // ④ の道が崩れる時、O の真ん中の壁も赤くして(予告)、根元に近い下の壁から順に崩す(ゲームの崩れる順と同じ)。
+    void WarnLogoDoors();
+    void BreakLogoDoors(TitleParticles& particles, uint32_t& randomState);
     // 崩れ終わったか。
     bool IsCollapseFinished() const;
 
@@ -112,6 +115,7 @@ private:
     bool m_logoFading = false;
     float m_logoTime = 0.0f;
     float m_logoFadeTime = 0.0f;
+    float m_doorBreakTime = -1.0f;   // O の真ん中の壁が崩れ始めてからの秒数(崩れていなければ負)
     // ロゴの O の真ん中(絵では透明にくり抜いてある)にはめる壁。0 = 下・1 = 上。ゲームと同じ正方形の 3×3 マス。
     struct LogoDoor
     {
