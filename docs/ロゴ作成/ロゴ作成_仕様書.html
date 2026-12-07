@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>ロゴ作成 仕様書</title>
+<style>
+@page { size: A4; margin: 14mm 14mm 12mm; }
+:root { --navy:#1c2440; --cyan:#2bb5ef; --yellow:#f5b800; --ink:#1d1d1f; --muted:#5a5f6b; }
+body { font-family: "Yu Gothic UI","Yu Gothic","Meiryo",sans-serif; color:var(--ink); font-size:10.5pt; line-height:1.55; margin:0; background:#fff; }
+h1 { font-size:18pt; margin:0 0 2mm; color:var(--navy); }
+.sub { color:var(--muted); font-size:9.5pt; margin-bottom:4mm; }
+h2 { font-size:12.5pt; color:var(--navy); border-left:5px solid var(--cyan); padding-left:3mm; margin:5mm 0 2mm; }
+p { margin:1mm 0; }
+.must { border:2.5px solid #d93a3a; border-radius:6px; padding:3mm 4mm; background:#fff6f6; }
+.must h2 { border-left-color:#d93a3a; color:#b02020; margin-top:0; }
+.must ol { margin:1mm 0 0; padding-left:6mm; }
+.must li { margin:1.2mm 0; }
+.must b { color:#b02020; }
+ul { margin:1mm 0; padding-left:6mm; }
+li { margin:0.6mm 0; }
+.figs { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:3mm; margin-top:2mm; }
+figure { margin:0; }
+figure img { width:100%; border:1px solid #c9ccd3; border-radius:4px; display:block; }
+figcaption { font-size:9pt; color:var(--muted); margin-top:1mm; }
+.wide { grid-column: 1 / span 2; } .wide img { width:78%; margin:0 auto; }  .wide figcaption { width:78%; margin-left:auto; margin-right:auto; }
+.chk { display:inline-block; padding:0 2mm; border-radius:3px; color:#fff; font-size:9pt; }
+.c1{background:#9a6a3a}.c2{background:#ffffff;color:#333;border:1px solid #bbb}.c3{background:#2bb5ef}.c4{background:#1c2440}.c5{background:#f5b800;color:#222}
+.page2 { break-before: page; }
+.rough img { background: repeating-conic-gradient(#e9ecf1 0% 25%, #fff 0% 50%) 50% / 16px 16px; }
+</style></head>
+<body>
+
+<h1>ゲームロゴ 作成の仕様書</h1>
+<div class="sub">ゲーム名：<b>REACH THE BUILZON</b>（リーチ・ザ・ビルゾン）／ 就職作品の 3D アクションゲーム</div>
+
+<div class="must">
+<h2>必ず守ること（いちばん大事）</h2>
+<ol>
+ <li><b>文字は「REACH THE BUILZON」だけ。</b>つづりを正確に（B-U-I-L-Z-O-N。BUILDING や BUILDZONE ではない）。ほかの文字・副題・記号は入れない。</li>
+ <li><b>「木の壁を建てて、編集で穴を開けて書いた文字」に見えること。</b>文字は木の板を<b>くり抜いた穴</b>として表す。板は<b>四角い木の壁パネルを並べた形</b>（パネルの継ぎ目が見える）。</li>
+ <li><b>文字は四角いマスを組み合わせた形</b>（ブロック・ドット風）。ゲームの編集は、壁 1 枚を 3×3 のマスに分けて開けるため。</li>
+ <li><b>背景は透明の PNG。横長（横:縦 ≒ 2.5:1）。横 2000px 以上。</b></li>
+ <li><b>色：</b><span class="chk c1">木の茶色</span> 板 ／ <span class="chk c2">光る白</span> 文字（穴） ／ <span class="chk c3">水色</span> 文字のふちのにじみ ／ <span class="chk c4">紺</span> 外の縁取り ／ <span class="chk c5">黄色</span> 差し色（少しだけ）</li>
+ <li><b>小さくしても読める。</b>画面の横幅の 6 割くらいで表示する。細すぎる線・細かすぎる飾りは使わない。</li>
+ <li><b>ほかのゲーム（Fortnite など）のロゴ・フォント・キャラクターを真似しない。</b>実在のフォントをそのまま使うより、マスで組んだ独自の字にする。</li>
+</ol>
+</div>
+
+<h2>ゲームについて（短く）</h2>
+<p>三人称視点のアクションゲーム。プレイヤーは<b>木の壁・床・階段をその場で建て</b>、建てた壁を<b>「編集」で一部のマスだけ開けて扉や窓にし</b>、動く壁などのしかけを越えて<b>ゴールへたどり着く</b>（＝ REACH）。図1・図2 がゲーム画面。</p>
+
+<h2>ロゴを作る理由と、ロゴが出る流れ</h2>
+<p>タイトル画面では、まず木の壁が並び（建築）、編集で穴を開けてタイトル名を書く（図3）。<b>完成した瞬間に、その板が「正式なロゴ」に変わる。</b>つまりロゴは「建築を編集して書いた板」をきれいに仕上げた物で、<b>同じ物の完成形</b>として見せたい。だから、ロゴにも「木の壁の板」「くり抜いた穴の文字」「マス」が残っていることが必要。</p>
+<ul>
+ <li>ロゴは図3 の板と<b>同じ位置・ほぼ同じ大きさ</b>で入れ替わる（板は消える）。</li>
+ <li>空と雲の背景の上に出る（明るい水色の背景でも目立つように、紺の縁取りを付ける）。</li>
+</ul>
+
+<h2>あると良いもの（任意）</h2>
+<ul>
+ <li>「REACH THE」は小さめ、「BUILZON」を大きく目立たせる。</li>
+ <li>ゴールの旗、編集で抜けて飛び出す木のマス、など遊び心のある小さな飾り。</li>
+ <li>板の厚み（立体感）と、穴の中が光っている感じ。</li>
+</ul>
+
+<h2>出してほしい物</h2>
+<ul>
+ <li>ロゴの PNG（背景透明・横 2000px 以上）を 1 枚。案を変えて 2〜3 枚あるとうれしい。</li>
+ <li>完成したら、<b>上の「必ず守ること」1〜7 を 1 つずつ確かめてから</b>出してください。</li>
+</ul>
+
+<div class="page2"></div>
+<h2>ゲームの画像</h2>
+<div class="figs">
+ <figure><img src="fig1_build.png"><figcaption>図1 建築：木の壁を置く前の、水色に光るプレビュー</figcaption></figure>
+ <figure><img src="fig2_edit.png"><figcaption>図2 編集：壁を 3×3 のマスに分け、開けたいマスを選ぶ（右は形のお手本）</figcaption></figure>
+ <figure class="wide"><img src="fig3_title_board.png"><figcaption>図3 タイトル画面：木の壁を並べ、編集で開けた穴（光る白・ふちに水色）でタイトル名を書いた板。<b>このロゴは、この板の完成形</b>。板の形（上の段が広く、下の段が狭い 2 段）も参考にしてよい。</figcaption></figure>
+ <figure class="wide rough"><img src="fig4_rough.png"><figcaption>図4 ラフ（方向の参考。<b>このまま真似しなくてよい</b>。もっと立体感・かっこよさを出してほしい）。板の右上の旗は「たどり着く所」、左右に飛ぶ木のマスは「編集で抜いたマス」の表現。</figcaption></figure>
+</div>
+
+</body></html>
