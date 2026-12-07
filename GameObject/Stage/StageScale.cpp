@@ -210,6 +210,8 @@ void ScaleObjects(StageObjectSet& s, const Factor& f)
     for (LessonDef& l : s.lessons) {
         l.areaMin = P(f, l.areaMin);
         l.areaMax = P(f, l.areaMax);
+        l.blockMin = P(f, l.blockMin);
+        l.blockMax = P(f, l.blockMax);
     }
     for (StepDef& st : s.steps) {
         st.done = ScaleDoneText(st.done, f);

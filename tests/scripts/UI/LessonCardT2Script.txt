@@ -1,0 +1,79 @@
+# ==== チュートリアル2 の建築の練習: 建築の状態を説明してからやることへ(2026-12-07 依頼者) ====
+# 実行: run_test.ps1 -Script tests/scripts/UI/LessonCardT2Script.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
+# 1 壁ボタンを押す(壁ボタンだけ) / 2 プレビューの説明(カメラを向ける。壁・床・階段のボタンで見比べる。2種類持ったら ✓)
+# 3 2秒後、壁を持たせてから「建築設置ボタンで壁を設置しよう！」。練習の所(動く壁の前)まで来たらリストを出し、3行目ができるまで先へ進めない。
+LIFE_STOCK 9
+DEATH_FEEDBACK 1
+DEBUG_UI off
+LESSON_CARD_AUTO 0
+START_PLAYING
+WAIT 200
+SKIP_CUE
+WAIT 3000
+# ---- 1. スタートではまだリストを出さない ----
+ASSERT_LESSON none
+ASSERT_LESSON_CARD 0
+# ---- 2. 練習の所より先(動く壁の出口)へは進めない。押し戻して「やることをしよう！」 ----
+TELEPORT -900 90 1935
+FACE_YAW 1
+WAIT 300
+WALK 1 0 20
+WAIT 1500
+WALK 0 0 0
+WAIT 100
+ASSERT_POS_RANGE x -1000 -866
+ASSERT_WARNING やることをしよう！
+EXPECT_FAIL ASSERT_WARNING none
+# ---- 3. 練習の所(動く壁の前)まで来たらリストと1行目の札。壁ボタンだけ使える(歩くのは使える) ----
+TELEPORT -1100 90 1935
+WAIT 600
+ASSERT_LESSON L_BUILD 0
+ASSERT_LESSON_CARD 1
+SCREENSHOT lesson_t2_card1
+LESSON_CARD_CONFIRM
+WAIT 100
+ASSERT_ACTION_BLOCKED BuildWall 0
+ASSERT_ACTION_BLOCKED BuildFloor 1
+ASSERT_ACTION_BLOCKED BuildStair 1
+ASSERT_ACTION_BLOCKED Jump 1
+ASSERT_ACTION_BLOCKED MoveForward 0
+EXPECT_FAIL ASSERT_ACTION_BLOCKED BuildFloor 0
+# ---- 4. 壁を持つと ✓。2行目(プレビューの説明)。壁・床・階段のボタンで見比べられる ----
+SET_BUILD_MODE EditableWall
+WAIT 1800
+ASSERT_LESSON L_BUILD 1
+ASSERT_LESSON_CARD 1
+SCREENSHOT lesson_t2_card2_preview
+LESSON_CARD_CONFIRM
+WAIT 100
+ASSERT_ACTION_BLOCKED BuildFloor 0
+ASSERT_ACTION_BLOCKED BuildStair 0
+ASSERT_ACTION_BLOCKED CycleBuild 0
+ASSERT_ACTION_BLOCKED Destroy 1
+# 1種類だけではまだ ✓ が付かない。2種類で ✓
+SET_BUILD_MODE EditableFloor
+WAIT 300
+ASSERT_LESSON L_BUILD 1
+SET_BUILD_MODE PlainStairs
+WAIT 300
+ASSERT_LESSON L_BUILD 2
+# ---- 5. 3行目は 2秒待ってから、壁を持たせてから札を出す ----
+WAIT 800
+ASSERT_LESSON_CARD 0
+WAIT 2500
+ASSERT_LESSON_CARD 1
+ASSERT_BUILD_MODE Wall
+EXPECT_FAIL ASSERT_BUILD_MODE Stairs
+SCREENSHOT lesson_t2_card3_place
+LESSON_CARD_CONFIRM
+WAIT 100
+ASSERT_ACTION_BLOCKED BuildFloor 1
+# まだ壁を置いていないので、出口へは進めない
+TELEPORT -900 90 1935
+WAIT 200
+WALK 1 0 20
+WAIT 1500
+WALK 0 0 0
+WAIT 100
+ASSERT_POS_RANGE x -1000 -866
+# 壁を置いた後に先へ進めることは、通しの台本(Tutorial2Playthrough)で確かめる

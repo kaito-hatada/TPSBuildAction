@@ -598,6 +598,7 @@
     <None Include="tests\scripts\UI\PauseStageSelectScript.txt" />
     <None Include="tests\scripts\Player\DashBuildScript.txt" />
     <None Include="tests\scripts\UI\DropShadowScript.txt" />
+    <None Include="tests\scripts\UI\LessonCardT2Script.txt" />
     <None Include="tests\scripts\Editor\EditorLeaveScript.txt" />
     <None Include="tests\scripts\Build\BuildHoldPlaceScript.txt" />
     <None Include="tests\scripts\Build\BuildLimitFreeBuildScript.txt" />

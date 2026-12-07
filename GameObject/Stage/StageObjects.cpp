@@ -249,13 +249,14 @@ bool Eq(const TextUiDef& a, const TextUiDef& b)
 }
 bool Eq(const LessonDef& a, const LessonDef& b)
 {
-    return a.name == b.name && a.title == b.title && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.doneText == b.doneText;
+    return a.name == b.name && a.title == b.title && Eq(a.areaMin, b.areaMin) && Eq(a.areaMax, b.areaMax) && a.doneText == b.doneText
+        && Eq(a.blockMin, b.blockMin) && Eq(a.blockMax, b.blockMax) && a.blockUntil == b.blockUntil && a.blockText == b.blockText;
 }
 bool Eq(const StepDef& a, const StepDef& b)
 {
     return a.lesson == b.lesson && a.order == b.order && a.text == b.text && a.padText == b.padText && a.done == b.done && a.key == b.key
         && a.intro == b.intro && a.padIntro == b.padIntro && a.allow == b.allow
-        && std::abs(a.delay - b.delay) < 0.0001f && a.start == b.start;
+        && std::abs(a.delay - b.delay) < 0.0001f && a.start == b.start && a.setup == b.setup;
 }
 bool Eq(const GhostDef& a, const GhostDef& b)
 {
@@ -445,7 +446,9 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         d.name = GetS(kv, "name", "Lesson");
         d.title = GetS(kv, "title", "");
         d.doneText = GetS(kv, "doneText", "");
-        ok = GetBox(kv, "area", d.areaMin, d.areaMax);
+        d.blockText = GetS(kv, "blockText", "");
+        ok = GetBox(kv, "area", d.areaMin, d.areaMax) && GetBox(kv, "block", d.blockMin, d.blockMax)
+            && GetF(kv, "blockUntil", d.blockUntil);
         if (ok) set.lessons.push_back(d);
     }
     else if (type == "STEP") {
@@ -459,6 +462,7 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         d.padIntro = GetS(kv, "padintro", "");
         d.allow = GetS(kv, "allow", "");
         d.start = GetS(kv, "start", "");
+        d.setup = GetS(kv, "setup", "");
         if (kv.count("delay")) {
             GetF(kv, "delay", d.delay);
             d.delay = std::max(0.0f, d.delay);
@@ -647,7 +651,9 @@ const char* GhostKindName(GhostKind kind)
 std::string FormatLesson(const LessonDef& d)
 {
     return "LESSON name=" + d.name + " title=" + Quote(d.title) + " area=" + Box(d.areaMin, d.areaMax)
-        + " doneText=" + Quote(d.doneText);
+        + " doneText=" + Quote(d.doneText)
+        + ((d.blockMax - d.blockMin).LengthSquared() > 0.0f ? " block=" + Box(d.blockMin, d.blockMax) + " blockUntil=" + std::to_string(d.blockUntil) : std::string())
+        + (d.blockText.empty() ? std::string() : " blockText=" + Quote(d.blockText));
 }
 
 std::string FormatStep(const StepDef& d)
@@ -658,7 +664,8 @@ std::string FormatStep(const StepDef& d)
         + (d.padIntro.empty() ? std::string() : " padintro=" + Quote(d.padIntro))
         + (d.allow.empty() ? std::string() : " allow=" + d.allow)
         + (d.delay > 0.0f ? " delay=" + Num(d.delay) : std::string())
-        + (d.start.empty() ? std::string() : " start=" + Quote(d.start));
+        + (d.start.empty() ? std::string() : " start=" + Quote(d.start))
+        + (d.setup.empty() ? std::string() : " setup=" + d.setup);
 }
 
 std::string FormatGhost(const GhostDef& d)

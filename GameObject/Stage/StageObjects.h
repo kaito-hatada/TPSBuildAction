@@ -174,6 +174,12 @@ struct LessonDef
     Vector3 areaMin = Vector3(0.0f, 0.0f, 0.0f);
     Vector3 areaMax = Vector3(0.0f, 0.0f, 0.0f);
     std::string doneText;         // 全部終わった時に出す文
+    // 進めない所(2026-12-07 依頼者「練習の所に気づかず先へ行く人がほとんど。それまでは進めないように」)。
+    // この箱には、blockUntil 行目ができるまで入れない(入ろうとすると押し戻し、blockText を出す)。大きさ0なら無し。
+    Vector3 blockMin = Vector3(0.0f, 0.0f, 0.0f);
+    Vector3 blockMax = Vector3(0.0f, 0.0f, 0.0f);
+    int blockUntil = 0;           // 何行目ができたら通れるか(0 = 全部終わったら)
+    std::string blockText;        // 入ろうとした時に出す文(空なら「やることをしよう！」)
 };
 
 // やることリストの1行。
@@ -192,6 +198,10 @@ struct StepDef
     // この行を出す時(2026-12-07 依頼者「行動を1つずつ。次をすぐ出すと切羽詰まって感じる・ジャンプはとげの所まで来たら」)。
     float delay = 0.0f;           // 前の行ができてから、この行(札・欄の行)を出すまで待つ秒数
     std::string start;            // この条件を満たすまで、この行を出さない(done と同じ書き方。例: area:0,0,900..270,400,990。空ならすぐ)
+    // 札を出す前にそろえる状態(カンマで。2026-12-07 依頼者「建築の状態を説明してから」)。
+    //  build:wall|floor|stairs … その建築を持たせる / focus:preview … カメラをプレビューへ向ける
+    //  focus:lastbuilt … カメラを最後に建てた物へ向け、黄色く光らせる(壊す相手が分かるように)
+    std::string setup;
 };
 
 // 置く場所・開けるマスの目印(黄色の半透明)。

@@ -14,17 +14,18 @@ TEXTUI name=TX_TITLE text="チュートリアル2　建築" pos=0.5,0.3 size=64 
 TEXTUI name=TX_DESC text="壁・床・階段を置いて道を作れ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=-1260,60,1800..-1080,360,2070 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
 TEXTUI name=TX_CRB text="壁を1枚置いて、動く壁を止めろ！" pos=0.5,0.3 size=44 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=90,60,1800..270,270,2070 seconds=3 fadeIn=0.25 fadeOut=0.4 once=1
 MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
-LESSON name=L_BUILD title="建築の練習" area=-1260,0,1800..0,450,2070 doneText="練習おしまい！ この先は自分で建てて進もう"
-STEP lesson=L_BUILD order=1 text="T を押して、壁の建築モードにしよう" done="build:wall" key=wall intro="建築の練習。左上の「やること」に、今やることが出る（できたら次の行へ進む）。まずは {BuildWall} を押して、壁を持とう" allow=move,build
-STEP lesson=L_BUILD order=2 text="黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）" done="ghost:G_WALL" key=place intro="水色に光る壁はプレビュー（まだ置いていない）。黄色い所へ向けて、左クリックで置こう。置くと動く壁が止まる" padintro="水色に光る壁はプレビュー（まだ置いていない）。黄色い所へ向けて、もう一度 {BuildWall} を押して置こう。置くと動く壁が止まる" allow=move,build,place
-STEP lesson=L_BUILD order=3 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel intro="マウスホイールを回すと、壁 → 床 → 階段 と持ち替えられる（{BuildFloor}・{BuildStair} のキーでもよい）。床に持ち替えよう" padintro="{BuildFloor} で床、{BuildStair} で階段を持てる（{CycleBuild} でも順に持ち替わる）。床に持ち替えよう" allow=move,build
-STEP lesson=L_BUILD order=4 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place intro="置く所は、見ている向きで変わる。カメラを動かして、プレビューを黄色い所に合わせよう。床をつなげると橋になる" allow=move,jump,build,place
-STEP lesson=L_BUILD order=5 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
-STEP lesson=L_BUILD order=6 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
-STEP lesson=L_BUILD order=7 text="{Destroy} で自分の建築を1つ壊そう" done="destroy:any" intro="建てられる数には限りがある（建築バーの上の「建てられる数」）。いらない建築は {Destroy} で壊すと、数が戻る。灰色のステージの壁は壊せない"
-GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:2
-GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:4
-GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:4
-GHOST name=G_FLOOR3 kind=floor grid=-7,1,21 yaw=0 step=L_BUILD:4
-GHOST name=G_FLOOR4 kind=floor grid=-6,1,21 yaw=0 step=L_BUILD:4
-GHOST name=G_STAIRS kind=stairs grid=-4,1,21 yaw=1 step=L_BUILD:6
+LESSON name=L_BUILD title="建築の練習" area=-1150,0,1800..-1040,450,2070 doneText="練習おしまい！ この先は自分で建てて進もう" block=-870,0,1800..-830,450,2070 blockUntil=3 blockText="やることをしよう！"
+STEP lesson=L_BUILD order=1 text="右下の壁ボタン（{BuildWall}）を押そう！" done="build:wall" key=wall intro="右下の壁ボタン（{BuildWall}）を押そう！" allow=move,wall
+STEP lesson=L_BUILD order=2 text="{BuildFloor}・{BuildStair} でほかの建築も出してみよう" done="switch:2" intro="壁建築が出たぞ！この水色の状態が、今設置することが可能な建築だ！{BuildFloor}・{BuildStair} でほかの建築も出してみよう" allow=move,wall,floor,stairs,cycle setup=focus:preview
+STEP lesson=L_BUILD order=3 text="建築設置ボタン（左クリック）で黄色い所に壁を設置しよう！" padtext="建築設置ボタン（{BuildWall}）で黄色い所に壁を設置しよう！" done="ghost:G_WALL" key=place intro="建築設置ボタン（左クリック）で黄色い所に壁を設置しよう！置くと動く壁が止まる" padintro="建築設置ボタン（{BuildWall}）で黄色い所に壁を設置しよう！置くと動く壁が止まる" allow=move,wall,place delay=2 setup=build:wall
+STEP lesson=L_BUILD order=4 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel intro="マウスホイールを回すと、壁 → 床 → 階段 と持ち替えられる（{BuildFloor}・{BuildStair} のキーでもよい）。床に持ち替えよう" padintro="{BuildFloor} で床、{BuildStair} で階段を持てる（{CycleBuild} でも順に持ち替わる）。床に持ち替えよう" allow=move,build
+STEP lesson=L_BUILD order=5 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place intro="置く所は、見ている向きで変わる。カメラを動かして、プレビューを黄色い所に合わせよう。床をつなげると橋になる" allow=move,jump,build,place
+STEP lesson=L_BUILD order=6 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
+STEP lesson=L_BUILD order=7 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
+STEP lesson=L_BUILD order=8 text="{Destroy} で黄色く光っている建築を壊そう" done="destroy:any" intro="この黄色く光っている建築を {Destroy} で壊そう！建てられる数には限りがある（建築バーの上の「建てられる数」）。壊すと数が戻る。灰色のステージの壁は壊せない" setup=focus:lastbuilt
+GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:3
+GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:5
+GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:5
+GHOST name=G_FLOOR3 kind=floor grid=-7,1,21 yaw=0 step=L_BUILD:5
+GHOST name=G_FLOOR4 kind=floor grid=-6,1,21 yaw=0 step=L_BUILD:5
+GHOST name=G_STAIRS kind=stairs grid=-4,1,21 yaw=1 step=L_BUILD:7

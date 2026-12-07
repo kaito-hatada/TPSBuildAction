@@ -5,6 +5,7 @@
 // -----------------------------
 #pragma region インクルード
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -117,6 +118,8 @@ public:
     void FlashDeniedEditCells(const std::array<bool, 9>& cells);
     // 迫る壁の板を止めた時に、ピース全体を黄色く2回点滅させる(docs/迫る壁の見本と1枚化_仕様書.md §2.3)。
     void FlashStopHighlight();
+    // 秒数を決めて黄色く光らせる(練習で壊す相手を見せる。2026-12-07)。
+    void FlashStopHighlight(float seconds) { m_stopFlashSeconds = std::max(m_stopFlashSeconds, seconds); }
     // 砲台の弾が当たった(docs/砲台_仕様書.md §3)。当たるたびに赤く光り、2発目からひびの色を濃くする。
     // 当たった数を返す(壊すかどうかは呼ぶ側が決める)。
     int AddShotHit();

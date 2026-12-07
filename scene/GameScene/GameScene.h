@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -976,6 +977,11 @@ private:
     bool IsLessonStepShown(int lessonIndex, int stepIndex) const;
     void UpdateLessonTracking();
     void ResetLessonTracking();
+    int GetLessonHeldBuildKind() const;
+    bool IsLessonScriptBypass() const;
+    void AimLessonCameraAt(const Vector3& target);
+    void RunLessonStepSetup(const StepDef& step);
+    void UpdateLessonBlocks(float deltaSeconds);
 #if GAME_ENABLE_GAME_UI
     // 左上(ハートの下)のやることリストの欄と「OK！」。
     void DrawLessonUI();
@@ -1912,6 +1918,13 @@ private:
     Vector3 m_lessonTrackPos = Vector3(0.0f, 0.0f, 0.0f);
     float m_lessonTrackYaw = 0.0f;
     float m_lessonTrackPitch = 0.0f;
+    // switch: の条件(この行を出してから持った建築の種類。出した時に持っていた種類は数えない)。
+    std::set<int> m_lessonSwitchKinds;
+    int m_lessonSwitchStartKind = -1;
+    // 進めない所(LESSON の block=)。押し戻す先と、警告文を続けて出さない間。
+    Vector3 m_lessonBlockSafePos = Vector3(0.0f, 0.0f, 0.0f);
+    bool m_lessonBlockSafeValid = false;
+    float m_lessonBlockWarnCooldown = 0.0f;
     // 説明の札(STEP の intro)。出ている間はゲームを止め、決定で閉じる(2026-11-26)。
     bool m_lessonCardOpen = false;
     float m_lessonCardShownSeconds = 0.0f;  // 出してからの秒数(前の行を終えた押しで、すぐ閉じないように)

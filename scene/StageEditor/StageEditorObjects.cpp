@@ -1299,6 +1299,20 @@ void StageEditorController::DrawObjectInspector()
         ImGui::SeparatorText(U8(u8"出し始める範囲"));
         vecField("Area Min", u8"キャラがこの箱に入るとリストを出し始める(最小の角)。大きさ0ならいつも", d.areaMin, -1000.0f, 5000.0f);
         vecField("Area Max", u8"キャラがこの箱に入るとリストを出し始める(最大の角)", d.areaMax, -1000.0f, 5000.0f);
+        // 進めない所(2026-12-07 依頼者「練習の所に気づかず先へ行く人がほとんど」)。
+        ImGui::SeparatorText(U8(u8"進めない所(練習を終えるまで)"));
+        vecField("Block Min", u8"この箱には、Block Until 行目ができるまで入れない(最小の角)。大きさ0なら無し", d.blockMin, -1000.0f, 5000.0f);
+        vecField("Block Max", u8"この箱には、Block Until 行目ができるまで入れない(最大の角)", d.blockMax, -1000.0f, 5000.0f);
+        {
+            int until = d.blockUntil;
+            if (ImGui::InputInt(U8(u8"Block Until##lessonblockuntil"), &until)) {
+                PushObjectEditUndo();
+                d.blockUntil = std::clamp(until, 0, 99);
+                changed = true;
+            }
+            ImGui::SetItemTooltip("%s", U8(u8"何行目ができたら通れるか(0 = 全部終わったら)"));
+        }
+        textField("Block Text##lessonblocktext", u8"入ろうとした時に出す文(空なら「やることをしよう！」)", d.blockText);
         ImGui::SeparatorText(U8(u8"行(番号の順に ✓ が付く)"));
         std::vector<int> rows;
         for (int k = 0; k < static_cast<int>(s.steps.size()); ++k) if (s.steps[k].lesson == d.name) rows.push_back(k);
@@ -1374,6 +1388,7 @@ void StageEditorController::DrawObjectInspector()
         // この行を出す時(2026-12-07 依頼者「次をすぐ出すと切羽詰まって感じる・ジャンプはとげの所まで来たら」)。
         floatField("Delay##stepdelay", u8"前の行ができてから、この行(札と欄の行)を出すまで待つ秒数。0 ならすぐ", d.delay, 0.0f, 10.0f, "%.1f");
         textField("Start##stepstart", u8"この条件を満たすまで、この行を出さない(Done と同じ書き方。例: area:0,0,900..270,400,990 = その範囲に入ったら)。空ならすぐ", d.start);
+        textField("Setup##stepsetup", u8"札を出す前にそろえる状態(カンマで): build:wall|floor|stairs その建築を持たせる / focus:preview カメラをプレビューへ向ける / focus:lastbuilt カメラを最後に建てた物へ向けて黄色く光らせる", d.setup);
         textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / move:距離(この行を出してから歩いた距離。1マス=90) / camera:角度(この行を出してからカメラを動かした角度) / edit:start|pattern|applied / destroy:any(X で壊した)。「A|B」でどちらか", d.done);
         {
             // よく使う条件をそのまま入れる。

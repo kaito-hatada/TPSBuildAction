@@ -18,6 +18,8 @@ namespace
 
 // 「OK！」を出す秒数・全部終わった時の文を出す秒数・続けて ✓ が付く時の間。
 constexpr float kLessonOkSeconds = 1.0f;
+// setup=focus:lastbuilt で、壊す相手を黄色く光らせる秒数(札を閉じた後もしばらく光る)。
+constexpr float kLessonFocusFlashSeconds = 4.0f;
 constexpr float kLessonDoneTextSeconds = 3.0f;
 constexpr float kLessonStepGapSeconds = 0.45f;
 
@@ -258,6 +260,10 @@ bool GameScene::IsLessonConditionMet(const std::string& condition) const
             // move:距離 … この行を出してから歩いた距離(グリッド 90 の数。ステージの倍率を掛ける。2026-12-07)。
             met = m_lessonMoveDistance >= static_cast<float>(std::atof(arg.c_str())) * m_stageScale.h;
         }
+        else if (type == "switch") {
+            // switch:N … この行を出してから、持っていた建築と違う種類を N 種類以上持った(2026-12-07)。
+            met = static_cast<int>(m_lessonSwitchKinds.size()) >= std::atoi(arg.c_str());
+        }
         else if (type == "camera") {
             // camera:角度 … この行を出してからカメラを動かした角度の合計(左右と上下。2026-12-07 依頼者「15°以上動かしたら」)。
             met = m_lessonCameraTurnDegrees >= static_cast<float>(std::atof(arg.c_str()));
@@ -381,6 +387,11 @@ void GameScene::UpdateLessonTracking()
     m_lessonTrackYaw = yaw;
     m_lessonTrackPitch = pitch;
     m_lessonTrackValid = true;
+    // switch: の条件。持っている建築の種類を覚える(この行を出した時に持っていた種類は数えない)。
+    const int kind = GetLessonHeldBuildKind();
+    if (kind >= 0 && kind != m_lessonSwitchStartKind) {
+        m_lessonSwitchKinds.insert(kind);
+    }
 }
 
 void GameScene::ResetLessonTracking()
@@ -388,6 +399,133 @@ void GameScene::ResetLessonTracking()
     m_lessonMoveDistance = 0.0f;
     m_lessonCameraTurnDegrees = 0.0f;
     m_lessonTrackValid = false;
+    m_lessonSwitchKinds.clear();
+    m_lessonSwitchStartKind = GetLessonHeldBuildKind();
+}
+
+// 今持っている建築の種類(0 壁 / 1 床 / 2 階段。素手・編集中は -1)。
+int GameScene::GetLessonHeldBuildKind() const
+{
+    if (!m_isBuildingMode || m_isWallEditMode) {
+        return -1;
+    }
+    switch (m_buildPieceMode) {
+    case BuildPieceMode::EditableWall:
+    case BuildPieceMode::PlainWall: return 0;
+    case BuildPieceMode::EditableFloor:
+    case BuildPieceMode::PlainFloor: return 1;
+    case BuildPieceMode::PlainStairs: return 2;
+    }
+    return -1;
+}
+
+// 台本で動かしている間は、札をすぐ閉じ・入力を絞らない(LESSON_CARD_AUTO 0 の時だけ確かめる)。進めない所・準備も同じ。
+bool GameScene::IsLessonScriptBypass() const
+{
+#if GAME_ENABLE_DEBUG_UI
+    return m_debugScriptActive && m_debugLessonCardAuto;
+#else
+    return false;
+#endif
+}
+
+// カメラを、その点が画面の真ん中(カーソル)に来る向きにする。
+void GameScene::AimLessonCameraAt(const Vector3& target)
+{
+    if (!m_tpsCamera) {
+        return;
+    }
+    const Vector3 origin = m_tpsCamera->GetAimOrigin();
+    const Vector3 d = target - origin;
+    const float horizontal = std::sqrt(d.x * d.x + d.z * d.z);
+    if (horizontal < 1.0f && std::abs(d.y) < 1.0f) {
+        return;
+    }
+    m_tpsCamera->SetYaw(std::atan2(d.x, d.z));
+    m_tpsCamera->SetPitch(std::atan2(d.y, std::max(1.0f, horizontal)));
+}
+
+// -----------------------------
+//  行を出す前にそろえる状態(STEP の setup=。2026-12-07 依頼者「建築の状態を説明してから」「壊す建築をフォーカスして」)。
+// -----------------------------
+void GameScene::RunLessonStepSetup(const StepDef& step)
+{
+    if (step.setup.empty() || IsLessonScriptBypass()) {
+        return;
+    }
+    std::stringstream list(step.setup);
+    std::string item;
+    while (std::getline(list, item, ',')) {
+        item = TrimLesson(item);
+        if (item == "build:wall" || item == "build:floor" || item == "build:stairs") {
+            if (m_isWallEditMode) {
+                CancelWallEdit();
+            }
+            m_buildPieceMode = (item == "build:wall") ? BuildPieceMode::EditableWall
+                : (item == "build:floor") ? BuildPieceMode::EditableFloor : BuildPieceMode::PlainStairs;
+            m_isBuildingMode = true;
+            if (m_playerControllerComponent && m_playerControllerComponent->IsDashActive()) {
+                m_playerControllerComponent->CancelDash();
+                m_dashRestoreBuild = false;
+            }
+            RefreshWallPreview();
+            m_lessonSwitchStartKind = GetLessonHeldBuildKind();
+        }
+        else if (item == "focus:preview") {
+            RefreshWallPreview();
+            if (m_isBuildingMode && m_wallPreviewHasTarget) {
+                AimLessonCameraAt(m_wallPreviewPlacement.position);
+                RefreshWallPreview();
+            }
+        }
+        else if (item == "focus:lastbuilt") {
+            // 最後に建てた(今も残っている)自分の建築へカメラを向け、黄色く光らせる。壊す相手が分かるように。
+            const std::vector<BuildingPieceRecord>& pieces = m_buildingManager.GetPieces();
+            for (auto it = pieces.rbegin(); it != pieces.rend(); ++it) {
+                if (it->component && it->component->IsPlayerPlaced() && !it->placement.isMarker) {
+                    AimLessonCameraAt(it->placement.position);
+                    it->component->FlashStopHighlight(kLessonFocusFlashSeconds);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------
+//  進めない所(LESSON の block=)。その行ができるまで入ろうとすると押し戻し、警告文を出す(2026-12-07)。
+// -----------------------------
+void GameScene::UpdateLessonBlocks(float deltaSeconds)
+{
+    m_lessonBlockWarnCooldown = std::max(0.0f, m_lessonBlockWarnCooldown - deltaSeconds);
+    if (!m_playerObject || IsLessonScriptBypass()) {
+        return;
+    }
+    const Vector3 p = m_playerObject->GetTransform().GetPosition();
+    for (std::size_t i = 0; i < m_stageObjects.lessons.size(); ++i) {
+        const LessonDef& lesson = m_stageObjects.lessons[i];
+        if ((lesson.blockMax - lesson.blockMin).LengthSquared() <= 0.0f || i >= m_lessonRuntime.size()) {
+            continue;
+        }
+        const LessonRuntime& runtime = m_lessonRuntime[i];
+        const bool open = runtime.finished || (lesson.blockUntil > 0 && runtime.doneCount >= lesson.blockUntil);
+        if (open || !IsInsideLessonBox(p, lesson.blockMin, lesson.blockMax)) {
+            continue;
+        }
+        if (m_lessonBlockSafeValid) {
+            m_playerObject->GetTransform().SetPosition(m_lessonBlockSafePos);
+            if (m_playerBuildingCollisionComponent) {
+                m_playerBuildingCollisionComponent->ForgetPreviousPosition();
+            }
+        }
+        if (m_lessonBlockWarnCooldown <= 0.0f) {
+            ShowStageWarning(lesson.blockText.empty() ? reinterpret_cast<const char*>(u8"やることをしよう！") : lesson.blockText.c_str());
+            m_lessonBlockWarnCooldown = 2.0f;
+        }
+        return;
+    }
+    m_lessonBlockSafePos = p;
+    m_lessonBlockSafeValid = true;
 }
 
 void GameScene::CloseLessonCard()
@@ -474,6 +612,11 @@ void GameScene::ApplyLessonInputBlock()
             { "edit", { InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::CancelEdit,
                         InputAction::SwitchEditMode } },
             { "destroy", { InputAction::Destroy } },
+            // 建築のボタンを1つずつ(2026-12-07 依頼者「指定したボタン以外は入力できないように」)。
+            { "wall", { InputAction::BuildWall } },
+            { "floor", { InputAction::BuildFloor } },
+            { "stairs", { InputAction::BuildStair } },
+            { "cycle", { InputAction::CycleBuild } },
         };
         for (const Group& g : kGroups) {
             for (InputAction a : g.actions) {
@@ -657,6 +800,9 @@ void GameScene::UpdateLessons(float deltaSeconds)
 
     // 演出の間・やられている間・クリア後は進めない(欄はそのまま)。
     const bool playing = (m_gameState == GameState::Playing) && !m_isDying && m_stageCueActive < 0 && m_playerObject;
+    if (playing && !m_lessonCardOpen) {
+        UpdateLessonBlocks(dt);
+    }
     if (playing && m_lessonDoneTextRemaining <= 0.0f) {
         // 範囲に入った、まだ終わっていないリストを出す(大きさ0の範囲は、いつも範囲内)。
         const Vector3 p = m_playerObject->GetTransform().GetPosition();
@@ -690,6 +836,7 @@ void GameScene::UpdateLessons(float deltaSeconds)
             if (playing && delayOk && startOk) {
                 runtime.readyFor = runtime.doneCount;
                 ResetLessonTracking();
+                RunLessonStepSetup(next);
             }
         }
         const bool stepReady = runtime.finished || runtime.readyFor == runtime.doneCount;
