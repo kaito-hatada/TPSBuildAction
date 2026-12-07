@@ -972,6 +972,10 @@ private:
     void ApplyLessonInputBlock();
     // 今の行(札が出ていなければ nullptr)。
     const StepDef* GetCurrentLessonStep() const;
+    // その行を欄に出すか(delay= / start= を待っている今の行は出さない。2026-12-07)。
+    bool IsLessonStepShown(int lessonIndex, int stepIndex) const;
+    void UpdateLessonTracking();
+    void ResetLessonTracking();
 #if GAME_ENABLE_GAME_UI
     // 左上(ハートの下)のやることリストの欄と「OK！」。
     void DrawLessonUI();
@@ -1898,7 +1902,16 @@ private:
         bool finished = false;    // 全部終わった(その挑戦の間はもう出さない)
         int doneCount = 0;        // ✓ が付いた行の数
         int introShownFor = -1;   // 説明の札を出し終えた行(doneCount の値)。同じ行で何度も出さない
+        int readyFor = -1;        // delay= / start= を満たして出し始めた行(doneCount の値)
+        float waitElapsed = 0.0f; // 前の行ができてからの秒数(delay= を数える)
     };
+    // move: / camera: の条件(今の行を出してから歩いた距離・カメラを動かした角度。2026-12-07)。
+    float m_lessonMoveDistance = 0.0f;
+    float m_lessonCameraTurnDegrees = 0.0f;
+    bool m_lessonTrackValid = false;
+    Vector3 m_lessonTrackPos = Vector3(0.0f, 0.0f, 0.0f);
+    float m_lessonTrackYaw = 0.0f;
+    float m_lessonTrackPitch = 0.0f;
     // 説明の札(STEP の intro)。出ている間はゲームを止め、決定で閉じる(2026-11-26)。
     bool m_lessonCardOpen = false;
     float m_lessonCardShownSeconds = 0.0f;  // 出してからの秒数(前の行を終えた押しで、すぐ閉じないように)

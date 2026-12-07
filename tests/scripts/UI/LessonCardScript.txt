@@ -1,6 +1,6 @@
 # ==== 練習の説明の札と、入力を絞る(2026-11-26。第2回審査会の指摘「1つずつフォーカスし、決定で次へ。その間は入力を絞る」) ====
 # 実行: run_test.ps1 -Script tests/scripts/UI/LessonCardScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
-# チュートリアル1 の「移動の練習」(L_MOVE): 1 歩く(allow=move) / 2 ジャンプ(move,jump) / 3 ダッシュ(move,jump,dash)。
+# チュートリアル1 の「移動の練習」(L_MOVE。2026-12-07 に1つの行動ずつ4行): 1 移動(move:135) / 2 カメラ(2秒待ってから。camera:15) / 3 ジャンプ(とげの手前に来たら) / 4 ダッシュ(動く壁の手前に来たら)。
 LIFE_STOCK 9
 DEATH_FEEDBACK 1
 DEBUG_UI off
@@ -34,24 +34,53 @@ EXPECT_FAIL ASSERT_ACTION_BLOCKED Jump 0
 EXPECT_FAIL LESSON_CARD_CONFIRM
 SCREENSHOT lesson_step_t1_move
 # ---- 3. 前へ歩くと ✓。「OK！」の後に 2行目(ジャンプ)の札。閉じるとジャンプが使える ----
-TELEPORT 135 90 360
-WAIT 300
+# ---- 3. 歩くと ✓(move:135 = 1.5マス歩いた)。2行目(カメラ)は 2秒待ってから出す(すぐ出すと切羽詰まって感じる。2026-12-07 依頼者) ----
+WALK 0 1 20
+WAIT_POS z >= 300 3000
+WALK 0 0 0
+WAIT 100
 ASSERT_LESSON L_MOVE 1
 ASSERT_LESSON_CARD 0
+WAIT 900
+ASSERT_LESSON_CARD 0
+EXPECT_FAIL ASSERT_LESSON_CARD 1
+WAIT 2000
+ASSERT_LESSON_CARD 1
+SCREENSHOT lesson_card_t1_camera
+LESSON_CARD_CONFIRM
+WAIT 100
+# 2行目の間も歩くだけ(カメラはいつも使える)
+ASSERT_ACTION_BLOCKED Jump 1
+# カメラを 15° より少なく動かしても ✓ は付かない。15° 以上で ✓
+CAMERA_YAW 8
+WAIT 300
+ASSERT_LESSON L_MOVE 1
+CAMERA_YAW 25
+WAIT 300
+ASSERT_LESSON L_MOVE 2
+CAMERA_YAW 0
+# ---- 4. 3行目(ジャンプ)は、とげの手前まで来るまで出さない(start=area) ----
 WAIT 1500
+ASSERT_LESSON_CARD 0
+TELEPORT 135 90 400
+WAIT 1500
+ASSERT_LESSON_CARD 0
+EXPECT_FAIL ASSERT_LESSON_CARD 1
+TELEPORT 135 90 930
+WAIT 600
 ASSERT_LESSON_CARD 1
 SCREENSHOT lesson_card_t1_jump
 LESSON_CARD_CONFIRM
 WAIT 100
 ASSERT_ACTION_BLOCKED Jump 0
-# 2行目はとげを越えるのにダッシュが要るので、ダッシュも使える(2026-11-30 依頼者)。建築はまだ使えない
 ASSERT_ACTION_BLOCKED Sprint 0
 ASSERT_ACTION_BLOCKED BuildWall 1
-# ---- 4. とげの先へ進むと 3行目(ダッシュ)の札。「練習を飛ばす」でリストを終え、全部使える ----
+# ---- 5. とげの先(動く壁の手前)へ進むと ✓。4行目(ダッシュ)の札。「練習を飛ばす」でリストを終え、全部使える ----
 TELEPORT 135 90 1170
 WAIT 1800
-ASSERT_LESSON L_MOVE 2
+ASSERT_LESSON L_MOVE 3
 ASSERT_LESSON_CARD 1
+SCREENSHOT lesson_card_t1_dash
 LESSON_CARD_SKIP
 WAIT 100
 ASSERT_LESSON_CARD 0
@@ -60,7 +89,7 @@ ASSERT_LESSON_FINISHED L_MOVE 1
 ASSERT_ACTION_BLOCKED Jump 0
 ASSERT_ACTION_BLOCKED Sprint 0
 ASSERT_ACTION_BLOCKED BuildWall 0
-# ---- 5. 飛ばしたリストは同じ挑戦ではもう出さない ----
+# ---- 6. 飛ばしたリストは同じ挑戦ではもう出さない ----
 TELEPORT 135 90 135
 WAIT 500
 ASSERT_LESSON none

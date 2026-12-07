@@ -254,7 +254,8 @@ bool Eq(const LessonDef& a, const LessonDef& b)
 bool Eq(const StepDef& a, const StepDef& b)
 {
     return a.lesson == b.lesson && a.order == b.order && a.text == b.text && a.padText == b.padText && a.done == b.done && a.key == b.key
-        && a.intro == b.intro && a.padIntro == b.padIntro && a.allow == b.allow;
+        && a.intro == b.intro && a.padIntro == b.padIntro && a.allow == b.allow
+        && std::abs(a.delay - b.delay) < 0.0001f && a.start == b.start;
 }
 bool Eq(const GhostDef& a, const GhostDef& b)
 {
@@ -457,6 +458,11 @@ bool ParseLine(const std::string& lineIn, StageObjectSet& set, std::string& erro
         d.intro = GetS(kv, "intro", "");
         d.padIntro = GetS(kv, "padintro", "");
         d.allow = GetS(kv, "allow", "");
+        d.start = GetS(kv, "start", "");
+        if (kv.count("delay")) {
+            GetF(kv, "delay", d.delay);
+            d.delay = std::max(0.0f, d.delay);
+        }
         ok = GetF(kv, "order", d.order);
         if (ok) set.steps.push_back(d);
     }
@@ -650,7 +656,9 @@ std::string FormatStep(const StepDef& d)
         + (d.padText.empty() ? std::string() : " padtext=" + Quote(d.padText)) + " done=" + Quote(d.done) + (d.key.empty() ? std::string() : " key=" + d.key)
         + (d.intro.empty() ? std::string() : " intro=" + Quote(d.intro))
         + (d.padIntro.empty() ? std::string() : " padintro=" + Quote(d.padIntro))
-        + (d.allow.empty() ? std::string() : " allow=" + d.allow);
+        + (d.allow.empty() ? std::string() : " allow=" + d.allow)
+        + (d.delay > 0.0f ? " delay=" + Num(d.delay) : std::string())
+        + (d.start.empty() ? std::string() : " start=" + Quote(d.start));
 }
 
 std::string FormatGhost(const GhostDef& d)

@@ -254,6 +254,14 @@ bool GameScene::IsLessonConditionMet(const std::string& condition) const
                 met = m_lessonEditApplied;
             }
         }
+        else if (type == "move") {
+            // move:距離 … この行を出してから歩いた距離(グリッド 90 の数。ステージの倍率を掛ける。2026-12-07)。
+            met = m_lessonMoveDistance >= static_cast<float>(std::atof(arg.c_str())) * m_stageScale.h;
+        }
+        else if (type == "camera") {
+            // camera:角度 … この行を出してからカメラを動かした角度の合計(左右と上下。2026-12-07 依頼者「15°以上動かしたら」)。
+            met = m_lessonCameraTurnDegrees >= static_cast<float>(std::atof(arg.c_str()));
+        }
         else if (type == "destroy") {
             // destroy:any … この挑戦の間に X で何か壊した(その行より前でも数える)。
             met = m_lessonDestroyed;
@@ -331,7 +339,55 @@ const StepDef* GameScene::GetCurrentLessonStep() const
     if (runtime.doneCount < 0 || runtime.doneCount >= static_cast<int>(steps.size())) {
         return nullptr;
     }
+    // delay= / start= を待っている間は、まだ出さない(札・下の大きな文・入力の絞りも無し)。
+    if (runtime.readyFor != runtime.doneCount) {
+        return nullptr;
+    }
     return steps[static_cast<std::size_t>(runtime.doneCount)];
+}
+
+bool GameScene::IsLessonStepShown(int lessonIndex, int stepIndex) const
+{
+    if (lessonIndex < 0 || lessonIndex >= static_cast<int>(m_lessonRuntime.size())) {
+        return false;
+    }
+    const LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(lessonIndex)];
+    return stepIndex != runtime.doneCount || runtime.finished || runtime.readyFor == runtime.doneCount;
+}
+
+// move: / camera: の条件のために、今の行を出してから歩いた距離・カメラを動かした角度を数える。
+void GameScene::UpdateLessonTracking()
+{
+    if (!m_playerObject) {
+        return;
+    }
+    const Vector3 p = m_playerObject->GetTransform().GetPosition();
+    const float yaw = m_tpsCamera ? m_tpsCamera->GetYaw() : 0.0f;
+    const float pitch = m_tpsCamera ? m_tpsCamera->GetPitch() : 0.0f;
+    if (m_lessonTrackValid) {
+        const float dx = p.x - m_lessonTrackPos.x;
+        const float dz = p.z - m_lessonTrackPos.z;
+        const float step = std::sqrt(dx * dx + dz * dz);
+        // やられて戻った時などの大きな飛びは数えない。
+        if (step < 200.0f) {
+            m_lessonMoveDistance += step;
+        }
+        float dyaw = yaw - m_lessonTrackYaw;
+        while (dyaw > DirectX::XM_PI) dyaw -= DirectX::XM_2PI;
+        while (dyaw < -DirectX::XM_PI) dyaw += DirectX::XM_2PI;
+        m_lessonCameraTurnDegrees += DirectX::XMConvertToDegrees(std::abs(dyaw) + std::abs(pitch - m_lessonTrackPitch));
+    }
+    m_lessonTrackPos = p;
+    m_lessonTrackYaw = yaw;
+    m_lessonTrackPitch = pitch;
+    m_lessonTrackValid = true;
+}
+
+void GameScene::ResetLessonTracking()
+{
+    m_lessonMoveDistance = 0.0f;
+    m_lessonCameraTurnDegrees = 0.0f;
+    m_lessonTrackValid = false;
 }
 
 void GameScene::CloseLessonCard()
@@ -511,7 +567,7 @@ void GameScene::UpdateLessonGhostVisibility(bool showAll)
         && !m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].finished) {
         const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
         const int done = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].doneCount;
-        if (done >= 0 && done < static_cast<int>(steps.size())) {
+        if (done >= 0 && done < static_cast<int>(steps.size()) && m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)].readyFor == done) {
             currentLesson = steps[static_cast<std::size_t>(done)]->lesson;
             currentOrder = steps[static_cast<std::size_t>(done)]->order;
             currentStep = currentLesson + ":" + std::to_string(currentOrder);
@@ -623,8 +679,25 @@ void GameScene::UpdateLessons(float deltaSeconds)
     if (m_activeLessonIndex >= 0 && m_activeLessonIndex < static_cast<int>(m_lessonRuntime.size())) {
         LessonRuntime& runtime = m_lessonRuntime[static_cast<std::size_t>(m_activeLessonIndex)];
         const std::vector<const StepDef*> steps = GetLessonSteps(m_activeLessonIndex);
+        // この行を出すのを待つ(delay= の秒数・start= の条件。2026-12-07)。待っている間は札も ✓ も見ない。
+        if (!runtime.finished && runtime.doneCount < static_cast<int>(steps.size()) && runtime.readyFor != runtime.doneCount) {
+            const StepDef& next = *steps[static_cast<std::size_t>(runtime.doneCount)];
+            if (playing) {
+                runtime.waitElapsed += dt;
+            }
+            const bool delayOk = runtime.waitElapsed >= next.delay;
+            const bool startOk = next.start.empty() || (playing && IsLessonConditionMet(next.start));
+            if (playing && delayOk && startOk) {
+                runtime.readyFor = runtime.doneCount;
+                ResetLessonTracking();
+            }
+        }
+        const bool stepReady = runtime.finished || runtime.readyFor == runtime.doneCount;
+        if (playing && stepReady) {
+            UpdateLessonTracking();
+        }
         // この行に説明があり、まだ出していなければ、✓ を見る前に札を出す(「OK！」を見せてから)。
-        const bool needIntro = !runtime.finished && playing && m_lessonStepCooldown <= 0.0f && m_lessonOkRemaining <= 0.0f
+        const bool needIntro = stepReady && !runtime.finished && playing && m_lessonStepCooldown <= 0.0f && m_lessonOkRemaining <= 0.0f
             && runtime.doneCount < static_cast<int>(steps.size())
             && !steps[static_cast<std::size_t>(runtime.doneCount)]->intro.empty()
             && runtime.introShownFor != runtime.doneCount;
@@ -636,10 +709,11 @@ void GameScene::UpdateLessons(float deltaSeconds)
         const bool introPending = !runtime.finished && runtime.doneCount < static_cast<int>(steps.size())
             && !steps[static_cast<std::size_t>(runtime.doneCount)]->intro.empty()
             && runtime.introShownFor != runtime.doneCount;
-        if (!runtime.finished && playing && !m_lessonCardOpen && !introPending && m_lessonStepCooldown <= 0.0f
+        if (stepReady && !runtime.finished && playing && !m_lessonCardOpen && !introPending && m_lessonStepCooldown <= 0.0f
             && runtime.doneCount < static_cast<int>(steps.size())
             && IsLessonConditionMet(steps[static_cast<std::size_t>(runtime.doneCount)]->done)) {
             ++runtime.doneCount;
+            runtime.waitElapsed = 0.0f;
             m_lessonOkRemaining = kLessonOkSeconds;
             m_lessonStepCooldown = kLessonStepGapSeconds;
             SoundManager::PlaySE(SeId::LessonStep);
@@ -648,7 +722,7 @@ void GameScene::UpdateLessons(float deltaSeconds)
                 m_lessonDoneTextRemaining = kLessonDoneTextSeconds;
             }
         }
-        if (!runtime.finished && runtime.doneCount < static_cast<int>(steps.size())) {
+        if (runtime.readyFor == runtime.doneCount && !runtime.finished && runtime.doneCount < static_cast<int>(steps.size())) {
             const StepDef& step = *steps[static_cast<std::size_t>(runtime.doneCount)];
             m_lessonFlashKey = step.key;
             // done が build:wall / build:floor / build:stairs の行は、その種類の札も光らせる(IsLessonKeyFlashing)。

@@ -1371,7 +1371,10 @@ void StageEditorController::DrawObjectInspector()
         textField("Intro##stepintro", u8"この行になった時、画面の真ん中に出す説明(空なら出さない)。出ている間はゲームが止まり、決定で閉じる。{Jump} {Sprint} {BuildWall} などはキー/ボタンの名前に置き換わる", d.intro);
         textField("Pad Intro##steppadintro", u8"コントローラーで遊んでいる時の説明。空なら Intro。Intro を直したら、こちらも直す", d.padIntro);
         textField("Allow##stepallow", u8"説明を閉じた後、この行の間だけ使える操作(カンマで): move 移動 / jump ジャンプ / dash ダッシュ / build 建築を持つ・切り替え / place 置く / edit 編集 / destroy 壊す。空なら全部使える。カメラとポーズはいつも使える", d.allow);
-        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / edit:start|pattern|applied / destroy:any(X で壊した)。「A|B」でどちらか", d.done);
+        // この行を出す時(2026-12-07 依頼者「次をすぐ出すと切羽詰まって感じる・ジャンプはとげの所まで来たら」)。
+        floatField("Delay##stepdelay", u8"前の行ができてから、この行(札と欄の行)を出すまで待つ秒数。0 ならすぐ", d.delay, 0.0f, 10.0f, "%.1f");
+        textField("Start##stepstart", u8"この条件を満たすまで、この行を出さない(Done と同じ書き方。例: area:0,0,900..270,400,990 = その範囲に入ったら)。空ならすぐ", d.start);
+        textField("Done##stepdone", u8"✓ が付く条件。build:wall|floor|stairs / ghost:目印の名前 / open:開ける目印の名前(通れる穴なら形は問わない) / area:x,y,z..x,y,z / move:距離(この行を出してから歩いた距離。1マス=90) / camera:角度(この行を出してからカメラを動かした角度) / edit:start|pattern|applied / destroy:any(X で壊した)。「A|B」でどちらか", d.done);
         {
             // よく使う条件をそのまま入れる。
             std::vector<std::string> presets = { "build:wall", "build:floor", "build:stairs", "edit:start", "edit:pattern|edit:applied", "edit:applied", "destroy:any" };

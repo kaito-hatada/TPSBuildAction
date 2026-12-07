@@ -3136,6 +3136,7 @@ void GameScene::DrawLessonUI()
     // 欄の幅は、一番長い行に合わせる。
     float contentWidth = titleSize.x + HudPx(14.0f) + countSize.x;
     for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        if (!IsLessonStepShown(m_activeLessonIndex, i)) continue;
         const bool current = !runtime.finished && i == runtime.doneCount;
         const ImVec2 size = CalcHudTextSize(current ? HudFont::Body : HudFont::Small, steps[static_cast<std::size_t>(i)]->text.c_str());
         contentWidth = std::max(contentWidth, markSize + markGap + size.x);
@@ -3150,6 +3151,7 @@ void GameScene::DrawLessonUI()
     // 先に高さを数える(背景を先に敷くため)。
     float height = pad + std::max(titleSize.y, countSize.y) + HudPx(8.0f);
     for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        if (!IsLessonStepShown(m_activeLessonIndex, i)) continue;
         const bool current = !runtime.finished && i == runtime.doneCount;
         height += CalcHudTextSize(current ? HudFont::Body : HudFont::Small, steps[static_cast<std::size_t>(i)]->text.c_str()).y
             + (current ? HudPx(8.0f) : 0.0f) + rowGap;
@@ -3169,6 +3171,7 @@ void GameScene::DrawLessonUI()
 
     const float lineWidth = std::max(1.5f, HudPx(2.0f));
     for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+        if (!IsLessonStepShown(m_activeLessonIndex, i)) continue;
         const StepDef& step = *steps[static_cast<std::size_t>(i)];
         const bool done = i < runtime.doneCount;
         const bool current = !runtime.finished && i == runtime.doneCount;

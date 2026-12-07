@@ -213,6 +213,7 @@ void ScaleObjects(StageObjectSet& s, const Factor& f)
     }
     for (StepDef& st : s.steps) {
         st.done = ScaleDoneText(st.done, f);
+        st.start = ScaleDoneText(st.start, f);   // 行を出す条件(start=)の area も同じく(2026-12-07)
     }
 }
 }
