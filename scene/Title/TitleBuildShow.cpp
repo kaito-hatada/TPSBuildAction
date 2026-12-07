@@ -36,8 +36,6 @@ constexpr float kFallDelayStep = 0.12f;   // 根元から遠いほど遅れて�
 constexpr float kFinishAfterLastFall = 1.6f;
 
 constexpr float kGravity = 900.0f;        // 落ちる時の重力(1秒あたりの速さの増え方)
-constexpr float kRestitution = 0.38f;     // 岩に当たって跳ねる時の戻り(0〜1)
-constexpr float kFriction = 0.55f;        // 岩に当たった時の横の速さの残り
 constexpr float kGoneY = -900.0f;         // ここより下(雲の下)で消す
 
 // ばね(はまった後の揺れ)。
@@ -48,16 +46,9 @@ constexpr float kSpringAmplitude = 9.0f;  // 行き過ぎる量(ワールドの�
 // 道の並び。手前の列(z のマス 8)を左から右へ、右で奥(板の方)へ曲がって、ゴールの島へ。
 constexpr int kRowZ = 10;
 constexpr int kStartLevel = 2;   // スタートの島の段(ゴールはタイトルの板の土台と同じ 4 段)
-// 下の岩(崩れたピースが当たって跳ねる)。床の上面の高さと範囲。
-constexpr int kLedgeLevel = 0;
-constexpr float kLedgeTopY = kLedgeLevel * kRise;
-constexpr float kLedgeMinX = -8.0f * kGrid;
-constexpr float kLedgeMaxX = -4.0f * kGrid;
-constexpr float kLedgeMinZ = 9.0f * kGrid;
-constexpr float kLedgeMaxZ = 12.0f * kGrid;
 
-// 階段の向き(BuildingPieceComponent は斜面をローカルの +z へ上げてから yaw で回す。yaw 1 = +x へ登る)。
-constexpr int kStairsYawPlusX = 1;
+// 階段の向き(BuildingPieceComponent は斜面をローカルの +z へ上げてから yaw で回す。yaw 0 = +z(板の方)へ登る)。
+constexpr int kStairsYawPlusZ = 0;
 
 // キャラの見た目の倍率(ゲームと同じ)。
 constexpr float kRunnerScale = 30.0f;
@@ -166,6 +157,9 @@ GameObject* TitleBuildShow::SpawnPiece(const SpawnFunction& spawn, const Buildin
     }
     comp->SetPreview(false);
     comp->SetPlacement(placement);
+    // 道の床・階段・壁はプレイヤーが建てた物と同じ木目(ゲームの建築と同じく素材を決めて置く。階段は編集できない印なので、
+    // 決めないとステージの石の素材になっていた。2026-12-07 依頼者指摘)。島は石のまま。
+    comp->SetMaterialKind(placement.isFixedGeometry ? BuildingMaterialKind::Stage : BuildingMaterialKind::Build);
     outComponent = comp;
     return obj;
 }
@@ -176,20 +170,21 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
     m_stage.clear();
     m_route.clear();
 
-    // キャラの走る道(足元)。スタートの島 → 床2枚 → 階段2枚で2段登る → 右で奥へ曲がる → 扉 → ゴール(タイトルの板の土台)。
+    // キャラの走る道(足元)。スタートの島 → 床を右へ → 奥(板の方)へ曲がって階段2枚で2段登る → 扉 → ゴール(タイトルの板の土台)。
+    // 階段は板の方へ登る向きにする(カメラは板の正面なので、横へ登る階段だと斜面が細い線にしか見えない。2026-12-07)。
     const int L = kStartLevel;
     const float pathX = CellCenter(1);
     const float rowZ = CellCenter(kRowZ);
     const float baseY = static_cast<float>(L) * kRise;
     m_route = {
         Vector3(CellCenter(-7), baseY, rowZ),
-        Vector3(-3.0f * kGrid, baseY, rowZ),
-        Vector3(-1.0f * kGrid, baseY + 2.0f * kRise, rowZ),
-        Vector3(pathX, baseY + 2.0f * kRise, rowZ),
+        Vector3(pathX, baseY, rowZ),
+        Vector3(pathX, baseY, 11.0f * kGrid),
+        Vector3(pathX, baseY + 2.0f * kRise, 13.0f * kGrid),
         Vector3(pathX, baseY + 2.0f * kRise, CellCenter(14)),
     };
 
-    // スタートの島(3×3)・下の岩(崩れたピースが当たる)・ゴールの島(タイトルの板の土台の手前)。石で崩れない。
+    // スタートの島(3×3)・ゴールの島(タイトルの板の土台の手前)。石で崩れない。
     auto addStage = [&](int x, int level, int z) {
         BuildingPieceComponent* comp = nullptr;
         if (GameObject* obj = SpawnPiece(spawn, MakeFloor(x, level, z, true), comp)) {
@@ -199,11 +194,6 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
     for (int x = -8; x <= -6; ++x) {
         for (int z = kRowZ - 1; z <= kRowZ + 1; ++z) {
             addStage(x, L, z);
-        }
-    }
-    for (int x = -8; x <= -5; ++x) {
-        for (int z = kRowZ - 1; z <= kRowZ + 1; ++z) {
-            addStage(x, kLedgeLevel, z);
         }
     }
     for (int x = 0; x <= 2; ++x) {
@@ -221,16 +211,16 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
     const std::vector<PlanEntry> plan = {
         { MakeFloor(-5, L, kRowZ, false), -4.0f * kGrid, rowZ, false },
         { MakeFloor(-4, L, kRowZ, false), -3.0f * kGrid, rowZ, false },
-        { MakeStairs(-3, L, kRowZ, kStairsYawPlusX), -2.0f * kGrid, rowZ, false },
-        { MakeStairs(-2, L + 1, kRowZ, kStairsYawPlusX), -1.0f * kGrid, rowZ, false },
-        { MakeFloor(-1, L + 2, kRowZ, false), 0.0f, rowZ, false },
-        { MakeFloor(0, L + 2, kRowZ, false), 1.0f * kGrid, rowZ, false },
-        { MakeFloor(1, L + 2, kRowZ, false), pathX, 11.0f * kGrid, false },
-        { MakeWall(2, L + 2, kRowZ, 1), pathX, 11.0f * kGrid, false },       // 曲がり角の右の手すりの壁
-        { MakeFloor(1, L + 2, 11, false), pathX, 12.0f * kGrid, false },
-        { MakeWall(1, L + 2, 12, 0), pathX, 12.0f * kGrid, true },          // 道をふさぐ壁(編集で扉を開ける)
-        { MakeFloor(1, L + 2, 12, false), pathX, 13.0f * kGrid, false },
-        { MakeFloor(1, L + 2, 13, false), pathX, CellCenter(14), false },
+        { MakeFloor(-3, L, kRowZ, false), -2.0f * kGrid, rowZ, false },
+        { MakeWall(-3, L, kRowZ + 1, 0), -2.0f * kGrid, rowZ, false },        // 道の奥の手すりの壁
+        { MakeFloor(-2, L, kRowZ, false), -1.0f * kGrid, rowZ, false },
+        { MakeFloor(-1, L, kRowZ, false), 0.0f, rowZ, false },
+        { MakeFloor(0, L, kRowZ, false), 1.0f * kGrid, rowZ, false },
+        { MakeFloor(1, L, kRowZ, false), pathX, 11.0f * kGrid, false },
+        { MakeStairs(1, L, 11, kStairsYawPlusZ), pathX, 12.0f * kGrid, false },
+        { MakeStairs(1, L + 1, 12, kStairsYawPlusZ), pathX, 13.0f * kGrid, false },
+        { MakeFloor(1, L + 2, 13, false), pathX, 14.0f * kGrid, false },
+        { MakeWall(1, L + 2, 14, 0), pathX, 14.0f * kGrid, true },          // 道をふさぐ壁(編集で扉を開ける)
     };
 
     float arrive = kBuildStart;
@@ -249,7 +239,7 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         arrive += kBuildInterval;
         m_path.push_back(piece);
     }
-    m_doorDistance = PathDistanceOf(pathX, 12.0f * kGrid);
+    m_doorDistance = PathDistanceOf(pathX, 14.0f * kGrid);
 
     // キャラ(ゲームと同じモデルとクリップ。操作の部品は付けず、走る・立つを決めて流す)。
     m_runner = spawn ? spawn("TitleRunner") : nullptr;
@@ -635,36 +625,12 @@ void TitleBuildShow::UpdateRunner(float dt)
 
 void TitleBuildShow::UpdateFalling(Piece& piece, float dt, TitleParticles& particles, uint32_t& randomState)
 {
+    (void)particles;
+    (void)randomState;
     // 重力で速さが増え、その速さで進む(物体の運動)。
     piece.velocity.y -= kGravity * dt;
     piece.position += piece.velocity * dt;
     piece.rotation += piece.angularVelocity * dt;
-
-    // 下の岩の上面に当たったら跳ね返る(衝突)。岩の範囲の上にいる時だけ。
-    constexpr float kHalfThickness = 14.0f;
-    const bool overLedge = piece.position.x > kLedgeMinX && piece.position.x < kLedgeMaxX
-        && piece.position.z > kLedgeMinZ && piece.position.z < kLedgeMaxZ;
-    if (overLedge && piece.velocity.y < 0.0f && piece.position.y - kHalfThickness < kLedgeTopY
-        && piece.position.y > kLedgeTopY - 40.0f) {
-        piece.position.y = kLedgeTopY + kHalfThickness;
-        piece.velocity.y = -piece.velocity.y * kRestitution;
-        piece.velocity.x *= kFriction;
-        piece.velocity.z *= kFriction;
-        piece.angularVelocity *= 0.6f;
-        // 岩から外へ転がり落ちるよう、少し手前へ押し出す。
-        piece.velocity.z -= 70.0f;
-        ++piece.bounces;
-        TitleParticles::Emit dust;
-        dust.position = Vector3(piece.position.x, kLedgeTopY + 2.0f, piece.position.z);
-        dust.spreadSpeed = 180.0f;
-        dust.velocity = Vector3(0.0f, 60.0f, 0.0f);
-        dust.life = 0.7f;
-        dust.size = 3.5f;
-        dust.gravity = 200.0f;
-        dust.color = IM_COL32(235, 225, 205, 200);
-        dust.additiveGlow = false;
-        particles.Spawn(dust, 10, true, randomState);
-    }
 
     ApplyPose(piece, piece.position, piece.rotation);
     if (piece.position.y < kGoneY) {
@@ -677,12 +643,12 @@ void TitleBuildShow::UpdateFalling(Piece& piece, float dt, TitleParticles& parti
 
 void TitleBuildShow::GetCameraPose(Vector3& position, Vector3& lookat) const
 {
-    // タイトルの板の正面の上から(道の床と階段が見えるよう、少し見下ろす)、板と手前の道をまとめて見る。ゆっくり揺れる。
+    // タイトルの板の正面から(タイトル名が正面に見えるよう、見下ろしは 6° ほど。2026-12-07 依頼者「上から見た視点になっている」)、板と手前の道をまとめて見る。ゆっくり揺れる。
     const float t = m_clock;
-    position = Vector3(std::sin(t * 0.07f) * 40.0f,
-                       1000.0f + std::sin(t * 0.09f) * 15.0f,
-                       -600.0f + std::sin(t * 0.13f) * 30.0f);
-    lookat = Vector3(0.0f, 330.0f, 1200.0f);
+    position = Vector3(std::sin(t * 0.07f) * 30.0f,
+                       600.0f + std::sin(t * 0.09f) * 10.0f,
+                       -560.0f + std::sin(t * 0.13f) * 25.0f);
+    lookat = Vector3(0.0f, 420.0f, 1200.0f);
 }
 
 Vector3 TitleBuildShow::GetShadowFocus() const

@@ -342,15 +342,28 @@ void TitleScene::DrawMenu(float centerX, float menuCenterY) const
         SceneText::Draw(drawList, itemFontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
             textColor, kMenuLabels[i]);
 
-        // 選んでいる方には、帯の左に点滅する黄色い ▶ を出す(2026-12-07 依頼者「フォーカスしているボタンに点滅マーク」)。
+        // 選んでいる方には、帯を囲む黄色い枠と、枠の左の ▶ を点滅させる
+        // (2026-12-07 依頼者「フォーカスしているボタンに点滅マーク」「ボタンのフレームも点滅させる」)。
         if (isSelected) {
             const float blink = 0.5f + 0.5f * std::cos(m_menuClock * 6.0f);
             const int alpha = static_cast<int>(70.0f + 185.0f * blink);
+            const ImU32 blinkColor = IM_COL32(255, 214, 90, alpha);
+
+            // 枠: DrawHudTextPlate の帯と同じ斜めの形を、少し外へ広げてなぞる。
+            const float pad = 5.0f * scale;
+            const float halfW = plateSize.x * 0.5f + itemFontSize * 0.6f + itemFontSize * 0.2f + pad;
+            const float halfH = plateSize.y * 0.5f + itemFontSize * 0.14f + pad;
+            const float slant = halfH * 0.45f;
+            drawList->AddQuad(ImVec2(center.x - halfW + slant, center.y - halfH), ImVec2(center.x + halfW + slant, center.y - halfH),
+                ImVec2(center.x + halfW - slant, center.y + halfH), ImVec2(center.x - halfW - slant, center.y + halfH),
+                blinkColor, 2.5f * scale);
+
+            // ▶: 枠の左。少し右へ寄って戻る。
             const float h = itemFontSize * 0.42f;
-            const float nudge = 4.0f * scale * blink;   // 少し右へ寄って戻る
-            const float right = center.x - plateSize.x * 0.5f - 22.0f * scale + nudge;
+            const float nudge = 4.0f * scale * blink;
+            const float right = center.x - halfW - slant - 8.0f * scale + nudge;
             drawList->AddTriangleFilled(ImVec2(right - h * 1.1f, center.y - h), ImVec2(right - h * 1.1f, center.y + h),
-                ImVec2(right, center.y), IM_COL32(255, 214, 90, alpha));
+                ImVec2(right, center.y), blinkColor);
         }
     }
 }
