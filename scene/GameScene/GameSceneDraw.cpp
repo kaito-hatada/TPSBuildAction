@@ -3244,6 +3244,13 @@ std::vector<std::string> WrapLessonText(ImFont* font, float px, const std::strin
     std::size_t i = 0;
     while (i < text.size()) {
         const unsigned char c = static_cast<unsigned char>(text[i]);
+        // 改行(ファイルの「\n」)はそこで行を変える(文の切れ目で行を変えたい時。2026-12-07)。
+        if (c == '\n') {
+            lines.push_back(line);
+            line.clear();
+            i += 1;
+            continue;
+        }
         const std::size_t len = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
         const std::string ch = text.substr(i, len);
         i += len;
@@ -3295,18 +3302,38 @@ void GameScene::DrawLessonCardUI()
     const float centerX = vpX + screenWidth * 0.5f;
 
     if (m_lessonCardOpen) {
-        // 後ろを少し暗くして、札だけを見せる。
-        drawList->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), IM_COL32(0, 0, 0, 110));
+        // プレビューを見せる行(setup=focus:preview)は、札を画面の上に寄せて真ん中のプレビューを空け、
+        // 札からプレビューへ矢印を出す(2026-12-07 依頼者「真ん中に札があってプレビューが見えない」)。
+        const bool topCard = step->setup.find("focus:preview") != std::string::npos;
+        // 後ろを少し暗くして、札だけを見せる(上に寄せる時は、プレビューが見えるよう薄く)。
+        drawList->AddRectFilled(ImVec2(vpX, vpY), ImVec2(vpX + screenWidth, vpY + screenHeight), IM_COL32(0, 0, 0, topCard ? 40 : 110));
 
         const std::string introTemplate = (usePad && !step->padIntro.empty()) ? step->padIntro : step->intro;
-        const std::string intro = ExpandInputTokens(introTemplate, usePad);
+        std::string intro = ExpandInputTokens(introTemplate, usePad);
+        // エディタの Inspector で打った「\n」(2文字)も改行にする。
+        for (std::size_t at = intro.find("\\n"); at != std::string::npos; at = intro.find("\\n", at)) {
+            intro.replace(at, 2, "\n");
+        }
         char heading[160]{};
         std::snprintf(heading, sizeof(heading), "%s  %d/%d", lesson.title.c_str(), runtime.doneCount + 1, stepCount);
 
         ImFont* bodyFont = GetHudFontOrDefault(HudFont::Large);
         const float bodyPx = bodyFont->FontSize * bodyFont->Scale;
         const float pad = HudPx(26.0f);
-        const float width = std::min(screenWidth - HudPx(40.0f), HudPx(820.0f));
+        float width = std::min(screenWidth - HudPx(40.0f), HudPx(820.0f));
+        // 改行で行を分けた文は、1行が折り返さずに入るよう札を広げる(画面の幅まで)。
+        if (intro.find('\n') != std::string::npos) {
+            float longest = 0.0f;
+            std::size_t from = 0;
+            while (from <= intro.size()) {
+                const std::size_t to = intro.find('\n', from);
+                const std::string part = intro.substr(from, (to == std::string::npos ? intro.size() : to) - from);
+                longest = std::max(longest, bodyFont->CalcTextSizeA(bodyPx, FLT_MAX, 0.0f, part.c_str()).x);
+                if (to == std::string::npos) break;
+                from = to + 1;
+            }
+            width = std::min(screenWidth - HudPx(40.0f), std::max(width, longest + pad * 2.0f + bodyPx * 0.8f + HudPx(4.0f)));
+        }
         // 「。」などを前の行に付けてはみ出させる分(1文字)を空けておく。
         const float wrap = width - pad * 2.0f - bodyPx * 0.8f;
         const ImVec2 headSize = CalcHudTextSize(HudFont::Body, heading);
@@ -3323,7 +3350,8 @@ void GameScene::DrawLessonCardUI()
         const float hintW = SceneText::MeasureHintRow(hintPx, hints, 2, usePad);
         const float height = pad + headSize.y + HudPx(14.0f) + bodySize.y + HudPx(22.0f) + hintPx * 1.6f + pad;
         const float left = std::floor(centerX - width * 0.5f);
-        const float top = std::floor(vpY + screenHeight * 0.42f - height * 0.5f);
+        // 上に寄せる時は進行バー(上の端から 45px ほど)のすぐ下。
+        const float top = topCard ? std::floor(vpY + HudPx(58.0f)) : std::floor(vpY + screenHeight * 0.42f - height * 0.5f);
 
         // 出始めに少し下から上がる。
         const float appear = std::clamp(m_lessonCardShownSeconds / 0.15f, 0.0f, 1.0f);
@@ -3350,6 +3378,33 @@ void GameScene::DrawLessonCardUI()
         const int hintAlpha = (m_lessonCardShownSeconds >= 0.4f) ? 255 : 110;
         SceneText::DrawHintRow(drawList, hintPx, ImVec2(std::floor(centerX - hintW * 0.5f), std::floor(y)),
             IM_COL32(230, 235, 245, 255), hints, 2, usePad, 0, hintAlpha);
+
+        // 札の下から、プレビューの上の端へ向けて黄色い矢印(上下に揺らす)。
+        if (topCard && m_isBuildingMode && m_wallPreviewHasTarget) {
+            float pvX, pvY, pvW, pvH;
+            Matrix4x4 view, projection;
+            GetPickViewport(pvX, pvY, pvW, pvH, view, projection);
+            const Vector3 target = m_wallPreviewPlacement.position + Vector3(0.0f, m_wallPreviewPlacement.size.y * 0.5f, 0.0f);
+            if (Vector3::Transform(target, view).z > 0.0f) {
+                Vector3 screen;
+                DirectX::XMStoreFloat3(&screen, DirectX::XMVector3Project(DirectX::XMVectorSet(target.x, target.y, target.z, 1.0f),
+                    0.0f, 0.0f, pvW, pvH, 0.0f, 1.0f, projection, view, DirectX::XMMatrixIdentity()));
+                const float bob = std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f) * HudPx(6.0f);
+                const float x = std::floor(pvX + screen.x);
+                const float startY = p1.y + HudPx(10.0f);
+                const float tipY = std::floor(std::max(startY + HudPx(60.0f), pvY + screen.y) + bob);
+                const float headH = HudPx(26.0f);
+                const float headW = HudPx(22.0f);
+                const ImU32 yellow = IM_COL32(245, 200, 40, 255);
+                const ImU32 outline = IM_COL32(40, 30, 0, 220);
+                const float shaftW = HudPx(8.0f);
+                drawList->AddRectFilled(ImVec2(x - shaftW * 0.5f - 2.0f, startY - 2.0f), ImVec2(x + shaftW * 0.5f + 2.0f, tipY - headH + 2.0f), outline);
+                drawList->AddRectFilled(ImVec2(x - shaftW * 0.5f, startY), ImVec2(x + shaftW * 0.5f, tipY - headH + 1.0f), yellow);
+                drawList->AddTriangleFilled(ImVec2(x - headW, tipY - headH), ImVec2(x + headW, tipY - headH), ImVec2(x, tipY), yellow);
+                drawList->AddTriangle(ImVec2(x - headW, tipY - headH), ImVec2(x + headW, tipY - headH), ImVec2(x, tipY), outline,
+                    std::max(1.5f, HudPx(2.0f)));
+            }
+        }
     }
     else if (m_lessonOkRemaining <= 0.0f) {
         // 札を閉じた後は、今の行を画面の下寄り(照準より下)に大きめに出す。左上の欄は全体を見る用に残す。

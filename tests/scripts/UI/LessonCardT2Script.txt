@@ -1,6 +1,6 @@
 # ==== チュートリアル2 の建築の練習: 建築の状態を説明してからやることへ(2026-12-07 依頼者) ====
 # 実行: run_test.ps1 -Script tests/scripts/UI/LessonCardT2Script.txt -Stage Tutorial2 -UseStageLayout -LayoutFile tests/Tutorial2Layout.txt
-# 1 壁ボタンを押す(壁ボタンだけ) / 2 プレビューの説明(カメラを向ける。壁・床・階段のボタンで見比べる。2種類持ったら ✓)
+# 1 壁ボタンを押す(壁ボタンだけ) / 2 プレビューの説明(カメラを向ける。壁・床・階段のボタンで見比べる。ほかの種類を1つ持ったら ✓。札はその建築のボタンでも閉じる)
 # 3 2秒後、壁を持たせてから「建築設置ボタンで壁を設置しよう！」。練習の所(動く壁の前)まで来たらリストを出し、3行目ができるまで先へ進めない。
 LIFE_STOCK 9
 DEATH_FEEDBACK 1
@@ -30,6 +30,15 @@ WAIT 600
 ASSERT_LESSON L_BUILD 0
 ASSERT_LESSON_CARD 1
 SCREENSHOT lesson_t2_card1
+# 札は使えないボタン(床 = RB)では閉じない
+PAD_CONNECT 1
+WAIT 300
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 100
+ASSERT_LESSON_CARD 1
+ASSERT_BUILD_MODE none
 LESSON_CARD_CONFIRM
 WAIT 100
 ASSERT_ACTION_BLOCKED BuildWall 0
@@ -38,23 +47,26 @@ ASSERT_ACTION_BLOCKED BuildStair 1
 ASSERT_ACTION_BLOCKED Jump 1
 ASSERT_ACTION_BLOCKED MoveForward 0
 EXPECT_FAIL ASSERT_ACTION_BLOCKED BuildFloor 0
-# ---- 4. 壁を持つと ✓。2行目(プレビューの説明)。壁・床・階段のボタンで見比べられる ----
+# ---- 4. 壁を持つと ✓。2行目(プレビューの説明)。札は上に寄せ、ほかの建築のボタンで札を閉じてその建築を持ったら ✓ ----
 SET_BUILD_MODE EditableWall
 WAIT 1800
 ASSERT_LESSON L_BUILD 1
 ASSERT_LESSON_CARD 1
 SCREENSHOT lesson_t2_card2_preview
-LESSON_CARD_CONFIRM
+# 今持っている壁のボタン(RT)では閉じない(押すと建築をやめるため)
+PAD_TRIGGER R 1
+WAIT 50
+PAD_TRIGGER R 0
 WAIT 100
-ASSERT_ACTION_BLOCKED BuildFloor 0
-ASSERT_ACTION_BLOCKED BuildStair 0
-ASSERT_ACTION_BLOCKED CycleBuild 0
-ASSERT_ACTION_BLOCKED Destroy 1
-# 1種類だけではまだ ✓ が付かない。2種類で ✓
-SET_BUILD_MODE EditableFloor
-WAIT 300
-ASSERT_LESSON L_BUILD 1
-SET_BUILD_MODE PlainStairs
+ASSERT_LESSON_CARD 1
+ASSERT_BUILD_MODE Wall
+# 床のボタン(RB)で札が閉じ、床を持って ✓(2026-12-07 依頼者「V・R を押して次の練習を出す」)
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 100
+ASSERT_LESSON_CARD 0
+ASSERT_BUILD_MODE Floor
 WAIT 300
 ASSERT_LESSON L_BUILD 2
 # ---- 5. 3行目は 2秒待ってから、壁を持たせてから札を出す ----

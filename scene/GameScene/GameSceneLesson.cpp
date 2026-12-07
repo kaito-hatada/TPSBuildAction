@@ -586,7 +586,64 @@ void GameScene::UpdateLessonCardInput(float deltaSeconds)
     if (input.CheckKeyBufferTrigger(DIK_RETURN) || input.CheckKeyBufferTrigger(DIK_SPACE) || input.GetMouseLButtonTrigger()
         || pad.IsTriggered(PadButton::A)) {
         CloseLessonCard();
+        return;
     }
+    TryCloseLessonCardByBuildButton();
+}
+
+// -----------------------------
+//  建築を持ち替える行(done が build: / switch:)の札は、その建築のボタンでも閉じ、押した建築をそのまま持つ
+//  (2026-12-07 依頼者「壁建築ボタンを押したら次へ」「V・R を押して次の練習を出す」)。
+//  閉じられるのは allow= で使える建築のボタンだけ。今持っている種類のボタン(押すと建築をやめる)は除く。
+// -----------------------------
+bool GameScene::TryCloseLessonCardByBuildButton()
+{
+    const StepDef* step = GetCurrentLessonStep();
+    if (!step || (step->done.rfind("build:", 0) != 0 && step->done.rfind("switch:", 0) != 0)) {
+        return false;
+    }
+    const auto allowed = [&](const char* group) {
+        if (step->allow.empty()) {
+            return true;
+        }
+        std::stringstream list(step->allow);
+        std::string name;
+        while (std::getline(list, name, ',')) {
+            name = TrimLesson(name);
+            if (name == group || name == "build") {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto& settings = GameSettings::GetInstance();
+    const int held = GetLessonHeldBuildKind();
+    struct Button { const char* group; InputAction action; BuildPieceMode mode; int kind; };
+    static const Button kButtons[] = {
+        { "wall", InputAction::BuildWall, BuildPieceMode::EditableWall, 0 },
+        { "floor", InputAction::BuildFloor, BuildPieceMode::EditableFloor, 1 },
+        { "stairs", InputAction::BuildStair, BuildPieceMode::PlainStairs, 2 },
+    };
+    for (const Button& b : kButtons) {
+        if (b.kind == held || !allowed(b.group)) {
+            continue;
+        }
+        if (settings.IsActionTriggered(b.action) || settings.IsPadActionTriggered(b.action)) {
+            CloseLessonCard();
+            ActivateBuildPieceMode(b.mode);
+            return true;
+        }
+    }
+    if (allowed("cycle") && (settings.IsActionTriggered(InputAction::CycleBuild) || settings.IsPadActionTriggered(InputAction::CycleBuild))) {
+        const BuildPieceMode next = !m_isBuildingMode ? m_buildPieceMode
+            : (m_buildPieceMode == BuildPieceMode::EditableWall) ? BuildPieceMode::EditableFloor
+            : (m_buildPieceMode == BuildPieceMode::EditableFloor) ? BuildPieceMode::PlainStairs
+            : BuildPieceMode::EditableWall;
+        CloseLessonCard();
+        ActivateBuildPieceMode(next);
+        return true;
+    }
+    return false;
 }
 
 void GameScene::ApplyLessonInputBlock()

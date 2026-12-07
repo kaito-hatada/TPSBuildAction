@@ -182,6 +182,13 @@ constexpr float kPreviewHologramPivot = 0.45f;   // 木目のどの明るさか�
 constexpr float kPreviewFillAlpha = 0.16f;       // 木目が無い時の面の濃さ
 constexpr float kPreviewFrameAlpha = 0.55f;      // 縁の濃さ
 constexpr float kPreviewFrameWidth = 2.0f;       // 縁の太さ
+// 練習の黄色い目印(置く所)を、動く壁などの物越しにも点滅で見せる(2026-12-07 依頼者「迫る壁が被っていて分からない」)。
+// 普段の描き方に加えて、最後に奥行きを見ずに縁と薄い面を重ねる。点滅の間隔と濃さはここの値で変える。
+std::vector<BuildingPieceComponent*> g_deferredHintXray;
+constexpr float kHintXrayBlinkSeconds = 0.8f;    // 点滅の1回の長さ(前半だけ光る)
+constexpr float kHintXrayFillAlpha = 0.22f;      // 物越しの面の濃さ
+constexpr float kHintXrayFrameAlpha = 0.95f;     // 物越しの縁の濃さ
+constexpr float kHintXrayFrameWidth = 4.0f;      // 物越しの縁の太さ
 
 #if GAME_ENABLE_DEBUG_UI
 // -----------------------------
@@ -463,9 +470,6 @@ void BuildingPieceComponent::DrawDeferredGlass()
 // -----------------------------
 void BuildingPieceComponent::DrawDeferredPreviews()
 {
-    if (g_deferredPreview.empty()) {
-        return;
-    }
     Renderer::SetDepthReadOnly();
     for (BuildingPieceComponent* piece : g_deferredPreview) {
         GameObject* owner = piece ? piece->GetGameObject() : nullptr;
@@ -527,6 +531,46 @@ void BuildingPieceComponent::DrawDeferredPreviews()
     }
     Renderer::SetDepthEnable(true);
     g_deferredPreview.clear();
+
+    // 練習の黄色い目印を物越しに(奥行きを見ずに)点滅で重ねる。
+    if (!g_deferredHintXray.empty()) {
+        Renderer::SetDepthEnable(false);
+        const Color hint(1.0f, 0.86f, 0.15f, 1.0f);
+        for (BuildingPieceComponent* piece : g_deferredHintXray) {
+            GameObject* owner = piece ? piece->GetGameObject() : nullptr;
+            if (!owner || !piece->m_box) {
+                continue;
+            }
+            if (std::fmod(piece->m_hintPulse, kHintXrayBlinkSeconds) > kHintXrayBlinkSeconds * 0.5f) {
+                continue;   // 点滅の消えている方
+            }
+            const BuildingPiecePlacement& p = piece->m_placement;
+            const Matrix4x4 world = owner->GetTransform().GetWorldMatrix();
+            const float depth = (p.type == BuildingType::Stairs) ? p.size.z / std::cos(std::atan(p.StairsSlope())) : p.size.z;
+            const Vector3 size(std::max(1.0f, p.size.x), std::max(1.0f, p.size.y), std::max(1.0f, depth));
+            DrawUnlitEditMarker(Matrix4x4::CreateScale(size.x, size.y, size.z) * world,
+                Color(hint.x, hint.y, hint.z, kHintXrayFillAlpha));
+            const bool thinY = size.y <= size.z;
+            const float spanA = size.x;
+            const float spanB = thinY ? size.z : size.y;
+            const float thick = (thinY ? size.y : size.z) + 0.6f;
+            const float fw = std::min(kHintXrayFrameWidth, std::min(spanA, spanB) * 0.5f);
+            const auto drawLine = [&](float offsetA, float offsetB, bool alongA) {
+                const float lenA = alongA ? spanA : fw;
+                const float lenB = alongA ? fw : spanB;
+                const Matrix4x4 scale = thinY ? Matrix4x4::CreateScale(lenA, thick, lenB) : Matrix4x4::CreateScale(lenA, lenB, thick);
+                const Matrix4x4 offset = thinY ? Matrix4x4::CreateTranslation(offsetA, 0.0f, offsetB)
+                                               : Matrix4x4::CreateTranslation(offsetA, offsetB, 0.0f);
+                DrawUnlitEditMarker(scale * offset * world, Color(hint.x, hint.y, hint.z, kHintXrayFrameAlpha));
+            };
+            drawLine(0.0f, (spanB - fw) * 0.5f, true);
+            drawLine(0.0f, -(spanB - fw) * 0.5f, true);
+            drawLine((spanA - fw) * 0.5f, 0.0f, false);
+            drawLine(-(spanA - fw) * 0.5f, 0.0f, false);
+        }
+        Renderer::SetDepthEnable(true);
+        g_deferredHintXray.clear();
+    }
 }
 
 void BuildingPieceComponent::OnDraw(uint64_t deltatime)
@@ -575,6 +619,11 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             g_deferredPreview.push_back(this);
         }
         return;
+    }
+
+    // 練習の黄色い目印は、普段どおり描いたうえで、物越しにも見せる分を最後に重ねる(DrawDeferredPreviews)。
+    if (m_isPreview && m_previewStyle == BuildingPreviewStyle::Hint && !ShadowMap::IsInPass()) {
+        g_deferredHintXray.push_back(this);
     }
 
     // プレビュー(半透明)は、置けない所(既存のピースと同じ位置)にも赤で出る。面がぴったり重なると
@@ -851,5 +900,6 @@ void BuildingPieceComponent::OnShutdown()
 {
     g_deferredGlass.erase(std::remove(g_deferredGlass.begin(), g_deferredGlass.end(), this), g_deferredGlass.end());
     g_deferredPreview.erase(std::remove(g_deferredPreview.begin(), g_deferredPreview.end(), this), g_deferredPreview.end());
+    g_deferredHintXray.erase(std::remove(g_deferredHintXray.begin(), g_deferredHintXray.end(), this), g_deferredHintXray.end());
     m_box.reset();
 }

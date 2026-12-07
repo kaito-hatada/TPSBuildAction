@@ -967,6 +967,8 @@ private:
     // 札が出ている間の入力(決定・飛ばす)。OnUpdate から毎フレーム呼ぶ。
     void UpdateLessonCardInput(float deltaSeconds);
     void CloseLessonCard();
+    // 建築を持ち替える行の札を、その建築のボタンで閉じて持たせる(閉じたら true)。
+    bool TryCloseLessonCardByBuildButton();
     // 今のやることリストを飛ばす(全部終わった扱い)。
     void SkipActiveLesson();
     // 今の行の allow= から、使えない操作を GameSettings に入れる(札が出ていない・練習が無い時は全部使える)。

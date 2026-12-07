@@ -47,6 +47,9 @@ bool SplitKeyValues(const std::string& rest, std::map<std::string, std::string>&
             bool closed = false;
             while (i < n) {
                 const char c = rest[i];
+                // 「\n」は改行の印として2文字のまま持つ(練習の説明の札で改行する。Inspector でも見えて直せるように。2026-12-07)。
+                // ほかは次の1文字をそのまま。
+                if (c == '\\' && i + 1 < n && rest[i + 1] == 'n') { value += "\\n"; i += 2; continue; }
                 if (c == '\\' && i + 1 < n) { value.push_back(rest[i + 1]); i += 2; continue; }
                 if (c == '"') { closed = true; ++i; break; }
                 value.push_back(c);
@@ -147,7 +150,10 @@ std::string Box(const Vector3& lo, const Vector3& hi) { return V3(lo) + ".." + V
 std::string Quote(const std::string& s)
 {
     std::string out = "\"";
-    for (char c : s) {
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        // 改行の印「\n」はそのまま書く(読む時に2文字のまま戻る)。
+        if (c == '\\' && i + 1 < s.size() && s[i + 1] == 'n') { out += "\\n"; ++i; continue; }
         if (c == '"' || c == '\\') out.push_back('\\');
         out.push_back(c);
     }
