@@ -22,7 +22,7 @@ STEP lesson=L_BUILD order=4 text="マウスホイールを回して、床に切�
 STEP lesson=L_BUILD order=5 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place intro="置く所は、見ている向きで変わる。カメラを動かして、プレビューを黄色い所に合わせよう。床をつなげると橋になる" allow=move,jump,build,place
 STEP lesson=L_BUILD order=6 text="ホイールで階段に切り替えよう（R でもOK）" done="build:stairs" key=wheel
 STEP lesson=L_BUILD order=7 text="黄色い所に階段を置いて、上の段に登ろう" done="area:-270,170,1800..0,450,2070" key=place
-STEP lesson=L_BUILD order=8 text="{Destroy} で黄色く光っている建築を壊そう" done="destroy:any" intro="この黄色く光っている建築を {Destroy} で壊そう！建てられる数には限りがある（建築バーの上の「建てられる数」）。壊すと数が戻る。灰色のステージの壁は壊せない" setup=focus:lastbuilt
+STEP lesson=L_BUILD order=8 text="{Destroy} で道をふさいでいる光る壁を壊そう" done="destroy:any" intro="木の壁が道をふさいでいる！黄色く光っている壁を {Destroy} で壊そう！\n自分で建てた建築も壊せる。建てられる数には限りがあり、壊すと数が戻る（建築バーの上の「建てられる数」）。灰色のステージの壁は壊せない" setup=focus:breakable
 GHOST name=G_WALL kind=wall grid=-12,1,22 yaw=0 step=L_BUILD:3
 GHOST name=G_FLOOR1 kind=floor grid=-9,1,21 yaw=0 step=L_BUILD:5
 GHOST name=G_FLOOR2 kind=floor grid=-8,1,21 yaw=0 step=L_BUILD:5

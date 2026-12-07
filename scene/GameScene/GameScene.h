@@ -983,6 +983,8 @@ private:
     bool IsLessonScriptBypass() const;
     void AimLessonCameraAt(const Vector3& target);
     void RunLessonStepSetup(const StepDef& step);
+    // focus: で向けたピースを、その行の間(壊すまで)光らせ続ける。
+    void UpdateLessonFocusFlash(const StepDef* currentStep);
     void UpdateLessonBlocks(float deltaSeconds);
 #if GAME_ENABLE_GAME_UI
     // 左上(ハートの下)のやることリストの欄と「OK！」。
@@ -1923,6 +1925,8 @@ private:
     // switch: の条件(この行を出してから持った建築の種類。出した時に持っていた種類は数えない)。
     std::set<int> m_lessonSwitchKinds;
     int m_lessonSwitchStartKind = -1;
+    // 練習で focus: を向けたピース(その行の間、光らせ続ける)。
+    BuildingPieceComponent* m_lessonFocusPiece = nullptr;
     // 進めない所(LESSON の block=)。押し戻す先と、警告文を続けて出さない間。
     Vector3 m_lessonBlockSafePos = Vector3(0.0f, 0.0f, 0.0f);
     bool m_lessonBlockSafeValid = false;

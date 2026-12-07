@@ -669,7 +669,8 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
             crack.w = std::min(0.85f, kShotCrackAlphaPerHit * static_cast<float>(m_shotHits));
             params.tint = crack;
         }
-        else if (m_placement.isBreakable && !m_isPlayerPlaced) {
+        // 編集できる(木目の)ステージのピースは、壊せても茶色を混ぜない(建築と同じ見た目にする。チュートリアル2 の壊す練習の壁。2026-12-07)。
+        else if (m_placement.isBreakable && !m_isPlayerPlaced && !m_placement.isEditable) {
             params.tint = kBreakableTintColor;
         }
         else if (m_customTint.w > 0.0f) {

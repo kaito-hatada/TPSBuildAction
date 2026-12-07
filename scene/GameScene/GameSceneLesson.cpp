@@ -485,11 +485,51 @@ void GameScene::RunLessonStepSetup(const StepDef& step)
                 if (it->component && it->component->IsPlayerPlaced() && !it->placement.isMarker) {
                     AimLessonCameraAt(it->placement.position);
                     it->component->FlashStopHighlight(kLessonFocusFlashSeconds);
+                    m_lessonFocusPiece = it->component;
                     break;
                 }
             }
         }
+        else if (item == "focus:breakable") {
+            // 一番近い「壊せる」ステージのピースへカメラを向け、その行の間ずっと黄色く光らせる
+            // (2026-12-07 依頼者「元々置いてある壁をフォーカスして壊すように促す」。光らせ続けるのは UpdateLessonFocusFlash)。
+            const Vector3 p = m_playerObject ? m_playerObject->GetTransform().GetPosition() : Vector3();
+            const BuildingPieceRecord* best = nullptr;
+            float bestDist = FLT_MAX;
+            for (const BuildingPieceRecord& record : m_buildingManager.GetPieces()) {
+                if (!record.component || record.component->IsPlayerPlaced() || !record.placement.isBreakable || record.placement.isMarker) {
+                    continue;
+                }
+                const float d = (record.placement.position - p).LengthSquared();
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = &record;
+                }
+            }
+            if (best) {
+                AimLessonCameraAt(best->placement.position);
+                best->component->FlashStopHighlight(kLessonFocusFlashSeconds);
+                m_lessonFocusPiece = best->component;
+            }
+        }
     }
+}
+
+// -----------------------------
+//  focus: で向けたピースを、その行の間(壊すまで)光らせ続ける(2026-12-07 依頼者「どれが光っているか分からなくなる」)。
+// -----------------------------
+void GameScene::UpdateLessonFocusFlash(const StepDef* currentStep)
+{
+    if (!m_lessonFocusPiece) {
+        return;
+    }
+    const bool keep = currentStep && currentStep->setup.find("focus:") != std::string::npos
+        && currentStep->setup.find("focus:preview") == std::string::npos;
+    if (!keep || !m_buildingManager.FindRecordByComponent(m_lessonFocusPiece)) {
+        m_lessonFocusPiece = nullptr;
+        return;
+    }
+    m_lessonFocusPiece->KeepStopHighlight();
 }
 
 // -----------------------------
@@ -938,6 +978,7 @@ void GameScene::UpdateLessons(float deltaSeconds)
             }
         }
     }
+    UpdateLessonFocusFlash(playing ? GetCurrentLessonStep() : nullptr);
     UpdateLessonGhostVisibility(false);
     ApplyLessonInputBlock();
 }

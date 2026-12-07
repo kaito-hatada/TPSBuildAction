@@ -120,6 +120,8 @@ public:
     void FlashStopHighlight();
     // 秒数を決めて黄色く光らせる(練習で壊す相手を見せる。2026-12-07)。
     void FlashStopHighlight(float seconds) { m_stopFlashSeconds = std::max(m_stopFlashSeconds, seconds); }
+    // 光らせ続ける(点滅の向きをそろえたまま残りの秒数を足す。練習で壊す相手を壊すまで見せる)。
+    void KeepStopHighlight() { if (m_stopFlashSeconds < 0.5f) { m_stopFlashSeconds += 0.8f; } }
     // 砲台の弾が当たった(docs/砲台_仕様書.md §3)。当たるたびに赤く光り、2発目からひびの色を濃くする。
     // 当たった数を返す(壊すかどうかは呼ぶ側が決める)。
     int AddShotHit();
