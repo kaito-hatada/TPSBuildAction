@@ -89,8 +89,8 @@ constexpr float kLogoImageHeight = 604.0f;
 constexpr float kLogoBoardWidthPx = 1192.0f;   // 上の段の幅(紺の縁取りを含む)
 constexpr float kLogoBoardCenterXPx = 689.0f;
 constexpr float kLogoBoardCenterYPx = 336.5f;
-// ロゴの絵は字の下に木の余白があり、O の下の端が板の下の端より 21 高い。④ のキャラが O の下の端から入るよう、ロゴを 21 下げる(2026-12-07 依頼者「O から通っていく」)。
-constexpr float kLogoDropY = 21.0f;
+// ロゴを下げる量(負なら上げる)。O の真ん中のくり抜きの下の端(526px)を、④ の道の3段目(階段を3段登った高さ 450)にそろえる(2026-12-07 依頼者「階段を1段足してジャンプせずに通る」。前は O の外の下の端を2段目にそろえて 21 下げていた)。
+constexpr float kLogoDropY = -16.0f;
 // ロゴの O の真ん中(木の所。絵では x 897〜951・y 417〜525 を透明にくり抜いた)にはめる2枚の正方形の壁(2026-12-07 依頼者「O の真ん中を編集して通る」案1)。
 // 真ん中の木の高さ(417〜526 px)をちょうど2枚で埋める。下の壁の下2マスを ④ のキャラが編集で開けてくぐる。
 constexpr float kLogoDoorCenterXPx = 924.5f;  // くり抜き(x 897〜951 の画素 = 端 897〜952)の真ん中

@@ -27,8 +27,7 @@ constexpr float kFlightSeconds = 0.85f;   // 飛んでいる秒数
 constexpr float kDoorAfterLast = 0.9f;    // 最後のピースの後、扉を開ける(決める)まで
 constexpr float kDoorTraceSeconds = 0.7f; // 扉のマスをなぞっている秒数(決める前。O の前に着いてから)
 constexpr float kDoorTraceDelay = 0.2f;   // O の前に着いてから、なぞり始めるまで
-constexpr float kJumpArc = 30.0f;         // 穴へ跳び込む時の弧の高さ
-constexpr float kJumpTakeoff = 40.0f;     // ロゴの面の手前、跳ぶ所
+constexpr float kDoorStop = 40.0f;         // ロゴの面の手前、O の壁を編集するために止まる所
 constexpr float kRunnerStart = 1.3f;      // キャラが走り出す時刻
 constexpr float kRunnerSpeed = 300.0f;    // 走る速さ(1秒あたり)
 constexpr float kCutWarnAfterArrive = 0.9f;  // ゴールに着いてから、根元が赤く点滅し始めるまで
@@ -204,7 +203,8 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
     m_stage.clear();
     m_route.clear();
 
-    // キャラの走る道(足元)。スタートの島 → 床を右へ → 奥(板の方)へ曲がって階段2枚で2段登る
+    // キャラの走る道(足元)。スタートの島 → 床を右へ → 奥(板の方)へ曲がって階段3枚で3段登る
+    // (3段目の高さ = ロゴの O の真ん中の穴の下の端。2026-12-07 依頼者「階段を1段足してジャンプせずに通る」)
     // → ロゴの「BUILZON」の O へ入って、ロゴの後ろへ抜ける(2026-12-07 依頼者。ロゴの後ろでキャラを隠す)。
     // 階段は板の方へ登る向きにする(カメラは板の正面なので、横へ登る階段だと斜面が細い線にしか見えない。2026-12-07)。
     const int L = kStartLevel;
@@ -216,8 +216,9 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         Vector3(pathX, baseY, rowZ),
         Vector3(pathX, baseY, 11.0f * kGrid),
         Vector3(pathX, baseY + 2.0f * kRise, 13.0f * kGrid),
-        Vector3(pathX, baseY + 2.0f * kRise, kLogoPlaneZ - kJumpTakeoff),
-        Vector3(pathX, baseY + 2.0f * kRise, kLogoPlaneZ + kBehindLogo),   // 高さは SetLogoDoor で穴の下の端にする
+        Vector3(pathX, baseY + 3.0f * kRise, 14.0f * kGrid),
+        Vector3(pathX, baseY + 3.0f * kRise, kLogoPlaneZ - kDoorStop),
+        Vector3(pathX, baseY + 3.0f * kRise, kLogoPlaneZ + kBehindLogo),
     };
 
     // スタートの島(3×3)。石で崩れない。ロゴの近くの地面(ゴールの島)は外した(ロゴの下の端と重なって見えたため)。
@@ -255,9 +256,9 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         { MakeFloor(C, L, kRowZ, false), pathX, 11.0f * kGrid, false },
         { MakeStairs(C, L, 11, kStairsYawPlusZ), pathX, 12.0f * kGrid, false },
         { MakeStairs(C, L + 1, 12, kStairsYawPlusZ), pathX, 13.0f * kGrid, false },
-        { MakeFloor(C, L + 2, 13, false), pathX, 14.0f * kGrid, false },
-        { MakeFloor(C, L + 2, 14, false), pathX, 15.0f * kGrid, false },
-        { MakeFloor(C, L + 2, 15, false), pathX, kLogoPlaneZ + kBehindLogo, false },   // ロゴの O の下の端まで
+        { MakeStairs(C, L + 2, 13, kStairsYawPlusZ), pathX, 14.0f * kGrid, false },
+        { MakeFloor(C, L + 3, 14, false), pathX, 15.0f * kGrid, false },
+        { MakeFloor(C, L + 3, 15, false), pathX, kLogoPlaneZ + kBehindLogo, false },   // ロゴの O の下の端まで
     };
 
     float arrive = kBuildStart;
@@ -276,8 +277,8 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         arrive += kBuildInterval;
         m_path.push_back(piece);
     }
-    // 扉は、ロゴの O の真ん中にはめた壁(TitleWordWall が持つ。SetLogoDoor で受け取る)。O の前の跳ぶ所で待つ。
-    m_doorDistance = PathDistanceOf(pathX, kLogoPlaneZ - kJumpTakeoff);
+    // 扉は、ロゴの O の真ん中にはめた壁(TitleWordWall が持つ。SetLogoDoor で受け取る)。O の前で止まって編集する。
+    m_doorDistance = PathDistanceOf(pathX, kLogoPlaneZ - kDoorStop);
 
     // 歩いてくる床(左の画面外 → スタートの島)。
     InitLane(m_introLane, spawn, kIntroFirstCell, kIntroLastCell, L, kRowZ, kIntroPreplaced);
@@ -843,18 +844,12 @@ void TitleBuildShow::UpdateRunner(float dt)
     if (m_running && !m_doorOpened && m_doorTraceStart < 0.0f && m_runnerDistance >= m_doorDistance - 10.0f) {
         m_doorTraceStart = m_time + kDoorTraceDelay;
     }
-    // 開けた穴へ跳び込む(穴の下の端は足元より高いので、ジャンプで弧を描いて入る)。
-    Vector3 position = PathPoint(m_runnerDistance);
-    const bool jumping = m_running && m_doorOpened && m_runnerDistance > m_doorDistance + 0.5f && length > m_doorDistance;
-    if (jumping) {
-        const float u = std::clamp((m_runnerDistance - m_doorDistance) / (length - m_doorDistance), 0.0f, 1.0f);
-        position.y += std::sin(u * kPi) * kJumpArc;
-    }
+    // 開けた穴は足元の高さにあるので、そのまま歩いてくぐる。
+    const Vector3 position = PathPoint(m_runnerDistance);
     m_runner->GetTransform().SetPosition(position);
     m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
     if (m_runnerAnimation) {
-        m_runnerAnimation->SetScriptedState(jumping ? PlayerAnimationState::Jump
-                                            : (moving ? PlayerAnimationState::Dash : PlayerAnimationState::Idle));
+        m_runnerAnimation->SetScriptedState(moving ? PlayerAnimationState::Dash : PlayerAnimationState::Idle);
     }
 }
 
@@ -893,11 +888,8 @@ Vector3 TitleBuildShow::GetShadowFocus() const
 
 void TitleBuildShow::SetLogoDoor(BuildingPieceComponent* wall, const Vector3& bottomCenter)
 {
-    // ロゴの O の真ん中にはめた壁。道の終わり(ロゴの後ろ)の高さを穴の下の端にそろえる。
+    // ロゴの O の真ん中にはめた壁(穴の下の端は道の3段目の高さ。TitleWordWall の kLogoDropY でそろえてある)。
     m_logoDoor = wall;
     m_logoDoorBottom = bottomCenter;
-    if (!m_route.empty()) {
-        m_route.back().y = bottomCenter.y;
-    }
     m_doorOpened = (m_logoDoor == nullptr);
 }
