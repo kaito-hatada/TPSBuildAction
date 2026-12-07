@@ -91,6 +91,11 @@ constexpr float kLogoBoardCenterXPx = 689.0f;
 constexpr float kLogoBoardCenterYPx = 336.5f;
 // ロゴの絵は字の下に木の余白があり、O の下の端が板の下の端より 21 高い。④ のキャラが O の下の端から入るよう、ロゴを 21 下げる(2026-12-07 依頼者「O から通っていく」)。
 constexpr float kLogoDropY = 21.0f;
+// ロゴの O の真ん中(木の所。絵では x 897〜951・y 417〜525 を透明にくり抜いた)にはめる2枚の正方形の壁(2026-12-07 依頼者「O の真ん中を編集して通る」案1)。
+// 真ん中の木の高さ(417〜526 px)をちょうど2枚で埋める。下の壁の下2マスを ④ のキャラが編集で開けてくぐる。
+constexpr float kLogoDoorCenterXPx = 924.5f;  // くり抜き(x 897〜951 の画素 = 端 897〜952)の真ん中
+constexpr float kLogoDoorTopPx = 416.0f;     // くり抜きより上下左右に 1px ずつ大きく(すき間から空が細く見えないように。はみ出た所はロゴの後ろ)
+constexpr float kLogoDoorBottomPx = 527.0f;
 
 constexpr float kGravity = 900.0f;
 constexpr float kGoneY = -900.0f;
@@ -123,6 +128,33 @@ float TitleWordWall::GetBoardWidth()
 float TitleWordWall::GetBoardHeight()
 {
     return static_cast<float>(kLineWallRows * 2) * kRise;
+}
+
+Vector3 TitleWordWall::LogoPoint(float px, float py, float bounce)
+{
+    const float worldPerPx = GetBoardWidth() / kLogoBoardWidthPx * bounce;
+    const Vector3 c = GetBoardCenter();
+    return Vector3(c.x + (px - kLogoBoardCenterXPx) * worldPerPx,
+                   c.y + (kLogoBoardCenterYPx - py) * worldPerPx - kLogoDropY,
+                   c.z - kWallThickness);
+}
+
+float TitleWordWall::LogoBounce() const
+{
+    // 出た時に少し大きく出て、ばねのように弾んで落ち着く。
+    return 1.0f + 0.10f * std::exp(-7.0f * m_logoTime) * std::cos(16.0f * m_logoTime);
+}
+
+Vector3 TitleWordWall::GetLogoDoorBottom() const
+{
+    return LogoPoint(kLogoDoorCenterXPx, kLogoDoorBottomPx, 1.0f);
+}
+
+Vector3 TitleWordWall::DoorPosition(int index, float bounce) const
+{
+    // 壁の前の面をロゴの面のすぐ後ろに置く(ロゴのくり抜いた所から見える)。
+    return LogoPoint(kLogoDoorCenterXPx, m_logoDoors[index].centerPy, bounce)
+        + Vector3(0.0f, 0.0f, kWallThickness * 0.5f + 0.5f);
 }
 
 TitleWordWall::TitleWordWall() = default;
@@ -266,6 +298,37 @@ void TitleWordWall::Init(const SpawnFunction& spawn)
         }
     }
     m_completeAt = lastConfirm + kCompleteAfterEdit;
+
+    // ロゴの O の真ん中の壁(ゲームと同じ 3×3 マスの正方形の壁を、O の木の大きさに縮めた物)。0 = 下・1 = 上。
+    const float worldPerPx = GetBoardWidth() / kLogoBoardWidthPx;
+    const float doorPx = (kLogoDoorBottomPx - kLogoDoorTopPx) * 0.5f;
+    const float doorSize = doorPx * worldPerPx;
+    for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+        LogoDoor& door = m_logoDoors[i];
+        door.centerPy = kLogoDoorBottomPx - doorPx * (static_cast<float>(i) + 0.5f);
+        GameObject* obj = spawn("TitleLogoDoor");
+        if (!obj) {
+            continue;
+        }
+        auto* comp = obj->AddComponent<BuildingPieceComponent>();
+        if (!comp) {
+            obj->Destroy();
+            continue;
+        }
+        BuildingPiecePlacement p;
+        p.type = BuildingType::Wall;
+        p.gridCoord = { 0, kBaseLevel + i, kBoardLineZ };
+        p.gridSize = doorSize;
+        p.size = Vector3(doorSize, doorSize, kWallThickness);
+        p.wallThickness = kWallThickness;
+        p.yawQuarterTurns = 0;
+        p.isEditable = true;
+        p.position = DoorPosition(i, 1.0f);
+        comp->SetPreview(false);
+        comp->SetPlacement(p);
+        door.object = obj;
+        door.component = comp;
+    }
     Restart();
 }
 
@@ -298,6 +361,20 @@ void TitleWordWall::Restart()
         }
         if (wall.backing) {
             wall.backing->SetActive(false);
+        }
+    }
+    for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+        LogoDoor& door = m_logoDoors[i];
+        door.falling = false;
+        if (door.component) {
+            door.component->ResetWallCells();
+            door.component->SetEditOverlayVisible(false);
+            door.component->SetAimed(false);
+        }
+        if (door.object) {
+            door.object->GetTransform().SetPosition(DoorPosition(i, 1.0f));
+            door.object->GetTransform().SetRotation(Vector3(0.0f, 0.0f, 0.0f));
+            door.object->SetActive(false);
         }
     }
 }
@@ -461,6 +538,11 @@ void TitleWordWall::Update(float dt, TitleParticles& particles, uint32_t& random
                     wall.backing->SetActive(false);
                 }
             }
+            for (LogoDoor& door : m_logoDoors) {
+                if (door.object) {
+                    door.object->SetActive(true);
+                }
+            }
             const Vector3 center = GetBoardCenter();
             const float halfW = GetBoardWidth() * 0.5f;
             for (int side = -1; side <= 1; side += 2) {
@@ -489,6 +571,25 @@ void TitleWordWall::Update(float dt, TitleParticles& particles, uint32_t& random
     if (m_logoFading) {
         m_logoFadeTime += dt;
     }
+    // O の真ん中の壁は、ロゴの弾みに合わせて動かす。ロゴが消える時は落ちる。
+    for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+        LogoDoor& door = m_logoDoors[i];
+        if (!door.object || !m_logoShown) {
+            continue;
+        }
+        if (!door.falling) {
+            door.object->GetTransform().SetPosition(DoorPosition(i, LogoBounce()));
+            continue;
+        }
+        door.velocity.y -= kGravity * dt;
+        door.position += door.velocity * dt;
+        door.rotation += door.angularVelocity * dt;
+        door.object->GetTransform().SetPosition(door.position);
+        door.object->GetTransform().SetRotation(door.rotation);
+        if (door.position.y < kGoneY) {
+            door.object->SetActive(false);
+        }
+    }
 }
 
 void TitleWordWall::DrawLogo()
@@ -500,8 +601,7 @@ void TitleWordWall::DrawLogo()
     if (alpha <= 0.0f) {
         return;
     }
-    // 出た時に少し大きく出て、ばねのように弾んで落ち着く。
-    const float bounce = 1.0f + 0.10f * std::exp(-7.0f * m_logoTime) * std::cos(16.0f * m_logoTime);
+    const float bounce = LogoBounce();
     // 絵の板の上の段の幅 = ゲームの板の幅。絵の真ん中は板の真ん中より上にある(絵の下に板の厚みがあるため)。
     const float worldPerPx = GetBoardWidth() / kLogoBoardWidthPx * bounce;
     const Vector3 boardCenter = GetBoardCenter();
@@ -580,6 +680,18 @@ void TitleWordWall::BeginCollapse(uint32_t& randomState)
     if (m_logoShown) {
         m_logoFading = true;
         m_logoFadeTime = 0.0f;
+        for (int i = 0; i < static_cast<int>(m_logoDoors.size()); ++i) {
+            LogoDoor& door = m_logoDoors[i];
+            door.falling = true;
+            door.position = DoorPosition(i, LogoBounce());
+            door.rotation = Vector3(0.0f, 0.0f, 0.0f);
+            door.velocity = Vector3((TitleRandom01(randomState) - 0.5f) * 60.0f, 60.0f, -40.0f);
+            door.angularVelocity = Vector3((TitleRandom01(randomState) - 0.5f) * 3.0f, 0.0f,
+                                           (TitleRandom01(randomState) - 0.5f) * 3.0f);
+            if (door.component) {
+                door.component->SetEditOverlayVisible(false);
+            }
+        }
         return;
     }
     // 左の壁から順に崩れる(少しばらつかせる)。

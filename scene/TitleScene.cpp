@@ -171,6 +171,8 @@ void TitleScene::OnInit()
     // タイトル名の板(① 〜 ③)と道の演出(④)。
     m_wordWall.Init([this](const char* name) { return CreateGameObject(name); });
     m_show.Init([this](const char* name) { return CreateGameObject(name); });
+    // ④ のキャラはロゴの O の真ん中の壁を編集して開け、くぐって奥へ行く。
+    m_show.SetLogoDoor(m_wordWall.GetLogoDoorWall(), m_wordWall.GetLogoDoorBottom());
     m_particles.Clear();
     m_phase = ShowPhase::Word;
     m_menuClock = 0.0f;

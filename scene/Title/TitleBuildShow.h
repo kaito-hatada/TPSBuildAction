@@ -38,6 +38,8 @@ public:
     // ④ が終わったか(崩れ終わった)。
     bool IsFinished() const;
     bool IsRunning() const { return m_running; }
+    // ロゴの O の真ん中にはめた壁(④ でキャラが編集して穴を開け、くぐる)と、その壁の下の端の真ん中。
+    void SetLogoDoor(BuildingPieceComponent* wall, const Vector3& bottomCenter);
 
     // カメラの位置と注視点(ゆっくり揺れる)。
     void GetCameraPose(Vector3& position, Vector3& lookat) const;
@@ -124,6 +126,9 @@ private:
     bool m_running = false;
     bool m_doorOpened = false;
     bool m_doorTracing = false;
+    float m_doorTraceStart = -1.0f;   // O の壁をなぞり始める時刻(-1 はまだ)
+    BuildingPieceComponent* m_logoDoor = nullptr;
+    Vector3 m_logoDoorBottom;
     bool m_cutDone = false;
     float m_cutTime = 0.0f;
 

@@ -25,7 +25,10 @@ constexpr float kBuildStart = 0.7f;       // 最初のピースがはまる時�
 constexpr float kBuildInterval = 0.36f;   // ピースがはまる間隔
 constexpr float kFlightSeconds = 0.85f;   // 飛んでいる秒数
 constexpr float kDoorAfterLast = 0.9f;    // 最後のピースの後、扉を開ける(決める)まで
-constexpr float kDoorTraceSeconds = 0.45f;// 扉のマスをなぞっている秒数(決める前)
+constexpr float kDoorTraceSeconds = 0.7f; // 扉のマスをなぞっている秒数(決める前。O の前に着いてから)
+constexpr float kDoorTraceDelay = 0.2f;   // O の前に着いてから、なぞり始めるまで
+constexpr float kJumpArc = 30.0f;         // 穴へ跳び込む時の弧の高さ
+constexpr float kJumpTakeoff = 40.0f;     // ロゴの面の手前、跳ぶ所
 constexpr float kRunnerStart = 1.3f;      // キャラが走り出す時刻
 constexpr float kRunnerSpeed = 300.0f;    // 走る速さ(1秒あたり)
 constexpr float kCutWarnAfterArrive = 0.9f;  // ゴールに着いてから、根元が赤く点滅し始めるまで
@@ -213,7 +216,8 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         Vector3(pathX, baseY, rowZ),
         Vector3(pathX, baseY, 11.0f * kGrid),
         Vector3(pathX, baseY + 2.0f * kRise, 13.0f * kGrid),
-        Vector3(pathX, baseY + 2.0f * kRise, kLogoPlaneZ + kBehindLogo),
+        Vector3(pathX, baseY + 2.0f * kRise, kLogoPlaneZ - kJumpTakeoff),
+        Vector3(pathX, baseY + 2.0f * kRise, kLogoPlaneZ + kBehindLogo),   // 高さは SetLogoDoor で穴の下の端にする
     };
 
     // スタートの島(3×3)。石で崩れない。ロゴの近くの地面(ゴールの島)は外した(ロゴの下の端と重なって見えたため)。
@@ -272,8 +276,8 @@ void TitleBuildShow::Init(const SpawnFunction& spawn)
         arrive += kBuildInterval;
         m_path.push_back(piece);
     }
-    // 扉の壁は無くした(O が編集で開けた入り口)。扉を待つ所は道の終わりにしておく。
-    m_doorDistance = PathLength();
+    // 扉は、ロゴの O の真ん中にはめた壁(TitleWordWall が持つ。SetLogoDoor で受け取る)。O の前の跳ぶ所で待つ。
+    m_doorDistance = PathDistanceOf(pathX, kLogoPlaneZ - kJumpTakeoff);
 
     // 歩いてくる床(左の画面外 → スタートの島)。
     InitLane(m_introLane, spawn, kIntroFirstCell, kIntroLastCell, L, kRowZ, kIntroPreplaced);
@@ -291,8 +295,9 @@ void TitleBuildShow::Restart()
 {
     m_time = 0.0f;
     m_running = false;
-    // 扉の壁が無ければ、扉は開いている扱い(O へそのまま入る)。
-    m_doorOpened = std::none_of(m_path.begin(), m_path.end(), [](const Piece& piece) { return piece.isDoor; });
+    // O の壁が無ければ、扉は開いている扱い(そのまま入る)。
+    m_doorOpened = (m_logoDoor == nullptr);
+    m_doorTraceStart = -1.0f;
     m_doorTracing = false;
     m_cutDone = false;
     m_cutTime = 0.0f;
@@ -637,36 +642,33 @@ void TitleBuildShow::Update(float dt, TitleParticles& particles, uint32_t& rando
         }
     }
 
-    // 編集で扉を開ける: ゲームの編集の見た目を出して、真ん中の列の下2マスを順に選び、決めると穴が開く(通れる形)。
-    for (Piece& piece : m_path) {
-        if (!piece.isDoor || !piece.component || piece.state != PieceState::Placed || m_doorOpened) {
-            continue;
+    // ロゴの O の真ん中にはめた壁を編集して穴を開ける(2026-12-07 依頼者「O の真ん中を編集して通って奥へ進む」)。
+    // キャラが O の前に着いたら、ゲームの編集の見た目を出し、真ん中の列の下2マスを順に選び、決めると穴が開く(通れる形)。
+    if (m_logoDoor && !m_doorOpened && m_doorTraceStart >= 0.0f) {
+        const float t = m_time - m_doorTraceStart;
+        std::array<bool, 9> selected{};
+        selected[4] = true;
+        selected[7] = t >= kDoorTraceSeconds * 0.5f;
+        if (!m_doorTracing) {
+            SoundManager::PlaySE(SeId::UiSelect);
         }
-        if (m_time >= doorTime - kDoorTraceSeconds) {
-            std::array<bool, 9> selected{};
-            selected[4] = true;
-            selected[7] = m_time >= doorTime - kDoorTraceSeconds * 0.5f;
-            if (!m_doorTracing) {
-                SoundManager::PlaySE(SeId::UiSelect);
-            }
-            m_doorTracing = true;
-            piece.component->SetEditOverlayVisible(true);
-            piece.component->SetSelectedEditCells(selected);
-        }
-        if (m_time >= doorTime) {
+        m_doorTracing = true;
+        m_logoDoor->SetEditOverlayVisible(true);
+        m_logoDoor->SetSelectedEditCells(selected);
+        if (t >= kDoorTraceSeconds) {
             m_doorOpened = true;
-            std::array<bool, 9> cells = piece.component->GetWallCells();
+            std::array<bool, 9> cells = m_logoDoor->GetWallCells();
             cells[4] = false;
             cells[7] = false;
-            piece.component->SetWallCells(cells);
-            piece.component->SetEditOverlayVisible(false);
+            m_logoDoor->SetWallCells(cells);
+            m_logoDoor->SetEditOverlayVisible(false);
             SoundManager::PlaySE(SeId::Edit);
             TitleParticles::Emit emit;
-            emit.position = piece.targetPosition + Vector3(0.0f, -kRise * 0.15f, -6.0f);
-            emit.spreadSpeed = 220.0f;
+            emit.position = m_logoDoorBottom + Vector3(0.0f, 25.0f, -8.0f);
+            emit.spreadSpeed = 200.0f;
             emit.life = 0.7f;
             emit.size = 3.0f;
-            emit.color = IM_COL32(255, 230, 140, 255);
+            emit.color = IM_COL32(255, 250, 220, 255);
             particles.Spawn(emit, 24, true, randomState);
         }
     }
@@ -678,10 +680,10 @@ void TitleBuildShow::Update(float dt, TitleParticles& particles, uint32_t& rando
     }
 
     // 根元(島につながる最初の床)を赤く点滅させる(ゲームで狙った物が赤くなるのと同じ色)。
-    // キャラがゴールに着いてから(着かなくても扉の後しばらくしたら)。
+    // キャラがロゴの後ろへ抜けてから(抜けなくても、最後のピースからしばらくしたら)。
     float warnTime = doorTime + kCutWarnLatest;
     if (m_runnerArrivedTime >= 0.0f) {
-        warnTime = std::min(warnTime, std::max(doorTime, m_runnerArrivedTime) + kCutWarnAfterArrive);
+        warnTime = std::min(warnTime, m_runnerArrivedTime + kCutWarnAfterArrive);
     }
     const float cutTime = warnTime + kCutWarnSeconds;
     Piece& root = m_path.front();
@@ -797,7 +799,8 @@ void TitleBuildShow::UpdateRunner(float dt)
             limit = length;
         }
         if (!m_doorOpened) {
-            limit = std::min(limit, m_doorDistance - 26.0f);
+            // O の前(跳ぶ所の少し手前)で待つ。下で 22 引くので、その分を足しておく。
+            limit = std::min(limit, m_doorDistance + 16.0f);
         }
         limit = std::min(limit - (limit < length ? 22.0f : 0.0f), length);
 
@@ -827,10 +830,22 @@ void TitleBuildShow::UpdateRunner(float dt)
 
     // 向きはなめらかに回す。
     m_runnerYaw += WrapAngle(targetYaw - m_runnerYaw) * turn;
-    m_runner->GetTransform().SetPosition(PathPoint(m_runnerDistance));
+    // O の前に着いたら、壁の編集を始める。
+    if (m_running && !m_doorOpened && m_doorTraceStart < 0.0f && m_runnerDistance >= m_doorDistance - 10.0f) {
+        m_doorTraceStart = m_time + kDoorTraceDelay;
+    }
+    // 開けた穴へ跳び込む(穴の下の端は足元より高いので、ジャンプで弧を描いて入る)。
+    Vector3 position = PathPoint(m_runnerDistance);
+    const bool jumping = m_running && m_doorOpened && m_runnerDistance > m_doorDistance + 0.5f && length > m_doorDistance;
+    if (jumping) {
+        const float u = std::clamp((m_runnerDistance - m_doorDistance) / (length - m_doorDistance), 0.0f, 1.0f);
+        position.y += std::sin(u * kPi) * kJumpArc;
+    }
+    m_runner->GetTransform().SetPosition(position);
     m_runner->GetTransform().SetRotation(Vector3(0.0f, m_runnerYaw, 0.0f));
     if (m_runnerAnimation) {
-        m_runnerAnimation->SetScriptedState(moving ? PlayerAnimationState::Dash : PlayerAnimationState::Idle);
+        m_runnerAnimation->SetScriptedState(jumping ? PlayerAnimationState::Jump
+                                            : (moving ? PlayerAnimationState::Dash : PlayerAnimationState::Idle));
     }
 }
 
@@ -865,4 +880,15 @@ void TitleBuildShow::GetCameraPose(Vector3& position, Vector3& lookat) const
 Vector3 TitleBuildShow::GetShadowFocus() const
 {
     return Vector3(-100.0f, 250.0f, 1000.0f);
+}
+
+void TitleBuildShow::SetLogoDoor(BuildingPieceComponent* wall, const Vector3& bottomCenter)
+{
+    // ロゴの O の真ん中にはめた壁。道の終わり(ロゴの後ろ)の高さを穴の下の端にそろえる。
+    m_logoDoor = wall;
+    m_logoDoorBottom = bottomCenter;
+    if (!m_route.empty()) {
+        m_route.back().y = bottomCenter.y;
+    }
+    m_doorOpened = (m_logoDoor == nullptr);
 }

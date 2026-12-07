@@ -42,6 +42,9 @@ public:
                      float screenWidth, float screenHeight) const;
     // ③ の後に板と入れ替えるロゴ(板と同じ奥行きの絵。手前の扉・キャラは前に見える)。
     void DrawLogo();
+    // ロゴの O の真ん中にはめた壁の下の方(④ でキャラが編集して穴を開ける)と、その壁の下の端の真ん中(ロゴが落ち着いた時)。
+    BuildingPieceComponent* GetLogoDoorWall() const { return m_logoDoors[0].component; }
+    Vector3 GetLogoDoorBottom() const;
 
     // ③ まで終わったか(④ の道の演出を始めてよいか)。
     bool IsComplete() const;
@@ -109,4 +112,21 @@ private:
     bool m_logoFading = false;
     float m_logoTime = 0.0f;
     float m_logoFadeTime = 0.0f;
+    // ロゴの O の真ん中(絵では透明にくり抜いてある)にはめる壁。0 = 下・1 = 上。ゲームと同じ正方形の 3×3 マス。
+    struct LogoDoor
+    {
+        GameObject* object = nullptr;
+        BuildingPieceComponent* component = nullptr;
+        float centerPy = 0.0f;   // 絵の中の真ん中の高さ(px)
+        bool falling = false;
+        Vector3 position;
+        Vector3 velocity;
+        Vector3 rotation;
+        Vector3 angularVelocity;
+    };
+    std::array<LogoDoor, 2> m_logoDoors{};
+    // 絵の中の位置(px)を、今の弾みの倍率でワールドの位置にする(ロゴの面の上)。
+    static Vector3 LogoPoint(float px, float py, float bounce);
+    float LogoBounce() const;
+    Vector3 DoorPosition(int index, float bounce) const;
 };
