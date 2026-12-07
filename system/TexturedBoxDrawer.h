@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "CommonTypes.h"
+#include <cstdint>
 
 class CTexture;
 
@@ -25,6 +26,16 @@ struct TexturedBoxDrawParams
     // 暗い所を tint の色で透かして描く。hologramPivot はその境目になる明るさ。2026-11-12
     bool hologram = false;
     float hologramPivot = 0.45f;
+
+    // 自分で光る板(タイトルの字の穴の後ろ。光を当てない)。2026-12-07
+    // 板を 3x3 マスと見て、周り1マスまで含めた 5x5 マスの「開いている(=字の)マス」を glowOpenMask に持つ
+    // (ビット = 行×5+列。行0 が上・列0 が左。真ん中の 3x3 がこの板)。
+    // 開いていないマスに近い所(字のふち)ほど glowEdgeColor、離れると glowCoreColor。glowEdgeWidth はにじむ幅(マスの割合)。
+    bool glow = false;
+    uint32_t glowOpenMask = 0;
+    Color glowCoreColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
+    Color glowEdgeColor = Color(0.4f, 0.85f, 1.0f, 1.0f);
+    float glowEdgeWidth = 0.2f;
 };
 
 void TexturedBoxDrawerInit();

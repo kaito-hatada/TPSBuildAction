@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include <DirectXMath.h>
@@ -83,7 +84,10 @@ constexpr float kCollapseMaxSeconds = 4.5f;
 
 // 穴の後ろの光の板(壁からの奥行きの間と色)。
 constexpr float kGlowGap = 5.0f;   // 離すと壁の影が穴の中に大きく落ちて細い線が読みにくくなる(2026-12-07)
-const Color kGlowColor(1.0f, 0.8f, 0.38f, 1.0f);
+// 字は自分で光る白、ふちに細い水色をにじませる(2026-12-07 依頼者「白の字のふちに、細い水色の光」。黄色は木の茶色に近く読みにくかった)。
+const Color kGlowCoreColor(1.0f, 1.0f, 1.0f, 1.0f);
+const Color kGlowEdgeColor(0.35f, 0.82f, 1.0f, 1.0f);
+constexpr float kGlowEdgeWidth = 0.22f;   // にじむ幅(マスの割合)
 
 constexpr float kSeBuildInterval = 0.10f;
 constexpr float kSeEditInterval = 0.12f;
@@ -153,23 +157,32 @@ void TitleWordWall::Init(const SpawnFunction& spawn)
         // 上の行ほど高い段。
         const int lineBottomLevel = kBaseLevel + (lineCount - 1 - line) * kLineWallRows;
 
+        // 行の中のマス(左上から)が字の所か。行の外は字ではない。
+        const auto isLineCellOpen = [&](int cellX, int cellY) {
+            const int letterCell = cellX - 3;        // 左の余白の壁の分
+            if (cellY < 3 || cellY >= kLineWallRows * 3 || letterCell < 0 || letterCell >= length * 6) {
+                return false;
+            }
+            const int k = letterCell % 6;
+            return k < 5 && IsGlyphCellOpen(text[letterCell / 6], cellY - 3, k);
+        };
+
         for (int wy = 0; wy < kLineWallRows; ++wy) {
             for (int wx = 0; wx < lineWalls; ++wx) {
                 Wall wall;
                 // 編集で開けるマス(文字の所)。マスの番号は 行×3+列(行0 が上・列0 が左)。
                 for (int row = 0; row < 3; ++row) {
                     for (int column = 0; column < 3; ++column) {
-                        const int cellY = wy * 3 + row;          // 行の中の上からのマス
-                        const int cellX = wx * 3 + column;       // 行の中の左からのマス
-                        bool open = false;
-                        const int letterCell = cellX - 3;        // 左の余白の壁の分
-                        if (cellY >= 3 && letterCell >= 0 && letterCell < length * 6) {
-                            const int k = letterCell % 6;
-                            if (k < 5) {
-                                open = IsGlyphCellOpen(text[letterCell / 6], cellY - 3, k);
-                            }
+                        wall.openCells[row * 3 + column] = isLineCellOpen(wx * 3 + column, wy * 3 + row);
+                    }
+                }
+                // 光る板に渡す、周り1マスまで含めた 5x5 の字のマス(ビット = 行×5+列)。字のふちを水色ににじませるのに使う。
+                uint32_t glowMask = 0;
+                for (int row = 0; row < 5; ++row) {
+                    for (int column = 0; column < 5; ++column) {
+                        if (isLineCellOpen(wx * 3 + column - 1, wy * 3 + row - 1)) {
+                            glowMask |= 1u << (row * 5 + column);
                         }
-                        wall.openCells[row * 3 + column] = open;
                     }
                 }
                 // なぞる順: 上の行から、行ごとに向きを変えて(ひと筆で)。
@@ -218,7 +231,7 @@ void TitleWordWall::Init(const SpawnFunction& spawn)
                 wall.object = obj;
                 wall.component = comp;
 
-                // 文字のある壁の後ろに、暖かい色の板を置く(開けた穴から光って見え、空の色に紛れず文字が読める)。
+                // 文字のある壁の後ろに、自分で光る板を置く(開けた穴から白く光って見え、空の色に紛れず文字が読める)。
                 if (wall.openCount > 0) {
                     if (GameObject* back = spawn("TitleWordGlow")) {
                         if (auto* backComp = back->AddComponent<BuildingPieceComponent>()) {
@@ -233,7 +246,7 @@ void TitleWordWall::Init(const SpawnFunction& spawn)
                             bp.position = wall.target + Vector3(0.0f, 0.0f, kGlowGap);
                             backComp->SetPreview(false);
                             backComp->SetPlacement(bp);
-                            backComp->SetTint(kGlowColor);
+                            backComp->SetGlowPanel(glowMask, kGlowCoreColor, kGlowEdgeColor, kGlowEdgeWidth);
                         }
                         wall.backing = back;
                     }

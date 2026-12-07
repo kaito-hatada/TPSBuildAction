@@ -64,7 +64,7 @@ private:
     {
         GameObject* object = nullptr;
         BuildingPieceComponent* component = nullptr;
-        GameObject* backing = nullptr;    // 穴の後ろの暖かい色の板(編集で開けると穴から光って見える)
+        GameObject* backing = nullptr;    // 穴の後ろの光る板(編集で開けると穴から光って見える)
         Vector3 target;                   // 置く位置
         std::array<bool, 9> openCells{};  // 編集で開けるマス(文字の所)
         std::array<int, 9> traceOrder{};  // なぞる順(開けるマスだけ。-1 は開けない)

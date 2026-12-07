@@ -626,6 +626,16 @@ void BuildingPieceComponent::OnDraw(uint64_t deltatime)
         else if (m_customTint.w > 0.0f) {
             params.tint = m_customTint;
         }
+        if (m_glowPanel) {
+            // 光る板は貼る範囲を絵全体(0〜1)にして、その中を 3x3 マスとして色を決める。
+            params.uvOffset = Vector2(0.0f, 0.0f);
+            params.uvScale = Vector2(1.0f, 1.0f);
+            params.glow = true;
+            params.glowOpenMask = m_glowOpenMask;
+            params.glowCoreColor = m_glowCoreColor;
+            params.glowEdgeColor = m_glowEdgeColor;
+            params.glowEdgeWidth = m_glowEdgeWidth;
+        }
         return params;
     };
     const Color pieceDrawColor(1.0f, 1.0f, 1.0f, pieceAlpha);

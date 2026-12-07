@@ -96,6 +96,16 @@ public:
     // プレビュー・狙っている時以外に、テクスチャの上へ混ぜる色(a=混ぜる割合。0で無着色)。
     // 迫る壁の板(危険色)と、その縁の注意色の帯で使う。
     void SetTint(const Color& tint) { m_customTint = tint; }
+    // 自分で光る板として描く(タイトルの字の穴の後ろ。TexturedBoxDrawParams の glow)。編集できないピースだけ。2026-12-07
+    void SetGlowPanel(uint32_t openMask5x5, const Color& coreColor, const Color& edgeColor, float edgeWidth)
+    {
+        m_glowPanel = true;
+        m_glowOpenMask = openMask5x5;
+        m_glowCoreColor = coreColor;
+        m_glowEdgeColor = edgeColor;
+        m_glowEdgeWidth = edgeWidth;
+    }
+    void SetGlowColors(const Color& coreColor, const Color& edgeColor) { m_glowCoreColor = coreColor; m_glowEdgeColor = edgeColor; }
     void SetPreview(bool preview);
     void SetWallCells(const std::array<bool, 9>& wallCells);
     void ResetWallCells();
@@ -184,6 +194,11 @@ private:
     BuildingMaterialKind m_materialKind = BuildingMaterialKind::Auto;
     BuildingPreviewStyle m_previewStyle = BuildingPreviewStyle::Blocked;
     Color m_customTint = Color(0.0f, 0.0f, 0.0f, 0.0f);
+    bool m_glowPanel = false;
+    uint32_t m_glowOpenMask = 0;
+    Color m_glowCoreColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
+    Color m_glowEdgeColor = Color(0.4f, 0.85f, 1.0f, 1.0f);
+    float m_glowEdgeWidth = 0.2f;
     bool m_isAimed = false;
     bool m_isPlayerPlaced = false;
     bool m_isPreview = false;

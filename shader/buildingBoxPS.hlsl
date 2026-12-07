@@ -91,6 +91,31 @@ float4 main(in PSLIT_IN In) : SV_Target
         baseColor *= g_Texture.Sample(g_SamplerState, In.TexCoord);
     }
 
+    // ---- Glow panel (behind the title's edited holes): Material.Specular.z = 2 ----
+    // Unlit. The panel is seen as 3x3 cells; Specular.x/y hold which cells of the
+    // 5x5 neighbourhood (this panel + one ring around it) are open, bit = row*5+col
+    // (row 0 = top, col 0 = left). Near a closed cell (the letter's edge) the colour
+    // is Emission.rgb, away from it Ambient.rgb. Specular.w = edge width in cells.
+    if (Material.Specular.z > 1.5)
+    {
+        float2 p  = In.TexCoord * 3.0 + 1.0;   // position in the 5x5 grid
+        uint   lo = (uint)(Material.Specular.x + 0.5);
+        uint   hi = (uint)(Material.Specular.y + 0.5);
+        float  d  = 10.0;
+        [unroll] for (int i = 0; i < 25; ++i)
+        {
+            uint bit = (i < 16) ? ((lo >> i) & 1u) : ((hi >> (i - 16)) & 1u);
+            if (bit == 0u)
+            {
+                float2 c = float2(i % 5, i / 5);
+                float2 q = max(max(c - p, p - (c + 1.0)), 0.0);
+                d = min(d, length(q));
+            }
+        }
+        float t = smoothstep(0.0, max(1e-3, Material.Specular.w), d);
+        return float4(lerp(Material.Emission.rgb, Material.Ambient.rgb, t), 1.0);
+    }
+
     // ---- Hologram (build preview, like Fortnite): Material.Specular.z = 1 ----
     // Unlit. The wood texture's brightness decides the look: bright planks become
     // near-white and fairly opaque, dark gaps become the tint colour and see-through.
