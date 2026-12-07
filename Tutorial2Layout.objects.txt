@@ -16,7 +16,7 @@ TEXTUI name=TX_CRB text="壁を1枚置いて、動く壁を止めろ！" pos=0.5
 MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
 LESSON name=L_BUILD title="建築の練習" area=-1150,0,1800..-1040,450,2070 doneText="練習おしまい！ この先は自分で建てて進もう" block=-870,0,1800..-830,450,2070 blockUntil=3 blockText="やることをしよう！"
 STEP lesson=L_BUILD order=1 text="右下の壁ボタン（{BuildWall}）を押そう！" done="build:wall" key=wall intro="右下の壁ボタン（{BuildWall}）を押そう！" allow=move,wall
-STEP lesson=L_BUILD order=2 text="{BuildFloor}・{BuildStair} でほかの建築も出してみよう" done="switch:1" intro="壁建築が出たぞ！この水色の状態が、今設置することが可能な建築だ！\n{BuildFloor}・{BuildStair} でほかの建築も出してみよう" allow=move,wall,floor,stairs,cycle setup=focus:preview
+STEP lesson=L_BUILD order=2 text="{BuildFloor}・{BuildStair} でほかの建築も出してみよう" done="switch:1" intro="壁建築が出たぞ！この水色の状態が、今設置することが可能な建築だ！\n{BuildFloor}・{BuildStair} ボタンでほかの建築も出してみよう" allow=move,wall,floor,stairs,cycle setup=focus:preview
 STEP lesson=L_BUILD order=3 text="建築設置ボタン（左クリック）で黄色い所に壁を設置しよう！" padtext="建築設置ボタン（{BuildWall}）で黄色い所に壁を設置しよう！" done="ghost:G_WALL" key=place intro="建築設置ボタン（左クリック）で黄色い所に壁を設置しよう！置くと動く壁が止まる" padintro="建築設置ボタン（{BuildWall}）で黄色い所に壁を設置しよう！置くと動く壁が止まる" allow=move,wall,place delay=2 setup=build:wall
 STEP lesson=L_BUILD order=4 text="マウスホイールを回して、床に切り替えよう（V でもOK）" done="build:floor" key=wheel intro="マウスホイールを回すと、壁 → 床 → 階段 と持ち替えられる（{BuildFloor}・{BuildStair} のキーでもよい）。床に持ち替えよう" padintro="{BuildFloor} で床、{BuildStair} で階段を持てる（{CycleBuild} でも順に持ち替わる）。床に持ち替えよう" allow=move,build
 STEP lesson=L_BUILD order=5 text="黄色い所に床を置いて、橋にして渡ろう" done="area:-450,60,1800..-360,300,2070" key=place intro="置く所は、見ている向きで変わる。カメラを動かして、プレビューを黄色い所に合わせよう。床をつなげると橋になる" allow=move,jump,build,place
