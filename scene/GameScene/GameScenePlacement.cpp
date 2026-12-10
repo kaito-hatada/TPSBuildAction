@@ -846,7 +846,7 @@ void GameScene::ApplyOwnCellStairsToPlayer(const BuildingPiecePlacement& stairs)
 //   高さ         : 立っている高さ(階段の上なら、その階段の登っていく先のマスは1段上 = 階段の続き)。
 //                  カーソルの線が1段上の所だけを通る時は1段上(支えがある時だけ)。
 //   登る向き     : カメラの向き(階段)。
-//   壁を立てる辺 : 置くマスの辺のうち、キャラの側を向いている辺で、カーソルの点に近い方(今いるマスなら4つの辺から)。
+//   壁を立てる辺 : 向き = カメラの向き(4方向)、線 = その向きでの今いるマスの前の辺、左右 = カーソルの点のマス(2026-12-10)。
 //   そのほか     : 壁越しは今いるマス。置いてある所は赤。乗っている階段の横の階段は支えが無くても赤(§5.8 A)。
 //  表示用に、決めた理由を m_aimDebug に入れる(DrawAimDebug3D・DrawAimDebugOverlay)。
 // -----------------------------
@@ -969,55 +969,42 @@ bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement&
     const int cellZ = std::clamp(FloorDiv(cellProbe.z, gridSize), footing.cellZ - 1, footing.cellZ + 1);
     const bool ownCell = (cellX == footing.cellX && cellZ == footing.cellZ);
 
-    // ---- 壁を立てる辺: 置くマスの辺のうち、キャラの側を向いている辺で、カーソルの点に一番近い辺 ----
-    //  (今いるマスなら4つの辺から。カメラは右肩の後ろなので、カーソルの線が通った辺で決めると右の辺に寄る)
-    int edgeAxis = 0;     // 0 = z の線(向き 0/2)、1 = x の線(向き 1/3)
-    int edgeSide = 1;     // そのマスの +側(1)か -側(0)
-    {
-        const float minX = static_cast<float>(cellX) * gridSize;
-        const float minZ = static_cast<float>(cellZ) * gridSize;
-        const float px = std::clamp(cursorPoint.x, minX, minX + gridSize);
-        const float pz = std::clamp(cursorPoint.z, minZ, minZ + gridSize);
-        struct EdgeCandidate { int axis; int side; float distance; };
-        std::vector<EdgeCandidate> edges;
-        const bool any = ownCell;
-        if (any || cellX < footing.cellX) edges.push_back({ 1, 1, std::abs(minX + gridSize - px) });
-        if (any || cellX > footing.cellX) edges.push_back({ 1, 0, std::abs(px - minX) });
-        if (any || cellZ < footing.cellZ) edges.push_back({ 0, 1, std::abs(minZ + gridSize - pz) });
-        if (any || cellZ > footing.cellZ) edges.push_back({ 0, 0, std::abs(pz - minZ) });
-        if (!edges.empty()) {
-            const auto best = std::min_element(edges.begin(), edges.end(),
-                [](const EdgeCandidate& a, const EdgeCandidate& b) { return a.distance < b.distance; });
-            edgeAxis = best->axis;
-            edgeSide = best->side;
-        }
-    }
-    // 壁の格子座標と向き(キャラから遠ざかる向き)。
-    BuildingGridCoord wallCoord{ cellX + ((edgeAxis == 1 && edgeSide == 1) ? 1 : 0), 0, cellZ + ((edgeAxis == 0 && edgeSide == 1) ? 1 : 0) };
-    int wallYaw = 0;
-    if (edgeAxis == 0) {
-        wallYaw = (static_cast<float>(wallCoord.z) * gridSize > player.z) ? 0 : 2;
-    }
-    else {
-        wallYaw = (static_cast<float>(wallCoord.x) * gridSize > player.x) ? 1 : 3;
-    }
+    // ---- 壁を立てる辺: 向きはカメラの向き(4方向。階段の登る向きと同じ考え方)、線はその向きでの今いるマスの前の辺 ----
+    //  左右の位置だけ、カーソルの点のマスで決める(2026-12-10 依頼者「建築全般がカメラの向きで決まる」)。
+    //  前は「置くマスのキャラ側の辺で、カーソルの点に近い方」で決めていて、右前を見ると右のマスの手前の辺
+    //  (見ている向きと平行な縦の壁)が出ていた。見下ろして今いるマスを指す時も、カメラの向きの前の辺。
+    const int edgeAxis = (cursorYaw % 2 == 0) ? 0 : 1;   // 0 = z の線(向き 0/2)、1 = x の線(向き 1/3)
+    const int wallYaw = cursorYaw;
+    // 壁の手前側のマス(今いるマスの列で、左右だけカーソルのマス)と、壁の向こうのマス。
+    const int wallCellX = (edgeAxis == 0) ? cellX : footing.cellX;
+    const int wallCellZ = (edgeAxis == 0) ? footing.cellZ : cellZ;
+    const Vector3 wallForward = BuildingManager::GetWallForward(wallYaw);
+    const int stepX = static_cast<int>(std::lround(wallForward.x));
+    const int stepZ = static_cast<int>(std::lround(wallForward.z));
+    const BuildingGridCoord wallCoord{ wallCellX + ((stepX > 0) ? 1 : 0), 0, wallCellZ + ((stepZ > 0) ? 1 : 0) };
 
     // ---- 高さ ----
     int baseLayer = footing.layer;
     AimHeightReason heightReason = AimHeightReason::Standing;
-    if (!ownCell) {
-        const int edgeLayer = GetFootingEdgeLayer(footing, cellX, cellZ);
-        if (edgeLayer > footing.layer) {
-            baseLayer = edgeLayer;
+    if (isWall) {
+        // 壁: 手前のマスが階段の続き(1段上)ならその高さ。今いるマスの辺で、向こうが立っている階段の登る先なら1段上(階段の上の端)。
+        const bool wallOwn = (wallCellX == footing.cellX && wallCellZ == footing.cellZ);
+        if (!wallOwn) {
+            const int edgeLayer = GetFootingEdgeLayer(footing, wallCellX, wallCellZ);
+            if (edgeLayer > footing.layer) {
+                baseLayer = edgeLayer;
+                heightReason = AimHeightReason::StairsContinue;
+            }
+        }
+        else if (footing.stairs && GetFootingEdgeLayer(footing, wallCellX + stepX, wallCellZ + stepZ) > footing.layer) {
+            baseLayer = footing.layer + 1;
             heightReason = AimHeightReason::StairsContinue;
         }
     }
-    else if (isWall && footing.stairs) {
-        // 今いるマスの辺の壁: 出ていく先が立っている階段の登る先なら、その辺は1段上(階段の上の端)。
-        const int nx = cellX + ((edgeAxis == 1) ? (edgeSide == 1 ? 1 : -1) : 0);
-        const int nz = cellZ + ((edgeAxis == 0) ? (edgeSide == 1 ? 1 : -1) : 0);
-        if (GetFootingEdgeLayer(footing, nx, nz) > footing.layer) {
-            baseLayer = footing.layer + 1;
+    else if (!ownCell) {
+        const int edgeLayer = GetFootingEdgeLayer(footing, cellX, cellZ);
+        if (edgeLayer > footing.layer) {
+            baseLayer = edgeLayer;
             heightReason = AimHeightReason::StairsContinue;
         }
     }
@@ -1167,8 +1154,8 @@ bool GameScene::TryCreateAimPlacement(BuildingType type, BuildingPiecePlacement&
     m_aimDebug.origin = origin;
     m_aimDebug.direction = direction;
     m_aimDebug.cursorPoint = cursorPoint;
-    m_aimDebug.cellX = (blocked || ceiling) ? footing.cellX : cellX;
-    m_aimDebug.cellZ = (blocked || ceiling) ? footing.cellZ : cellZ;
+    m_aimDebug.cellX = (blocked || ceiling) ? footing.cellX : (isWall ? wallCellX : cellX);
+    m_aimDebug.cellZ = (blocked || ceiling) ? footing.cellZ : (isWall ? wallCellZ : cellZ);
     m_aimDebug.cellY = kBuildingGroundY + static_cast<float>(chosen.gridCoord.y) * rise;
     m_aimDebug.isWall = isWall;
     m_aimDebug.blocked = blocked;
@@ -1344,7 +1331,7 @@ void GameScene::DrawAimDebugOverlay()
         const float a = edgeDir.x * f.x + edgeDir.z * f.z;
         const float b = edgeDir.x * r.x + edgeDir.z * r.z;
         const char* side = (std::abs(a) >= std::abs(b)) ? (a < 0.0f ? U8(u8"手前") : U8(u8"奥")) : (b > 0.0f ? U8(u8"右") : U8(u8"左"));
-        rows.emplace_back(std::string(U8(u8"壁を立てる辺　")) + side + U8(u8"（キャラ側の辺でカーソルに近い方）"), cyan);
+        rows.emplace_back(std::string(U8(u8"壁を立てる辺　")) + side + U8(u8"（カメラの向きの前の辺）"), cyan);
     }
     char buffer[160];
     const char* heightWhy = U8(u8"立っている高さ");

@@ -1,4 +1,4 @@
-# ==== 置き方「カーソルで決める」(Hierarchy は「照準で選ぶ」。2026-12-02 依頼者。設計 §5.10。置くマス = カーソルの点のマス・高さ = 立っている高さ・壁 = キャラ側の辺でカーソルに近い方) ====
+# ==== 置き方「カーソルで決める」(Hierarchy は「照準で選ぶ」。2026-12-02 依頼者。設計 §5.10。置くマス = カーソルの点のマス・高さ = 立っている高さ・壁 = 向きはカメラの向き・線は今いるマスの前の辺・左右はカーソルのマス(12/10)) ====
 # 実行: run_test.ps1 -Script tests/scripts/Build/AimSlotScript.txt -Stage FreeBuild -UseStageLayout
 # グリッド 90。(4,4) のマスの真ん中 = (405, 405)。
 START_PLAYING
@@ -29,13 +29,13 @@ CAMERA_PITCH -10
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S2-wall-yaw35
-# 右前 35°: カーソルの点が右前のマスに入る(グリッド 90 ではカメラの右肩の分、右へ寄る) → そのマスのキャラ側の辺
-ASSERT_PREVIEW Wall 5 0 5 1 1
+# 右前 35°: カーソルの点が右前のマスに入る(グリッド 90 ではカメラの右肩の分、右へ寄る)。壁の向きはカメラの向き(前) → 前の線の右のマス(12/10。前は右前のマスのキャラ側の縦の辺)
+ASSERT_PREVIEW Wall 5 0 5 0 1
 CAMERA_YAW 70
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S2-wall-yaw70
-# 右 70°: 右のマスのキャラ側の辺
+# 右 70°: カメラの向きは右 → 右の線(今いるマスの右の辺)
 ASSERT_PREVIEW Wall 5 0 4 1 1
 # ---- S3 前の辺に壁。右前を見る(指摘6: 続きの壁) ----
 PLACE_GRID Wall 4 0 5 0 1 0 1
@@ -45,18 +45,19 @@ CAMERA_PITCH -5
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S3-continue-yaw35
-ASSERT_PREVIEW Wall 5 0 5 1 1
+# 前の壁の右隣(12/10 依頼者「壁の隣に壁プレビューを出す」。前は右前のマスの縦の辺)
+ASSERT_PREVIEW Wall 5 0 5 0 1
 CAMERA_YAW 25
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S3-continue-yaw25
 # 前の壁そのものを見ている → その壁(赤。隣へ逃げない)
 ASSERT_PREVIEW Wall 4 0 5 0 0
-CAMERA_YAW 45
+CAMERA_YAW 40
 CAMERA_SNAP
 WAIT 250
-LOG_PREVIEW S3-continue-yaw45
-# 指摘6: 前の壁の続きを見る(右前 45°) → カーソルの点は右前のマス・キャラ側でカーソルに近い辺 = 続きの壁
+LOG_PREVIEW S3-continue-yaw40
+# 指摘6: 前の壁の続きを見る(右前 40°) → カメラの向きは前・左右はカーソルのマス = 続きの壁。45° を越えると右の線になる
 ASSERT_PREVIEW Wall 5 0 5 0 1
 CAMERA_YAW 55
 CAMERA_SNAP
@@ -184,8 +185,9 @@ CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 250
 LOG_PREVIEW S9-video-yaw282
-# 右へ 12° 向く(グリッド 90 ではカメラの右肩の分カーソルが右前のマスに入る) → 右前のマスの手前の辺。高さはカーソルの高さ(階段と同じ段)
-ASSERT_PREVIEW Wall 3 0 5 0 1
+
+# 右へ 12° 向く(グリッド 90 ではカメラの右肩の分カーソルが右前のマスに入る) → カメラの向き(-x)の前の線で、左右はカーソルのマス(12/10。前は右前のマスの手前の辺 3 0 5 向き0)
+ASSERT_PREVIEW Wall 4 0 5 3 1
 CAMERA_YAW 270
 CAMERA_SNAP
 WAIT 250
@@ -226,10 +228,31 @@ LOG_PREVIEW S10-floor-p25
 ASSERT_PREVIEW Floor 4 1 4 0 1
 EXPECT_FAIL ASSERT_PREVIEW Floor 4 1 5 0 1
 DESTROY_AT Stairs 4 0 4
-WAIT 200# ---- 線と点の表示を出しても止まらない ----
+WAIT 200
+# ---- S11 12/10 動画: 階段 (4,0,4) の上の端に壁 (4,1,5)。階段の途中から壁の右を見る → 壁の右隣(同じ線・同じ段)。依頼者「壁の隣に壁プレビューを出す」 ----
+SET_BUILD_MODE PlainStairs
+PLACE_GRID Stairs 4 0 4 0 1 0 1
+PLACE_GRID Wall 4 1 5 0 1 0 1
+WAIT 100
+SET_BUILD_MODE EditableWall
+TELEPORT 436 54 412
+WAIT 200
+CAMERA_YAW 25
+CAMERA_PITCH 5
+CAMERA_SNAP
+WAIT 250
+LOG_PREVIEW S11-beside-wall
+ASSERT_PREVIEW Wall 5 1 5 0 1
+# 前の決め方では右のマスの縦の辺(見ている向きと平行な長い壁)だった
+EXPECT_FAIL ASSERT_PREVIEW Wall 5 0 4 1 1
+DESTROY_AT Wall 4 1 5
+DESTROY_AT Stairs 4 0 4
+WAIT 200
+# ---- 線と点の表示を出しても止まらない ----
 AIM_DEBUG 1
 WAIT 100
-AIM_DEBUG 0# ---- 今の置き方に戻すと使わない(新しい置き方のテストに影響しない) ----
+AIM_DEBUG 0
+# ---- 今の置き方に戻すと使わない(新しい置き方のテストに影響しない) ----
 PLACE_RULE new
 SET_BUILD_MODE Off
 LOG aim slot done

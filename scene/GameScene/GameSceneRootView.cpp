@@ -417,7 +417,7 @@ void GameScene::DrawBuildingInspector()
         placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
         ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
         placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
-        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上。壁はカーソルの線が辺の面を通る高さ)、壁を立てる辺 = キャラ側の辺でカーソルに近い方。2026-12-02 の試し"));
+        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上。壁はカーソルの線が辺の面を通る高さ)、壁を立てる辺 = カメラの向き(4方向)の、今いるマスの前の線(左右はカーソルのマス。12/10)。2026-12-02 の試し"));
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
