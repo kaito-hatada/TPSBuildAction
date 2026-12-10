@@ -39,8 +39,10 @@ void GameScene::UpdateBuildingSystem()
 
     if (settings.IsActionTriggered(InputAction::Edit)) {
         if (m_isWallEditMode) {
-            // 編集中の F: 形が変わっていれば決定、変わっていなければやめる(docs/練習場と編集の直し_仕様書.md §2.4)。
-            ConfirmOrExitWallEdit();
+            // 編集中の F / B: 今回選んだマスを取り消して、始める前の形のまま抜ける(2026-12-10 依頼者。
+            // 決めるのは左クリック / RT / Enter だけ。建築中に始めた編集なら建築中へ戻る)。
+            m_isSelectingEditCells = false;
+            FinishWallEditByPlayer();
         }
         else if (!TryBeginWallEdit()) {
             NotifyEditBeginDenied();
@@ -69,22 +71,23 @@ void GameScene::UpdateBuildingSystem()
     const bool wasBuildingBeforeInput = m_isBuildingMode;
 
     // ダッシュ中(素手)に置くボタンを押した: ダッシュをやめて覚えていた建築を持ち、このフレームで置く(2026-11-24 依頼者)。
-    // キーボードは左クリック、コントローラーは覚えている種類のボタン(下の padBuilds で「建築中の同じ種類」として置く)。
-    // 違う種類のボタンは今までどおり、ダッシュをやめてその建築を持つだけ。素手でダッシュを始めた時(覚えていない時)は何もしない。
+    // キーボードは左クリック、コントローラーは RT。素手でダッシュを始めた時(覚えていない時)は何もしない。
     bool dashPlaceTriggered = false;
     if (!m_isBuildingMode && m_dashRestoreBuild && !m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
-        const InputAction restoreAction = (m_dashRestorePieceMode == BuildPieceMode::EditableFloor) ? InputAction::BuildFloor
-            : (m_dashRestorePieceMode == BuildPieceMode::PlainStairs) ? InputAction::BuildStair
-            : InputAction::BuildWall;
+        // コントローラーは RT(置く)。2026-12-10 依頼者(案X): 左クリックと同じボタンにそろえた。
+        // 直に割り当てた種類のボタン・RB/LB を押した時は、下の padBuilds でダッシュをやめてその建築を持つ(置かない)。
         const bool keyboardPlace = settings.IsActionTriggered(InputAction::ConfirmEdit) || injectedPlaceTriggered;
-        const bool padPlace = settings.IsPadActionTriggered(restoreAction);
+        const bool padPlace = settings.IsPadActionTriggered(InputAction::ConfirmEdit);
         if (keyboardPlace || padPlace) {
             ActivateBuildPieceMode(m_dashRestorePieceMode);
             m_dashRestoreBuild = false;
             if (m_playerControllerComponent && m_playerControllerComponent->IsDashActive()) {
                 m_playerControllerComponent->CancelDash();
             }
-            dashPlaceTriggered = keyboardPlace;
+            dashPlaceTriggered = true;
+            if (padPlace) {
+                m_padBuildHoldAction = InputAction::ConfirmEdit;   // 押し続けると続けて置く
+            }
         }
     }
 
@@ -120,11 +123,10 @@ void GameScene::UpdateBuildingSystem()
         toggleBuildPiece(InputAction::BuildStair, BuildPieceMode::PlainStairs);
     }
 
-    // コントローラー(11/10 依頼者指摘で、キーボードと同じ流れに直した): 壁・床・階段のボタンを押すと
-    // その種類の建築プレビューに移る(別の種類のボタンなら切り替える)。プレビューのまま、同じ種類のボタン
-    // (または「編集: マスをなぞる」のボタン)を押すと置く。押し続けると続けて置く。
-    // 「建築の種類を切り替え」(初め LB)で 壁→床→階段 と回し(素手なら前の種類で始める)、「建築をやめる」(初め Y)で
-    // 素手に戻る(2026-11-11 依頼者確定。B は編集。docs/コントローラー対応_仕様書.md §9)。
+    // コントローラー(2026-12-10 依頼者・案X。docs/第3回審査会/ボタン操作の統一_案.md): キーマウの流れ(選ぶ→置く)にそろえる。
+    // RB＝種類を次へ・LB＝種類を前へ(ホイールと同じ役。素手から押すと前に持っていた種類を出す)、RT＝置く(左クリックと同じ役。
+    // 押し続けると続けて置く)、X＝建築をやめる。長押しで置くのはキーマウだけ(RB/LB は選ぶだけ)。
+    // 壁・床・階段のボタンを設定で割り当てた時は、キーボードの T/V/R と同じく その種類を持つ・同じ種類ならやめる。
     bool padPlaceTriggered = false;
     if (!m_isCreateStageMode && m_pauseUiState == PauseUiState::Gameplay) {
         const std::pair<InputAction, BuildPieceMode> padBuilds[] = {
@@ -139,9 +141,7 @@ void GameScene::UpdateBuildingSystem()
             }
             buildButtonPressed = true;
             if (m_isBuildingMode && m_buildPieceMode == entry.second) {
-                // プレビュー中の同じ種類のボタン: 置く。
-                m_padBuildHoldAction = entry.first;
-                padPlaceTriggered = true;
+                m_isBuildingMode = false;
             }
             else if (m_isBuildingMode && IsFortnitePadPlaceOnSwitchActive()) {
                 // Fortnite 寄せ(試し): 建築中に別の種類のボタン → その種類に切り替えて、すぐ置く
@@ -151,25 +151,32 @@ void GameScene::UpdateBuildingSystem()
                 padPlaceTriggered = true;
             }
             else {
-                // 素手から・別の種類から: プレビューに移る(まだ置かない。長押しなら下で置く)。
                 ActivateBuildPieceMode(entry.second);
-                beginBuildPress(entry.first, true);
             }
         }
-        // 「マスをなぞる」のボタン(キーボードの左クリック)でも、プレビュー中は置ける。
+        // RT(キーボードの左クリック): プレビュー中は置く。
         if (!buildButtonPressed && m_isBuildingMode && settings.IsPadActionTriggered(InputAction::ConfirmEdit)) {
             m_padBuildHoldAction = InputAction::ConfirmEdit;
             padPlaceTriggered = true;
         }
-        if (!buildButtonPressed && settings.IsPadActionTriggered(InputAction::CycleBuild)) {
+        const bool cycleNext = settings.IsPadActionTriggered(InputAction::CycleBuild);
+        const bool cyclePrev = settings.IsPadActionTriggered(InputAction::CycleBuildPrev);
+        if (!buildButtonPressed && (cycleNext || cyclePrev)) {
             if (!m_isBuildingMode) {
-                ActivateBuildPieceMode(m_buildPieceMode);
+                // 素手から: 前に持っていた種類を出す(ダッシュで素手になっている時は覚えている種類。回さない)。
+                ActivateBuildPieceMode(m_dashRestoreBuild ? m_dashRestorePieceMode : m_buildPieceMode);
             }
             else {
-                const BuildPieceMode next = (m_buildPieceMode == BuildPieceMode::EditableWall) ? BuildPieceMode::EditableFloor
-                    : (m_buildPieceMode == BuildPieceMode::EditableFloor) ? BuildPieceMode::PlainStairs
-                    : BuildPieceMode::EditableWall;
-                ActivateBuildPieceMode(next);
+                const BuildPieceMode order[] = { BuildPieceMode::EditableWall, BuildPieceMode::EditableFloor, BuildPieceMode::PlainStairs };
+                int index = 0;
+                if (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor) {
+                    index = 1;
+                }
+                else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
+                    index = 2;
+                }
+                index = (index + (cycleNext ? 1 : 2)) % 3;
+                ActivateBuildPieceMode(order[index]);
             }
             m_padBuildHoldAction = InputAction::Count;
         }
@@ -320,8 +327,11 @@ bool GameScene::TryLeaveEditForBuildButton()
     auto& settings = GameSettings::GetInstance();
 
     // 編集の操作に使っているキー・ボタンは編集の操作のまま(初めの割り当ての階段「3」はお手本の 3 番と重なるなど)。
+    // RB/LB(種類を次/前)は編集中はお手本を選ぶので、編集の操作として扱う(2026-12-10 依頼者・案X。コントローラーでは
+    // 「編集中に建築のボタンで編集を終えてその建築を持つ」は無い。キーマウの T/V/R は今のまま)。
     const InputAction editActions[] = {
-        InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::SwitchEditMode, InputAction::CancelEdit };
+        InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::SwitchEditMode,
+        InputAction::CycleBuild, InputAction::CycleBuildPrev };
     const auto keyUsedByEdit = [&](const InputBinding& binding) {
         if (binding.device == InputBindingDevice::Keyboard) {
             const int editKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9, DIK_UP, DIK_DOWN, DIK_RETURN };
@@ -371,24 +381,18 @@ bool GameScene::TryLeaveEditForBuildButton()
             break;
         }
     }
-    // コントローラーの「建築の種類を切り替え」(初め LB): 前に持っていた種類の建築を出す(長押しでは置かない)。
-    bool cycle = false;
-    if (pressedAction == InputAction::Count
-        && !padUsedByEdit(settings.GetPadBinding(InputAction::CycleBuild)) && settings.IsPadActionTriggered(InputAction::CycleBuild)) {
-        cycle = true;
-    }
-    if (pressedAction == InputAction::Count && !cycle) {
+    if (pressedAction == InputAction::Count) {
         return false;
     }
 
-    // F と同じ: 形を変えていれば決める(決められない形なら、理由を出して編集を続ける)。変えていなければそのまま抜ける。
+    // 形を変えていれば決める(決められない形なら、理由を出して編集を続ける)。変えていなければそのまま抜ける。
     ConfirmOrExitWallEdit();
     if (m_isWallEditMode) {
         return false;
     }
     ActivateBuildPieceMode(mode);
-    // 素手から押した時と同じく、長く押し続けたらそのまま置く(設定の「建築のボタンの長押し」)。
-    if (!cycle && settings.IsBuildHoldPlace()) {
+    // 素手から押した時と同じく、長く押し続けたらそのまま置く(設定の「建築のボタンの長押し」。キーマウだけ)。
+    if (!pressedIsPad && settings.IsBuildHoldPlace()) {
         m_buildPressAction = pressedAction;
         m_buildPressIsPad = pressedIsPad;
         m_buildPressSeconds = 0.0f;
@@ -418,29 +422,28 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         FinishWallEditByPlayer();
         return;
     }
-    // コントローラー: 「編集」(初め B)は形を変えていれば決めて抜ける。「編集をやめる」(初め Y。建築をやめると同じボタン)は
-    // 決めずに抜ける(2026-11-11 依頼者指摘: やめるボタンをそろえる)。建築中に始めた編集なら建築中へ戻る。
-    if (!m_isSelectingEditCells && settings.IsPadActionTriggered(InputAction::CancelEdit)) {
-        FinishWallEditByPlayer();
-        return;
-    }
-
-    // Enter: F と同じ(形が変わっていれば決定、変わっていなければやめる)。
+    // Enter: 決める(左クリック / RT と同じ。形が変わっていれば決定、変わっていなければやめる。2026-12-10 依頼者)。
     if (!m_isSelectingEditCells && input.CheckKeyBufferTrigger(DIK_RETURN)) {
         ConfirmOrExitWallEdit();
         return;
     }
 
     // ---- 形のお手本: ホイール / ↑↓ で選び、1〜9 で直接選ぶ(なぞっている間は変えない)----
+    // コントローラーは RB＝下(次)・LB＝上(前)。十字キーは使わない(2026-12-10 依頼者・案X。左の親指をスティックから離さない)。
+    // 練習で建築の切り替えを絞っていても、編集のお手本は選べるように、割り当てたボタンを直に読む。
     if (!m_isSelectingEditCells) {
         const int kind = GetEditTargetKindIndex();
         const int count = static_cast<int>(EditPatterns::Get().GetList(static_cast<EditPatterns::Kind>(kind)).size());
         int index = m_editPatternIndex[kind];
         const int wheel = input.GetMouseWheelDelta() + injectedWheel;
-        if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP) || pad.IsTriggered(PadButton::DPadUp)) {
+        const auto padTriggered = [&](InputAction action) {
+            const PadButton button = settings.GetPadBinding(action);
+            return !settings.IsInputSuppressed() && button != PadButton::None && pad.IsTriggered(button);
+        };
+        if (wheel > 0 || input.CheckKeyBufferTrigger(DIK_UP) || padTriggered(InputAction::CycleBuildPrev)) {
             index -= 1;
         }
-        else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN) || pad.IsTriggered(PadButton::DPadDown)) {
+        else if (wheel < 0 || input.CheckKeyBufferTrigger(DIK_DOWN) || padTriggered(InputAction::CycleBuild)) {
             index += 1;
         }
         const int numberKeys[] = { DIK_1, DIK_2, DIK_3, DIK_4, DIK_5, DIK_6, DIK_7, DIK_8, DIK_9 };
@@ -463,13 +466,13 @@ void GameScene::UpdateWallEditSystem(int injectedWheel)
         }
     }
 
-    // お手本を選んでいる間はなぞれない(左クリック・RT でマスを足したり外したりしない。決めるのは F / Enter / B)。
-    // 押した時は理由を出す(2026-11-12 依頼者指摘: お手本を選んで左クリックすると、カーソルのマスも足されて決まっていた)。
+    // お手本を選んでいる間はなぞれない(マスは足さない。2026-11-12)。左クリック・RT はそのお手本の形で決める
+    // (2026-12-10 依頼者: 決めるのはいつも左クリック / RT。前は警告文を出していた)。
     if (!m_isSelectingEditCells && m_editPatternIndex[GetEditTargetKindIndex()] >= 0) {
         if (input.GetMouseLButtonTrigger() || settings.IsActionTriggered(InputAction::ConfirmEdit)
             || settings.IsPadActionTriggered(InputAction::ConfirmEdit)) {
-            ShowStageWarning(kEditWarningPatternNoDrag);
-            SoundManager::PlaySE(SeId::BuildDenied);
+            ConfirmOrExitWallEdit();
+            return;
         }
         TryGetEditCellFromAim(m_hoveredEditCell);
         return;

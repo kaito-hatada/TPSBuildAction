@@ -698,6 +698,11 @@ std::string PadKeyLabel(PadButton button)
     case PadButton::DPadLeft:
     case PadButton::DPadRight:
         return PadKeyLabel("DPad");
+    // 札では LS / RS を「Lスティック」「Rスティック」と書く(2026-12-10 依頼者・案X。設定ファイルの名前は LS / RS のまま)。
+    case PadButton::LStick:
+        return PadKeyLabel(reinterpret_cast<const char*>(u8"Lスティック"));
+    case PadButton::RStick:
+        return PadKeyLabel(reinterpret_cast<const char*>(u8"Rスティック"));
     default:
         return PadKeyLabel(GamepadInput::GetButtonName(button));
     }
@@ -1163,11 +1168,11 @@ void GameScene::DrawPauseMenuUI()
     // 決めた後の黒いフェードの間は、もう選ばせない(項目は出したまま)。
     const bool acceptInput = !m_clearActionPending;
     if (acceptInput && m_confirmDialog == PauseConfirmDialog::None) {
-        if (pad.MenuUp()) {
+        if (pad.MenuUp() || pad.IsTriggered(PadButton::LB)) {   // RB / LB でも上下(2026-12-10 依頼者・案X)
             m_pauseMenuIndex = (m_pauseMenuIndex + kPauseItemCount - 1) % kPauseItemCount;
             SoundManager::PlaySE(SeId::UiSelect);
         }
-        else if (pad.MenuDown()) {
+        else if (pad.MenuDown() || pad.IsTriggered(PadButton::RB)) {
             m_pauseMenuIndex = (m_pauseMenuIndex + 1) % kPauseItemCount;
             SoundManager::PlaySE(SeId::UiSelect);
         }
@@ -1402,20 +1407,21 @@ SettingsNav ReadSettingsNav(bool padFree, bool keyboardFree)
 namespace {
 struct StepPadText { const char8_t* keyboard; const char8_t* pad; };
 constexpr StepPadText kStepPadTexts[] = {
+    // 2026-12-10 依頼者(案X): コントローラーは RB / LB で種類を選び、RT で置く・決める。
     { u8"T を押して、壁の建築モードにしよう",
-      u8"{BuildWall} を押して、壁の建築モードにしよう" },
+      u8"{CycleBuild} / {CycleBuildPrev} を押して、壁の建築モードにしよう" },
     { u8"黄色い所を見て、左クリックで壁を置こう（動く壁が止まる）",
-      u8"黄色い所を見て、もう一度 {BuildWall} を押して壁を置こう（動く壁が止まる）" },
+      u8"黄色い所を見て、{ConfirmEdit} で壁を置こう（動く壁が止まる）" },
     { u8"マウスホイールを回して、床に切り替えよう（V でもOK）",
-      u8"{BuildFloor} を押して、床に切り替えよう" },
+      u8"{CycleBuild} / {CycleBuildPrev} で、床に切り替えよう" },
     { u8"ホイールで階段に切り替えよう（R でもOK）",
-      u8"{BuildStair} を押して、階段に切り替えよう" },
+      u8"{CycleBuild} / {CycleBuildPrev} で、階段に切り替えよう" },
     { u8"木目の壁を見て F を押そう（灰色の壁は編集できない）",
       u8"木目の壁を見て {Edit} を押そう（灰色の壁は編集できない）" },
     { u8"ホイールで「形のお手本」を選んでみよう",
-      u8"十字ボタンの上下で「形のお手本」を選んでみよう" },
+      u8"{CycleBuild} / {CycleBuildPrev} で「形のお手本」を選んでみよう" },
     { u8"扉を開けよう（黄色いマスがお手本。なぞって離す ／ お手本なら F で決定）",
-      u8"扉を開けよう（黄色いマスがお手本。{ConfirmEdit} を押したままなぞって離す ／ お手本なら {Edit} で決定）" },
+      u8"扉を開けよう（黄色いマスがお手本。{ConfirmEdit} を押したままなぞって離す ／ お手本なら {ConfirmEdit} で決定）" },
     { u8"木目の床を見て F、黄色いマスを開けて下へ降りよう",
       u8"木目の床を見て {Edit}、黄色いマスを開けて下へ降りよう" },
 };
@@ -1463,6 +1469,17 @@ std::string ExpandInputTokens(const std::string& text, bool pad)
             else if (button == PadButton::LStick || button == PadButton::RStick) {
                 result += (button == PadButton::LStick) ? reinterpret_cast<const char*>(u8"左スティック押し込み")
                                                           : reinterpret_cast<const char*>(u8"右スティック押し込み");
+            }
+            else if (button == PadButton::None) {
+                // 割り当ての無い操作(初めは壁・床・階段のボタンが無い。2026-12-10 案X): 建築なら RB / LB で持てると書く。
+                if (action == InputAction::BuildWall || action == InputAction::BuildFloor || action == InputAction::BuildStair) {
+                    result += GamepadInput::GetButtonName(settings.GetPadBinding(InputAction::CycleBuild));
+                    result += " / ";
+                    result += GamepadInput::GetButtonName(settings.GetPadBinding(InputAction::CycleBuildPrev));
+                }
+                else {
+                    result += reinterpret_cast<const char*>(u8"（割り当て無し）");
+                }
             }
             else {
                 result += GamepadInput::GetButtonName(button);
@@ -1515,7 +1532,7 @@ void RequestSettingsScreenGlyphs()
              SETTINGS_JP("保存していない変更があります"),
              SETTINGS_JP("ポーズ つづける 設定 最初からやり直す タイトルへ戻る"),
              SETTINGS_JP("ステージセレクトへ戻りますか？"),
-             SETTINGS_JP("十字ボタン 左右 スティック押し込み"),
+             SETTINGS_JP("十字ボタン 左右 スティック押し込み Lスティック Rスティック"),
              kPadRowSensitivityX, kPadRowSensitivityY, kPadRowEditSensitivityX, kPadRowEditSensitivityY,
              kPadRowInvertY, kPadRowDeadZoneLeft, kPadRowDeadZoneRight, kPadRowReset }) {
         ImGuiSystem::RequestHudGlyphs(text);
@@ -3787,30 +3804,24 @@ void GameScene::DrawControlGuide(float buildBarLeft)
 
     std::vector<HudKeyChip> chips;
     const ImU32 white = IM_COL32(255, 255, 255, 255);
-    // お手本を選んでいる間はなぞれないので、「なぞる」の札を暗くする(2026-11-12)。
+    // お手本を選んでいる間はなぞれないので、「なぞる」の札を「決める」にする(2026-12-10。前は暗くしていた)。
     const bool patternChosen = m_isWallEditMode && m_editPatternIndex[GetEditTargetKindIndex()] >= 0;
-    const ImU32 dragColor = patternChosen ? IM_COL32(255, 255, 255, 90) : white;
     if (UsePadHudLabels()) {
         // コントローラー(docs/コントローラー対応_仕様書.md §2.1・§4)。
         const auto padOf = [&settings](InputAction action) { return PadKeyLabel(settings.GetPadBinding(action)); };
+        // 2026-12-10 依頼者(案X): RT＝置く / 決める、RB・LB＝種類 / お手本、B＝編集を取り消す、X＝建築をやめる。
         if (m_isWallEditMode) {
-            chips.push_back({ padOf(InputAction::ConfirmEdit), kHudTextEditDrag, dragColor, IsLessonKeyFlashing("drag") });
-            chips.push_back({ PadKeyLabel("DPad"), kHudTextEditPattern, white, IsLessonKeyFlashing("wheel") });
-            chips.push_back({ padOf(InputAction::Edit), kHudTextEditConfirmExit, white, IsLessonKeyFlashing("confirm") });
+            // お手本を選んでいる間は、RT はなぞらずにその形で決める。
+            chips.push_back({ padOf(InputAction::ConfirmEdit), patternChosen ? kHudTextEditDecide : kHudTextEditDrag, white,
+                IsLessonKeyFlashing("drag") || IsLessonKeyFlashing("confirm") });
+            chips.push_back({ padOf(InputAction::CycleBuildPrev), "", white, IsLessonKeyFlashing("wheel") });
+            chips.push_back({ padOf(InputAction::CycleBuild), kHudTextEditPattern, white, IsLessonKeyFlashing("wheel") });
+            chips.push_back({ padOf(InputAction::Edit), kHudTextEditCancel });
             chips.push_back({ padOf(InputAction::ResetEdit), kHudTextResetEdit });
-            chips.push_back({ padOf(InputAction::CancelEdit), kHudTextQuit });
         }
         else if (m_isBuildingMode) {
-            // 建築ボタンを押すとプレビュー、プレビュー中にもう一度押すと置く(押し続けると続けて置く)。
-            // 「建築の種類を切り替え」(初め LB)で種類を回し、「建築をやめる」(初め Y)で素手に戻る(2026-11-11)。
-            InputAction pieceAction = InputAction::BuildWall;
-            if (m_buildPieceMode == BuildPieceMode::EditableFloor) {
-                pieceAction = InputAction::BuildFloor;
-            }
-            else if (m_buildPieceMode == BuildPieceMode::PlainStairs) {
-                pieceAction = InputAction::BuildStair;
-            }
-            chips.push_back({ padOf(pieceAction), kHudTextPlace, white, IsLessonKeyFlashing("place") });
+            chips.push_back({ padOf(InputAction::ConfirmEdit), kHudTextPlace, white, IsLessonKeyFlashing("place") });
+            chips.push_back({ padOf(InputAction::CycleBuildPrev), "", white, IsLessonKeyFlashing("wheel") });
             chips.push_back({ padOf(InputAction::CycleBuild), kHudTextCycleBuild, white, IsLessonKeyFlashing("wheel") });
             chips.push_back({ padOf(InputAction::CancelBuild), kHudTextQuit });
         }
@@ -3824,9 +3835,16 @@ void GameScene::DrawControlGuide(float buildBarLeft)
         // (docs/練習場と編集の直し_仕様書.md §2.7)
         const InputBinding drag = settings.GetBinding(InputAction::ConfirmEdit);
         const bool leftMouse = drag.device == InputBindingDevice::MouseButton && drag.code == 0;
-        chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag, dragColor, IsLessonKeyFlashing("drag") });
+        // 2026-12-10 依頼者(案X): F は取り消して出る。決めるのは左クリック(なぞって離す・お手本を選んでいればクリック)。
+        if (patternChosen) {
+            chips.push_back({ keyOf(InputAction::ConfirmEdit), kHudTextEditDecide, white, IsLessonKeyFlashing("drag") || IsLessonKeyFlashing("confirm") });
+        }
+        else {
+            chips.push_back({ leftMouse ? std::string(kHudTextLeftDrag) : keyOf(InputAction::ConfirmEdit), kHudTextEditDrag, white,
+                IsLessonKeyFlashing("drag") || IsLessonKeyFlashing("confirm") });
+        }
         chips.push_back({ kHudTextMouseWheel, kHudTextEditPattern, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("wheel") });
-        chips.push_back({ keyOf(InputAction::Edit), kHudTextEditConfirmExit, IM_COL32(255, 255, 255, 255), IsLessonKeyFlashing("confirm") });
+        chips.push_back({ keyOf(InputAction::Edit), kHudTextEditCancel });
         chips.push_back({ keyOf(InputAction::ResetEdit), kHudTextResetEdit });
     }
     else if (m_isBuildingMode) {
@@ -4169,9 +4187,11 @@ float GameScene::DrawBuildBar()
             ImVec2(p0.x + (slotSize - nameSize.x) * 0.5f, p1.y - HudPx(4.0f) - nameSize.y),
             contentColor, slot.name, false);
 
-        // キーキャップ(左上の角に重ねる)
-        DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
-            HudActionKey(slot.action));
+        // キーキャップ(左上の角に重ねる)。コントローラーで直のボタンが無い種類(初めの値)は出さない(RB / LB を両脇に出す)。
+        if (!UsePadHudLabels() || settings.GetPadBinding(slot.action) != PadButton::None) {
+            DrawHudKeyCap(drawList, ImVec2(p0.x - HudPx(6.0f), p0.y - HudPx(9.0f)), HudPx(22.0f),
+                HudActionKey(slot.action));
+        }
         // 練習のやることリストで今使う種類(§3.4)。
         static const char* const kSlotKeys[] = { "wall", "floor", "stairs" };
         if (IsLessonKeyFlashing(kSlotKeys[i])) {
@@ -4202,8 +4222,37 @@ float GameScene::DrawBuildBar()
                 ImVec2(hintPos.x + hintSize.x + HudPx(4.0f), hintPos.y + hintSize.y + HudPx(2.0f)));
         }
     }
+    // コントローラー: バーの左に LB(前へ)、右に RB(次へ)を出す(2026-12-10 依頼者・案X。種類は RB / LB で回す)。
+    float barLeftEdge = left;
+    if (UsePadHudLabels() && !m_isCreateStageMode) {
+        const PadButton prevButton = settings.GetPadBinding(InputAction::CycleBuildPrev);
+        const PadButton nextButton = settings.GetPadBinding(InputAction::CycleBuild);
+        const float capHeight = HudPx(22.0f);
+        const float capTop = std::floor(top + (slotSize - capHeight) * 0.5f);
+        const bool flash = IsLessonKeyFlashing("wheel");
+        if (prevButton != PadButton::None) {
+            const std::string key = PadKeyLabel(prevButton);
+            const float w = CalcHudKeyCapWidth(key);
+            const ImVec2 pos(std::floor(left - HudPx(6.0f) - w), capTop);
+            DrawHudKeyCap(drawList, pos, capHeight, key);
+            if (flash) {
+                DrawHudFlashFrame(drawList, pos, ImVec2(pos.x + w, pos.y + capHeight));
+            }
+            barLeftEdge = pos.x;
+        }
+        if (nextButton != PadButton::None) {
+            const std::string key = PadKeyLabel(nextButton);
+            const float w = CalcHudKeyCapWidth(key);
+            // 右の余白(margin)の中に収める。
+            const ImVec2 pos(std::floor(std::min(left + barWidth + HudPx(6.0f), vpX + screenWidth - w - HudPx(2.0f))), capTop);
+            DrawHudKeyCap(drawList, pos, capHeight, key);
+            if (flash) {
+                DrawHudFlashFrame(drawList, pos, ImVec2(pos.x + w, pos.y + capHeight));
+            }
+        }
+    }
     drawList->PopClipRect();
-    return left - HudPx(6.0f);
+    return barLeftEdge - HudPx(6.0f);
 }
 
 // -----------------------------

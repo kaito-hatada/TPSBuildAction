@@ -30,12 +30,13 @@ WAIT 600
 ASSERT_LESSON L_BUILD 0
 ASSERT_LESSON_CARD 1
 SCREENSHOT lesson_t2_card1
-# 札は使えないボタン(床 = RB)では閉じない
+# 札は使えないボタン(壊す = Y。2026-12-10 案X で RB/LB は建築を持つボタンになった)では閉じない
 PAD_CONNECT 1
+PAD_SETTINGS_DEFAULT
 WAIT 300
-PAD_BUTTON RB down
+PAD_BUTTON Y down
 WAIT 50
-PAD_BUTTON RB up
+PAD_BUTTON Y up
 WAIT 100
 ASSERT_LESSON_CARD 1
 ASSERT_BUILD_MODE none
@@ -53,14 +54,14 @@ WAIT 1800
 ASSERT_LESSON L_BUILD 1
 ASSERT_LESSON_CARD 1
 SCREENSHOT lesson_t2_card2_preview
-# 今持っている壁のボタン(RT)では閉じない(押すと建築をやめるため)
-PAD_TRIGGER R 1
+# 今持っている壁のキーでは閉じない(押すと建築をやめるため)
+ACTION_KEY BuildWall down
 WAIT 50
-PAD_TRIGGER R 0
+ACTION_KEY BuildWall up
 WAIT 100
 ASSERT_LESSON_CARD 1
 ASSERT_BUILD_MODE Wall
-# 床のボタン(RB)で札が閉じ、床を持って ✓(2026-12-07 依頼者「V・R を押して次の練習を出す」)
+# RB(種類を次へ = 床)で札が閉じ、床を持って ✓(2026-12-07 依頼者「V・R を押して次の練習を出す」。12/10 案X で RB)
 PAD_BUTTON RB down
 WAIT 50
 PAD_BUTTON RB up

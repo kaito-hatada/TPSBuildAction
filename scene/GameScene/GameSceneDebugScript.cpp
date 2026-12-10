@@ -2880,6 +2880,34 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
         m_debugScriptStatus = "PAD_SETTINGS_DEFAULT: OK";
         return true;
     }
+    if (command == "ACTION_KEY") {
+        // ACTION_KEY <操作名> down|up … その操作に割り当てたキー / マウスボタンを押す・離す(自走検証の差し替えの入力)。
+        // 依頼者がキーを変えていても同じ台本で確かめられるように、キーではなく操作名で書く(2026-12-10。キーマウの長押しで置くなど)。
+        std::string name, state;
+        args >> name >> state;
+        std::optional<InputAction> action;
+        for (int i = 0; i < static_cast<int>(InputAction::Count); ++i) {
+            if (name == GameSettings::GetActionName(static_cast<InputAction>(i))) action = static_cast<InputAction>(i);
+        }
+        if (!action) {
+            m_debugScriptStatus = "ACTION_KEY: unknown action " + name;
+            return false;
+        }
+        const bool down = (state != "up");
+        const InputBinding& binding = GameSettings::GetInstance().GetBinding(*action);
+        if (binding.device == InputBindingDevice::Keyboard) {
+            CDirectInput::GetInstance().SetRemoteKey(binding.code, down);
+        }
+        else if (binding.device == InputBindingDevice::MouseButton) {
+            CDirectInput::GetInstance().SetRemoteMouseButton(binding.code, down);
+        }
+        else {
+            m_debugScriptStatus = "ACTION_KEY: no key for " + name;
+            return false;
+        }
+        m_debugScriptStatus = "ACTION_KEY: OK";
+        return true;
+    }
     if (command == "SET_PAD_DEADZONE") {
         // SET_PAD_DEADZONE <左> <右> … スティックのデッドゾーン(%)を変える(ファイルには書かない)。依頼者の設定に左右されないように。
         int left = 10, right = 10;
@@ -2941,6 +2969,23 @@ bool GameScene::ExecuteDebugScriptEditPatternCommand(const std::string& command,
                 + " got " + std::to_string(settings.GetLeftDeadZonePercent()) + "," + std::to_string(settings.GetRightDeadZonePercent()));
         }
         else m_debugScriptStatus = "ASSERT_PAD_DEADZONE: OK";
+        return true;
+    }
+    if (command == "SET_PAD_BIND") {
+        // SET_PAD_BIND <操作> <ボタン|None> … コントローラーのボタンの割り当てを変える(ファイルには書かない)。
+        // 初めは割り当てていない 壁・床・階段のボタンを台本で試す時に使う(2026-12-10 案X)。
+        std::string actionName, buttonName;
+        args >> actionName >> buttonName;
+        std::optional<InputAction> action;
+        for (int i = 0; i < static_cast<int>(InputAction::Count); ++i) {
+            if (actionName == GameSettings::GetActionName(static_cast<InputAction>(i))) action = static_cast<InputAction>(i);
+        }
+        if (!action) {
+            fail("SET_PAD_BIND: unknown action " + actionName);
+            return true;
+        }
+        GameSettings::GetInstance().SetPadBinding(*action, GamepadInput::ButtonFromName(buttonName));
+        m_debugScriptStatus = "SET_PAD_BIND: OK";
         return true;
     }
     if (command == "ASSERT_PAD_BIND") {

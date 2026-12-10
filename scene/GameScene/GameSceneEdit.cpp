@@ -773,7 +773,7 @@ void GameScene::LoadEditPatterns()
 #if GAME_ENABLE_IMGUI
     // リストの名前・編集リストの表示と操作の札の字を HUD の文字へ焼くよう頼む。
     for (const char* text : { kHudTextEditListWall, kHudTextEditListFloor, kHudTextPassable, kHudTextNotPassable,
-                              kHudTextFallthrough, kHudTextEditDrag, kHudTextEditPattern, kHudTextEditConfirmExit,
+                              kHudTextFallthrough, kHudTextEditDrag, kHudTextEditPattern, kHudTextEditConfirmExit, kHudTextEditCancel, kHudTextEditDecide,
                               kHudTextEditPatternNone, kHudTextEditListEmpty, kHudTextWheelSwitch, kEditWarningFloating,
                               kEditWarningAllCells, kEditWarningPatternNoDrag }) {
         ImGuiSystem::RequestHudGlyphs(text);

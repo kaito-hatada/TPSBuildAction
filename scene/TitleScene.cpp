@@ -298,11 +298,11 @@ void TitleScene::UpdateMenuInput()
     const auto& pad = GamepadInput::GetInstance();
 
     const int itemCount = static_cast<int>(MenuItem::Count);
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp()) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp() || pad.IsTriggered(PadButton::LB)) {
         m_selectedIndex = (m_selectedIndex + itemCount - 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown()) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown() || pad.IsTriggered(PadButton::RB)) {
         m_selectedIndex = (m_selectedIndex + 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }

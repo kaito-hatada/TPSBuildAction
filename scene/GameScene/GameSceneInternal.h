@@ -95,9 +95,11 @@ inline const char* const kClearTextUnapplied = reinterpret_cast<const char*>(u8"
 // 設定画面のコントローラーのタブで、ボタンを割り当てられる操作(この順に並べる。docs/コントローラー対応_仕様書.md §8)。
 inline constexpr InputAction kPadSettingsBindActions[] = {
     InputAction::Jump, InputAction::Sprint,
-    InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::CycleBuild, InputAction::CancelBuild,
+    // 2026-12-10(案X): 「置く / 編集で決める」(RT)は見出しが「編集」なので編集の行の先頭に置く。
+    InputAction::CycleBuild, InputAction::CycleBuildPrev, InputAction::CancelBuild,
     InputAction::Destroy, InputAction::UndoBuild,
-    InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::CancelEdit,
+    InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair,
+    InputAction::ConfirmEdit, InputAction::Edit, InputAction::ResetEdit,
     InputAction::Pause,
 };
 // コントローラーのボタンの画面に出す名前(日本語)。
@@ -292,6 +294,9 @@ inline const char* const kHudTextEditDrag = reinterpret_cast<const char*>(u8"な
 inline const char* const kEditWarningPatternNoDrag = reinterpret_cast<const char*>(u8"お手本を選んでいる間は、マスを選べない（なぞるなら「お手本なし」にしよう）");
 inline const char* const kHudTextEditPattern = reinterpret_cast<const char*>(u8"お手本");
 inline const char* const kHudTextEditConfirmExit = reinterpret_cast<const char*>(u8"決定・やめる");
+// 2026-12-10 依頼者(案X): 編集中の F / B は取り消して出る・決めるのは左クリック / RT / Enter。
+inline const char* const kHudTextEditCancel = reinterpret_cast<const char*>(u8"取り消す");
+inline const char* const kHudTextEditDecide = reinterpret_cast<const char*>(u8"決める");
 inline const char* const kHudTextEditPatternNone = reinterpret_cast<const char*>(u8"（お手本なし）");
 inline const char* const kHudTextLeftDrag = reinterpret_cast<const char*>(u8"左ドラッグ");
 inline const char* const kEditWarningAllCells = reinterpret_cast<const char*>(u8"全部は開けられない。通る所だけ選ぼう（壊すなら X）");

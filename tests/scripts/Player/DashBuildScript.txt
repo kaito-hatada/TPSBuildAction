@@ -3,27 +3,30 @@
 # 決まり(依頼者確定): ダッシュ中は Fortnite と同じく建築を持たない。持っていた建築は、ダッシュをやめたら戻る。
 #  ダッシュ中に建築のボタンを押すと、ダッシュをやめてその建築を持つ。切り替え(初め)は もう一度押す・建築を持つ・止まる でやめる。
 #  ダッシュ中はカメラが足の着地に合わせて小さくうなずく(見た目だけ)。設定でオフにできる。
-# コントローラー(左スティックで歩く・押し込みでダッシュ・RT 壁・RB 床)で確かめる。スタートの床は x 0〜270、z 0〜450。
+# コントローラー(左スティックで歩く・押し込みでダッシュ・RB/LB で建築を持つ・切り替える・RT で置く。2026-12-10 案X)で確かめる。スタートの床は x 0〜270、z 0〜450。
 LIFE_STOCK 9
 START_PLAYING
 WAIT 300
 SKIP_CUE
 WAIT 2500
+# チュートリアル1 の「移動の練習」の札が出る瞬間(1コマ止まる)に押したボタンが消えないよう、練習を消す(2026-12-10)
+OBJ_CLEAR_LESSONS
 DASH_SETTINGS 1 1
 FACE_YAW 0
 CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
 PAD_CONNECT 1
+PAD_SETTINGS_DEFAULT
 # ---- 0. ダッシュ中に置くボタン → ダッシュをやめて覚えていた建築をすぐ置く(2026-11-24 依頼者) ----
-#  キーボードは左クリック(HOLD_PLACE)、コントローラーは覚えている種類のボタン(壁なら RT)。素手で始めたダッシュでは何も置かない。
+#  キーボードは左クリック(HOLD_PLACE)、コントローラーは RT(2026-12-10 案X)。素手で始めたダッシュでは何も置かない。
 #  列を分けて走る(x 45 と x 225)。置いた壁で次の走りが止まらないように。
 ASSERT_PLAYER_PLACED_COUNT 0
 TELEPORT 45 90 30
 WAIT 100
-PAD_TRIGGER R 1
+PAD_BUTTON RB down
 WAIT 80
-PAD_TRIGGER R 0
+PAD_BUTTON RB up
 WAIT 80
 ASSERT_BUILD_MODE Wall
 PAD_STICK L 0 0.6
@@ -90,9 +93,9 @@ ASSERT_BUILD_MODE none
 # ---- 1. 壁を持って、切り替えのダッシュ → 素手・揺れる。もう一度押すとやめて、壁に戻る ----
 TELEPORT 135 90 30
 WAIT 100
-PAD_TRIGGER R 1
+PAD_BUTTON RB down
 WAIT 80
-PAD_TRIGGER R 0
+PAD_BUTTON RB up
 WAIT 80
 ASSERT_BUILD_MODE Wall
 PAD_STICK L 0 0.6
@@ -116,7 +119,7 @@ ASSERT_BUILD_MODE Wall
 ASSERT_DASH_BOB 0
 PAD_STICK L 0 0
 WAIT 200
-# ---- 2. ダッシュ中に RB(床) → ダッシュをやめて床を持つ(壁には戻らない) ----
+# ---- 2. ダッシュ中に RB → ダッシュをやめて覚えていた壁を持つ。もう一度 RB で床(2026-12-10 案X) ----
 TELEPORT 135 90 30
 WAIT 100
 PAD_STICK L 0 0.6
@@ -132,6 +135,11 @@ WAIT 50
 PAD_BUTTON RB up
 WAIT 200
 ASSERT_DASHING 0
+ASSERT_BUILD_MODE Wall
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 100
 ASSERT_BUILD_MODE Floor
 # 走らずに歩いたまま(押し直すまでダッシュしない)
 WAIT 300
@@ -191,7 +199,7 @@ ASSERT_DASHING 0
 ASSERT_BUILD_MODE Floor
 PAD_STICK L 0 0
 WAIT 200
-# 押している間のダッシュ中に RT(壁)→ やめて壁を持つ。押したままでも、離して押し直すまで走らない
+# 押している間のダッシュ中に壁のキー → やめて壁を持つ。押したままでも、離して押し直すまで走らない
 TELEPORT 135 90 30
 WAIT 100
 PAD_STICK L 0 0.6
@@ -199,9 +207,9 @@ WAIT 100
 PAD_BUTTON LS down
 WAIT 300
 ASSERT_DASHING 1
-PAD_TRIGGER R 1
+ACTION_KEY BuildWall down
 WAIT 80
-PAD_TRIGGER R 0
+ACTION_KEY BuildWall up
 WAIT 200
 ASSERT_DASHING 0
 ASSERT_BUILD_MODE Wall
@@ -272,9 +280,9 @@ CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 100
-PAD_TRIGGER R 1
+PAD_BUTTON RB down
 WAIT 2
-PAD_TRIGGER R 0
+PAD_BUTTON RB up
 WAIT 50
 ASSERT_BUILD_MODE Wall
 PAD_STICK L -0.6 0

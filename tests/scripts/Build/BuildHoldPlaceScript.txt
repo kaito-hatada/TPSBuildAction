@@ -3,7 +3,7 @@
 # 決まり: 建築のボタン(壁・床・階段)を押すとプレビューを持つ。Hold Place の秒数(初め 0.15)より長く押すと、そのまま置く。
 #  押し続けると続けて置く(赤の間は音を出さずに待つ)。プレビュー中に同じボタンを押すと置く(今までどおり)。
 #  設定の「ゲーム」タブの「建築のボタンの長押し」を「置かない」にすると、今までどおり押すとプレビューを持つだけ。
-#  キーボードの建築キーも同じ処理を通る(台本はキーボードを押せないので、コントローラーで確かめる)。
+#  長押しで置くのはキーマウだけ(2026-12-10 案X。コントローラーの RB/LB は選ぶだけ)。台本は ACTION_KEY で割り当てたキーを押す。
 # スタートの床は x 0〜270、z 0〜450(上面 y=90)。
 LIFE_STOCK 9
 START_PLAYING
@@ -20,9 +20,9 @@ TELEPORT 135 90 135
 WAIT 100
 ASSERT_PLAYER_PLACED_COUNT 0
 # ---- 1. 単押し(素手から): 壁のプレビューを持つだけ。置かない ----
-PAD_TRIGGER R 1
+ACTION_KEY BuildWall down
 WAIT 2
-PAD_TRIGGER R 0
+ACTION_KEY BuildWall up
 WAIT 60
 ASSERT_BUILD_MODE Wall
 ASSERT_PLAYER_PLACED_COUNT 0
@@ -31,7 +31,7 @@ ASSERT_PLACE_DENY None
 SET_BUILD_MODE Off
 WAIT 30
 ASSERT_BUILD_MODE none
-PAD_TRIGGER R 1
+ACTION_KEY BuildWall down
 WAIT 3
 ASSERT_BUILD_PRESS 1
 EXPECT_FAIL ASSERT_BUILD_PRESS 0
@@ -39,20 +39,20 @@ WAIT 400
 ASSERT_BUILD_MODE Wall
 ASSERT_PLAYER_PLACED_COUNT 1
 EXPECT_FAIL ASSERT_PLAYER_PLACED_COUNT 0
-PAD_TRIGGER R 0
+ACTION_KEY BuildWall up
 WAIT 30
 ASSERT_PLAYER_PLACED_COUNT 1
 # ---- 3. 別の種類から単押し: 床のプレビューに切り替わるだけ ----
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 2
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 30
 ASSERT_BUILD_MODE Floor
 ASSERT_PLAYER_PLACED_COUNT 1
 # ---- 4. 別の種類から長押し: 階段に切り替えて置く ----
-PAD_TRIGGER L 1
+ACTION_KEY BuildStair down
 WAIT 400
-PAD_TRIGGER L 0
+ACTION_KEY BuildStair up
 WAIT 30
 ASSERT_BUILD_MODE Stairs
 ASSERT_PLAYER_PLACED_COUNT 2
@@ -62,28 +62,43 @@ TELEPORT 135 90 315
 WAIT 60
 SET_BUILD_MODE Off
 WAIT 30
-PAD_TRIGGER R 1
+ACTION_KEY BuildWall down
 WAIT 400
-PAD_TRIGGER R 0
+ACTION_KEY BuildWall up
 WAIT 30
 ASSERT_BUILD_MODE Wall
 ASSERT_PLAYER_PLACED_COUNT 2
-# プレビュー中にもう一度押すと置く(どちらの設定でも同じ)
-PAD_TRIGGER R 1
+# プレビュー中に左クリック(置く)で置く(どちらの設定でも同じ。同じキーをもう一度押すと建築をやめる)
+ACTION_KEY ConfirmEdit down
 WAIT 2
-PAD_TRIGGER R 0
+ACTION_KEY ConfirmEdit up
 WAIT 30
 ASSERT_PLAYER_PLACED_COUNT 3
 # ---- 6. 秒数を長くすると、その秒数より短い押し方では置かない ----
 BUILD_SETTINGS 1 0.5
 SET_BUILD_MODE Off
 WAIT 30
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 300
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 30
 ASSERT_BUILD_MODE Floor
 ASSERT_PLAYER_PLACED_COUNT 3
 BUILD_SETTINGS 1 0.15
+# ---- 7. コントローラーの RB は長押ししても置かない(選ぶだけ)。RT で置く(2026-12-10 案X) ----
+PAD_SETTINGS_DEFAULT
+SET_BUILD_MODE Off
+WAIT 30
+PAD_BUTTON RB down
+WAIT 400
+PAD_BUTTON RB up
+WAIT 30
+ASSERT_BUILD_MODE Floor
+ASSERT_PLAYER_PLACED_COUNT 3
+PAD_TRIGGER R 1
+WAIT 2
+PAD_TRIGGER R 0
+WAIT 30
+ASSERT_PLAYER_PLACED_COUNT 4
 PAD_RELEASE
 PAD_CONNECT 0

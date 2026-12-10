@@ -1,13 +1,14 @@
 # ==== 編集中に建築のボタン → 編集を終えてその建築を持つ／接地中も壁の上に壁(2026-11-21 依頼者確定) ====
 # 実行: run_test.ps1 -Script tests/scripts/Build/EditToBuildScript.txt -Stage FreeBuild -UseStageLayout
 # A. 編集中に建築のボタンを押すと、F と同じく編集を終え(形を変えていれば決める・決められない形なら編集のまま)、押した建築を持つ。
-#    長押しならそのまま置く。コントローラーの RT(なぞる)・LT(リセット)は編集の操作のまま。LB は前に持っていた種類。
-#    キーボードの建築キーも同じ処理を通る(台本はキーボードを押せないので、コントローラーで確かめる)。
+#    長押しならそのまま置く(キーマウ)。コントローラーの RT(なぞる)・LT(リセット)・RB/LB(お手本)は編集の操作のまま(2026-12-10 案X)。
+#    台本は ACTION_KEY で割り当てたキーを押す。
 # B. 接地中でも、照準が下の壁の上の端より上を向いたら1段上の壁を出す(支えがある時だけ。無ければ足元の段)。
 START_PLAYING
 WAIT 1500
 BUILD_SETTINGS 1 0.15
 PAD_CONNECT 1
+PAD_SETTINGS_DEFAULT
 PLACE_GRID Wall 1 0 2 0 1 0 1
 WAIT 100
 TELEPORT 135 0 120
@@ -17,41 +18,41 @@ CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 200
 ASSERT_PLAYER_PLACED_COUNT 1
-# ---- A1. 編集中に床(RB)を短く押す: 編集を抜けて床のプレビュー。置かない ----
+# ---- A1. 編集中に床のキーを短く押す: 編集を抜けて床のプレビュー。置かない ----
 BEGIN_EDIT_AT Wall 1 0 2 0
 ASSERT_EDITING 1
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 2
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 60
 ASSERT_EDITING 0
 ASSERT_BUILD_MODE Floor
 ASSERT_PLAYER_PLACED_COUNT 1
-# ---- A2. 形を変えてから床(RB): 形を決めてから床へ ----
+# ---- A2. 形を変えてから床のキー: 形を決めてから床へ ----
 SET_BUILD_MODE Off
 BEGIN_EDIT_AT Wall 1 0 2 0
 SELECT_CELLS ###/#.#/#.#
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 2
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 60
 ASSERT_EDITING 0
 ASSERT_BUILD_MODE Floor
 ASSERT_PIECE_CELLS Wall 1 0 2 ###/#.#/#.# 0
-# ---- A3. 決められない形(窓)で床(RB): 編集のまま(理由を出す) ----
+# ---- A3. 決められない形(窓)で床のキー: 編集のまま(理由を出す) ----
 SET_BUILD_MODE Off
 BEGIN_EDIT_AT Wall 1 0 2 0
 SELECT_CELLS ###/#.#/###
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 2
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 60
 ASSERT_EDITING 1
 EXPECT_FAIL ASSERT_EDITING 0
 CANCEL_EDIT
 WAIT 30
 ASSERT_PIECE_CELLS Wall 1 0 2 ###/#.#/#.# 0
-# ---- A4. 編集中の RT(壁と同じボタン)はなぞる操作のまま。建築へは移らない ----
+# ---- A4. 編集中の RT(置くと同じボタン)はなぞる操作のまま。建築へは移らない ----
 SET_BUILD_MODE Off
 BEGIN_EDIT_AT Wall 1 0 2 0
 PAD_TRIGGER R 1
@@ -61,24 +62,31 @@ WAIT 60
 ASSERT_EDITING 1
 CANCEL_EDIT
 WAIT 30
-# ---- A5. 切り替え(LB): 前に持っていた種類(床)の建築を出す ----
+# ---- A5. 編集中の RB / LB はお手本を選ぶ。建築へは移らない(2026-12-10 案X) ----
 BEGIN_EDIT_AT Wall 1 0 2 0
+PAD_BUTTON RB down
+WAIT 2
+PAD_BUTTON RB up
+WAIT 60
+ASSERT_EDITING 1
+EXPECT_FAIL ASSERT_EDITING 0
 PAD_BUTTON LB down
 WAIT 2
 PAD_BUTTON LB up
 WAIT 60
-ASSERT_EDITING 0
-ASSERT_BUILD_MODE Floor
-# ---- A6. 編集中に床(RB)を長押し: 編集を抜けて、そのまま床を置く ----
+ASSERT_EDITING 1
+CANCEL_EDIT
+WAIT 30
+# ---- A6. 編集中に床のキーを長押し: 編集を抜けて、そのまま床を置く ----
 SET_BUILD_MODE Off
 # 床が出るように少し見下ろす(水平だと床の置き場所が無い)
 CAMERA_PITCH -35
 CAMERA_SNAP
 WAIT 100
 BEGIN_EDIT_AT Wall 1 0 2 0
-PAD_BUTTON RB down
+ACTION_KEY BuildFloor down
 WAIT 450
-PAD_BUTTON RB up
+ACTION_KEY BuildFloor up
 WAIT 60
 ASSERT_EDITING 0
 ASSERT_BUILD_MODE Floor

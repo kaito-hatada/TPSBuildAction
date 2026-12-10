@@ -255,27 +255,40 @@ BEGIN_EDIT_AT Wall 2 1 22 1
 RESET_EDIT
 ASSERT_PIECE_CELLS Wall 2 1 22 ###/###/### 1
 CANCEL_EDIT
-# ---- 11. お手本を選んでいる間はなぞれない(左クリック・RT でマスを足さない。警告文だけ。2026-11-12 依頼者指摘) ----
+# ---- 11. お手本を選んでいる間はなぞれない。RT(左クリック)はその形で決める(2026-12-10 依頼者・案X。前は警告文だけ) ----
 BEGIN_EDIT_AT Wall 2 1 22 1
 LIST_SELECT アーチ
 ASSERT_EDIT_SELECTION ###/.../...
 CLEAR_WARNING
 PAD_CONNECT 1
+PAD_SETTINGS_DEFAULT
+SCREENSHOT edit_pattern_decide_chip
 PAD_TRIGGER R 1
 WAIT 150
 PAD_TRIGGER R 0
 WAIT 100
-ASSERT_EDITING 1
-ASSERT_EDIT_SELECTION ###/.../...
-ASSERT_WARNING お手本を選んでいる間は、マスを選べない（なぞるなら「お手本なし」にしよう）
-EXPECT_FAIL ASSERT_WARNING none
-SCREENSHOT edit_pattern_nodrag
-# 「お手本なし」に戻すと、なぞれる(警告は出ない)
+ASSERT_EDITING 0
+ASSERT_WARNING none
+ASSERT_PIECE_CELLS Wall 2 1 22 ###/.../... 1
+EXPECT_FAIL ASSERT_PIECE_CELLS Wall 2 1 22 ###/###/### 1
+# 11-2. 編集中の B は取り消して出る(お手本を選んでいても決めない。形はそのまま)
+BEGIN_EDIT_AT Wall 2 1 22 1
+LIST_SELECT none
+SELECT_CELLS ###/###/###
+PAD_BUTTON B down
+WAIT 50
+PAD_BUTTON B up
+WAIT 100
+ASSERT_EDITING 0
+ASSERT_PIECE_CELLS Wall 2 1 22 ###/.../... 1
+# 11-3. 「お手本なし」に戻すと、RT でなぞれる(警告は出ない)
+BEGIN_EDIT_AT Wall 2 1 22 1
 LIST_SELECT none
 CLEAR_WARNING
 PAD_TRIGGER R 1
 WAIT 150
 ASSERT_WARNING none
+ASSERT_EDITING 1
 PAD_TRIGGER R 0
 WAIT 100
 PAD_CONNECT 0

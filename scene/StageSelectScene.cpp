@@ -192,11 +192,11 @@ void StageSelectScene::UpdateSelectionInput()
     // コントローラー: 上下でステージ、左右で難易度、A で決定、B で戻る(docs/コントローラー対応_仕様書.md §2.2)。
     const auto& pad = GamepadInput::GetInstance();
 
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp()) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || pad.MenuUp() || pad.IsTriggered(PadButton::LB)) {
         m_selectedIndex = (m_selectedIndex + kStageCount - 1) % kStageCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown()) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || pad.MenuDown() || pad.IsTriggered(PadButton::RB)) {
         m_selectedIndex = (m_selectedIndex + 1) % kStageCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }

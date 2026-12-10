@@ -64,11 +64,11 @@ CAMERA_YAW 0
 CAMERA_PITCH 0
 CAMERA_SNAP
 WAIT 200
-# ---- 5. RT を押すとプレビューに移り(置かない)、プレビュー中にもう一度押すと置く(キーボードと同じ流れ。11/10 依頼者指摘) ----
+# ---- 5. RB で建築を持ち(素手なら前の種類。初めは壁。置かない)、RT で置く(2026-12-10 案X。左クリックと同じボタン) ----
 ASSERT_BUILD_MODE none
-PAD_TRIGGER R 1
+PAD_BUTTON RB down
 WAIT 100
-PAD_TRIGGER R 0
+PAD_BUTTON RB up
 WAIT 100
 ASSERT_BUILD_MODE Wall
 ASSERT_PLAYER_PLACED_COUNT 0
@@ -150,24 +150,26 @@ WAIT 50
 PAD_BUTTON B up
 WAIT 50
 ASSERT_EDITING 0
-# ---- 8b. Y で形を決めずに編集をやめる。始めた時の状態へ戻る(建築中なら建築中・素手なら素手。2026-11-11) ----
+# ---- 8b. 編集中の B は形を決めずに取り消す。始めた時の状態へ戻る(建築中なら建築中・素手なら素手。2026-12-10 案X。前は Y) ----
 ASSERT_BUILD_MODE Wall
 PAD_BUTTON B down
 WAIT 50
 PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
-PAD_BUTTON Y down
+SELECT_CELLS ###/#.#/#.#
+PAD_BUTTON B down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 0
 ASSERT_PIECE_CELLS Wall 1 1 2 ###/###/### 0
 ASSERT_BUILD_MODE Wall
 EXPECT_FAIL ASSERT_BUILD_MODE none
-PAD_BUTTON Y down
+# X で建築をやめる(2026-12-10 案X。前は Y)
+PAD_BUTTON X down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON X up
 WAIT 100
 ASSERT_BUILD_MODE none
 PAD_BUTTON B down
@@ -175,30 +177,37 @@ WAIT 50
 PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 1
-PAD_BUTTON Y down
+PAD_BUTTON B down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON B up
 WAIT 100
 ASSERT_EDITING 0
 ASSERT_BUILD_MODE none
-# ---- 9. X で壊す ----
-PAD_BUTTON X down
-WAIT 50
-PAD_BUTTON X up
-WAIT 100
-ASSERT_PLAYER_PLACED_COUNT 0
-# ---- 10. RB は床、LT は階段に切り替える。Y で素手に戻る。LB は素手なら前の種類で始め、建築中は 壁→床→階段 と回す(2026-11-11) ----
-PAD_BUTTON RB down
-WAIT 100
-PAD_BUTTON RB up
-ASSERT_BUILD_MODE Floor
-PAD_TRIGGER L 1
-WAIT 100
-PAD_TRIGGER L 0
-ASSERT_BUILD_MODE Stairs
+# ---- 9. Y で壊す(2026-12-10 案X。前は X) ----
 PAD_BUTTON Y down
 WAIT 50
 PAD_BUTTON Y up
+WAIT 100
+ASSERT_PLAYER_PLACED_COUNT 0
+# ---- 10. RB は 壁→床→階段、LB は逆に回す。素手からはどちらも前の種類で始める。X で素手に戻る(2026-12-10 案X) ----
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 50
+ASSERT_BUILD_MODE Wall
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 50
+ASSERT_BUILD_MODE Floor
+PAD_BUTTON RB down
+WAIT 50
+PAD_BUTTON RB up
+WAIT 50
+ASSERT_BUILD_MODE Stairs
+PAD_BUTTON X down
+WAIT 50
+PAD_BUTTON X up
 WAIT 50
 ASSERT_BUILD_MODE none
 PAD_BUTTON LB down
@@ -206,6 +215,11 @@ WAIT 50
 PAD_BUTTON LB up
 WAIT 50
 ASSERT_BUILD_MODE Stairs
+PAD_BUTTON LB down
+WAIT 50
+PAD_BUTTON LB up
+WAIT 50
+ASSERT_BUILD_MODE Floor
 PAD_BUTTON LB down
 WAIT 50
 PAD_BUTTON LB up
@@ -215,11 +229,11 @@ PAD_BUTTON LB down
 WAIT 50
 PAD_BUTTON LB up
 WAIT 50
-ASSERT_BUILD_MODE Floor
+ASSERT_BUILD_MODE Stairs
 ASSERT_PLAYER_PLACED_COUNT 0
-PAD_BUTTON Y down
+PAD_BUTTON X down
 WAIT 50
-PAD_BUTTON Y up
+PAD_BUTTON X up
 WAIT 50
 ASSERT_BUILD_MODE none
 # ---- 11. メニューでポーズ、B で戻る。遊んでいる途中で外れたらポーズ ----
@@ -334,7 +348,7 @@ PAD_BUTTON A up
 WAIT 100
 ASSERT_SETTINGS_DIRTY 0
 ASSERT_PAD_SENSITIVITY 110 100
-# ボタンの割り当て: ジャンプの行(7。11/11 に編集の感度の2行が増えた)で A → 「どれかボタンを押してください」→ X(壊すにも使っている)→ 確かめる窓 → B でやめる
+# ボタンの割り当て: ジャンプの行(7。11/11 に編集の感度の2行が増えた)で A → 「どれかボタンを押してください」→ X(建築をやめるにも使っている)→ 確かめる窓 → B でやめる
 PAD_BUTTON DPadDown down
 WAIT 50
 PAD_BUTTON DPadDown up

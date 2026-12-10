@@ -390,11 +390,11 @@ void GameScene::UpdateClearScreen(float deltaSeconds)
 
     auto& input = CDirectInput::GetInstance();
     const int itemCount = static_cast<int>(m_clearMenuItems.size());
-    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || GamepadInput::GetInstance().MenuUp()) {
+    if (input.CheckKeyBufferTrigger(DIK_UP) || input.CheckKeyBufferTrigger(DIK_W) || GamepadInput::GetInstance().MenuUp() || GamepadInput::GetInstance().IsTriggered(PadButton::LB)) {
         m_clearMenuIndex = (m_clearMenuIndex + itemCount - 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }
-    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || GamepadInput::GetInstance().MenuDown()) {
+    else if (input.CheckKeyBufferTrigger(DIK_DOWN) || input.CheckKeyBufferTrigger(DIK_S) || GamepadInput::GetInstance().MenuDown() || GamepadInput::GetInstance().IsTriggered(PadButton::RB)) {
         m_clearMenuIndex = (m_clearMenuIndex + 1) % itemCount;
         SoundManager::PlaySE(SeId::UiSelect);
     }

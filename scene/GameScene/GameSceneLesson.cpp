@@ -674,11 +674,20 @@ bool GameScene::TryCloseLessonCardByBuildButton()
             return true;
         }
     }
-    if (allowed("cycle") && (settings.IsActionTriggered(InputAction::CycleBuild) || settings.IsPadActionTriggered(InputAction::CycleBuild))) {
-        const BuildPieceMode next = !m_isBuildingMode ? m_buildPieceMode
-            : (m_buildPieceMode == BuildPieceMode::EditableWall) ? BuildPieceMode::EditableFloor
-            : (m_buildPieceMode == BuildPieceMode::EditableFloor) ? BuildPieceMode::PlainStairs
-            : BuildPieceMode::EditableWall;
+    // RB / LB(種類を次 / 前)。コントローラーでは壁・床・階段のボタンが初めは無いので、どれかの建築のボタンを
+    // 使ってよい行なら RB / LB でも閉じる(2026-12-10 依頼者・案X)。
+    const bool cycleAllowed = allowed("cycle") || allowed("wall") || allowed("floor") || allowed("stairs");
+    const bool cycleNext = settings.IsActionTriggered(InputAction::CycleBuild) || settings.IsPadActionTriggered(InputAction::CycleBuild);
+    const bool cyclePrev = settings.IsActionTriggered(InputAction::CycleBuildPrev) || settings.IsPadActionTriggered(InputAction::CycleBuildPrev);
+    if (cycleAllowed && (cycleNext || cyclePrev)) {
+        BuildPieceMode next = m_buildPieceMode;
+        if (m_isBuildingMode) {
+            const BuildPieceMode order[] = { BuildPieceMode::EditableWall, BuildPieceMode::EditableFloor, BuildPieceMode::PlainStairs };
+            int index = (m_buildPieceMode == BuildPieceMode::EditableFloor || m_buildPieceMode == BuildPieceMode::PlainFloor) ? 1
+                : (m_buildPieceMode == BuildPieceMode::PlainStairs) ? 2 : 0;
+            index = (index + (cycleNext ? 1 : 2)) % 3;
+            next = order[index];
+        }
         CloseLessonCard();
         ActivateBuildPieceMode(next);
         return true;
@@ -704,16 +713,17 @@ void GameScene::ApplyLessonInputBlock()
             { "jump", { InputAction::Jump, InputAction::Climb } },
             { "dash", { InputAction::Sprint, InputAction::Crouch } },
             { "build", { InputAction::BuildWall, InputAction::BuildFloor, InputAction::BuildStair, InputAction::CycleBuild,
-                         InputAction::CancelBuild, InputAction::UndoBuild } },
+                         InputAction::CycleBuildPrev, InputAction::CancelBuild, InputAction::UndoBuild } },
             { "place", { InputAction::ConfirmEdit } },
-            { "edit", { InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::CancelEdit,
-                        InputAction::SwitchEditMode } },
+            { "edit", { InputAction::Edit, InputAction::ConfirmEdit, InputAction::ResetEdit, InputAction::SwitchEditMode } },
             { "destroy", { InputAction::Destroy } },
             // 建築のボタンを1つずつ(2026-12-07 依頼者「指定したボタン以外は入力できないように」)。
-            { "wall", { InputAction::BuildWall } },
-            { "floor", { InputAction::BuildFloor } },
-            { "stairs", { InputAction::BuildStair } },
-            { "cycle", { InputAction::CycleBuild } },
+            // コントローラーは初め壁・床・階段のボタンが無く RB / LB で持つので、どれかを許す行では RB / LB も使える
+            // (2026-12-10 依頼者・案X。キーマウではホイールの切り替えも効くようになる)。
+            { "wall", { InputAction::BuildWall, InputAction::CycleBuild, InputAction::CycleBuildPrev } },
+            { "floor", { InputAction::BuildFloor, InputAction::CycleBuild, InputAction::CycleBuildPrev } },
+            { "stairs", { InputAction::BuildStair, InputAction::CycleBuild, InputAction::CycleBuildPrev } },
+            { "cycle", { InputAction::CycleBuild, InputAction::CycleBuildPrev } },
         };
         for (const Group& g : kGroups) {
             for (InputAction a : g.actions) {
