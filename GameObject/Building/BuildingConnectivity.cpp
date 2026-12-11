@@ -94,6 +94,7 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
     const Vector3 rightF = BuildingManager::GetWallRight(placement.yawQuarterTurns);
     const Vector3 forwardF = BuildingManager::GetWallForward(placement.yawQuarterTurns);
 
+    // 壁
     if (placement.type == BuildingType::Wall) {
         const int nw = std::max(1, static_cast<int>(std::lround(placement.size.x / unit)));
         const int nh = std::max(1, static_cast<int>(std::lround(placement.size.y / unitY)));
@@ -122,6 +123,7 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
         return;
     }
 
+    // 床
     if (placement.type == BuildingType::Floor) {
         const int nr = std::max(1, static_cast<int>(std::lround(placement.size.x / unit)));
         const int nf = std::max(1, static_cast<int>(std::lround(placement.size.z / unit)));
@@ -145,6 +147,7 @@ void BuildingConnectivity::AppendLines(const BuildingPiecePlacement& placement, 
         return;
     }
 
+    // 階段
     if (placement.type == BuildingType::Stairs) {
         const float g = std::max(1.0f, placement.gridSize);
         const int n = std::max(1, static_cast<int>(std::lround(g / unit)));
@@ -241,6 +244,8 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
     unit = std::max(0.001f, unit);
     unitY = (unitY > 0.0f) ? std::max(0.001f, unitY) : unit;   // 縦の単位(1段の高さ/6。ふだんは横と同じ)
 
+    // ①点を作り、表（線 → その線を持つ点の一覧）に入れる
+    // 置いてある建築全部
     for (const Input& input : inputs) {
         if (!input.placement) {
             continue;
@@ -248,12 +253,18 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
         const BuildingPiecePlacement& p = *input.placement;
         const Vector3 rightF = BuildingManager::GetWallRight(p.yawQuarterTurns);
         const Vector3 forwardF = BuildingManager::GetWallForward(p.yawQuarterTurns);
+        
+        // 塊ごとに点を1つ
         for (std::uint16_t mask : SplitClumps(p)) {
+
+            // ステージのピース = 地面
             Node node;
             node.pieceIndex = input.pieceIndex;
             node.cellMask = mask;
             node.isGround = input.isGround;
             AppendLines(p, (p.type == BuildingType::Stairs) ? 0xFFFFu : mask, unit, node.lines, unitY);
+
+            // 同じ線を2回入れない
             std::sort(node.lines.begin(), node.lines.end());
             node.lines.erase(std::unique(node.lines.begin(), node.lines.end()), node.lines.end());
             // 点の位置(表示用) = 塊のマスの真ん中の平均。
@@ -275,6 +286,7 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
                 }
             }
             node.center = (count > 0) ? sum * (1.0f / static_cast<float>(count)) : p.position;
+            // 地面のあるステージだけ
             if (groundPlane) {
                 node.touchesPlane = std::any_of(node.lines.begin(), node.lines.end(), IsPlaneLine);
             }
@@ -286,39 +298,45 @@ void BuildingConnectivity::Build(const std::vector<Input>& inputs, float unit, b
         }
     }
 
-    // 地面(ステージのピース = 0 歩目)と、高さ0の線に乗っている点(地面の隣 = 1 歩目)から始める。
+    // ②始まり：地面 = 0歩目、高さ0の線に乗っている点 ＝ 1歩目
     std::vector<int> queue;
     queue.reserve(m_nodes.size());
     for (int i = 0; i < static_cast<int>(m_nodes.size()); ++i) {
-        if (m_nodes[i].isGround) {
+        // 地面＝0歩目
+        if (m_nodes[i].isGround) { 
             m_nodes[i].step = 0;
             queue.push_back(i);
         }
     }
     for (int i = 0; i < static_cast<int>(m_nodes.size()); ++i) {
+        // 高さ0の線に乗っている点＝1歩目
         if (!m_nodes[i].isGround && m_nodes[i].touchesPlane) {
             m_nodes[i].step = 1;
             queue.push_back(i);
         }
     }
+     
+    // ③幅優先探索：点 → その点の線 → 表を引く → 同じ線を持つ点
     for (std::size_t qi = 0; qi < queue.size(); ++qi) {
         const int cur = queue[qi];
-        m_order.push_back(cur);
+        m_order.push_back(cur); // 辿った順
         m_maxStep = std::max(m_maxStep, m_nodes[cur].step);
         for (std::uint64_t key : m_nodes[cur].lines) {
             const auto it = m_table.find(key);
             if (it == m_table.end()) continue;
             for (int next : it->second) {
-                if (m_nodes[next].step >= 0) continue;
-                m_nodes[next].step = m_nodes[cur].step + 1;
-                m_nodes[next].parent = cur;
+                if (m_nodes[next].step >= 0) continue;      // もうたどった
+                m_nodes[next].step = m_nodes[cur].step + 1; // 何歩目か
+                m_nodes[next].parent = cur;                 // どこから来たか
                 queue.push_back(next);
             }
         }
     }
 
+    // ④ step が -1のまま = 地面に届かない = 浮いている
+
     const auto endTime = std::chrono::high_resolution_clock::now();
-    m_lastMs = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+    m_lastMs = std::chrono::duration<double, std::milli>(endTime - startTime).count(); // かかった時間
 }
 
 std::vector<std::pair<int, int>> BuildingConnectivity::CollectEdges() const

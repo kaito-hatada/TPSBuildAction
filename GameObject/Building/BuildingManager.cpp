@@ -1769,8 +1769,10 @@ bool BuildingManager::FindFloatingCellsWith(const BuildingPieceComponent* target
     return anyFloating;
 }
 
+// 置こうとしている物が地面に繋がるか
 bool BuildingManager::IsGroundOrSupportReachable(const BuildingPiecePlacement& placement) const
 {
+    // 地面の上（前の判定と共通の入口）
     if (IsRootAnchor(placement)) {
         return true;
     }

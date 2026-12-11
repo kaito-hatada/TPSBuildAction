@@ -1,6 +1,10 @@
 Version 3
 Difficulty Beginner
 EditMode Cells
+DashToggle 1
+DashCameraBob 1
+BuildHoldPlace 0
+EditView Fortnite
 MouseSensitivityX 35
 MouseSensitivityY 35
 Bind MoveForward Keyboard 17

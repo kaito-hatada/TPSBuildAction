@@ -1,7 +1,7 @@
 # TPSBuildAction stage objects v1
 SPAWN pos=135,90,135 yaw=0
 GOAL pos=135,90,1935 radius=42 pole=240 clothYaw=0
-CRUSHER name=CR_A mode=Cycle axis=X center=135,90,1530 lane=270 length=540 height=180 thickness=176 closeSpeed=88.2353 openSpeed=90 closedHold=2 openHold=2 startDelay=4 kill=1 respawn=135,90,1170
+CRUSHER name=CR_A mode=Cycle axis=X center=135,90,1530 lane=270 length=540 height=180 thickness=176 closeSpeed=88.2353 openSpeed=90 closedHold=3 openHold=4.5 startDelay=4 kill=1 respawn=135,90,1170
 SPIKES name=SP_BRIDGE min=0,450 max=270,810 baseY=0 killY=45 radius=18 height=70 spacing=50
 SPIKES name=SP_JUMP min=0,990 max=270,1080 baseY=0 killY=45 radius=18 height=70 spacing=50
 CAMCUE name=CAM_INTRO start=spawn look=135,90,1935 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
