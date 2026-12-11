@@ -211,6 +211,9 @@ public:
 			}
 		}
 		else{
+			// ƒtƒH[ƒJƒX‚ðŽ¸‚¤‚Æ“Ç‚ß‚¸AÅŒã‚Ìó‘Ô(‰Ÿ‚µ‚½‚Ü‚ÜE‰Ÿ‚µ‚½uŠÔ)‚ªŽc‚Á‚Ä–ˆƒtƒŒ[ƒ€’u‚±‚¤‚Æ‚µ‚Ä‚¢‚½(Alt ‚ð‰Ÿ‚µ‚Ä•Ê‚ÌƒEƒBƒ“ƒhƒE‚ðƒNƒŠƒbƒN)B“Ç‚ß‚È‚¢Žž‚Í‘S•”—£‚µ‚½‚±‚Æ‚É‚·‚é(2026-12-11)B
+			m_MouseState = {};
+			m_MouseStateTrigger = {};
 			if(hr == DIERR_INPUTLOST){
 				// ï¿½fï¿½oï¿½Cï¿½Xï¿½Ì”Fï¿½ï¿½
 				hr = m_dimouse->Acquire();
