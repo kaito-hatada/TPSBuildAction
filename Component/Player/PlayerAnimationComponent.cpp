@@ -2184,15 +2184,20 @@ struct MoveClipSet
     const char* backFile;
     float forwardSpeedPerScale;
     float backSpeedPerScale;
+    // 前のクリップの直し(UE 小走りの見た目へ寄せる。PlayerAnimationSetupDesc::walkClipLeanOffset / walkClipSwingScale)。
+    //  台本の ASSERT_ARM_SWING の記録(体の傾き・肩の振れ幅)を UE 小走りと比べて決めた(2026-12-11)。
+    float walkLeanOffset;
+    float walkSwingScale;
 };
 const MoveClipSet kMoveClipSets[] = {
     { u8"Mixamo 小走り", "assets/model/player/animation/mixamo/Anim_Dash.fbx",
-      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 5.0f, 1.3f },
+      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 5.0f, 1.3f, -20.0f, 0.9f },
+    // 歩きは足を低く運ぶ別の動きなので直さない(比べる用)。
     { u8"Mixamo 歩き", "assets/model/player/animation/mixamo/Anim_Walk.fbx",
-      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 1.7f, 1.3f },
-    // 11/17〜12/10 の作り(UE の MF_Unarmed_Jog_Fwd / Bwd を写した物)。比べる用・開発用のビルドだけ。
+      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 1.7f, 1.3f, 0.0f, 1.0f },
+    // 11/17〜12/10 の作り(UE の MF_Unarmed_Jog_Fwd / Bwd を写した物)。比べる用・開発用のビルドだけ。直しの基準なので直さない。
     { u8"UE 小走り(元・比べる用)", "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx",
-      "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx", 5.0f, 5.7f },
+      "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx", 5.0f, 5.7f, 0.0f, 1.0f },
 };
 constexpr int kMoveClipSetCount = static_cast<int>(sizeof(kMoveClipSets) / sizeof(kMoveClipSets[0]));
 constexpr int kMoveClipSetUE = 2;
@@ -2234,6 +2239,8 @@ void PlayerAnimationComponent::ApplyMoveClipSet(PlayerAnimationSetupDesc& setup,
     setup.walkBackAnimationFileName = s.backFile;
     setup.forwardClipSpeedPerScale = s.forwardSpeedPerScale;
     setup.backClipSpeedPerScale = s.backSpeedPerScale;
+    setup.walkClipLeanOffset = s.walkLeanOffset;
+    setup.walkClipSwingScale = s.walkSwingScale;
 }
 
 void PlayerAnimationComponent::SetMoveClipSet(int set)
@@ -2665,7 +2672,9 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
         return;
     }
     constexpr float kDegToRad = 3.14159265358979f / 180.0f;
-    const float leanDegrees = walkW * m_setup.walkLeanDegrees + dashW * m_setup.dashLeanDegrees + backW * m_setup.backLeanDegrees;
+    // ふだんの値には、移動のアニメの組ごとの直し(UE 小走りの見た目へ寄せる。2026-12-11)を足す・掛ける。
+    const float leanDegrees = walkW * (m_setup.walkLeanDegrees + m_setup.walkClipLeanOffset)
+        + dashW * m_setup.dashLeanDegrees + backW * m_setup.backLeanDegrees;
     if (std::abs(leanDegrees) > 0.01f) {
         const Quaternion share = Quaternion::CreateFromYawPitchRoll(0.0f, -leanDegrees * kDegToRad / 3.0f, 0.0f);
         for (const char* spine : { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }) {
@@ -2678,7 +2687,7 @@ void PlayerAnimationComponent::ApplyLocomotionStyle(std::unordered_map<std::stri
 
     // 腕の振り: 1 = クリップのまま。ならした平均の姿勢から今の姿勢までの回りを、倍率だけ伸ばす（縮める）。
     // 肩（上腕）と肘（前腕）で別の倍率。前腕の回りは上腕から見た回りなので、肩を 0 にしても肘から先は振れる。
-    const float shoulderSwing = 1.0f + walkW * (m_setup.walkArmSwingScale - 1.0f) + dashW * (m_setup.dashArmSwingScale - 1.0f)
+    const float shoulderSwing = 1.0f + walkW * (m_setup.walkArmSwingScale * m_setup.walkClipSwingScale - 1.0f) + dashW * (m_setup.dashArmSwingScale - 1.0f)
         + backW * (m_setup.backArmSwingScale - 1.0f);
     const float elbowSwing = 1.0f + walkW * (m_setup.walkElbowSwingScale - 1.0f) + dashW * (m_setup.dashElbowSwingScale - 1.0f)
         + backW * (m_setup.backElbowSwingScale - 1.0f);

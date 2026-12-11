@@ -23,6 +23,8 @@ namespace
 {
 // 直前の FOOT_TRACK の「足の合い方」(ASSERT_FOOT_MATCH で見る。2026-12-11)。
 float g_lastFootMatch = 0.0f;
+// 直前の ASSERT_ARM_SWING で測った、体の前のめり(腰→首の向き。モデルの中で マイナスが前)の平均(2026-12-11)。
+float g_lastTorsoLean = 0.0f;
 // 試しのグリッドの範囲(2026-11-17 依頼者「一応広げてください。基本は 153」)。
 constexpr float kTrialGridMin = 90.0f;
 constexpr float kTrialGridMax = 300.0f;
@@ -784,6 +786,20 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         return true;
     }
+    if (command == "ASSERT_TORSO_LEAN") {
+        // ASSERT_TORSO_LEAN <最小> <最大>(度) … 直前の ASSERT_ARM_SWING の間の体の前のめりの平均が範囲の中か(2026-12-11)。
+        //  腰→首の向き。モデルの中の角度で、マイナスが前(立っている時 約 +6.5)。
+        float lo = -90.0f;
+        float hi = 90.0f;
+        args >> lo >> hi;
+        char detail[96];
+        sprintf_s(detail, "lean %.1f (want %.1f..%.1f)", g_lastTorsoLean, lo, hi);
+        m_debugScriptStatus = std::string("ASSERT_TORSO_LEAN ") + detail;
+        if (g_lastTorsoLean < lo || g_lastTorsoLean > hi) {
+            m_debugScriptActive = false;
+        }
+        return true;
+    }
     if (command == "ASSERT_FINGER_CURL") {
         // ASSERT_FINGER_CURL <L|R> <最小> <最大>(度。2026-12-04) … 人差し指の曲がり = 付け根の節(Index1→Index2)と
         //  先の節(Index3→Index4)の向きの間の角度。0 で真っすぐ。歩きとダッシュで指の曲がりがそろっているかを見る。
@@ -827,7 +843,7 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
     if (command == "ASSERT_ARM_SWING") {
         // ASSERT_ARM_SWING <L|R> <フレーム数> <肩の最小> <肩の最大> <肘の最小> <肘の最大>(度。2026-11-23)
         // 肩 = 上腕の前後の角度(モデルの中の、下向きから前後へ)の振れ幅。肘 = 上腕と前腕の間の角度の振れ幅。
-        struct ArmTrack { bool active = false; int left = 0; float sMin = 1e9f, sMax = -1e9f, eMin = 1e9f, eMax = -1e9f; };
+        struct ArmTrack { bool active = false; int left = 0; int count = 0; float sMin = 1e9f, sMax = -1e9f, eMin = 1e9f, eMax = -1e9f, sSum = 0.0f, leanSum = 0.0f; };
         static ArmTrack s_arm;
         std::string side = "L";
         int frames = 60;
@@ -859,6 +875,17 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         s_arm.sMax = std::max(s_arm.sMax, shoulder);
         s_arm.eMin = std::min(s_arm.eMin, elbow);
         s_arm.eMax = std::max(s_arm.eMax, elbow);
+        // 記録用(2026-12-11): 肩の角度の平均(+ が前)と、体の前のめり(腰→首の向き。+ が前)の平均。
+        s_arm.sSum += shoulder;
+        {
+            Matrix4x4 hips, neck;
+            if (m_playerAnimationComponent->GetBoneModelMatrix("mixamorig:Hips", hips)
+                && m_playerAnimationComponent->GetBoneModelMatrix("mixamorig:Neck", neck)) {
+                const Vector3 t = neck.Translation() - hips.Translation();
+                s_arm.leanSum += std::atan2(t.z, t.y) * kRadToDeg;
+            }
+        }
+        ++s_arm.count;
         if (--s_arm.left > 0) {
             --m_debugScriptIndex;
             m_debugScriptYield = true;
@@ -866,10 +893,16 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         const float shoulderRange = s_arm.sMax - s_arm.sMin;
         const float elbowRange = s_arm.eMax - s_arm.eMin;
+        char poseDetail[160];
+        sprintf_s(poseDetail, "front %.1f back %.1f mean %.1f elbow %.1f..%.1f lean %.1f",
+            s_arm.sMax, s_arm.sMin, s_arm.sSum / std::max(1, s_arm.count), s_arm.eMin, s_arm.eMax,
+            s_arm.leanSum / std::max(1, s_arm.count));
+        g_lastTorsoLean = s_arm.leanSum / std::max(1, s_arm.count);
         s_arm = ArmTrack{};
         char detail[96];
         sprintf_s(detail, "shoulder %.1f elbow %.1f", shoulderRange, elbowRange);
-        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "ASSERT_ARM_SWING " << side << " " << detail << std::endl;
+        std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "ASSERT_ARM_SWING " << side << " " << detail
+            << " (" << m_playerAnimationComponent->GetCurrentStateName() << " " << poseDetail << ")" << std::endl;
         if (shoulderRange < shoulderLo || shoulderRange > shoulderHi || elbowRange < elbowLo || elbowRange > elbowHi) {
             m_debugScriptStatus = std::string("ASSERT_ARM_SWING: ") + detail;
             m_debugScriptActive = false;
@@ -922,6 +955,13 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         std::string key;
         float value = 0.0f;
         args >> key >> value;
+        // clipLean / clipSwing … 今の組の「クリップの直し」を実行中だけ変える(直しの値を測って決める用。2026-12-11)。
+        if ((key == "clipLean" || key == "clipSwing") && m_playerAnimationComponent) {
+            PlayerAnimationSetupDesc& anim = m_playerAnimationComponent->GetLocomotionSetup();
+            (key == "clipLean" ? anim.walkClipLeanOffset : anim.walkClipSwingScale) = value;
+            m_debugScriptStatus = "ANIM_STYLE " + key;
+            return true;
+        }
         float* target = nullptr;
         if (key == "walkLean") target = &m_animWalkLean;
         else if (key == "dashLean") target = &m_animDashLean;

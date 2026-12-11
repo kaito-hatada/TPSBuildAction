@@ -141,6 +141,12 @@ struct PlayerAnimationSetupDesc
     float walkElbowSwingScale = 0.8f;   // 肘
     float dashElbowSwingScale = 1.4f;
     float backElbowSwingScale = 1.0f;
+    // 移動のアニメの組ごとの「クリップの直し」(2026-12-11 依頼者「元のクリップ(UE 小走り)に寄せて」)。
+    //  前のクリップの前のめりに足す値(上の前のめりと同じ単位)と、肩の振りに掛ける倍率。
+    //  Mixamo 小走りはもとが速い走りで、体が UE 小走りより 約 11° 前に傾き(首の所で)・肩の振りが少し大きいので、ここで UE の見た目にそろえる。
+    //  こうしておくと、上の前のめり・振りの値は、どの組でも「UE 小走りと同じ見た目の値」になる。ApplyMoveClipSet が入れる。
+    float walkClipLeanOffset = -20.0f;
+    float walkClipSwingScale = 0.9f;
 
     // 横・後ろへ動く時（9/26 依頼者指定。参考: Fortnite の動画）。上半身はほぼ正面（カメラの向き）のまま。
     //  この角度（度）より後ろへ動く時は後ろ歩きのクリップ（WalkBack）。

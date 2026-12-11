@@ -101,4 +101,36 @@ ANIM_STYLE backElbow 2
 WAIT 1000
 ASSERT_ARM_SWING L 200 0 20 70 110
 WALK 0 0 0
+# ---- 5. 前の小走りの見た目を UE 小走り(元のクリップ)に寄せる(2026-12-11 依頼者「元々のクリップに寄せて」) ----
+# 同じ値(前のめり 10・肩 1.2)で、体の前のめり(ASSERT_TORSO_LEAN。マイナスが前)と肩の振りが UE 小走りとほぼ同じか。
+# 12/11 の測定: UE 小走り 前のめり -19.7・肩 157(後ろ 111 / 前 46)。Mixamo 小走り(直しあり)-19.8・肩 154(106 / 48)。
+#               直し無しでは -30.9・肩 164(130 / 34)で、体が 約 11 度前に傾き、腕も後ろへ寄って見えていた。
+ANIM_STYLE walkLean 10
+ANIM_STYLE walkSwing 1.2
+ANIM_STYLE walkElbow 1.2
+ANIM_MOVE_SET 2
+WAIT 1500
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 1 14
+WAIT 800
+ASSERT_ARM_SWING L 90 140 175 25 50
+ASSERT_TORSO_LEAN -23 -16
+WALK 0 0 0
+WAIT 600
+ANIM_MOVE_SET 0
+WAIT 1500
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 1 14
+WAIT 800
+ASSERT_ARM_SWING L 90 140 175 25 50
+ASSERT_TORSO_LEAN -23 -16
+# 直しを外すと前に傾きすぎる(この測り方で分かる)
+ANIM_STYLE clipLean 0
+WAIT 500
+ASSERT_ARM_SWING L 90
+EXPECT_FAIL ASSERT_TORSO_LEAN -23 -16
+ANIM_STYLE clipLean -20
+WALK 0 0 0
 LOG foot slide done
