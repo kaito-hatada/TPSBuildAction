@@ -378,7 +378,7 @@ std::string SoundManager::GetBgmFilePath(BgmId id)
 {
     switch (id) {
     case BgmId::Title: return "assets/sound/bgm/bgm_title.wav";   // tools/make_title_bgm.ps1 で作った明るい曲(2026-12-04)
-    case BgmId::Game:  return "assets/sound/bgm/bgm_game_placeholder.wav";
+    case BgmId::Game:  return "assets/sound/bgm/bgm_game.wav";    // tools/make_game_bgm.ps1 で作った、タイトルに合わせた少し落ち着いた明るい曲(2026-12-11)
     }
     return "";
 }

@@ -5,7 +5,12 @@ AudioCredits.txt
 コード生成したプレースホルダー(著作権フリー、自前生成の単純な波形)です。
 配布・提出前に、以下の魔王魂公式サイトから実際の音源へ差し替えてください。
 
-BGM (assets/sound/bgm/bgm_game_placeholder.wav)
+※ 2026-12-11 追記: BGM は自作に差し替え済み(魔王魂は使っていない)。
+  タイトル: assets/sound/bgm/bgm_title.wav (tools/make_title_bgm.ps1 で生成)
+  ゲーム本編: assets/sound/bgm/bgm_game.wav (tools/make_game_bgm.ps1 で生成。108BPM・ヘ長調・約53秒のループ)
+  下の bgm_game_placeholder.wav は前の仮の曲で、今は使っていない。
+
+BGM (assets/sound/bgm/bgm_game_placeholder.wav)  ※使っていない
   現在: 生成プレースホルダー(アルペジオ風ループ、8秒)
   差し替え候補: 魔王魂 「ファンタジー12」(ループファイル版推奨)
   取得元: https://maou.audio/ (公式サイト内で「ファンタジー12」を検索)
