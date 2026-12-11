@@ -9,7 +9,9 @@ using namespace StageEditorInternal;
 
 float StageEditorController::MoveSnapStep() const
 {
-    return std::max(0.001f, m_moveSnap);
+    // 吸着幅はステージのファイルの数(グリッド 90)で決め、置いている大きさの倍率を掛ける(2026-12-11)。
+    // 倍率を掛けないと、大きさと速さがオンの時に 10 px で丸めた位置を保存で 1.7 で割り、端数が出ていた。
+    return std::max(0.001f, m_moveSnap) * std::max(0.001f, m_owner.m_stageScale.h);
 }
 
 Vector3 StageEditorController::ApplyMoveSnap(const Vector3& p) const
@@ -60,7 +62,7 @@ void StageEditorController::ApplyPlacement(
     if (moveSnap && m_moveSnapEnabled) {
         const Vector3 snapped = ApplyMoveSnap(placement.position);
         if ((snapped - placement.position).LengthSquared() > 0.01f) {
-            reason = "Move snap: rounded to " + std::to_string(static_cast<int>(MoveSnapStep())) + " units";
+            reason = "Move snap: rounded to " + std::to_string(static_cast<int>(m_moveSnap)) + " units (file)";
         }
         placement.position = snapped;
     }

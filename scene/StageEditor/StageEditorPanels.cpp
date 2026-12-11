@@ -457,7 +457,7 @@ void StageEditorController::DrawToolbar()
 
     group("snap");
     ImGui::Checkbox("Move", &m_moveSnapEnabled);
-    ImGui::SetItemTooltip("%s", U8(u8"移動量を右で指定した幅（px）に吸着させます"));
+    ImGui::SetItemTooltip("%s", U8(u8"移動量を右で指定した幅（px）に吸着させます（幅はステージのファイルの数。大きさと速さがオンの時は倍率を掛けた幅で動く）"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(72.0f);
     ImGui::DragFloat("##movesnap", &m_moveSnap, 1.0f, 1.0f, 300.0f, "%.0f px");

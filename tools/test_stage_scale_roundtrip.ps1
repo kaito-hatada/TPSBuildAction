@@ -2,7 +2,7 @@
 # docs/第3回審査会/ステージの倍率.md
 # 1ステージ × 1グリッドごとに、エディタでレイアウトの写しを開き、壁1枚・とげ床1つを足して Apply To Stage する
 # (tests/scripts/Editor/EditorScaleRoundTripScript.txt)。保存したファイルを比べる:
-#  ・配置: 元のファイルの行が全部そのまま残り、増えたのは1行だけ。
+#  ・配置: 元のファイルの行が全部そのまま残り、増えたのは2行だけ(壁と、移動の丸めだけで動かした床。床の x・z は 10 の倍数)。
 #  ・objects: グリッド 90 で保存した物と、足したとげ床の行(SPIKES)のほかは全部同じ。
 # 使い方: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test_stage_scale_roundtrip.ps1 [-Stages Tutorial1,Stage1] [-Grids "114","153,0.75"]
 param(
@@ -63,11 +63,20 @@ foreach ($stage in $Stages) {
         $lost = Get-Missing $original $saved
         $added = Get-Missing $saved $original
         $objects = Read-Lines $r.Objects
-        $objLost = @(Get-Missing $baseObjects $objects | Where-Object { -not $_.StartsWith("SPIKES") })
-        $objAdded = @(Get-Missing $objects $baseObjects | Where-Object { -not $_.StartsWith("SPIKES") })
+        $objLost = @((Get-Missing $baseObjects $objects) | Where-Object { -not $_.StartsWith("SPIKES") })
+        $objAdded = @((Get-Missing $objects $baseObjects) | Where-Object { -not $_.StartsWith("SPIKES") })
         $problems = @()
         if ($lost.Count -ne 0) { $problems += "layout lost $($lost.Count) e.g. [$($lost[0])]" }
-        if ($added.Count -ne 1) { $problems += "layout added $($added.Count) (want 1)" + $(if ($added.Count) { " e.g. [$($added[0])]" } else { "" }) }
+        if ($added.Count -ne 2) { $problems += "layout added $($added.Count) (want 2)" + $(if ($added.Count) { " e.g. [$($added[0])]" } else { "" }) }
+        # 足した床は移動の丸め(10)だけで動かしたので、ファイルの x・z は 10 の倍数(2026-12-11。倍率を掛けた幅で丸める)。
+        foreach ($line in $added) {
+            $f = $line -split '\s+'
+            if ($f[0] -eq "1") {
+                foreach ($v in @([double]$f[1], [double]$f[3])) {
+                    if ([math]::Abs($v / 10 - [math]::Round($v / 10)) -gt 0.001) { $problems += "added floor is off the move snap (10) [$line]"; break }
+                }
+            }
+        }
         # 足した壁は、ファイルではグリッド 90 の壁(幅 90・高さ 90・高さの中心が 45 + 90×段)になっている(壁の高さの試しでも)。
         foreach ($line in $added) {
             $f = $line -split '\s+'
@@ -80,7 +89,7 @@ foreach ($stage in $Stages) {
         if ($objLost.Count -ne 0) { $problems += "objects lost $($objLost.Count) e.g. [$($objLost[0])]" }
         if ($objAdded.Count -ne 0) { $problems += "objects added $($objAdded.Count) e.g. [$($objAdded[0])]" }
         if ($problems.Count) { "NG {0,-10} grid {1}: {2}" -f $stage, $label, ($problems -join "; "); $ng++ }
-        else { "OK {0,-10} grid {1}: layout {2} lines kept (+1), objects same as grid 90" -f $stage, $label, $original.Count }
+        else { "OK {0,-10} grid {1}: layout {2} lines kept (+2), objects same as grid 90" -f $stage, $label, $original.Count }
     }
 }
 "TOTAL NG $ng"
