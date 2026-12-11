@@ -59,15 +59,17 @@ TELEPORT 0 0 0
 WAIT 200
 WALK_CAM 0 1 2
 WAIT 800
-ASSERT_FINGER_CURL L 20 45
-ASSERT_FINGER_CURL R 20 45
+ASSERT_FINGER_CURL L 60 110
+ASSERT_FINGER_CURL R 60 110
 TELEPORT 0 0 0
 WAIT 200
 WALK_CAM 0 1 2 1
 WAIT 800
-# 12/04 の測定: 歩き 左 30.6・右 34.6、ダッシュも同じ(そろえる前の Running は指が伸びていた)
-ASSERT_FINGER_CURL L 20 45
-ASSERT_FINGER_CURL R 20 45
+# 12/04 の測定(UE の小走り): 歩き 左 30.6・右 34.6、ダッシュも同じ(そろえる前の Running は指が伸びていた)
+# 12/11 から歩きは Mixamo 小走り。測り方も中の節(Index2→Index3)に変えた(Index4 が取れないコマがあった)。
+# 12/11 の測定: 歩き 左 81.5・右 84.2、ダッシュ 左 84.3・右 85.3(歩きにそろう)。UE 小走りは 20.5・Mixamo 歩きは 15
+ASSERT_FINGER_CURL L 60 110
+ASSERT_FINGER_CURL R 60 110
 WALK 0 0 0
 WAIT 300
 LOG dash feel done

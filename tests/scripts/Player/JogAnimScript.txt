@@ -1,7 +1,7 @@
 # ==== 歩き・走りのアニメ(小走りのクリップ・足の運びを動く速さに合わせる)の自走テスト(2026-11-17) ====
 # 実行: run_test.ps1 -Script tests/scripts/Player/JogAnimScript.txt -Stage Tutorial1 -UseStageLayout -LayoutFile tests/Tutorial1Layout.txt
 # 「実際の水平の速さ ÷ 再生の速さ」= クリップが1倍で進む速さ。足の運びを速さに合わせていれば、どの速さでも同じ値
-# (前の小走り 約 150 = 5.0 × キャラの倍率 30、後ろ 約 171 = 5.7 × 30。11/23 に足の滑りを測って直した。FootSlide)になる = 足が床を滑らない・回るのに進まない。
+# (前の小走り 約 150 = 5.0 × キャラの倍率 30、後ろ 約 39 = 1.3 × 30。12/11 に Mixamo へ差し替えて測り直した。FootSlide)になる = 足が床を滑らない・回るのに進まない。
 # 今の値(歩き 121・ダッシュ 324)と、Fortnite 寄せの試しの値(歩き 164・ダッシュ 193)の両方で確かめ、横から撮る。
 # スタートの床は x 0〜270、z 0〜450。カメラの向き 0 では 前 = +z、右 = +x。
 LIFE_STOCK 9
@@ -62,7 +62,8 @@ WAIT 200
 WALK_CAM 0 -1 1.6 0
 WAIT 800
 ASSERT_ANIM_STATE WalkBack
-ASSERT_CLIP_SPEED 156 186
+# 2026-12-11 から後ろは Mixamo の後ろ歩き(1.3 × 30 = 39。歩きなので遅いクリップを速く流す)
+ASSERT_CLIP_SPEED 33 45
 SCREENSHOT jog_back
 WAIT 1000
 # ---- 6. 横(前向きの小走りで腰をひねる): 横の倍率 0.7 → 115 ----

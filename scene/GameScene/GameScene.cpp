@@ -523,6 +523,7 @@ std::vector<std::string> GameScene::GetUnsavedDebugSettingLines() const
         { "FortniteTrialFloorAhead", u8"Player > Fortnite 寄せ(試し) > 床を1マス先に出す" },
         { "FortniteTrialPadPlace", u8"Player > Fortnite 寄せ(試し) > コントローラー: 建築中に別の種類を押したら、すぐ置く" },
         { "AnimMatchSpeed", u8"Player > Fortnite 寄せ(試し) > 足の運びを動く速さに合わせる" },
+        { "AnimMoveClipSet", u8"Player > Fortnite 寄せ(試し) > 移動のアニメ(0 Mixamo 小走り / 1 Mixamo 歩き / 2 UE)" },
         { "AnimWalkLean", u8"Player > Fortnite 寄せ(試し) > 前のめり ふだん(度)" },
         { "AnimDashLean", u8"Player > Fortnite 寄せ(試し) > 前のめり 走り(度)" },
         { "AnimWalkSwing", u8"Player > Fortnite 寄せ(試し) > 肩の振り ふだん" },

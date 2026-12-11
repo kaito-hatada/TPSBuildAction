@@ -15,7 +15,9 @@ WAIT 300
 # ---- 1. 前に歩く・ダッシュ: 着いた足がほとんど滑らない ----
 WALK_CAM 0 1 4
 WAIT 800
+# 2026-12-11 から前は Mixamo 小走り(Anim_Dash・5.0)。足の合い方(ASSERT_FOOT_MATCH。1 で足が止まっている)も見る。
 FOOT_TRACK 150 fwd 25
+ASSERT_FOOT_MATCH 0.85 1.15
 WALK 0 0 0
 WAIT 600
 TELEPORT 0 0 0
@@ -34,35 +36,69 @@ TELEPORT 0 0 0
 WAIT 300
 WALK_CAM 0 -1 9
 WAIT 800
-FOOT_TRACK 150 back 25
-# ---- 3. 前の値に戻すと滑る(この測り方で滑りが分かる) ----
-ANIM_CLIP_SPEED 7.03 7.35
-WAIT 300
-FOOT_TRACK 150 back_old 100 12
+# 2026-12-11 から後ろは Mixamo の後ろ歩き(1.3)。歩きは足を低く運ぶので、滑り(足首の高さで着いているかを見る)は
+# クリップの速さを変えても 約 90% のまま効かない。足の合い方で見る。
+FOOT_TRACK 150 back
+ASSERT_FOOT_MATCH 0.8 1.2
+# ---- 3. 合わない値にすると足の合い方が 1 から外れる(この測り方で分かる) ----
 ANIM_CLIP_SPEED 5.0 5.7
+WAIT 300
+FOOT_TRACK 150 back_wrong
+EXPECT_FAIL ASSERT_FOOT_MATCH 0.8 1.2
+ANIM_CLIP_SPEED 5.0 1.3
 WALK 0 0 0
 WAIT 600
+# ---- 3-2. ほかの組(比べる用)も足が合う: Mixamo 歩き(1.7) と UE 小走り(12/10 までの作り・5.0 / 5.7) ----
+ANIM_MOVE_SET 1
+WAIT 1500
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 1 4
+WAIT 800
+FOOT_TRACK 150 set1_fwd
+ASSERT_FOOT_MATCH 0.8 1.2
+WALK 0 0 0
+WAIT 600
+ANIM_MOVE_SET 2
+WAIT 1500
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 1 4
+WAIT 800
+FOOT_TRACK 150 set2_fwd 25
+ASSERT_FOOT_MATCH 0.8 1.2
+WALK 0 0 0
+WAIT 300
+TELEPORT 0 0 0
+WAIT 300
+WALK_CAM 0 -1 9
+WAIT 800
+FOOT_TRACK 150 set2_back 25
+WALK 0 0 0
+ANIM_MOVE_SET 0
+WAIT 1500
 # ---- 4. 後ろ歩きの腕: 肩の振りを 1 → 0.3 → 0 と小さくすると、肩の振れ幅が小さくなる。肘は肩と別に効く ----
 # 1歩 約2.8秒なので 200 フレーム(約3.3秒)見る。肩の振れ幅はモデルの中の角度なので、体の揺れの分(約20度)は 0 でも残る。
-# 11/23 の測定: 肩 1 → 肩 117・肘 59 / 肩 0.3 → 46 / 肩 0 → 21 / 肘 0 → 肘 2 / 肘 2 → 肘 118
+# 11/23 の測定(UE の後ろ): 肩 1 → 肩 117・肘 59 / 肩 0.3 → 46 / 肩 0 → 21 / 肘 0 → 肘 2 / 肘 2 → 肘 118
+# 12/11 の測定(Mixamo の後ろ歩き): 肩 1 → 肩 60・肘 45 / 肩 0.3 → 24 / 肩 0 → 14 / 肘 0 → 肘 1 / 肘 2 → 肘 90
 TELEPORT 0 0 0
 WAIT 300
 ANIM_STYLE backSwing 1
 ANIM_STYLE backElbow 1
 WALK_CAM 0 -1 25
 WAIT 1000
-ASSERT_ARM_SWING L 200 90 150 40 80
+ASSERT_ARM_SWING L 200 45 80 30 60
 ANIM_STYLE backSwing 0.3
 WAIT 1000
-ASSERT_ARM_SWING L 200 30 65 40 80
+ASSERT_ARM_SWING L 200 15 35 30 60
 ANIM_STYLE backSwing 0
 WAIT 1000
-ASSERT_ARM_SWING L 200 0 30 40 80
+ASSERT_ARM_SWING L 200 0 20 30 60
 ANIM_STYLE backElbow 0
 WAIT 1000
-ASSERT_ARM_SWING L 200 0 30 0 10
+ASSERT_ARM_SWING L 200 0 20 0 10
 ANIM_STYLE backElbow 2
 WAIT 1000
-ASSERT_ARM_SWING L 200 0 30 90 150
+ASSERT_ARM_SWING L 200 0 20 70 110
 WALK 0 0 0
 LOG foot slide done

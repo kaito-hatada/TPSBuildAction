@@ -80,6 +80,8 @@ void GameScene::ApplyPlayerDebugParameters()
     }
     // 歩き・走りのアニメの見た目(Fortnite 寄せの欄で変え、Apply To Stage で保存する値。2026-11-18)。
     if (m_playerAnimationComponent) {
+        // 移動のアニメの組を先に変える(変わった時はクリップを読み直す。下の見た目の値はその後に入れる)。
+        m_playerAnimationComponent->SetMoveClipSet(m_animMoveClipSet);
         PlayerAnimationSetupDesc& anim = m_playerAnimationComponent->GetLocomotionSetup();
         anim.matchPlaybackToMoveSpeed = m_animMatchSpeed;
         anim.walkLeanDegrees = std::clamp(m_animWalkLean, -10.0f, 30.0f);

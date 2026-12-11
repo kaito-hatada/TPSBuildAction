@@ -2173,6 +2173,81 @@ void PlayerAnimationComponent::ReleaseSharedResources()
     GetSharedPlayerAnimationCache() = SharedPlayerAnimationCache{};
 }
 
+namespace {
+// 移動のアニメの組(2026-12-11 依頼者「UE の素材から作ったアニメを差し替える。比べられるように」)。
+//  速さ = クリップが1倍で進む速さ(キャラの倍率あたり)。台本の FOOT_TRACK で、着いた足が滑らない値を測って決める。
+//  0 番は PlayerAnimationSetupDesc の初めの値と同じにする。
+struct MoveClipSet
+{
+    const char8_t* name;
+    const char* walkFile;
+    const char* backFile;
+    float forwardSpeedPerScale;
+    float backSpeedPerScale;
+};
+const MoveClipSet kMoveClipSets[] = {
+    { u8"Mixamo 小走り", "assets/model/player/animation/mixamo/Anim_Dash.fbx",
+      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 5.0f, 1.3f },
+    { u8"Mixamo 歩き", "assets/model/player/animation/mixamo/Anim_Walk.fbx",
+      "assets/model/player/animation/mixamo/Anim_WalkBack.fbx", 1.7f, 1.3f },
+    // 11/17〜12/10 の作り(UE の MF_Unarmed_Jog_Fwd / Bwd を写した物)。比べる用・開発用のビルドだけ。
+    { u8"UE 小走り(元・比べる用)", "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx",
+      "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx", 5.0f, 5.7f },
+};
+constexpr int kMoveClipSetCount = static_cast<int>(sizeof(kMoveClipSets) / sizeof(kMoveClipSets[0]));
+constexpr int kMoveClipSetUE = 2;
+}
+
+int PlayerAnimationComponent::GetMoveClipSetCount()
+{
+    return kMoveClipSetCount;
+}
+
+const char* PlayerAnimationComponent::GetMoveClipSetName(int set)
+{
+    set = std::clamp(set, 0, kMoveClipSetCount - 1);
+    return reinterpret_cast<const char*>(kMoveClipSets[set].name);
+}
+
+bool PlayerAnimationComponent::IsMoveClipSetAvailable(int set)
+{
+    if (set < 0 || set >= kMoveClipSetCount) {
+        return false;
+    }
+#if !GAME_ENABLE_DEBUG_UI
+    // 提出・企業へ送る Release では UE の組を使わない(ue_retarget のフォルダを外しても動くように)。
+    if (set == kMoveClipSetUE) {
+        return false;
+    }
+#endif
+    return true;
+}
+
+void PlayerAnimationComponent::ApplyMoveClipSet(PlayerAnimationSetupDesc& setup, int set)
+{
+    if (!IsMoveClipSetAvailable(set)) {
+        set = 0;
+    }
+    const MoveClipSet& s = kMoveClipSets[set];
+    setup.moveClipSet = set;
+    setup.walkAnimationFileName = s.walkFile;
+    setup.walkBackAnimationFileName = s.backFile;
+    setup.forwardClipSpeedPerScale = s.forwardSpeedPerScale;
+    setup.backClipSpeedPerScale = s.backSpeedPerScale;
+}
+
+void PlayerAnimationComponent::SetMoveClipSet(int set)
+{
+    PlayerAnimationSetupDesc setup = m_setup;
+    ApplyMoveClipSet(setup, set);
+    if (setup.moveClipSet == m_setup.moveClipSet
+        && setup.walkAnimationFileName == m_setup.walkAnimationFileName
+        && setup.walkBackAnimationFileName == m_setup.walkBackAnimationFileName) {
+        return;
+    }
+    SetAnimationSetup(setup);
+}
+
 void PlayerAnimationComponent::PrefetchSharedResources()
 {
     const PlayerAnimationSetupDesc defaults;
@@ -2191,6 +2266,11 @@ void PlayerAnimationComponent::ReloadAnimationResources()
     m_loadedClipCount = 0;
     m_skinnedVertexCount = 0;
     m_stateElapsedSeconds = 0.0f;
+    // 前のクリップを指したままの物を外す(2026-12-11。移動のアニメの組を遊んでいる途中で切り替えると、
+    //  混ぜる元が消したクリップを指したままで落ちていた)。
+    m_isBlending = false;
+    m_blendFromAnimation = nullptr;
+    m_idleKeyRotations.clear();
     m_animationObject.reset();
     m_animationMesh.reset();
 

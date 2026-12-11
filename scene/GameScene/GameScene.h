@@ -1603,6 +1603,7 @@ private:
     float m_dashBobPhase = 0.0f;
     // 歩き・走りのアニメの見た目(Fortnite 寄せの欄。Apply To Stage で保存。2026-11-18)。ApplyPlayerDebugParameters でアニメへ渡す。
     bool m_animMatchSpeed = true;
+    int m_animMoveClipSet = 0;         // 移動のアニメの組(PlayerAnimationComponent::ApplyMoveClipSet。2026-12-11)
     bool m_dropShadowEnabled = true;   // 落下地点の丸い影(課題用・一時的)
     float m_animWalkLean = 4.0f;
     float m_animDashLean = 14.0f;

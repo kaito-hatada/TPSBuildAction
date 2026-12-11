@@ -89,10 +89,12 @@ struct PlayerAnimationSetupDesc
     // Mixamoなどから取得したAnimation FBXの配置予定。
     std::string idleAnimationFileName = "assets/model/player/animation/mixamo/Anim_Idle.fbx";
     std::string walkStartAnimationFileName;
-    // ふだんの移動・走り・後ろは、UE の小走り(MF_Unarmed_Jog_Fwd / Bwd)を Y Bot に写した物（2026-11-17 依頼者指定。
-    //  Fortnite のふだんの移動は小走り。tools/anim_retarget/retarget_loop.py で作った。docs/第3回審査会/歩きと走りの実装.md）。
-    //  走りは同じ小走りに、前のめりと腕の振りを足して作る（UE の素材に全力走が無いため）。
-    std::string walkAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Fwd.fbx";
+    // ふだんの移動(前・横)と後ろのクリップは「移動のアニメの組」(moveClipSet)で決める(2026-12-11 依頼者)。
+    //  0 = Mixamo 小走り(初め) / 1 = Mixamo 歩き / 2 = UE の小走りを Y Bot に写した物(11/17〜12/10 の作り。比べる用。開発用のビルドだけ)。
+    //  UE の素材は Unreal Engine の作品でしか使えないおそれがあるので、提出・企業へ送る物は Mixamo にする。
+    //  組を変える時は ApplyMoveClipSet を通す(ファイル名と、足の運びを合わせる速さを一緒に変える)。
+    int moveClipSet = 0;
+    std::string walkAnimationFileName = "assets/model/player/animation/mixamo/Anim_Dash.fbx";
     std::string walkStopAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkStop.fbx";
     // DashStart は Dash の最初の部分を使う（Mixamo の Anim_DashStart はしゃがみ込むスタートダッシュで、参考動画と違うため。9/25 B案）。
     // ダッシュは歩幅の大きい走りにしたい(2026-12-04 依頼者。Fortnite のダッシュは歩きより歩幅が 1.3 倍で、足の速さは 1 割増しだけ。
@@ -103,7 +105,7 @@ struct PlayerAnimationSetupDesc
     std::string dashAnimationFileName = "assets/model/player/animation/mixamo/Anim_Run_Lean.fbx";
     std::string jumpAnimationFileName = "assets/model/player/animation/mixamo/Anim_Jump.fbx";
     std::string climbAnimationFileName = "assets/model/player/animation/mixamo/Anim_Climb.fbx";
-    std::string walkBackAnimationFileName = "assets/model/player/animation/ue_retarget/Anim_Jog_Bwd.fbx";
+    std::string walkBackAnimationFileName = "assets/model/player/animation/mixamo/Anim_WalkBack.fbx";
 
     // 足の運びを、実際に動いた速さに合わせる（足が床を滑る・回るのに進まない、を無くす。2026-11-17）。
     //  再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ。クリップが1倍で進む速さ = 下の値 × キャラの見た目の倍率(PRS の Scale)。
@@ -111,8 +113,10 @@ struct PlayerAnimationSetupDesc
     //  前の値（retarget_loop.py の「腰の高さの何倍進むか」× 1.093 = 前 7.03・後ろ 7.35）は大きすぎ、足の運びが遅くて
     //  着いた足が進む向きへ 約30%（後ろ 約17%）滑っていた。
     bool matchPlaybackToMoveSpeed = true;
-    float forwardClipSpeedPerScale = 5.0f;    // Jog_Fwd（キャラの倍率 30 で 約 150/秒）
-    float backClipSpeedPerScale = 5.7f;       // Jog_Bwd（約 171/秒）
+    //  初めの値は Mixamo 小走りの組(ApplyMoveClipSet の表の 0 番と同じ)。2026-12-11 に測った値:
+    //  Mixamo 小走り(Anim_Dash) 5.0・Mixamo 歩き(Anim_Walk) 1.7・Mixamo 後ろ歩き(Anim_WalkBack) 1.3・UE 前 5.0・UE 後ろ 5.7。
+    float forwardClipSpeedPerScale = 5.0f;    // Mixamo 小走り（キャラの倍率 30 で 約 150/秒）
+    float backClipSpeedPerScale = 1.3f;       // Mixamo 後ろ歩き（約 39/秒。歩きなので遅い）
     // 前の小走り(Jog_Fwd)で足が着くコマ: 最初の着地のコマと、1歩のコマ数(36 コマで4歩。8・17・26・35 コマ目に着く)。
     float forwardClipFirstContactFrame = 8.0f;
     float forwardClipStepFrames = 9.0f;
@@ -415,6 +419,15 @@ public:
     // 起動の最初に、キャラのモデルのファイルを別のスレッドで読み始める(2026-12-05 依頼者「ロードを早く」)。
     // 初めてステージを組み立てる時に受け取る(まだなら待つ)。読むのはファイルだけで、DirectX への登録はメインのスレッド。
     static void PrefetchSharedResources();
+
+    // 移動のアニメの組(前・横と後ろのクリップ・足の運びを合わせる速さ。2026-12-11)。
+    //  組の数・名前・使えるか(UE の組は開発用のビルドだけ)。ApplyMoveClipSet は使えない組を 0 にする。
+    static int GetMoveClipSetCount();
+    static const char* GetMoveClipSetName(int set);
+    static bool IsMoveClipSetAvailable(int set);
+    static void ApplyMoveClipSet(PlayerAnimationSetupDesc& setup, int set);
+    // 組を変える(変わったら読み直す)。
+    void SetMoveClipSet(int set);
 
     // -----------------------------
     //  自作アニメーション（キーフレーム）を Mixamo の動きの上に重ねて1回再生する。

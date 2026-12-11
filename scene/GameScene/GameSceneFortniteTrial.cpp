@@ -10,6 +10,7 @@
 
 #include "scene/GameScene/GameSceneInternal.h"
 #include "system/FrameProfiler.h"
+#include <functional>
 
 #if GAME_ENABLE_IMGUI
 // 台本の WIN_CLICK raw で使う(Application.cpp と同じ宣言)。
@@ -20,6 +21,8 @@ using namespace GameSceneInternal;
 
 namespace
 {
+// 直前の FOOT_TRACK の「足の合い方」(ASSERT_FOOT_MATCH で見る。2026-12-11)。
+float g_lastFootMatch = 0.0f;
 // 試しのグリッドの範囲(2026-11-17 依頼者「一応広げてください。基本は 153」)。
 constexpr float kTrialGridMin = 90.0f;
 constexpr float kTrialGridMax = 300.0f;
@@ -72,6 +75,13 @@ bool GameScene::LoadFortniteTrialSetting(const std::string& key, float value)
     if (key == "FortniteTrialFloorAhead") { flag(trial.floorAhead); return true; }
     if (key == "FortniteTrialPadPlace") { flag(trial.padPlaceOnSwitch); return true; }
     if (key == "AnimMatchSpeed") { flag(m_animMatchSpeed); return true; }
+    if (key == "AnimMoveClipSet") {
+        if (!automation) {
+            const int set = static_cast<int>(value);
+            m_animMoveClipSet = PlayerAnimationComponent::IsMoveClipSetAvailable(set) ? set : 0;
+        }
+        return true;
+    }
     if (key == "AnimWalkLean") { number(m_animWalkLean, -10.0f, 30.0f); return true; }
     if (key == "AnimDashLean") { number(m_animDashLean, -10.0f, 40.0f); return true; }
     // 肘の振りが無い(11/22 までの)ファイルは、肩と同じ値にする(今までと同じ見た目)。肘の行は肩の行の後に書く。
@@ -96,6 +106,7 @@ void GameScene::AppendFortniteTrialSettingsText(std::ostream& out) const
     out << "FortniteTrialFloorAhead " << (trial.floorAhead ? 1 : 0) << '\n';
     out << "FortniteTrialPadPlace " << (trial.padPlaceOnSwitch ? 1 : 0) << '\n';
     out << "AnimMatchSpeed " << (m_animMatchSpeed ? 1 : 0) << '\n';
+    out << "AnimMoveClipSet " << m_animMoveClipSet << '\n';
     out << "AnimWalkLean " << m_animWalkLean << '\n';
     out << "AnimDashLean " << m_animDashLean << '\n';
     out << "AnimWalkSwing " << m_animWalkSwing << '\n';
@@ -269,8 +280,30 @@ void GameScene::DrawFortniteTrialSection()
     }
     // 歩き・走りのアニメ(2026-11-17): 前のめり・腕の振り・足の運びを速さに合わせるか。ほかの値と同じく Apply To Stage で保存(2026-11-18)。
     if (m_playerAnimationComponent) {
-        ImGui::TextUnformatted(u8s(u8"歩き・走りのアニメ(小走り)"));
+        ImGui::TextUnformatted(u8s(u8"歩き・走りのアニメ"));
         ImGui::Indent();
+        // 移動のアニメの組(2026-12-11 依頼者「比べられるように」)。選ぶとその場でクリップを読み直す。
+        {
+            ImGui::PushItemWidth(220.0f);
+            if (ImGui::BeginCombo(u8s(u8"移動のアニメ"), PlayerAnimationComponent::GetMoveClipSetName(m_animMoveClipSet))) {
+                for (int set = 0; set < PlayerAnimationComponent::GetMoveClipSetCount(); ++set) {
+                    if (!PlayerAnimationComponent::IsMoveClipSetAvailable(set)) {
+                        continue;
+                    }
+                    if (ImGui::Selectable(PlayerAnimationComponent::GetMoveClipSetName(set), set == m_animMoveClipSet)) {
+                        m_animMoveClipSet = set;
+                        ApplyPlayerDebugParameters();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", u8s(u8"前・横へ動く時と後ろへ動く時のクリップ。\n"
+                    u8"Mixamo 小走り / Mixamo 歩き / UE 小走り(12/10 までの作り。UE の素材なので提出物には使わない。比べる用)。\n"
+                    u8"Release はいつも Mixamo(UE は選べない)。タイトル画面はいつも初めの組。"));
+            }
+        }
         ImGui::Checkbox(u8s(u8"足の運びを動く速さに合わせる"), &m_animMatchSpeed);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", u8s(u8"再生の速さ = 実際の水平の速さ ÷ クリップが1倍で進む速さ(前 約 150/秒・後ろ 約 171/秒)。オフにすると前の作り(足が滑る)。"));
@@ -684,8 +717,39 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
             travelled += d.Length();
         }
         const float stride = (touchdowns > 0) ? travelled / static_cast<float>(touchdowns) : 0.0f;
-        char detail[128];
-        sprintf_s(detail, "slide L %.0f%% R %.0f%% stride %.1f", slide[0], slide[1], stride);
+        // 足の合い方(2026-12-11) = 足が着いている間に、つま先が体に対して後ろへ動く速さ ÷ 体の進む速さ(左右の平均)。
+        //  1 で足が地面に止まっている。1 より小さいと足の運びが遅い(足が体と一緒に進む)。
+        //  上の滑りは「足首が一番低い所 + 0.8」で着いているかを見るので、足を低く運ぶ歩きのクリップでは振り出しの足も
+        //  着いていることになり、値が効かなかった(Mixamo の歩きでクリップの速さを変えても 約 90% のまま)。
+        //  こちらは体に対して後ろへ動いているコマ(=着いている足)の速さの中ほど(遅い方から 60% の真ん中)を使う。
+        //  合う「クリップの速さ」= 今の値 × この比。
+        float footMatch[2] = { 0.0f, 0.0f };
+        for (int side = 0; side < 2; ++side) {
+            std::vector<float> backward;
+            for (std::size_t i = 1; i < s_samples.size(); ++i) {
+                const FootSample& a = s_samples[i - 1];
+                const FootSample& b = s_samples[i];
+                Vector3 body = b.body - a.body;
+                body.y = 0.0f;
+                const float len = body.Length();
+                if (len < 1.0e-3f) {
+                    continue;
+                }
+                const Vector3 rel = ((side == 0) ? (b.lt - b.body) - (a.lt - a.body) : (b.rt - b.body) - (a.rt - a.body));
+                const float along = (rel.x * body.x + rel.z * body.z) / (len * len);
+                if (along < 0.0f) {
+                    backward.push_back(-along);
+                }
+            }
+            if (!backward.empty()) {
+                std::sort(backward.begin(), backward.end(), std::greater<float>());
+                const std::size_t count = std::max<std::size_t>(1, backward.size() * 6 / 10);
+                footMatch[side] = backward[count / 2];
+            }
+        }
+        g_lastFootMatch = (footMatch[0] + footMatch[1]) * 0.5f;
+        char detail[160];
+        sprintf_s(detail, "slide L %.0f%% R %.0f%% stride %.1f match %.2f", slide[0], slide[1], stride, g_lastFootMatch);
         const float bigger = std::max(std::abs(slide[0]), std::abs(slide[1]));
         std::ofstream(DebugOutput::Path("anim_check.txt"), std::ios::app) << "FOOT_TRACK " << name << " " << detail << std::endl;
         // 5つ目: 1歩の長さの最小(ダッシュの歩幅が足りているか。2026-12-04)
@@ -707,6 +771,19 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         }
         return true;
     }
+    if (command == "ASSERT_FOOT_MATCH") {
+        // ASSERT_FOOT_MATCH <最小> <最大> … 直前の FOOT_TRACK の「足の合い方」(1 で足が地面に止まっている)が範囲の中か(2026-12-11)。
+        float lo = 0.0f;
+        float hi = 10.0f;
+        args >> lo >> hi;
+        char detail[96];
+        sprintf_s(detail, "foot match %.2f (want %.2f..%.2f)", g_lastFootMatch, lo, hi);
+        m_debugScriptStatus = std::string("ASSERT_FOOT_MATCH ") + detail;
+        if (g_lastFootMatch < lo || g_lastFootMatch > hi) {
+            m_debugScriptActive = false;
+        }
+        return true;
+    }
     if (command == "ASSERT_FINGER_CURL") {
         // ASSERT_FINGER_CURL <L|R> <最小> <最大>(度。2026-12-04) … 人差し指の曲がり = 付け根の節(Index1→Index2)と
         //  先の節(Index3→Index4)の向きの間の角度。0 で真っすぐ。歩きとダッシュで指の曲がりがそろっているかを見る。
@@ -724,8 +801,11 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
             m_debugScriptActive = false;
             return true;
         }
+        // 2026-12-11: 先の節は Index2→Index3 で見る(Index4 は指先の印の骨で、Mixamo のクリップでは Index3 と同じ位置になるコマがあり、
+        //  角度が出なかった)。この測り方で Mixamo 小走り 約 84 度・UE 小走り 約 20 度。
         Vector3 a = m2.Translation() - m1.Translation();
-        Vector3 b = m4.Translation() - m3.Translation();
+        Vector3 b = m3.Translation() - m2.Translation();
+        (void)m4;
         float curl = -1.0f;
         if (a.LengthSquared() > 1.0e-10f && b.LengthSquared() > 1.0e-10f) {
             a.Normalize();
@@ -860,6 +940,15 @@ bool GameScene::ExecuteDebugScriptFortniteTrialCommand(const std::string& comman
         *target = value;
         ApplyPlayerDebugParameters();
         m_debugScriptStatus = "ANIM_STYLE " + key;
+        return true;
+    }
+    if (command == "ANIM_MOVE_SET") {
+        // ANIM_MOVE_SET <組> … 移動のアニメの組を変える(0 Mixamo 小走り / 1 Mixamo 歩き / 2 UE。2026-12-11)。
+        int set = 0;
+        args >> set;
+        m_animMoveClipSet = PlayerAnimationComponent::IsMoveClipSetAvailable(set) ? set : 0;
+        ApplyPlayerDebugParameters();
+        m_debugScriptStatus = "ANIM_MOVE_SET " + std::to_string(m_animMoveClipSet);
         return true;
     }
     if (command == "ANIM_CLIP_SPEED") {
