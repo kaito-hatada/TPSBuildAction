@@ -4,11 +4,12 @@
 #include	"LoadProfiler.h"
 #include	<string>
 #include	<unordered_set>
+#include	<utility>
 
 namespace {
 // Assimp 6 は Mixamo の FBX の前回転を持つ骨で、動きのチャンネルを「骨名_$AssimpFbx$_Rotation」の補助ノードへ付ける
 // (5.2.5 は骨そのもので、値は「前回転 × 回転」)。ゲームは骨の名前でチャンネルを探すので、5.2.5 と同じ形に直す(5.2.5 では何も変わらない)。
-// 位置のキーは RetargetAnimationToModel でモデルの初期位置に置き換わる。
+// 位置のキーは RetargetAnimationToModel でモデルの初期位置に置き換わる(腰は動く位置のまま)。
 void RenameFbxRotationChannels(const aiScene* scene)
 {
 	static const std::string kSuffix = "_$AssimpFbx$_Rotation";
@@ -21,6 +22,7 @@ void RenameFbxRotationChannels(const aiScene* scene)
 			continue;
 		}
 		std::unordered_set<std::string> names;
+		std::unordered_set<aiNodeAnim*> removed;
 		for (unsigned int c = 0; c < animation->mNumChannels; ++c) {
 			names.insert(animation->mChannels[c]->mNodeName.C_Str());
 		}
@@ -43,7 +45,22 @@ void RenameFbxRotationChannels(const aiScene* scene)
 					channel->mRotationKeys[k].mValue = preRotation * channel->mRotationKeys[k].mValue;
 				}
 			}
-			if (const aiNode* translation = scene->mRootNode ? scene->mRootNode->FindNode((bone + "_$AssimpFbx$_Translation").c_str()) : nullptr) {
+			// 位置が動く骨(腰)は、位置も「骨名_$AssimpFbx$_Translation」の別のチャンネルに分かれる(走りのクリップなど)。
+			// その動く位置をこのチャンネルへ移し、分かれた方は消す(残すと腰の高さが2重に足されて浮く)。
+			const std::string translationName = bone + "_$AssimpFbx$_Translation";
+			aiNodeAnim* translationChannel = nullptr;
+			for (unsigned int t = 0; t < animation->mNumChannels; ++t) {
+				if (translationName == animation->mChannels[t]->mNodeName.C_Str()) {
+					translationChannel = animation->mChannels[t];
+					break;
+				}
+			}
+			if (translationChannel) {
+				std::swap(channel->mPositionKeys, translationChannel->mPositionKeys);
+				std::swap(channel->mNumPositionKeys, translationChannel->mNumPositionKeys);
+				removed.insert(translationChannel);
+			}
+			else if (const aiNode* translation = scene->mRootNode ? scene->mRootNode->FindNode(translationName.c_str()) : nullptr) {
 				const aiVector3D offset(translation->mTransformation.a4, translation->mTransformation.b4, translation->mTransformation.c4);
 				for (unsigned int k = 0; k < channel->mNumPositionKeys; ++k) {
 					channel->mPositionKeys[k].mValue = offset;
@@ -51,6 +68,19 @@ void RenameFbxRotationChannels(const aiScene* scene)
 			}
 			channel->mNodeName.Set(bone);
 			names.insert(bone);
+		}
+		// 位置を移し終えたチャンネルを抜く(Assimp が消すのは mNumChannels までなので、抜いた物はここで消す)
+		if (!removed.empty()) {
+			unsigned int kept = 0;
+			for (unsigned int c = 0; c < animation->mNumChannels; ++c) {
+				if (removed.count(animation->mChannels[c]) != 0) {
+					delete animation->mChannels[c];
+				}
+				else {
+					animation->mChannels[kept++] = animation->mChannels[c];
+				}
+			}
+			animation->mNumChannels = kept;
 		}
 	}
 }
