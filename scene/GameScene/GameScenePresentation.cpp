@@ -607,15 +607,15 @@ void GameScene::DrawPresentationPanel()
         int placeRule = GetPlacementRule();
         ImGui::TextUnformatted(U8(u8"建築の置き方"));
         ImGui::SameLine();
-        bool placeChanged = ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
+        bool placeChanged = ImGui::RadioButton(U8(u8"カーソルとカメラの向きで決める"), &placeRule, 2);
         ImGui::SameLine();
-        placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
+        placeChanged |= ImGui::RadioButton(U8(u8"目の前1マス（初期）"), &placeRule, 1);
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", U8(u8"照準で選ぶ = カーソルの線だけで置くマスを決める(12/02 の試し)。\n今の置き方 = 前からの置き方。おかしい時はこちらへ戻す。"));
+            ImGui::SetTooltip("%s", U8(u8"カーソルとカメラの向きで決める = カーソルの線で置くマスを、カメラの向きで壁・階段の向きを決める。\n目の前1マス（初期） = 前からの置き方。おかしい時はこちらへ戻す。"));
         }
     }
     // FPS の計測(部分ごとの時間。2026-11-19)。審査会で「60FPS を保っている」と見せる時に使う。

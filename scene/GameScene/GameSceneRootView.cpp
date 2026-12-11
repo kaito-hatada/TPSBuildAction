@@ -346,7 +346,7 @@ void GameScene::DrawRootViewOverlay()
     const float lineH = fontPx * 1.45f;
     std::vector<std::pair<std::string, Color>> rows;
     const bool lines = data.rule == BuildingManager::SupportRule::Lines;
-    rows.emplace_back(lines ? U8(u8"新しい判定（線の表）") : U8(u8"今の判定（箱の重なり）"), Color(1.0f, 1.0f, 1.0f, 1.0f));
+    rows.emplace_back(lines ? U8(u8"線でつながる判定") : U8(u8"前の判定（箱の重なり）"), Color(1.0f, 1.0f, 1.0f, 1.0f));
     char buffer[160];
     std::snprintf(buffer, sizeof(buffer), U8(u8"建築 %d 個　かたまり %d 個"), static_cast<int>(data.pieceCount), static_cast<int>(data.nodes.size()));
     rows.emplace_back(buffer, Color(1.0f, 1.0f, 1.0f, 1.0f));
@@ -391,10 +391,10 @@ void GameScene::DrawBuildingInspector()
         int rule = g_rootView.useLinesInFreeBuild ? 0 : 1;
         ImGui::TextUnformatted(U8(u8"根元判定"));
         ImGui::SameLine();
-        bool changed = ImGui::RadioButton(U8(u8"新しい判定"), &rule, 0);
+        bool changed = ImGui::RadioButton(U8(u8"線でつながる判定"), &rule, 0);
         ImGui::SetItemTooltip("%s", U8(u8"線の表で判定する（同じ線を持てばつながる・地面から幅優先探索）。docs/第3回審査会/根元判定_設計.md"));
         ImGui::SameLine();
-        changed |= ImGui::RadioButton(U8(u8"今の判定"), &rule, 1);
+        changed |= ImGui::RadioButton(U8(u8"前の判定"), &rule, 1);
         ImGui::SetItemTooltip("%s", U8(u8"前からの判定（箱の重なりと決め打ちの幅）。直す前と後を比べる用"));
         if (changed) {
             g_rootView.useLinesInFreeBuild = (rule == 0);
@@ -402,22 +402,19 @@ void GameScene::DrawBuildingInspector()
         }
         if (m_buildingManager.GetSupportRule() == BuildingManager::SupportRule::Lines) {
             float seconds = m_buildingManager.GetCollapseStepSeconds();
-            if (ImGui::SliderFloat(U8(u8"崩れる間隔（秒）"), &seconds, 0.0f, 1.0f, "%.2f")) {
+            if (ImGui::SliderFloat(U8(u8"崩れる時間差（秒）"), &seconds, 0.0f, 1.0f, "%.2f")) {
                 m_buildingManager.SetCollapseStepSeconds(seconds);
             }
             ImGui::SetItemTooltip("%s", U8(u8"根元を壊した時、壊れた所から近い順に1つごとにこの秒数ずつ遅れて消える（保存しない）"));
         }
     }
     // ---- 置き方(2026-11-24。docs/第3回審査会/建築の設置_設計.md。フリービルド・チュートリアル・ステージ1(12/07 から)) ----
-    if ((IsFreeBuildStage() || UsesStagePlacementRule()) && ImGui::CollapsingHeader(U8(u8"置き方"), ImGuiTreeNodeFlags_DefaultOpen)) {
+    if ((IsFreeBuildStage() || UsesStagePlacementRule()) && ImGui::CollapsingHeader(U8(u8"建築の置き場所の決め方"),ImGuiTreeNodeFlags_DefaultOpen)) {
         // 3つの選択肢は縦に並べる(横に並べると Inspector の幅で右端が切れる)。
+        // 名前は 2026-12-11 依頼者(審査会で見せるため、何で決まるかが分かる名前に)。並びは見せる物を上に。
         int placeRule = GetPlacementRule();
-        bool placeChanged = ImGui::RadioButton(U8(u8"新しい置き方"), &placeRule, 0);
-        ImGui::SetItemTooltip("%s", U8(u8"足場 → 画面の照準で狙う点(1マスで止める) → マス → 当たった物と種類の表。今いるマスの階段は真ん中より手前で上・奥で下"));
-        placeChanged |= ImGui::RadioButton(U8(u8"今の置き方"), &placeRule, 1);
-        ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(種類ごとの別々の決め方)。比べる用"));
-        placeChanged |= ImGui::RadioButton(U8(u8"照準で選ぶ"), &placeRule, 2);
-        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上。壁はカーソルの線が辺の面を通る高さ)、壁を立てる辺 = カメラの向き(4方向)の、今いるマスの前の線(左右はカーソルのマス。12/10)。2026-12-02 の試し"));
+        bool placeChanged = ImGui::RadioButton(U8(u8"カーソルとカメラの向きで決める"), &placeRule, 2);
+        ImGui::SetItemTooltip("%s", U8(u8"カーソルから出る線だけで決める。置くマス = カーソルが指しているマス、高さ = 立っている高さ(立っている階段の続きなら1段上。壁はカーソルの線が辺の面を通る高さ)、壁を立てる辺・階段の登る向き = カメラの向き(4方向)。壁は今いるマスの前の線(左右はカーソルのマス)"));
         if (placeChanged) {
             SetPlacementRule(placeRule);
             m_aimLastValid = false;
@@ -431,16 +428,27 @@ void GameScene::DrawBuildingInspector()
             ImGui::SetItemTooltip("%s", U8(u8"黄 = 置くマス(カーソルからそのマスへ点線)。水色 = 壁を立てる辺。右上の表 = 置くマス・高さ・登る向き・壁を立てる辺と、どの決まりで決まったか・結果。SceneView だけ、カメラからのカーソルの線(赤)も出す"));
             ImGui::Unindent();
         }
-        if (GetNewPlacementInFreeBuild()) {
+        if (ImGui::RadioButton(U8(u8"足場と表で決める（試し）"), &placeRule, 0)) {
+            SetPlacementRule(placeRule);
+            m_aimLastValid = false;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"足場 → 画面の照準で狙う点(1マスで止める) → マス → 当たった物と種類の表。今いるマスの階段は真ん中より手前で上・奥で下"));
+        // 上端の幅は表で決める時だけ効く(カーソルとカメラの向きで決める時は表を使わない)。
+        if (GetPlacementRule() == 0) {
             ImGui::Indent();
             float band = GetPlacementTopBand();
             ImGui::SetNextItemWidth(160.0f);
-            if (ImGui::SliderFloat(U8(u8"上端あたりの幅"), &band, 0.05f, 0.45f, "%.2f")) {
+            if (ImGui::SliderFloat(U8(u8"階段の上端とみなす幅"), &band, 0.05f, 0.45f, "%.2f")) {
                 SetPlacementTopBand(band);
             }
             ImGui::SetItemTooltip("%s", U8(u8"階段の斜面・壁の「上端あたり」の幅(高さに対する割合。初め 0.17 = 1/6)。斜面の上端あたりを狙うと床は先のマス、壁の上端あたりを狙うと階段は壁の上。階段の上端あたりに立つと壁は上端の上"));
             ImGui::Unindent();
         }
+        if (ImGui::RadioButton(U8(u8"目の前1マス（初期）"), &placeRule, 1)) {
+            SetPlacementRule(placeRule);
+            m_aimLastValid = false;
+        }
+        ImGui::SetItemTooltip("%s", U8(u8"前からの置き方(今いるマスの前の辺・1マス以内。種類ごとの別々の決め方)。比べる用"));
     }
 
     // ---- 見せる物: つながり(根元判定)と、建築ごとの当たり判定 ----
