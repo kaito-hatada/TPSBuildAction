@@ -16,10 +16,10 @@ FortniteTrialWallHeight 0.8
 FortniteTrialFloorAhead 0
 FortniteTrialPadPlace 0
 AnimMatchSpeed 1
-AnimMoveClipSet 0
+AnimMoveClipSet 2
 AnimWalkLean 10
 AnimDashLean 18
-AnimWalkSwing 0.6
+AnimWalkSwing 0.8
 AnimDashSwing 1.2
 AnimBackLean 0
 AnimBackSwing 0.3

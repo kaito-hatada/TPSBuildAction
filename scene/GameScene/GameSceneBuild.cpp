@@ -1885,6 +1885,7 @@ bool GameScene::IsWallPlacementAllowed(const BuildingPiecePlacement& placement) 
 
 // -----------------------------
 //  置けない理由を返す(判定の順番は IsWallPlacementAllowed が使っていた順のまま)。
+// 根元判定の入り口
 // -----------------------------
 GameScene::PlaceDenyReason GameScene::GetPlacementDenyReason(const BuildingPiecePlacement& placement) const
 {

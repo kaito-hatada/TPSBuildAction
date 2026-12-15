@@ -1,0 +1,15 @@
+# TPSBuildAction stage objects v1
+SPAWN pos=135,90,135 yaw=0
+GOAL pos=135,90,1935 radius=42 pole=240 clothYaw=0
+CRUSHER name=CR_A mode=Cycle axis=X center=135,90,1530 lane=270 length=540 height=180 thickness=176 closeSpeed=88.2353 openSpeed=90 closedHold=2 openHold=2 startDelay=4 kill=1 respawn=135,90,1170
+SPIKES name=SP_BRIDGE min=0,450 max=270,810 baseY=0 killY=45 radius=18 height=70 spacing=50
+SPIKES name=SP_JUMP min=0,990 max=270,1080 baseY=0 killY=45 radius=18 height=70 spacing=50
+CAMCUE name=CAM_INTRO start=spawn look=135,90,1935 turn=0.6 hold=2 return=0.8 zoomFov=45 zoomIn=0.6 lock=1 once=1 style=flyover height=600 dist=600 rise=0.8 travel=1.6 marker=MK_GOAL
+TEXTUI name=TX_GOAL text="ゴールを目指せ！！" pos=0.5,0.62 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 plate=1 area=0,0,0..0,0,0 seconds=0 fadeIn=0.25 fadeOut=0.4 once=1 cue=CAM_INTRO
+TEXTUI name=TX_TITLE text="チュートリアル1　移動" pos=0.5,0.3 size=64 scale=1 rot=0 color=1,0.86,0.2,1 shadow=1 plate=1 area=0,60,0..270,360,450 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+TEXTUI name=TX_DESC text="走る・跳ぶ・ダッシュでゴールを目指せ！！" pos=0.5,0.4 size=36 scale=1 rot=0 color=1,1,1,1 shadow=1 plate=1 area=0,60,0..270,360,450 seconds=2.2 fadeIn=0.25 fadeOut=0.4 once=1
+MARKER name=MK_GOAL target=goal pos=0,0,0 kind=arrow color=1,0.86,0.2,1 size=1 height=320 bob=1 spin=1 beam=1 show=cue,always,near
+LESSON name=L_MOVE title="移動の練習" area=0,0,0..270,400,450 doneText="練習おしまい！ ゴールを目指そう"
+STEP lesson=L_MOVE order=1 text="{MoveForward}{MoveLeft}{MoveBackward}{MoveRight} で前へ歩こう" padtext="左スティックで前へ歩こう" done="area:0,0,300..270,400,450" intro="移動の練習。{MoveForward}{MoveLeft}{MoveBackward}{MoveRight} で歩く。マウスを動かすと、見る向き（カメラ）が変わる。まずは前へ歩いてみよう" padintro="移動の練習。左スティックで歩く。右スティックで見る向き（カメラ）が変わる。まずは前へ歩いてみよう" allow=move
+STEP lesson=L_MOVE order=2 text="{Sprint} でダッシュして、{Jump} でとげを跳び越えよう" done="area:0,0,1090..270,400,1400" intro="{Jump} でジャンプ。赤いとげの床に乗るとやられる。とげの手前から {Sprint} でダッシュして、勢いをつけて跳び越えよう" allow=move,jump,dash
+STEP lesson=L_MOVE order=3 text="{Sprint} でダッシュして、動く壁が開いている間に抜けよう" done="area:0,0,1680..270,400,2100" intro="{Sprint} でダッシュ（速く走る）。動く壁は開いたり閉じたりしている。開いている間に、走って抜けよう" allow=move,jump,dash
